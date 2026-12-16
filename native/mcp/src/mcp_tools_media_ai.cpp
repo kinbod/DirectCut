@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "mcp_internal.hpp"
 
 #include <chrono>
@@ -2011,6 +2014,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                     {"display_name", spec.display_name},
                     {"approx_bytes", spec.approx_bytes},
                     {"recommended", spec.recommended},
+                    {"license", spec.license},
+                    {"license_url", spec.license_url},
                     {"installed", is_inst},
                     {"active", is_act}
                 };
@@ -2047,6 +2052,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 {"vision_model_source", vrouting.model_source},
                 {"total_bytes", total_bytes},
                 {"installed_count", snap.installed.size()},
+                {"models_license_notice", "Optional third-party AI weights are downloaded on demand by the user and governed by their respective upstream licenses, separate from DirectCut's software license."},
                 {"active", active_j},
                 {"models", models_arr}
             };

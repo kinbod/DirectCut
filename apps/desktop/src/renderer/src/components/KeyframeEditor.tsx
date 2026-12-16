@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   evaluateKeyframes,

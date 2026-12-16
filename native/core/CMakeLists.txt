@@ -1,3 +1,6 @@
+# Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+# Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 add_library(directcut_core_lib STATIC
     src/room_io.cpp
     src/editor_model.cpp

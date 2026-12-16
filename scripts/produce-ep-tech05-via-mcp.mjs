@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 /**
  * DirectCut v2.0.0 全链路 Streamable HTTP MCP 实机自动剪辑与高清窗口录屏脚本
  *

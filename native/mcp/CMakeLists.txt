@@ -1,3 +1,6 @@
+# Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+# Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 add_library(directcut_mcp STATIC
     src/mcp_schemas.cpp
     src/mcp_engine.cpp

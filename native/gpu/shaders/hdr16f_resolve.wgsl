@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut RGBA16Float Linear -> RGBA8 Rec.709 OETF Resolve Shader (WGSL)
 
 @group(0) @binding(0) var hdr_tex : texture_2d<f32>;

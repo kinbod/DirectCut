@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut AMD FidelityFX FSR 1.0 Inspired Spatial Upscaler (WGSL, MIT License)
 // Two-pass compute shader:
 //   Pass 1 (pass_mode = 0): EASU — 12-tap Edge-Adaptive Spatial Upsampling (directional Lanczos2 kernel)

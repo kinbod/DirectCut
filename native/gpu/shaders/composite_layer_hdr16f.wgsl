@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut 16-bit Floating-Point Linear HDR Multi-Track Compositor Shader (WGSL) — Wave 2 (v2.0.0)
 // Operates in true linear-light RGBA16Float working space with 64^3 Float16 3D LUTs,
 // rotation, scaleX/scaleY, FlexCrop, BackgroundFill, 16 cinematic transitions,

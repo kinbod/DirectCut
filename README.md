@@ -10,13 +10,14 @@
 [![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#verified-v100-benchmarks--quality-gates)
-[![License MIT](https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge)](LICENSE)
+[![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
 [Download v1.0.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0) ·
 [Live Demo](#-live-ai-editing-demo) ·
 [30s Agent Setup](#-quick-start-download--connect-your-ai) ·
+[AI Agent Guide](docs/AI_AGENT_GUIDE.md) ·
 [Capabilities](#-capabilities--visual-showcase) ·
 [Benchmarks](#verified-v100-benchmarks--quality-gates) ·
 [FAQ](#-faq) ·
@@ -77,7 +78,7 @@ Watch an external AI agent connect to DirectCut over **Streamable HTTP MCP**, an
 
 ### 1. Download DirectCut `v1.0.0` (Windows x64)
 
-No Python environment, manual FFmpeg install, or compiler needed—FFmpeg 9.1 (LGPL 2.1+ shared libraries), `wgpu_native.dll`, WGSL shaders, and `directcut-cli.exe` are bundled cleanly out of the box.
+No Python environment, manual FFmpeg install, or compiler needed—FFmpeg 9.1 (LGPL v3.0 shared libraries), `wgpu_native.dll`, WGSL shaders, and `directcut-cli.exe` are bundled cleanly out of the box.
 
 | Package | Best For | Download |
 |---|---|---|
@@ -203,7 +204,7 @@ flowchart LR
     MCP <-->|"Node-API v8 (directcut_core.node)"| Desktop["Electron 35 + React 19 UI (WebGL2 Dual-PBO + SharedFrameRing)"]
     MCP --> Core["C++20 Core Engine (.room / .dcut / Undo / Keyframes / Script Edit)"]
     Core --> GPU["wgpu-native WGSL GPU (Staging Ring + 24-Slot Tex Cache)"]
-    Core --> Media["FFmpeg 9.1 LGPL (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
+    Core --> Media["FFmpeg 9.1 LGPL v3.0 (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
     Core --> Audio["miniaudio Master Clock (WASAPI / BS.1770-4 / MMSE-LSA)"]
     Core --> AI["Dynamic ONNX Runtime (Silero-VAD / YuNet / CLIP / Fast-Paths)"]
 ```
@@ -290,16 +291,16 @@ The initial `v1.0.0` Windows installers are built cleanly in `--unsigned` mode w
 </details>
 
 <details>
-<summary><b>5. How is FFmpeg licensed and distributed inside DirectCut?</b></summary>
-DirectCut itself is MIT-licensed. FFmpeg 9.1 is dynamically linked using LGPL 2.1+ shared libraries (`avcodec-63.dll`, `avformat-63.dll`, etc., with no GPL/x264/x265 components bundled) and placed as standalone DLLs under `resources/native/` alongside the LGPL license notice so users can inspect or swap them freely.
+<summary><b>5. How are DirectCut, FFmpeg, and local AI models licensed?</b></summary>
+DirectCut is dual-licensed under **GNU GPL v3.0 or later** ([LICENSE](LICENSE)) and an optional **Commercial License** ([COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) · [CLA.md](CLA.md) · [TRADEMARKS.md](TRADEMARKS.md)). Creator-exported videos and external AI agents connected over out-of-process MCP HTTP/stdio are **never** subject to GPL copyleft. FFmpeg 9.1 is dynamically linked using pure **GNU LGPL v3.0** shared libraries (`avcodec-63.dll`, `avformat-63.dll`, etc., with no `--enable-gpl`, `libx264`, or `libx265` bundled) placed outside `app.asar` under `resources/native/`. Optional AI weights are downloaded on demand by the user and governed by their own upstream licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 </details>
 
 ---
 
 ## 📄 License, Documentation & Credits
 
-- **License**: MIT License — see [LICENSE](LICENSE). FFmpeg 9.1 shared libraries are dynamically linked outside `app.asar` under GNU LGPL 2.1+.
-- **Documentation**: Browse categorized engineering reports, architecture specs, and formal verification notes in [docs/INDEX.md](docs/INDEX.md) (see [Summary Report](docs/总结/20-DirectCut四阶段深度工程优化总报告.md), [12 Pro Text Animations Architecture](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md), [12-Animation E2E & 1080p60 Report](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md), [Formal Invariants & Property Tests](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md), and [Hot-Path Benchmarks](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)).
+- **License**: **GPL-3.0-or-later OR Commercial** — see [LICENSE](LICENSE), [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md), [CLA.md](CLA.md), [TRADEMARKS.md](TRADEMARKS.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). FFmpeg 9.1 shared libraries are dynamically linked outside `app.asar` under GNU LGPL v3.0.
+- **Documentation**: Browse categorized engineering reports, architecture specs, and formal verification notes in [docs/INDEX.md](docs/INDEX.md) (see **[AI Agent Guide (83 MCP Tools & Field-Tested Gotchas)](docs/AI_AGENT_GUIDE.md)**, [中文外部 AI 智能体实战与避坑指南](docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md), [Summary Report](docs/总结/20-DirectCut四阶段深度工程优化总报告.md), [12 Pro Text Animations Architecture](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md), [12-Animation E2E & 1080p60 Report](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md), [Formal Invariants & Property Tests](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md), and [Hot-Path Benchmarks](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)).
 - **Inspiration**: Built with gratitude toward [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT) for pioneering the `.room` open editing paradigm.
 
 <div align="center">

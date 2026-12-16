@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 /**
  * DirectCut Full-Stack MCP Automated Self-Test (`pnpm test:mcp` / `pnpm test:mcp:full`)
  *
@@ -3416,7 +3418,9 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
-      /FFmpeg|LGPL/i.test(aboutText)
+      /FFmpeg|LGPL/i.test(aboutText) &&
+      /GPL-3\.0-or-later/i.test(String(upAbout.parsed?.license || aboutText)) &&
+      /LGPL v3\.0/i.test(String(upAbout.parsed?.ffmpeg_compliance || aboutText))
     assertCheck(
       'V180.app_updater_safe_offline_and_about',
       upOk,

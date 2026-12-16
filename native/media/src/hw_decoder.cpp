@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "directcut/media_engine.hpp"
 
 #include <algorithm>
@@ -17,12 +20,41 @@ extern "C" {
 #include <libavutil/display.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 }
 
 namespace directcut {
 
 namespace {
+
+int sws_cs_from_av_dec(AVColorSpace cs, int height) {
+    switch (cs) {
+        case AVCOL_SPC_BT2020_NCL:
+        case AVCOL_SPC_BT2020_CL:
+            return SWS_CS_BT2020;
+        case AVCOL_SPC_BT709:
+            return SWS_CS_ITU709;
+        case AVCOL_SPC_BT470BG:
+        case AVCOL_SPC_SMPTE170M:
+            return SWS_CS_ITU601;
+        case AVCOL_SPC_SMPTE240M:
+            return SWS_CS_SMPTE240M;
+        default:
+            return (height >= 720) ? SWS_CS_ITU709 : SWS_CS_ITU601;
+    }
+}
+
+bool is_yuvj_pix_fmt(AVPixelFormat fmt) {
+    return fmt == AV_PIX_FMT_YUVJ420P || fmt == AV_PIX_FMT_YUVJ422P ||
+           fmt == AV_PIX_FMT_YUVJ444P || fmt == AV_PIX_FMT_YUVJ440P;
+}
+
+bool is_rgb_like_pix_fmt(AVPixelFormat fmt) {
+    const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(fmt);
+    if (!desc) return false;
+    return (desc->flags & AV_PIX_FMT_FLAG_RGB) != 0;
+}
 
 constexpr size_t kGlobalGopCacheBudgetBytes = 192ULL * 1024ULL * 1024ULL; // 192 MB process-wide reverse GOP cache cap
 constexpr size_t kMaxPerStreamGopFrames = 32;
@@ -171,6 +203,8 @@ struct VideoDecoderStream::Impl {
     AVPixelFormat last_sws_fmt = AV_PIX_FMT_NONE;
     int last_sws_w = 0;
     int last_sws_h = 0;
+    int last_sws_cs = -1;
+    int last_sws_range = -1;
     std::vector<uint8_t> rot_scratch;
 
     double duration_sec = 0.0;
@@ -390,6 +424,8 @@ struct VideoDecoderStream::Impl {
         rotation_deg = 0;
         last_pts = -1e9;
         last_sws_fmt = AV_PIX_FMT_NONE;
+        last_sws_cs = -1;
+        last_sws_range = -1;
         last_frame.reset();
         rot_scratch.clear();
     }
@@ -404,16 +440,37 @@ struct VideoDecoderStream::Impl {
         const auto fmt_pix = static_cast<AVPixelFormat>(cpu_frame->format);
         if (fmt_pix == AV_PIX_FMT_NONE || cpu_frame->width <= 0 || cpu_frame->height <= 0) return nullptr;
 
-        if (!sws || last_sws_fmt != fmt_pix || last_sws_w != cpu_frame->width || last_sws_h != cpu_frame->height) {
+        AVColorSpace av_cs = src->colorspace;
+        if (av_cs == AVCOL_SPC_UNSPECIFIED) av_cs = cpu_frame->colorspace;
+        if (av_cs == AVCOL_SPC_UNSPECIFIED && dec) av_cs = dec->colorspace;
+        const int eff_sws_cs = sws_cs_from_av_dec(av_cs, cpu_frame->height);
+
+        AVColorRange av_range = src->color_range;
+        if (av_range == AVCOL_RANGE_UNSPECIFIED) av_range = cpu_frame->color_range;
+        if (av_range == AVCOL_RANGE_UNSPECIFIED && dec) av_range = dec->color_range;
+        const int eff_src_range = (av_range == AVCOL_RANGE_JPEG || is_yuvj_pix_fmt(fmt_pix)) ? 1 : 0;
+
+        if (!sws || last_sws_fmt != fmt_pix || last_sws_w != cpu_frame->width || last_sws_h != cpu_frame->height ||
+            last_sws_cs != eff_sws_cs || last_sws_range != eff_src_range) {
             if (sws) sws_freeContext(sws);
             sws = sws_getContext(
                 cpu_frame->width, cpu_frame->height, fmt_pix,
                 static_cast<int>(out_w), static_cast<int>(out_h), AV_PIX_FMT_RGBA,
                 SWS_BILINEAR, nullptr, nullptr, nullptr
             );
+            if (sws && !is_rgb_like_pix_fmt(fmt_pix)) {
+                sws_setColorspaceDetails(
+                    sws,
+                    sws_getCoefficients(eff_sws_cs), eff_src_range,
+                    sws_getCoefficients(SWS_CS_DEFAULT), 1,
+                    0, 1 << 16, 1 << 16
+                );
+            }
             last_sws_fmt = fmt_pix;
             last_sws_w = cpu_frame->width;
             last_sws_h = cpu_frame->height;
+            last_sws_cs = eff_sws_cs;
+            last_sws_range = eff_src_range;
         }
         if (!sws) return nullptr;
 

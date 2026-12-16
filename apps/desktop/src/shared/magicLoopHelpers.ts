@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 /**
  * Pure, dependency-free AI orchestration helpers for DirectCut v2.0.0:
  * 1. Prefix-cache-preserving System Prompt builder (static guidelines first, dynamic context & user request last)

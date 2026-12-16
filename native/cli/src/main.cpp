@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -5893,7 +5896,17 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
         const bool modal_models_ok = um_ok && um_j["ui_state"].value("modal", "") == "models";
 
         const auto [ls_ok, ls_j] = call_j("model_manager", {{"action", "list"}});
-        const bool list7_ok = ls_ok && ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 8;
+        bool models_licensed = ls_ok && ls_j.contains("models_license_notice") &&
+                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 8;
+        if (models_licensed) {
+            for (const auto& m : ls_j["models"]) {
+                if (m.value("license", "").empty() || m.value("license_url", "").empty()) {
+                    models_licensed = false;
+                    break;
+                }
+            }
+        }
+        const bool list7_ok = models_licensed;
 
         const auto [rw_ok, rw_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "whisper-base"}, {"path", path_to_generic_utf8(fake_whisper)}, {"copy", false}, {"activate", true}});
         const auto [rf_ok, rf_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "onnx-yunet-face"}, {"path", path_to_generic_utf8(fake_yunet)}, {"copy", false}, {"activate", true}});
@@ -7139,7 +7152,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               u2_j.value("auto_check", true) == false &&
               u6_j.value("version", "") == "1.0.0" &&
               u6_j.value("mcp_tools", 0) == 83 &&
-              u6_j.value("license", "") == "MIT");
+              u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
+              u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
 
     // 10. #54 set_ui_state & #55 get_workspace_state: all 8 new UI preference keys

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import { app, shell } from 'electron'
 import { createHash } from 'crypto'
 import {
@@ -29,6 +32,8 @@ export interface ModelCatalogSpec {
   recommended?: boolean
   repo: string
   repoFile: string
+  license: string
+  licenseUrl: string
   expectedSha256?: string
   descriptionZh: string
   descriptionEn: string
@@ -98,6 +103,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     approxBytes: 77_700_000,
     repo: 'ggerganov/whisper.cpp',
     repoFile: 'resolve/main/ggml-tiny.bin',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/ggerganov/whisper.cpp',
     descriptionZh: '极速轻量级多语种语音转写，适合低内存预览与快速粗剪',
     descriptionEn: 'Ultra-fast lightweight multilingual ASR for rapid rough cuts'
   },
@@ -110,6 +117,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     recommended: true,
     repo: 'ggerganov/whisper.cpp',
     repoFile: 'resolve/main/ggml-base.bin',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/ggerganov/whisper.cpp',
     descriptionZh: '速度与精度均衡的默认离线转写模型，适合日常字幕与口播防腰斩',
     descriptionEn: 'Balanced speed and accuracy for daily subtitles and speech-safe cuts'
   },
@@ -121,6 +130,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     approxBytes: 487_600_000,
     repo: 'ggerganov/whisper.cpp',
     repoFile: 'resolve/main/ggml-small.bin',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/ggerganov/whisper.cpp',
     descriptionZh: '高精度中英双语字幕识别，专有名词与嘈杂环境表现更佳',
     descriptionEn: 'Higher accuracy bilingual ASR for noisy audio and proper nouns'
   },
@@ -132,6 +143,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     approxBytes: 574_000_000,
     repo: 'ggerganov/whisper.cpp',
     repoFile: 'resolve/main/ggml-large-v3-turbo-q5_0.bin',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/ggerganov/whisper.cpp',
     descriptionZh: '旗舰级 Q5 量化转写模型，兼顾极高准确率与高速本地推理',
     descriptionEn: 'Flagship Q5 quantized model combining studio accuracy with fast local inference'
   },
@@ -144,6 +157,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     recommended: true,
     repo: 'opencv/face_detection_yunet',
     repoFile: 'resolve/main/face_detection_yunet_2023mar.onnx',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/opencv/face_detection_yunet',
     descriptionZh: '超轻量人脸检测与关键点定位，驱动人像筛选、自动构图与竖屏跟焦',
     descriptionEn: 'Ultra-light ONNX face detection for portrait filtering and smart reframing'
   },
@@ -156,6 +171,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     recommended: true,
     repo: 'Qdrant/clip-ViT-B-32-vision',
     repoFile: 'resolve/main/model.onnx',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/Qdrant/clip-ViT-B-32-vision',
     descriptionZh: '本地语义视觉编码器，增强镜头场景标签、自然语言搜片与智能粗剪',
     descriptionEn: 'Local visual semantic encoder for scene tagging and natural-language search'
   },
@@ -167,6 +184,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     approxBytes: 2_097_152,
     repo: 'shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE',
     repoFile: 'resolve/main/model.onnx',
+    license: 'MIT (Code) / Upstream Model Card',
+    licenseUrl: 'https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE',
     descriptionZh: '画面构图与美学评分模型，用于优选最佳高光镜头与智能重排',
     descriptionEn: 'Visual composition and aesthetic scorer for selecting hero shots'
   },
@@ -179,6 +198,8 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     recommended: true,
     repo: 'onnx-community/silero-vad',
     repoFile: 'resolve/main/onnx/model.onnx',
+    license: 'MIT',
+    licenseUrl: 'https://huggingface.co/onnx-community/silero-vad',
     descriptionZh: '轻量级神经网络人声端点检测（MIT，~2.2 MB），显著提升去静音与转写分段精度',
     descriptionEn: 'Lightweight neural voice activity detector (MIT, ~2.2 MB) for cleaner silence cuts & ASR gating'
   }

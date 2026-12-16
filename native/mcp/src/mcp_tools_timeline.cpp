@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "mcp_internal.hpp"
 
 namespace fs = std::filesystem;
@@ -247,6 +250,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
         auto req_accent = (args.contains("animation_accent") && args["animation_accent"].is_string())
             ? parse_hex_color(args["animation_accent"])
             : std::nullopt;
+        auto req_color = args.contains("color") ? parse_hex_color(args["color"]) : std::nullopt;
         const double start = p.snap_frame(std::max(0.0, opt_num(args, "start").value_or(0.0)));
         const double dur = p.snap_frame(std::max(0.2, opt_num(args, "duration").value_or(3.0)));
         std::string explicit_track;
@@ -273,6 +277,10 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             tc.duration = dur;
             tc.text.text = words;
             if (auto sz = opt_num(args, "size")) tc.text.size = std::clamp(*sz, 12.0, 600.0);
+            if (auto tx = opt_num(args, "x")) tc.text.x = std::clamp(*tx, 0.0, 1.0);
+            if (auto ty = opt_num(args, "y")) tc.text.y = std::clamp(*ty, 0.0, 1.0);
+            if (args.contains("bold") && args["bold"].is_boolean()) tc.text.bold = args["bold"].get<bool>();
+            if (req_color.has_value()) tc.text.color = *req_color;
             if (req_anim.has_value()) tc.text.animation = *req_anim;
             if (auto ad = opt_num(args, "animation_duration")) tc.text.animation_duration = std::clamp(*ad, 0.15, 5.0);
             if (args.contains("animation_loop") && args["animation_loop"].is_boolean()) {
@@ -294,7 +302,17 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             q.resolve_overlaps({new_id});
         });
         const auto* c = active.project().find_clip(new_id);
-        return json_content({{"added", {{"id", c->id}, {"track", active.project().track_name(c->track_id)}, {"start", round3(c->start)}, {"end", round3(c->end())}}}});
+        const nlohmann::json added_obj = {
+            {"id", c->id},
+            {"track", active.project().track_name(c->track_id)},
+            {"start", round3(c->start)},
+            {"end", round3(c->end())}
+        };
+        return json_content({
+            {"clip_id", c->id},
+            {"added", added_obj},
+            {"clips", nlohmann::json::array({added_obj})}
+        });
     }
 
     // ---- 13. add_solid ----

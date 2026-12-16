@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import React, { useEffect, useMemo, useState } from 'react'
 import type {
   AgentClientStatus,
@@ -525,6 +528,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {item.installed && !item.active && (
                 <span className="model-badge is-installed">{zh ? '已安装' : 'Installed'}</span>
               )}
+              {item.license && (
+                <span
+                  className="model-badge"
+                  title={item.licenseUrl ? `${item.license} — ${item.licenseUrl}` : item.license}
+                >
+                  {item.license}
+                </span>
+              )}
             </div>
             <div className="model-card-meta mono">
               <span>{item.filename}</span>
@@ -825,6 +836,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                 </div>
+                <div className="settings-hint" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                  {zh
+                    ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
+                    : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                </div>
               </div>
             </>
           )}
@@ -1056,6 +1072,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     )}
                   </div>
                 </div>
+                <div className="settings-hint" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                  {zh
+                    ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
+                    : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                </div>
               </div>
 
               <div className="settings-section">
@@ -1100,6 +1121,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {zh ? '打开目录' : 'Open Folder'}
                     </button>
                   </div>
+                </div>
+                <div className="settings-hint" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                  {zh
+                    ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
+                    : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
                 </div>
               </div>
 
@@ -1213,8 +1239,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="section-label">{zh ? '开源许可与引擎致谢' : 'About & Open-Source Attribution'}</div>
                 <div className="settings-hint" style={{ lineHeight: 1.55 }}>
                   {zh
-                    ? 'DirectCut 桌面核心基于 C++20、wgpu-native WGSL GPU 合成器、WASAPI 音频引擎与 FFmpeg 9.1（LGPL 2.1+ 动态链接许可）构建。'
-                    : 'DirectCut is built with C++20, wgpu-native WGSL GPU compositor, native audio engine, and FFmpeg 9.1 dynamically linked under LGPL 2.1+.'}
+                    ? 'DirectCut 桌面核心基于 C++20、wgpu-native WGSL GPU 合成器、WASAPI 音频引擎与 FFmpeg 9.1（GNU LGPL v3.0 动态链接许可）构建，主程序遵循 GPL-3.0-or-later（开源版）/ 商业双许可。'
+                    : 'DirectCut is built with C++20, wgpu-native WGSL GPU compositor, native audio engine, and FFmpeg 9.1 dynamically linked under GNU LGPL v3.0. Core software is licensed under GPL-3.0-or-later OR Commercial.'}
                 </div>
                 {engineStatus && (
                   <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.6 }}>

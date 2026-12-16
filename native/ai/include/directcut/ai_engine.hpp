@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #pragma once
 
 #include <cstdint>
@@ -381,6 +384,8 @@ struct BuiltinModelSpec {
     std::string hf_path;     // relative path under huggingface.co / hf-mirror.com
     uint64_t approx_bytes = 0;
     bool recommended = false;
+    std::string license;     // Independent upstream license of the weights/model
+    std::string license_url; // Upstream model repository / license card URL
 };
 
 struct InstalledModelEntry {

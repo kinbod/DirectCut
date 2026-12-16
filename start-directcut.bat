@@ -1,4 +1,5 @@
 @echo off
+:: Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut | Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 setlocal
 set "ROOT=%~dp0"
 set "ELECTRON_EXE=%ROOT%apps\desktop\node_modules\electron\dist\electron.exe"

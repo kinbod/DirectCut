@@ -10,7 +10,7 @@
 [![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![MCP 工具 83/83](https://img.shields.io/badge/MCP%20工具-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#已验证的-v100-实测性能与质量门禁)
-[![License MIT](https://img.shields.io/badge/License-MIT-3b82f6?style=for-the-badge)](LICENSE)
+[![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![三端 CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
@@ -77,7 +77,7 @@
 
 ### 1. 下载 DirectCut `v1.0.0`（Windows x64）
 
-开箱即用，无需另装 Python、无需手动配置环境变量——安装包内已随附动态链接的 **FFmpeg 9.1（LGPL 2.1+）**、`wgpu_native.dll`、WGSL 着色器与 `directcut-cli.exe`。
+开箱即用，无需另装 Python、无需手动配置环境变量——安装包内已随附动态链接的 **FFmpeg 9.1（LGPL v3.0）**、`wgpu_native.dll`、WGSL 着色器与 `directcut-cli.exe`。
 
 | 分发包 | 适用场景 | 下载入口 |
 |---|---|---|
@@ -203,7 +203,7 @@ flowchart LR
     MCP <-->|"Node-API v8 (directcut_core.node)"| Desktop["Electron 35 + React 19 桌面端 (WebGL2 Dual-PBO + SharedFrameRing)"]
     MCP --> Core["C++20 原生引擎 (.room / .dcut / 撤销栈 / 关键帧 / 脚本剪辑)"]
     Core --> GPU["wgpu-native WGSL GPU (双槽 Staging Ring + 24 槽纹理缓存)"]
-    Core --> Media["FFmpeg 9.1 LGPL (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
+    Core --> Media["FFmpeg 9.1 LGPL v3.0 (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
     Core --> Audio["miniaudio 独立时钟 (WASAPI / BS.1770-4 / MMSE-LSA)"]
     Core --> AI["动态 ONNX Runtime (Silero-VAD / YuNet / CLIP / 快速路径)"]
 ```
@@ -290,15 +290,15 @@ DirectCut 内置三重安全防线：`?draft=` 独立沙箱草稿预览（带 Gh
 </details>
 
 <details>
-<summary><b>5. DirectCut 与 FFmpeg 的开源许可如何合规？</b></summary>
-DirectCut 主体采用 **MIT License**；FFmpeg 9.1 严格采用纯 **LGPL 2.1+** 动态库（`avcodec-63.dll`、`avformat-63.dll` 等，不捆绑任何 GPL/x264/x265 组件），独立置于 `app.asar` 之外的 `resources/native/` 目录并附带完整许可声明，允许用户自由检查或替换。
+<summary><b>5. DirectCut、FFmpeg 与本地 AI 模型的开源及商业合规如何划分？</b></summary>
+DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详见 [LICENSE](LICENSE)、[COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)、[CLA.md](CLA.md) 与 [TRADEMARKS.md](TRADEMARKS.md)）：创作者导出的成片成果归用户所有，外部 AI 智能体通过 MCP HTTP/stdio 跨进程调用亦不会触发 GPL 传染；仅商业闭源分发或换皮 OEM 需购买商业授权。FFmpeg 9.1 严格采用纯 **GNU LGPL v3.0** 动态库（`avcodec-63.dll`、`avformat-63.dll` 等，未启用 `--enable-gpl`、`libx264` 或 `libx265`），独立置于 `app.asar` 之外的 `resources/native/` 目录。可选 AI 模型权重安装包零捆绑，由用户按需下载并各自独立遵循上游许可（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 </details>
 
 ---
 
 ## 📄 开源协议、分类文档与致谢
 
-- **开源协议**：[MIT License](LICENSE)。FFmpeg 9.1 共享库依据 GNU LGPL 2.1+ 动态链接并独立随包分发。
+- **开源与商业双许可**：主代码遵循 **[GPL-3.0-or-later](LICENSE)**（闭源/OEM 商业授权见 [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)，贡献者协议见 [CLA.md](CLA.md)，商标保护见 [TRADEMARKS.md](TRADEMARKS.md)，第三方依赖与模型权重分离声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。FFmpeg 9.1 共享库依据 GNU LGPL v3.0 动态链接并独立随包分发。
 - **工程与测试文档**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护，总入口见 [docs/INDEX.md](docs/INDEX.md)（可重点查阅 [四阶段深度优化总报告](docs/总结/20-DirectCut四阶段深度工程优化总报告.md)、[12 种专业文字动效架构设计](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)、[12 种文字动效双轨与 1080p60 实拍验收报告](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md)、[隐式不变量形式化证明与属性测试报告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) 与 [热路径极限加速实测基准报告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)）。
 - **致谢**：远端仓库 `https://github.com/superfang-119/DirectCut`，致敬 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT）开创了 `.room` 单文件开放剪辑格式。
 

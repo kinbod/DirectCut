@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 export interface EngineStatus {
   addonLoaded: boolean
   gpuAvailable: boolean
@@ -554,6 +557,8 @@ export interface ModelListItem {
   recommended?: boolean
   repo: string
   repoFile: string
+  license?: string
+  licenseUrl?: string
   descriptionZh: string
   descriptionEn: string
   installed: boolean

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import React, { useEffect, useRef, useState } from 'react'
 import type { AudioTrackMeter } from '../../../preload/index.d'
 import { getTranslations, type AppLanguage } from '../i18n'

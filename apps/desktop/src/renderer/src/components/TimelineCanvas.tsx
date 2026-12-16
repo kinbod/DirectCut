@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { AppLanguage } from '../i18n'
 import { getWaveBTranslations } from '../i18nWaveB'

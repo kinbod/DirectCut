@@ -1,9 +1,11 @@
 #!/usr/bin/env pwsh
+# Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+# Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 <#
 .SYNOPSIS
     Downloads pinned prebuilt/header-only native dependencies into ./third_party
     (kept out of Git to keep the open-source repository clean and small).
-    All components are MIT / Apache-2.0 / dynamically-linked LGPL 2.1+.
+    All components are MIT / Apache-2.0 / dynamically-linked GNU LGPL v3.0.
 #>
 param(
     [string]$WgpuVersion = "v29.0.1.1",
@@ -49,7 +51,7 @@ if ($Force -or !(Test-Path $JsonHeader)) {
     Write-Host "[deps] nlohmann/json already present at $JsonHeader" -ForegroundColor DarkGray
 }
 
-# 3. FFmpeg 9.1 LGPL Shared Dev SDK (Windows x64, GNU LGPL 2.1+)
+# 3. FFmpeg 9.1 LGPL Shared Dev SDK (Windows x64, GNU LGPL v3.0)
 $FfmpegDir = Join-Path $ThirdParty "ffmpeg"
 $FfmpegCheck = Join-Path $FfmpegDir "include\libavcodec\avcodec.h"
 if ($Force -or !(Test-Path $FfmpegCheck)) {

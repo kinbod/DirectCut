@@ -1,3 +1,6 @@
+# Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+# Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 cmake_minimum_required(VERSION 3.24)
 project(DirectCutNative VERSION 2.0.0 LANGUAGES C CXX)
 
@@ -58,7 +61,7 @@ else()
     )
 endif()
 
-# 4. FFmpeg 9.1 LGPL Shared SDK (GNU LGPL 2.1+) — prefers third_party/ffmpeg, falls back to pkg-config on macOS/Linux CI.
+# 4. FFmpeg 9.1 LGPL Shared SDK (GNU LGPL v3.0) — prefers third_party/ffmpeg, falls back to pkg-config on macOS/Linux CI.
 set(FFMPEG_ROOT "${DIRECTCUT_THIRD_PARTY}/ffmpeg")
 add_library(ffmpeg_libs INTERFACE)
 if(EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")

@@ -1,6 +1,9 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 /**
  * DirectCut v2.0.0 (Wave 2) Pure Shared Catalog & Math Engine.
- * 100% clean-room MIT implementation, zero Electron/DOM dependencies, zero cross-file runtime imports
+ * 100% clean-room implementation, zero Electron/DOM dependencies, zero cross-file runtime imports
  * so Node 22 `--experimental-strip-types`, Vite, and TypeScript all load cleanly.
  */
 

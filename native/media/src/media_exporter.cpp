@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "directcut/media_engine.hpp"
 #include "directcut/audio_engine.hpp"
 #include "directcut/ffmpeg_filter.hpp"
@@ -27,6 +30,7 @@ extern "C" {
 #include <libavutil/channel_layout.h>
 #include <libavutil/mathematics.h>
 #include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 }
@@ -34,6 +38,32 @@ extern "C" {
 namespace directcut {
 
 namespace {
+
+int sws_cs_from_av(AVColorSpace cs, int height) {
+    switch (cs) {
+        case AVCOL_SPC_BT2020_NCL:
+        case AVCOL_SPC_BT2020_CL:
+            return SWS_CS_BT2020;
+        case AVCOL_SPC_BT709:
+            return SWS_CS_ITU709;
+        case AVCOL_SPC_BT470BG:
+        case AVCOL_SPC_SMPTE170M:
+            return SWS_CS_ITU601;
+        case AVCOL_SPC_SMPTE240M:
+            return SWS_CS_SMPTE240M;
+        default:
+            return (height >= 720) ? SWS_CS_ITU709 : SWS_CS_ITU601;
+    }
+}
+
+void configure_sws_rgb_to_yuv(SwsContext* sws, AVColorSpace dst_cs, AVColorRange dst_range, int height) {
+    if (!sws) return;
+    const int* src_table = sws_getCoefficients(SWS_CS_DEFAULT);
+    const int* dst_table = sws_getCoefficients(sws_cs_from_av(dst_cs, height));
+    const int src_full = 1; // RGBA8 / RGBA16LE compositor buffers are always full-range [0..255]
+    const int dst_full = (dst_range == AVCOL_RANGE_JPEG) ? 1 : 0;
+    sws_setColorspaceDetails(sws, src_table, src_full, dst_table, dst_full, 0, 1 << 16, 1 << 16);
+}
 
 uint64_t fnv1a_bytes(uint64_t h, const void* data, size_t len) {
     const auto* p = static_cast<const uint8_t*>(data);
@@ -1340,6 +1370,7 @@ ExportResult export_project(
         static_cast<int>(out_w), static_cast<int>(out_h), vctx->pix_fmt,
         SWS_BILINEAR, nullptr, nullptr, nullptr
     );
+    configure_sws_rgb_to_yuv(vsws, vctx->colorspace, vctx->color_range, static_cast<int>(out_h));
     AVFrame* vframe = av_frame_alloc();
     vframe->format = vctx->pix_fmt;
     vframe->width = static_cast<int>(out_w);
@@ -1891,10 +1922,15 @@ bool generate_synthetic_test_mp4(
         static_cast<int>(width), static_cast<int>(height), AV_PIX_FMT_YUV420P,
         SWS_POINT, nullptr, nullptr, nullptr
     );
+    configure_sws_rgb_to_yuv(sws, vctx->colorspace, vctx->color_range, static_cast<int>(height));
     AVFrame* vf = av_frame_alloc();
     vf->format = AV_PIX_FMT_YUV420P;
     vf->width = static_cast<int>(width);
     vf->height = static_cast<int>(height);
+    vf->color_range = vctx->color_range;
+    vf->color_primaries = vctx->color_primaries;
+    vf->colorspace = vctx->colorspace;
+    vf->color_trc = vctx->color_trc;
     av_frame_get_buffer(vf, 32);
     AVPacket* pkt = av_packet_alloc();
 

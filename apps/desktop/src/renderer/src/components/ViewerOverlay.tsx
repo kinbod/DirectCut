@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { CAPTION_STYLE_PRESETS } from '../../../shared/wave2Catalog'
 import { clampTransformOffsets, hasClipFreeCropFreedom, type Clip, type ClipMask, type ClipTransform } from '../types/project'

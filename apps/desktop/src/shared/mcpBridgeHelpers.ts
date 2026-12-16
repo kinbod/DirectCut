@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 /**
  * Pure cross-process helpers shared between Main MCP desktop bridge, Renderer, and Node unit tests.
  * Zero Electron / DOM imports so Node 22 `--experimental-strip-types` can test every branch directly.
@@ -135,9 +138,11 @@ export function buildMcpAboutPayload(
     name: 'DirectCut',
     version,
     mcp_tools: 83,
-    license: 'MIT (App & Core) / GNU LGPL 2.1+ (Dynamically-linked FFmpeg 9.1)',
+    license: 'GPL-3.0-or-later OR Commercial (App & Core) / GNU LGPL v3.0 (Dynamically-linked FFmpeg 9.1)',
+    commercial_license: 'COMMERCIAL_LICENSE.md',
+    third_party_notices: 'THIRD_PARTY_NOTICES.md',
     ffmpeg_lgpl_dynamic: true,
-    ffmpeg_compliance: 'Dynamically linked LGPL 2.1+ shared FFmpeg libraries (no GPL/libx264/libx265 bundled).',
+    ffmpeg_compliance: 'Dynamically linked GNU LGPL v3.0 shared FFmpeg libraries (no GPL/libx264/libx265 bundled).',
     repository: 'https://github.com/superfang-119/DirectCut',
     engine: engine ?? { addonLoaded: false, version }
   }

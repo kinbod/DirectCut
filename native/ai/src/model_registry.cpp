@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "directcut/ai_engine.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/str_util.hpp"
@@ -474,49 +477,57 @@ const std::vector<BuiltinModelSpec>& builtin_model_catalog() {
             "whisper-tiny", "whisper", "ggml-tiny.bin",
             "Whisper Tiny (Multilingual, Fast)",
             "ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
-            75ULL * 1024ULL * 1024ULL, false
+            75ULL * 1024ULL * 1024ULL, false,
+            "MIT", "https://huggingface.co/ggerganov/whisper.cpp"
         },
         {
             "whisper-base", "whisper", "ggml-base.bin",
             "Whisper Base (Balanced Accuracy)",
             "ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
-            142ULL * 1024ULL * 1024ULL, true
+            142ULL * 1024ULL * 1024ULL, true,
+            "MIT", "https://huggingface.co/ggerganov/whisper.cpp"
         },
         {
             "whisper-small", "whisper", "ggml-small.bin",
             "Whisper Small (High Accuracy)",
             "ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
-            466ULL * 1024ULL * 1024ULL, false
+            466ULL * 1024ULL * 1024ULL, false,
+            "MIT", "https://huggingface.co/ggerganov/whisper.cpp"
         },
         {
             "whisper-large-v3-turbo-q5", "whisper", "ggml-large-v3-turbo-q5_0.bin",
             "Whisper Large v3 Turbo Q5 (Studio)",
             "ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
-            547ULL * 1024ULL * 1024ULL, false
+            547ULL * 1024ULL * 1024ULL, false,
+            "MIT", "https://huggingface.co/ggerganov/whisper.cpp"
         },
         {
             "onnx-yunet-face", "face_onnx", "face_detection_yunet_2023mar.onnx",
             "YuNet Face Detector (ONNX)",
             "opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx",
-            232ULL * 1024ULL, true
+            232ULL * 1024ULL, true,
+            "MIT", "https://huggingface.co/opencv/face_detection_yunet"
         },
         {
             "onnx-clip-vit-b32-visual", "vision_onnx", "clip-vit-b32-visual-int8.onnx",
             "CLIP ViT-B/32 Vision INT8 (ONNX)",
             "Qdrant/clip-ViT-B-32-vision/resolve/main/model.onnx",
-            88ULL * 1024ULL * 1024ULL, true
+            88ULL * 1024ULL * 1024ULL, true,
+            "MIT", "https://huggingface.co/Qdrant/clip-ViT-B-32-vision"
         },
         {
             "onnx-aesthetic-v2", "aesthetic_onnx", "aesthetic_scorer_mlp.onnx",
             "Aesthetic Scorer v2 MLP (ONNX)",
             "shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE/resolve/main/model.onnx",
-            2ULL * 1024ULL * 1024ULL, false
+            2ULL * 1024ULL * 1024ULL, false,
+            "MIT (Code) / Upstream Model Card", "https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE"
         },
         {
             "silero-vad", "vad_onnx", "silero_vad.onnx",
             "Silero VAD v5 (ONNX)",
             "onnx-community/silero-vad/resolve/main/onnx/model.onnx",
-            2300000ULL, true
+            2300000ULL, true,
+            "MIT", "https://huggingface.co/onnx-community/silero-vad"
         }
     };
     return kCatalog;

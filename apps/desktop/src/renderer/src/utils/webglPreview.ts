@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 /**
  * Zero-putImageData WebGL2 Dual-PBO (`gl.PIXEL_UNPACK_BUFFER`) async DMA preview presenter.
  *

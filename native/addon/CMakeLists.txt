@@ -1,3 +1,6 @@
+# Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+# Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 # Built via cmake-js when DIRECTCUT_BUILD_ADDON=ON
 set(NODE_ADDON_API_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/node-addon-api")
 if(NOT EXISTS "${NODE_ADDON_API_DIR}/napi.h")

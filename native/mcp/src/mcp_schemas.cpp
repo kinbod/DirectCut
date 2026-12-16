@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "directcut/mcp_engine.hpp"
 
 #include <algorithm>
@@ -170,13 +173,17 @@ nlohmann::json McpEngine::tool_definitions() {
         {"asset_id"}));
 
     arr.push_back(make_tool("add_title", "Add title",
-        "Adds a text title clip onto a free video track above V1.",
+        "Adds a text title clip onto a free video track above V1. Returns {clip_id, added: {id, track, start, end}, clips: [...]}.",
         {
             {"text", str_prop("The words.")},
             {"start", num_prop("Default 0.")},
             {"duration", num_prop("Default 3.")},
             {"track", str_prop("Video track (default: first free track above V1).")},
             {"size", num_prop("Optional font size in pixels (12..600, default 100).")},
+            {"x", num_prop("Optional horizontal center position (0..1, default 0.5).")},
+            {"y", num_prop("Optional vertical center position (0..1, default 0.5).")},
+            {"color", str_prop("Optional text hex color (e.g. #FFFFFF).")},
+            {"bold", bool_prop("Optional bold toggle (default true).")},
             {"fade_in", num_prop("Optional smooth fade-in duration in seconds.")},
             {"fade_out", num_prop("Optional smooth fade-out duration in seconds.")},
             {"animation", str_prop("Optional pro text animation preset id (12 presets: mask_reveal, blur_reveal, tracking_expand, bounce_drop, rapid_zoom, highlight_underline, char_stagger, wave_motion, outline_fill, cross_slide, slice_split, width_morph, or none).")},

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut Per-Clip Post-FX Compute Shader (WGSL) — Wave 2 (v2.0.0)
 // 100% clean-room MIT implementation of 18 GPU visual effects with full per-effect parameters
 // and negative sentinel (-1.0) so explicit 0.0 values are never swallowed:

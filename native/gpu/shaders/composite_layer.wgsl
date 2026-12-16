@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut Multi-Track Compositor Compute Shader (WGSL) — Wave 2 (v2.0.0)
 // Single source of truth for Windows (DX12/Vulkan), macOS (Metal), Linux (Vulkan):
 // aspect-fit + ClipTransform (scale/scaleX/scaleY/rotation/offset) + FlexCrop (rounded)

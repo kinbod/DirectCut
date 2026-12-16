@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 // DirectCut 1/4-Resolution Two-Pass Separable True Gaussian DropShadow Shader (WGSL)
 // Pass 0: Extract offset layer alpha (respecting transform, chroma key, rounded mask & inward erosion) at 1/4 resolution.
 // Pass 1: Horizontal 1D true Gaussian blur (17-tap dynamic sigma).

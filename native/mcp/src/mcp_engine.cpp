@@ -1,3 +1,6 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
 #include "mcp_internal.hpp"
 
 namespace fs = std::filesystem;
@@ -1887,10 +1890,12 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"action", "about"},
                 {"app_name", "DirectCut"},
                 {"version", "1.0.0"},
-                {"license", "MIT"},
+                {"license", "GPL-3.0-or-later OR Commercial"},
+                {"commercial_license", "COMMERCIAL_LICENSE.md"},
+                {"third_party_notices", "THIRD_PARTY_NOTICES.md"},
                 {"mcp_tools", tool_definitions().size()},
-                {"engine", "C++20 + wgpu-native WGSL + FFmpeg 9.1 LGPL 2.1+ + miniaudio + dynamic ONNX Runtime"},
-                {"ffmpeg_compliance", "Dynamically linked LGPL 2.1+ shared FFmpeg libraries (no GPL/libx264/libx265 bundled)."},
+                {"engine", "C++20 + wgpu-native WGSL + FFmpeg 9.1 LGPL v3.0 + miniaudio + dynamic ONNX Runtime"},
+                {"ffmpeg_compliance", "Dynamically linked GNU LGPL v3.0 shared FFmpeg libraries (no GPL/libx264/libx265 bundled)."},
                 {"repository", "https://github.com/superfang-119/DirectCut"}
             });
         }
