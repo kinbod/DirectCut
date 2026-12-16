@@ -404,10 +404,11 @@ function showAboutDialog(): void {
   const lang = (prefs.language || '').toLowerCase()
   const isZh = lang.startsWith('zh')
   const isJa = lang.startsWith('ja')
+  const isKo = lang.startsWith('ko')
   const ver = getEngineStatus().version || '1.0.0'
   const opts = {
     type: 'info' as const,
-    title: isZh ? `关于 ${BRAND_NAME}` : isJa ? `${BRAND_NAME} について` : `About ${BRAND_NAME}`,
+    title: isZh ? `关于 ${BRAND_NAME}` : isJa ? `${BRAND_NAME} について` : isKo ? `${BRAND_NAME} 정보` : `About ${BRAND_NAME}`,
     message: `${BRAND_NAME} v${ver}`,
     detail: isZh
       ? '开源跨平台专业视频剪辑工作台（GPL-3.0-or-later / 商业双许可，100% 双向兼容 .room 与 .dcut 工程）\n' +
@@ -419,11 +420,16 @@ function showAboutDialog(): void {
           'ネイティブエンジン：C++20 + wgpu-native WGSL 16-bit リニア HDR パイプライン + WASAPI/CoreAudio + 83 MCP ツール。\n\n' +
           'サードパーティ表記（GNU LGPL v3.0 準拠）：\n' +
           'FFmpeg 9.1（GNU LGPL v3.0、GPL/nonfree コンポーネント非同梱）および wgpu-native（MIT/Apache-2.0）を動的リンクしています。任意の AI モデル重みはオンデマンド取得され、各上流ライセンスに従います。'
-        : 'Open-source cross-platform video editor (GPL-3.0-or-later OR Commercial, 100% compatible with .room & .dcut projects)\n' +
-          'Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + 83 MCP tools.\n\n' +
-          'Third-Party Acknowledgements (GNU LGPL v3.0 Notice):\n' +
-          'Dynamically linked against FFmpeg 9.1 (GNU LGPL v3.0, no GPL/nonfree components) and wgpu-native (MIT/Apache-2.0). Optional AI weights are downloaded on demand under their own upstream licenses.',
-    buttons: [isZh ? '确定' : 'OK'],
+        : isKo
+          ? '오픈소스 · 로컬 퍼스트 프로페셔널 영상 편집 스튜디오 (GPL-3.0-or-later / 상업용 듀얼 라이선스, .room / .dcut 양방향 100% 호환)\n' +
+            '네이티브 엔진: C++20 + wgpu-native WGSL 16-bit 리니어 HDR 파이프라인 + WASAPI/CoreAudio + 83 MCP 도구.\n\n' +
+            '서드파티 고지 (GNU LGPL v3.0 준수):\n' +
+            'FFmpeg 9.1 (GNU LGPL v3.0, GPL/nonfree 컴포넌트 미포함) 및 wgpu-native (MIT/Apache-2.0)를 동적 링크합니다. 선택적 AI 모델 가중치는 온디맨드로 다운로드되며 각 상류 라이선스를 따릅니다.'
+          : 'Open-source cross-platform video editor (GPL-3.0-or-later OR Commercial, 100% compatible with .room & .dcut projects)\n' +
+            'Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + 83 MCP tools.\n\n' +
+            'Third-Party Acknowledgements (GNU LGPL v3.0 Notice):\n' +
+            'Dynamically linked against FFmpeg 9.1 (GNU LGPL v3.0, no GPL/nonfree components) and wgpu-native (MIT/Apache-2.0). Optional AI weights are downloaded on demand under their own upstream licenses.',
+    buttons: [isZh ? '确定' : isKo ? '확인' : 'OK'],
     noLink: true
   }
   if (mainWin && !mainWin.isDestroyed()) {

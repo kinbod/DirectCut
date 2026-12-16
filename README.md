@@ -22,7 +22,8 @@
 [Benchmarks](#verified-v100-benchmarks--quality-gates) ·
 [FAQ](#-faq) ·
 [简体中文](README.zh-CN.md) ·
-[日本語](README.ja.md)
+[日本語](README.ja.md) ·
+[한국어](README.ko.md)
 
 <br />
 
@@ -313,5 +314,6 @@ DirectCut is dual-licensed under **GNU GPL v3.0 or later** ([LICENSE](LICENSE)) 
 [![Download v1.0.0](https://img.shields.io/badge/Get%20DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![简体中文首页](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
+[![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)
 
 </div>

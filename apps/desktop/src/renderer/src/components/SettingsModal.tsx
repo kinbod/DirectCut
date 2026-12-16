@@ -187,6 +187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const wb = getWaveBTranslations(language)
   const zh = language === 'zh-CN'
   const ja = language === 'ja'
+  const ko = language === 'ko'
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab)
   const [whisperBin, setWhisperBin] = useState('')
@@ -501,11 +502,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }
 
   const tabs: Array<{ id: SettingsTabId; label: string }> = [
-    { id: 'general', label: zh ? '常规与外观' : ja ? '一般と外観' : 'General' },
-    { id: 'shortcuts', label: zh ? '快捷键' : ja ? 'ショートカット' : 'Shortcuts' },
-    { id: 'ai', label: zh ? 'AI 与代理' : ja ? 'AI とエージェント' : 'AI & Agents' },
-    { id: 'models', label: zh ? '模型管理' : ja ? 'モデル管理' : 'Models' },
-    { id: 'updates', label: zh ? '更新与关于' : ja ? 'アップデートと情報' : 'Updates' }
+    { id: 'general', label: zh ? '常规与外观' : ja ? '一般と外観' : ko ? '일반 및 외관' : 'General' },
+    { id: 'shortcuts', label: zh ? '快捷键' : ja ? 'ショートカット' : ko ? '단축키' : 'Shortcuts' },
+    { id: 'ai', label: zh ? 'AI 与代理' : ja ? 'AI とエージェント' : ko ? 'AI 및 에이전트' : 'AI & Agents' },
+    { id: 'models', label: zh ? '模型管理' : ja ? 'モデル管理' : ko ? '모델 관리' : 'Models' },
+    { id: 'updates', label: zh ? '更新与关于' : ja ? 'アップデートと情報' : ko ? '업데이트 및 정보' : 'Updates' }
   ]
 
   const renderModelCard = (item: ModelListItem): React.ReactElement => {
@@ -521,13 +522,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="model-card-title-row">
               <span className="model-card-name">{item.name}</span>
               {item.recommended && (
-                <span className="model-badge is-rec">{zh ? '推荐' : ja ? '推奨' : 'Recommended'}</span>
+                <span className="model-badge is-rec">{zh ? '推荐' : ja ? '推奨' : ko ? '추천' : 'Recommended'}</span>
               )}
               {item.active && (
-                <span className="model-badge is-active">{zh ? '当前默认' : ja ? '使用中' : 'Active'}</span>
+                <span className="model-badge is-active">{zh ? '当前默认' : ja ? '使用中' : ko ? '사용 중' : 'Active'}</span>
               )}
               {item.installed && !item.active && (
-                <span className="model-badge is-installed">{zh ? '已安装' : ja ? '導入済み' : 'Installed'}</span>
+                <span className="model-badge is-installed">{zh ? '已安装' : ja ? '導入済み' : ko ? '설치됨' : 'Installed'}</span>
               )}
               {item.license && (
                 <span
@@ -842,7 +843,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
                     : ja
                       ? 'ライセンス分離に関するご注意：インストーラーには AI モデル重みおよび ONNX Runtime を一切同梱していません。以下の各モデルは必要時にオンデマンド取得され、DirectCut 本体のソフトウェアライセンスとは独立した各上流ライセンスが適用されます。'
-                      : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                      : ko
+                        ? '라이선스 분리 고지: 설치 파일에는 AI 모델 가중치 및 ONNX Runtime이 포함되지 않습니다. 아래 모델은 필요 시 사용자가 온디맨드로 내려받으며, DirectCut 소프트웨어 라이선스와 독립된 각 상류 라이선스를 따릅니다.'
+                        : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
                 </div>
               </div>
             </>
@@ -1080,7 +1083,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
                     : ja
                       ? 'ライセンス分離に関するご注意：インストーラーには AI モデル重みおよび ONNX Runtime を一切同梱していません。以下の各モデルは必要時にオンデマンド取得され、DirectCut 本体のソフトウェアライセンスとは独立した各上流ライセンスが適用されます。'
-                      : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                      : ko
+                        ? '라이선스 분리 고지: 설치 파일에는 AI 모델 가중치 및 ONNX Runtime이 포함되지 않습니다. 아래 모델은 필요 시 사용자가 온디맨드로 내려받으며, DirectCut 소프트웨어 라이선스와 독립된 각 상류 라이선스를 따릅니다.'
+                        : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
                 </div>
               </div>
 
@@ -1132,7 +1137,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ? '许可分离声明：安装包不内置任何 AI 模型权重或 ONNX Runtime；以下模型均由您按需下载至本地并各自受其上游独立协议约束，不属于 DirectCut 软件开源协议范围。'
                     : ja
                       ? 'ライセンス分離に関するご注意：インストーラーには AI モデル重みおよび ONNX Runtime を一切同梱していません。以下の各モデルは必要時にオンデマンド取得され、DirectCut 本体のソフトウェアライセンスとは独立した各上流ライセンスが適用されます。'
-                      : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                      : ko
+                        ? '라이선스 분리 고지: 설치 파일에는 AI 모델 가중치 및 ONNX Runtime이 포함되지 않습니다. 아래 모델은 필요 시 사용자가 온디맨드로 내려받으며, DirectCut 소프트웨어 라이선스와 독립된 각 상류 라이선스를 따릅니다.'
+                        : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
                 </div>
               </div>
 
@@ -1243,13 +1250,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               <div className="settings-section">
-                <div className="section-label">{zh ? '开源许可与引擎致谢' : ja ? 'ライセンス・エンジン表記' : 'About & Open-Source Attribution'}</div>
+                <div className="section-label">{zh ? '开源许可与引擎致谢' : ja ? 'ライセンス・エンジン表記' : ko ? '라이선스 및 엔진 정보' : 'About & Open-Source Attribution'}</div>
                 <div className="settings-hint" style={{ lineHeight: 1.55 }}>
                   {zh
                     ? 'DirectCut 桌面核心基于 C++20、wgpu-native WGSL GPU 合成器、WASAPI 音频引擎与 FFmpeg 9.1（GNU LGPL v3.0 动态链接许可）构建，主程序遵循 GPL-3.0-or-later（开源版）/ 商业双许可。'
                     : ja
                       ? 'DirectCut は C++20、wgpu-native WGSL GPU コンポジタ、ネイティブオーディオエンジン、および GNU LGPL v3.0 で動的リンクされた FFmpeg 9.1 を基盤として構築されており、本体コードは GPL-3.0-or-later / 商用デュアルライセンスで提供されます。'
-                      : 'DirectCut is built with C++20, wgpu-native WGSL GPU compositor, native audio engine, and FFmpeg 9.1 dynamically linked under GNU LGPL v3.0. Core software is licensed under GPL-3.0-or-later OR Commercial.'}
+                      : ko
+                        ? 'DirectCut 데스크톱 코어는 C++20, wgpu-native WGSL GPU 합성기, 네이티브 오디오 엔진 및 GNU LGPL v3.0으로 동적 링크된 FFmpeg 9.1 기반으로 구축되었으며, 본체는 GPL-3.0-or-later / 상업용 듀얼 라이선스를 따릅니다.'
+                        : 'DirectCut is built with C++20, wgpu-native WGSL GPU compositor, native audio engine, and FFmpeg 9.1 dynamically linked under GNU LGPL v3.0. Core software is licensed under GPL-3.0-or-later OR Commercial.'}
                 </div>
                 {engineStatus && (
                   <div className="mono" style={{ marginTop: 8, fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.6 }}>
@@ -1269,7 +1278,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="tool-btn"
                     onClick={() => void window.directCut?.showAboutDialog?.()}
                   >
-                    {zh ? '查看关于与 FFmpeg LGPL 致谢' : ja ? 'DirectCut と FFmpeg LGPL について' : 'About DirectCut & FFmpeg LGPL'}
+                    {zh ? '查看关于与 FFmpeg LGPL 致谢' : ja ? 'DirectCut と FFmpeg LGPL について' : ko ? 'DirectCut 및 FFmpeg LGPL 정보' : 'About DirectCut & FFmpeg LGPL'}
                   </button>
                 </div>
               </div>

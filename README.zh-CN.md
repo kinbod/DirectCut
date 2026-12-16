@@ -21,7 +21,8 @@
 [性能基准](#已验证的-v100-实测性能与质量门禁) ·
 [常见问题](#-常见问题-faq) ·
 [English](README.md) ·
-[日本語](README.ja.md)
+[日本語](README.ja.md) ·
+[한국어](README.ko.md)
 
 <br />
 
@@ -312,5 +313,6 @@ DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详�
 [![下载 DirectCut v1.0.0](https://img.shields.io/badge/立即获取-DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
+[![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)
 
 </div>

@@ -22,7 +22,8 @@
 [ベンチマーク](#benchmarks-ja) ·
 [FAQ](#faq-ja) ·
 [English](README.md) ·
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) ·
+[한국어](README.ko.md)
 
 <br />
 
@@ -324,5 +325,6 @@ DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE)）と **商�
 [![Download v1.0.0](https://img.shields.io/badge/Get%20DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![简体中文 README](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
+[![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)
 
 </div>
