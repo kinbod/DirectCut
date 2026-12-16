@@ -86,7 +86,7 @@ const std::string& McpEngine::instructions() {
         "and multicam_edit for 3-tier timecode/clock/audio-NCC sync & reversible live camera switching. "
         "Use add_title and set_title_style for titles including 12 pro text animations across 4 categories (action='list_animations' to inspect presets), "
         "Use script_edit for frame-free timeline.md read/plan/apply editing, transcript_edit for word-level deletion/filler cleanup/silence compression (linked A/V), "
-        "verify_export_qa for single-pass export black/freeze/silence/clipping QA, view_contact_sheet for labeled multi-frame contact sheets, manage_versions for named/auto snapshots, "
+        "verify_export_qa for single-pass export QA (black/freeze/>4.2s static-shot/overexposure/subtitle-Y-jump/silence/clipping + structured repair_patches), view_contact_sheet for labeled 6..108-frame multi-sheet review boards (timeline, asset, or exported file), manage_versions for named/auto snapshots, "
         "organize_media for folders/hidden media/disk watchers, magic_director for offline fast-path & Choreographer V2 DAG cuts, "
         "quick_timeline_ops for loudness leveling/crop_project/reverse_copy/slip, remove_silences for ripple jump-cutting (Silero-VAD ONNX preferred), "
         "get_scopes & get_telemetry for 3-zone color/12-hue video scopes/audio meters/staging ring stats, import_export_captions (.srt/.vtt), "
@@ -894,29 +894,37 @@ nlohmann::json McpEngine::tool_definitions() {
         },
         {"action"}));
 
-    arr.push_back(make_tool("verify_export_qa", "Single-pass exported video/audio QA verification",
-        "Scans an exported video/audio file in a single native FFmpeg + BS.1770-4 pass for black frames, frozen frames, prolonged audio silence, true-peak clipping (> -0.3 dBTP), spec mismatches, and 5% edge-safe subtitle crowding, returning a 0..100 QA score and optional before/after cut contact sheet.",
+    arr.push_back(make_tool("verify_export_qa", "Single-pass exported video/audio QA verification & dual-review repair patches",
+        "Scans an exported video/audio file in a single native FFmpeg + BS.1770-4 pass for black frames, frozen frames, >4.2s stale static shots, overexposed highlight clipping, subtitle Y-position jumps, prolonged audio silence, true-peak clipping (> -0.3 dBTP), spec mismatches, and 5% edge-safe subtitle crowding, returning a 0..100 QA score, structured repair_patches for ?draft= second-pass fixing, and optional cut contact sheet.",
         {
             {"path", str_prop("Absolute path to the exported video or audio file.")},
             {"expected_width", int_prop("Optional expected video width in pixels.")},
             {"expected_height", int_prop("Optional expected video height in pixels.")},
             {"expected_fps", num_prop("Optional expected frame rate.")},
             {"target_lufs", num_prop("Optional target loudness in LUFS (warns if deviation > 2.0 LU).")},
+            {"max_static_shot_sec", num_prop("Optional max low-motion shot duration before STATIC_SHOT_TOO_LONG warning (default 4.2s, <= 0 disables).")},
+            {"overexposure_luma_pct", num_prop("Optional % threshold of blown highlights luma>=245 per frame (default 12.0, <= 0 disables).")},
+            {"subtitle_jump_ratio", num_prop("Optional normalized subtitle band Y-jump threshold 0..1 (default 0.06, <= 0 disables).")},
             {"cut_times", num_arr_prop("Optional cut timestamps (seconds) to render before/after comparison pairs.")},
             {"include_cut_contact_sheet", bool_prop("When true with cut_times, returns a 2-column before/after cut contact sheet JPEG (default false).")}
         },
         {"path"}, true));
 
-    arr.push_back(make_tool("view_contact_sheet", "Labeled multi-frame contact sheet JPEG (timeline or asset)",
-        "Renders a grid contact sheet JPEG with crisp [1] 0.00s badge labels from the live composited timeline or a library asset, returning a standard MCP image block plus per-tile timestamp metadata.",
+    arr.push_back(make_tool("view_contact_sheet", "Labeled multi-frame contact sheet & 36/108-frame dual-review boards",
+        "Renders single or paginated multi-frame review sheet JPEGs (up to 108 frames across 3x 6x6 boards via preset='review_108') with crisp [1] 0.00s badge labels from the live timeline, a library asset, or an exported video file, optionally saving review_sheet_NN.jpg files to output_dir.",
         {
-            {"source", enum_prop({"timeline", "asset"})},
+            {"source", enum_prop({"timeline", "asset", "file"})},
             {"asset_id", str_prop("Library asset id or name (required when source is \"asset\").")},
+            {"path", str_prop("Absolute path to an exported MP4/MOV video file (required when source is \"file\").")},
+            {"preset", enum_prop({"custom", "review_36", "review_108"}, "Optional high-density dual-review preset: review_36 (1x 6x6=36 frames) or review_108 (3x 6x6=108 frames).")},
             {"start", num_prop("Optional range start time in seconds (default 0).")},
             {"end", num_prop("Optional range end time in seconds (default full duration).")},
-            {"count", int_prop("Number of frames to sample (1..12, default 6).")},
-            {"cols", int_prop("Grid column count (1..6, default 3).")},
-            {"tile_width", int_prop("Width of each tile in pixels (120..640, default 320).")}
+            {"count", int_prop("Number of frames to sample (1..108, default 6, or 36/108 when preset is set).")},
+            {"cols", int_prop("Grid column count (1..8, default 3, or 6 when preset is set).")},
+            {"frames_per_sheet", int_prop("Max tiles per JPEG sheet for pagination (1..36, default 36).")},
+            {"tile_width", int_prop("Width of each tile in pixels (120..640, default 320, or 240 for review_36/review_108).")},
+            {"jpeg_quality", int_prop("JPEG quality scale passed to FFmpeg MJPEG 2..15 where lower is sharper (default 5).")},
+            {"output_dir", str_prop("Optional directory path where review_sheet_01.jpg..review_sheet_NN.jpg are written.")}
         },
         {}, true));
 

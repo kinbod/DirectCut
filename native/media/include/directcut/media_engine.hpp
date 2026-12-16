@@ -510,6 +510,10 @@ struct ExportQaOptions {
     std::optional<double> target_lufs;
     std::vector<double> cut_times;
     bool include_cut_contact_sheet = false;
+    // Dual-review V2 detectors (set <= 0 to disable individually)
+    double max_static_shot_sec = 4.2;
+    double overexposure_luma_pct = 12.0;
+    double subtitle_jump_ratio = 0.06;
 };
 
 struct ExportQaSegment {
@@ -518,9 +522,17 @@ struct ExportQaSegment {
     double duration = 0.0;
 };
 
+struct ExportQaSubtitleJump {
+    double time_sec = 0.0;
+    double prev_y_norm = 0.0;
+    double cur_y_norm = 0.0;
+    double delta_y_norm = 0.0;
+    int delta_px = 0;
+};
+
 struct ExportQaIssue {
     std::string severity; // "error" | "warning" | "info"
-    std::string code;     // "BLACK_FRAMES" | "FREEZE_FRAMES" | "AUDIO_SILENCE" | "AUDIO_CLIPPING" | "LOUDNESS_DEVIATION" | "PARAM_MISMATCH" | "EDGE_SAFE_TEXT"
+    std::string code;     // "BLACK_FRAMES" | "FREEZE_FRAMES" | "STATIC_SHOT_TOO_LONG" | "OVEREXPOSED_FRAMES" | "SUBTITLE_Y_JUMP" | "AUDIO_SILENCE" | "AUDIO_CLIPPING" | "LOUDNESS_DEVIATION" | "PARAM_MISMATCH" | "EDGE_SAFE_TEXT"
     std::string message;
     double time_sec = -1.0;
 };
@@ -550,9 +562,14 @@ struct ExportQaReport {
     bool has_audio = false;
     int sampled_frames = 0;
     int black_frames = 0;
+    int overexposed_frames = 0;
+    double peak_overexposure_pct = 0.0;
     int edge_safe_violations = 0;
     std::vector<ExportQaSegment> black_segments;
     std::vector<ExportQaSegment> freeze_segments;
+    std::vector<ExportQaSegment> static_shot_segments;
+    std::vector<ExportQaSegment> overexposed_segments;
+    std::vector<ExportQaSubtitleJump> subtitle_y_jumps;
     std::vector<ExportQaSegment> silent_segments;
     std::optional<double> integrated_lufs;
     std::optional<double> true_peak_dbtp;

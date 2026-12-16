@@ -10521,6 +10521,184 @@ void test_text_animation_12_presets_suite(WgpuCompositor& gpu) {
     }
 }
 
+void test_dual_review_v2_suite(WgpuCompositor& gpu) {
+    std::cerr << "\n[Suite] Dual-Review High-Density Contact Sheets (36/108) & QA V2 Detectors...\n";
+    std::error_code ec;
+    const fs::path tmp_dir = fs::temp_directory_path(ec) / "directcut_dual_review_selftest";
+    fs::remove_all(tmp_dir, ec);
+    fs::create_directories(tmp_dir, ec);
+
+    // 1. Stale static shot (>4.2s low-motion MAD in [1.0, 6.5) so it triggers STATIC_SHOT_TOO_LONG without FREEZE_FRAMES)
+    const std::string static_mp4 = path_to_generic_utf8(tmp_dir / "stale_static.mp4");
+    {
+        Project p = Project::make_default();
+        p.width = 320; p.height = 180; p.fps = 15.0;
+        p.video_tracks = {Track{"V1", TrackKind::Video}, Track{"V2", TrackKind::Video}};
+
+        Clip bg;
+        bg.id = "DR-BG"; bg.track_id = "V1"; bg.kind = ClipKind::Solid;
+        bg.start = 0.0; bg.duration = 5.2; bg.color = RGBA{0.18, 0.20, 0.24, 1.0};
+
+        Clip bar;
+        bar.id = "DR-BAR"; bar.track_id = "V2"; bar.kind = ClipKind::Solid;
+        bar.start = 0.0; bar.duration = 5.2; bar.color = RGBA{0.92, 0.94, 0.96, 1.0};
+        ClipTransform tf;
+        tf.scale_x = 0.45; tf.scale_y = 0.60;
+        tf.x = -0.35; tf.y = 0.0;
+        bar.transform = tf;
+        std::map<std::string, std::vector<KeyframePoint>> kfs;
+        kfs["x"] = {
+            KeyframePoint{0.0, -0.35, "linear"},
+            KeyframePoint{5.2,  0.35, "linear"}
+        };
+        bar.keyframes = std::move(kfs);
+        p.clips = {bg, bar};
+
+        ExportOptions eo;
+        eo.output_path = static_mp4;
+        eo.width = 320; eo.height = 180; eo.fps = 15.0;
+        eo.format = ExportFormat::Mp4;
+        export_project(p, gpu, eo);
+    }
+
+    // 2. Overexposed shot (0.8s blown-out white)
+    const std::string overexp_mp4 = path_to_generic_utf8(tmp_dir / "overexposed.mp4");
+    {
+        Project p = Project::make_default();
+        p.width = 320; p.height = 180; p.fps = 15.0;
+        p.video_tracks = {Track{"V1", TrackKind::Video}};
+        Clip normal;
+        normal.id = "DR-NORM"; normal.track_id = "V1"; normal.kind = ClipKind::Solid;
+        normal.start = 0.0; normal.duration = 0.6; normal.color = RGBA{0.18, 0.28, 0.42, 1.0};
+        Clip blown;
+        blown.id = "DR-BLOWN"; blown.track_id = "V1"; blown.kind = ClipKind::Solid;
+        blown.start = 0.6; blown.duration = 0.8; blown.color = RGBA{1.0, 1.0, 1.0, 1.0};
+        p.clips = {normal, blown};
+
+        ExportOptions eo;
+        eo.output_path = overexp_mp4;
+        eo.width = 320; eo.height = 180; eo.fps = 15.0;
+        eo.format = ExportFormat::Mp4;
+        export_project(p, gpu, eo);
+    }
+
+    // 3. Subtitle Y jump (bottom text jumps abruptly from y=0.88 to y=0.66 without background cut)
+    const std::string subjump_mp4 = path_to_generic_utf8(tmp_dir / "sub_jump.mp4");
+    {
+        Project p = Project::make_default();
+        p.width = 320; p.height = 180; p.fps = 15.0;
+        p.video_tracks = {Track{"V1", TrackKind::Video}, Track{"V2", TrackKind::Video}};
+        Clip bg;
+        bg.id = "DR-SUB-BG"; bg.track_id = "V1"; bg.kind = ClipKind::Solid;
+        bg.start = 0.0; bg.duration = 2.0; bg.color = RGBA{0.15, 0.20, 0.28, 1.0};
+        Clip t1;
+        t1.id = "DR-SUB-1"; t1.track_id = "V2"; t1.kind = ClipKind::Text;
+        t1.start = 0.0; t1.duration = 1.0;
+        t1.text.text = "DIRECTCUT SUBTITLE LINE";
+        t1.text.size = 90.0; t1.text.x = 0.5; t1.text.y = 0.88; t1.text.bold = true;
+        t1.text.color = RGBA{1.0, 1.0, 1.0, 1.0};
+        Clip t2;
+        t2.id = "DR-SUB-2"; t2.track_id = "V2"; t2.kind = ClipKind::Text;
+        t2.start = 1.0; t2.duration = 1.0;
+        t2.text.text = "JUMPED UP SUBTITLE LINE";
+        t2.text.size = 90.0; t2.text.x = 0.5; t2.text.y = 0.66; t2.text.bold = true;
+        t2.text.color = RGBA{1.0, 1.0, 1.0, 1.0};
+        p.clips = {bg, t1, t2};
+
+        ExportOptions eo;
+        eo.output_path = subjump_mp4;
+        eo.width = 320; eo.height = 180; eo.fps = 15.0;
+        eo.format = ExportFormat::Mp4;
+        export_project(p, gpu, eo);
+    }
+
+    DecoderPool decoders(4);
+    McpEngine engine(decoders, gpu);
+    auto call_raw = [&](const std::string& tool, const nlohmann::json& args) {
+        nlohmann::json req = {
+            {"jsonrpc", "2.0"}, {"id", 9001}, {"method", "tools/call"},
+            {"params", {{"name", tool}, {"arguments", args}}}
+        };
+        return engine.dispatch_jsonrpc(req, "DUAL-REVIEW").response;
+    };
+    auto extract_text_json = [](const nlohmann::json& resp) -> nlohmann::json {
+        if (!resp.contains("result") || !resp["result"].contains("content")) return {};
+        for (const auto& c : resp["result"]["content"]) {
+            if (c.value("type", "") == "text") {
+                return nlohmann::json::parse(c.value("text", "{}"));
+            }
+        }
+        return {};
+    };
+    auto count_images = [](const nlohmann::json& resp) -> int {
+        int n = 0;
+        if (!resp.contains("result") || !resp["result"].contains("content")) return 0;
+        for (const auto& c : resp["result"]["content"]) {
+            if (c.value("type", "") == "image" && c.value("mimeType", "") == "image/jpeg" &&
+                c.value("data", "").size() > 1000) {
+                ++n;
+            }
+        }
+        return n;
+    };
+
+    const auto qa_st_j = extract_text_json(call_raw("verify_export_qa", {{"path", static_mp4}}));
+    const auto qa_ox_j = extract_text_json(call_raw("verify_export_qa", {{"path", overexp_mp4}}));
+    const auto qa_sj_j = extract_text_json(call_raw("verify_export_qa", {{"path", subjump_mp4}}));
+
+    auto has_code = [](const nlohmann::json& j, const std::string& code) {
+        if (!j.contains("issues") || !j["issues"].is_array()) return false;
+        for (const auto& iss : j["issues"]) if (iss.value("code", "") == code) return true;
+        return false;
+    };
+    auto has_patch_tool = [](const nlohmann::json& j, const std::string& code, const std::string& tool) {
+        if (!j.contains("repair_patches") || !j["repair_patches"].is_array()) return false;
+        for (const auto& p : j["repair_patches"]) {
+            if (p.value("issue_code", "") == code && p.value("suggested_tool", "") == tool) return true;
+        }
+        return false;
+    };
+
+    const bool st_ok = has_code(qa_st_j, "STATIC_SHOT_TOO_LONG") &&
+                       has_patch_tool(qa_st_j, "STATIC_SHOT_TOO_LONG", "set_transform") &&
+                       qa_st_j["metrics"]["static_shot_segments"].size() >= 1;
+    const bool ox_ok = has_code(qa_ox_j, "OVEREXPOSED_FRAMES") &&
+                       has_patch_tool(qa_ox_j, "OVEREXPOSED_FRAMES", "set_grade") &&
+                       qa_ox_j["metrics"].value("peak_overexposure_pct", 0.0) > 80.0;
+    const bool sj_ok = has_code(qa_sj_j, "SUBTITLE_Y_JUMP") &&
+                       has_patch_tool(qa_sj_j, "SUBTITLE_Y_JUMP", "set_captions") &&
+                       qa_sj_j["metrics"]["subtitle_y_jumps"].size() >= 1 &&
+                       qa_sj_j["metrics"]["subtitle_y_jumps"][0].value("delta_px", 0) >= 20;
+
+    // 4. High-density contact sheets: review_36 (1x 6x6) & review_108 (3x 6x6 with output_dir)
+    const auto r36 = call_raw("view_contact_sheet", {{"source", "file"}, {"path", static_mp4}, {"preset", "review_36"}, {"tile_width", 160}});
+    const auto r36_j = extract_text_json(r36);
+    const fs::path sheet_dir = tmp_dir / "sheets_108";
+    const auto r108 = call_raw("view_contact_sheet", {
+        {"source", "file"},
+        {"path", static_mp4},
+        {"preset", "review_108"},
+        {"tile_width", 140},
+        {"output_dir", path_to_generic_utf8(sheet_dir)}
+    });
+    const auto r108_j = extract_text_json(r108);
+
+    const bool files_108_ok = fs::exists(sheet_dir / "review_sheet_01.jpg", ec) &&
+                              fs::exists(sheet_dir / "review_sheet_02.jpg", ec) &&
+                              fs::exists(sheet_dir / "review_sheet_03.jpg", ec);
+
+    check("DUAL_REVIEW.high_density_contact_sheet_36_108_and_qa_v2",
+          st_ok && ox_ok && sj_ok &&
+          count_images(r36) == 1 && r36_j.value("count", 0) == 36 && r36_j.value("sheet_count", 0) == 1 &&
+          count_images(r108) == 3 && r108_j.value("count", 0) == 108 && r108_j.value("sheet_count", 0) == 3 &&
+          files_108_ok,
+          "st=" + std::string(st_ok ? "1" : "0") + " ox=" + std::string(ox_ok ? "1" : "0") +
+          " sj=" + std::string(sj_ok ? "1" : "0") + " imgs108=" + std::to_string(count_images(r108)) +
+          " files=" + std::string(files_108_ok ? "1" : "0"));
+
+    fs::remove_all(tmp_dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -10702,6 +10880,7 @@ int main(int argc, char** argv) {
         test_ffmpeg_integration_suite(gpu);
         test_phase3_hotpath_perf_suite(gpu);
         test_text_animation_12_presets_suite(gpu);
+        test_dual_review_v2_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

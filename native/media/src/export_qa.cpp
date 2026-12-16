@@ -65,6 +65,59 @@ bool detect_edge_safe_violation_rgba(const uint8_t* rgba, uint32_t w, uint32_t h
     return bottom_hit || side_hit;
 }
 
+// Detects a compact horizontal subtitle stroke band inside the lower frame [15%..85% W, 58%..94% H]
+// and returns its normalized center Y in [0..1] for vertical-jump tracking across consecutive speech cues.
+std::optional<double> detect_bottom_subtitle_band_y(const std::vector<uint8_t>& luma, uint32_t w, uint32_t h) {
+    if (luma.size() < static_cast<size_t>(w) * h || w < 40 || h < 40) return std::nullopt;
+    const uint32_t x0 = static_cast<uint32_t>(std::floor(w * 0.15));
+    const uint32_t x1 = static_cast<uint32_t>(std::ceil(w * 0.85));
+    const uint32_t y0 = static_cast<uint32_t>(std::floor(h * 0.58));
+    const uint32_t y1 = static_cast<uint32_t>(std::floor(h * 0.94));
+    const uint32_t span_x = (x1 > x0 + 2u) ? (x1 - x0 - 1u) : 1u;
+
+    uint32_t active_rows = 0;
+    uint32_t min_active_y = h;
+    uint32_t max_active_y = 0;
+    double weighted_y_sum = 0.0;
+    double weight_sum = 0.0;
+
+    for (uint32_t y = y0; y < y1; ++y) {
+        const uint8_t* row = luma.data() + static_cast<size_t>(y) * w;
+        uint32_t stroke_hits = 0;
+        for (uint32_t x = x0; x + 1u < x1; ++x) {
+            const int l0 = row[x];
+            const int l1 = row[x + 1u];
+            if (std::abs(l1 - l0) > 75 && std::max(l0, l1) >= 195) {
+                ++stroke_hits;
+            }
+        }
+        const double density = static_cast<double>(stroke_hits) / static_cast<double>(span_x);
+        if (density >= 0.055) {
+            ++active_rows;
+            if (y < min_active_y) min_active_y = y;
+            if (y > max_active_y) max_active_y = y;
+            const double w_row = static_cast<double>(stroke_hits);
+            weighted_y_sum += (static_cast<double>(y) + 0.5) * w_row;
+            weight_sum += w_row;
+        }
+    }
+
+    if (active_rows < 2u || active_rows > 18u || weight_sum <= 0.0) return std::nullopt;
+    if (max_active_y > min_active_y && (max_active_y - min_active_y) > 22u) return std::nullopt;
+    return (weighted_y_sum / weight_sum) / static_cast<double>(h);
+}
+
+bool segment_heavily_covered_by_freezes(const ExportQaSegment& seg, const std::vector<ExportQaSegment>& freezes) {
+    if (seg.duration <= 1e-6) return false;
+    double covered = 0.0;
+    for (const auto& fz : freezes) {
+        const double ov_s = std::max(seg.start, fz.start);
+        const double ov_e = std::min(seg.end, fz.end);
+        if (ov_e > ov_s) covered += (ov_e - ov_s);
+    }
+    return covered >= seg.duration * 0.80;
+}
+
 } // namespace
 
 ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
@@ -159,6 +212,19 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                             double freeze_start = 0.0;
                             double last_freeze_t = 0.0;
 
+                            bool in_static = false;
+                            double static_start = 0.0;
+                            double last_static_t = 0.0;
+
+                            bool in_overexp = false;
+                            double overexp_start = 0.0;
+                            double last_overexp_t = 0.0;
+
+                            double prev_mean_l = -1.0;
+                            double prev_sub_y = -1.0;
+                            double prev_sub_t = -1.0;
+                            double last_jump_t = -10.0;
+
                             auto process_frame = [&](AVFrame* f) {
                                 if (!f || f->width <= 0 || f->height <= 0) return;
                                 const int64_t best_ts = (f->best_effort_timestamp != AV_NOPTS_VALUE) ? f->best_effort_timestamp : f->pts;
@@ -202,6 +268,24 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                     if (acc >= p95_target) { p95_l = b; break; }
                                 }
 
+                                uint64_t blown_px = 0;
+                                for (int b = 245; b < 256; ++b) blown_px += hist[static_cast<size_t>(b)];
+                                const double blown_pct = 100.0 * static_cast<double>(blown_px) / static_cast<double>(kAnaW * kAnaH);
+                                if (blown_pct > rep.peak_overexposure_pct) rep.peak_overexposure_pct = blown_pct;
+                                if (opts.overexposure_luma_pct > 0.0) {
+                                    if (blown_pct >= opts.overexposure_luma_pct) {
+                                        ++rep.overexposed_frames;
+                                        if (!in_overexp) { in_overexp = true; overexp_start = t; }
+                                        last_overexp_t = t;
+                                    } else if (in_overexp) {
+                                        const double o_end = std::min(rep.duration_sec, t);
+                                        if (o_end - overexp_start >= 0.25) {
+                                            rep.overexposed_segments.push_back({overexp_start, o_end, o_end - overexp_start});
+                                        }
+                                        in_overexp = false;
+                                    }
+                                }
+
                                 const bool is_black = (mean_l < 10.0 && p95_l < 20);
                                 if (is_black) {
                                     ++rep.black_frames;
@@ -215,12 +299,15 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                     in_black = false;
                                 }
 
+                                double mad = 0.0;
+                                bool has_mad = false;
                                 if (!is_black && !prev_luma.empty() && prev_sample_t >= 0.0) {
                                     double diff_sum = 0.0;
                                     for (size_t i = 0; i < cur_luma.size(); ++i) {
                                         diff_sum += std::abs(static_cast<int>(cur_luma[i]) - static_cast<int>(prev_luma[i]));
                                     }
-                                    const double mad = diff_sum / static_cast<double>(cur_luma.size());
+                                    mad = diff_sum / static_cast<double>(cur_luma.size());
+                                    has_mad = true;
                                     if (mad < 1.0) {
                                         if (!in_freeze) { in_freeze = true; freeze_start = prev_sample_t; }
                                         last_freeze_t = t;
@@ -230,6 +317,46 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                         }
                                         in_freeze = false;
                                     }
+
+                                    if (opts.max_static_shot_sec > 0.0) {
+                                        const double luma_delta = (prev_mean_l >= 0.0) ? std::abs(mean_l - prev_mean_l) : 0.0;
+                                        if (mad < 6.5 && luma_delta < 10.0) {
+                                            if (!in_static) { in_static = true; static_start = prev_sample_t; }
+                                            last_static_t = t;
+                                        } else if (in_static) {
+                                            if (last_static_t - static_start > opts.max_static_shot_sec) {
+                                                rep.static_shot_segments.push_back({static_start, last_static_t, last_static_t - static_start});
+                                            }
+                                            in_static = false;
+                                        }
+                                    }
+                                } else if (is_black) {
+                                    if (in_static && (last_static_t - static_start > opts.max_static_shot_sec) && opts.max_static_shot_sec > 0.0) {
+                                        rep.static_shot_segments.push_back({static_start, last_static_t, last_static_t - static_start});
+                                    }
+                                    in_static = false;
+                                }
+
+                                if (!is_black && opts.subtitle_jump_ratio > 0.0) {
+                                    const auto sub_y = detect_bottom_subtitle_band_y(cur_luma, kAnaW, kAnaH);
+                                    if (sub_y.has_value()) {
+                                        if (prev_sub_y >= 0.0 && prev_sub_t >= 0.0 && (t - prev_sub_t) <= 1.2 &&
+                                            (!has_mad || mad < 22.0)) {
+                                            const double dy = std::abs(*sub_y - prev_sub_y);
+                                            if (dy >= opts.subtitle_jump_ratio && (t - last_jump_t) >= 0.25) {
+                                                ExportQaSubtitleJump jmp;
+                                                jmp.time_sec = t;
+                                                jmp.prev_y_norm = prev_sub_y;
+                                                jmp.cur_y_norm = *sub_y;
+                                                jmp.delta_y_norm = dy;
+                                                jmp.delta_px = static_cast<int>(std::lround(dy * static_cast<double>(std::max(1, rep.height))));
+                                                rep.subtitle_y_jumps.push_back(jmp);
+                                                last_jump_t = t;
+                                            }
+                                        }
+                                        prev_sub_y = *sub_y;
+                                        prev_sub_t = t;
+                                    }
                                 }
 
                                 if (!is_black && detect_edge_safe_violation_rgba(rgba.data(), kAnaW, kAnaH)) {
@@ -238,6 +365,7 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
 
                                 prev_luma = cur_luma;
                                 prev_sample_t = t;
+                                prev_mean_l = mean_l;
                             };
 
                             while (av_read_frame(fmt_g.p, pkt_g.p) >= 0) {
@@ -265,6 +393,21 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                             }
                             if (in_freeze && (last_freeze_t - freeze_start >= 1.5)) {
                                 rep.freeze_segments.push_back({freeze_start, last_freeze_t, last_freeze_t - freeze_start});
+                            }
+                            if (opts.max_static_shot_sec > 0.0 && in_static && (last_static_t - static_start > opts.max_static_shot_sec)) {
+                                rep.static_shot_segments.push_back({static_start, last_static_t, last_static_t - static_start});
+                            }
+                            if (opts.overexposure_luma_pct > 0.0 && in_overexp) {
+                                const double o_end = std::min(rep.duration_sec, last_overexp_t + target_sample_step);
+                                if (o_end - overexp_start >= 0.25) {
+                                    rep.overexposed_segments.push_back({overexp_start, o_end, o_end - overexp_start});
+                                }
+                            }
+                            if (!rep.static_shot_segments.empty() && !rep.freeze_segments.empty()) {
+                                rep.static_shot_segments.erase(
+                                    std::remove_if(rep.static_shot_segments.begin(), rep.static_shot_segments.end(),
+                                        [&](const ExportQaSegment& s) { return segment_heavily_covered_by_freezes(s, rep.freeze_segments); }),
+                                    rep.static_shot_segments.end());
                             }
                         }
                     }
@@ -335,6 +478,25 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(2) << "Frozen/static video detected from " << fs_seg.start << "s to " << fs_seg.end << "s (" << fs_seg.duration << "s).";
         rep.issues.push_back({"warning", "FREEZE_FRAMES", oss.str(), fs_seg.start});
+    }
+    for (const auto& st_seg : rep.static_shot_segments) {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << "Stale static shot > " << opts.max_static_shot_sec
+            << "s detected from " << st_seg.start << "s to " << st_seg.end << "s (" << st_seg.duration << "s).";
+        rep.issues.push_back({"warning", "STATIC_SHOT_TOO_LONG", oss.str(), st_seg.start});
+    }
+    for (const auto& ox_seg : rep.overexposed_segments) {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << "Overexposed highlight clipping (>= " << opts.overexposure_luma_pct
+            << "% luma >= 245, peak " << rep.peak_overexposure_pct << "%) from "
+            << ox_seg.start << "s to " << ox_seg.end << "s (" << ox_seg.duration << "s).";
+        rep.issues.push_back({"warning", "OVEREXPOSED_FRAMES", oss.str(), ox_seg.start});
+    }
+    for (const auto& sj : rep.subtitle_y_jumps) {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << "Subtitle vertical Y jump at " << sj.time_sec
+            << "s (" << sj.prev_y_norm << " -> " << sj.cur_y_norm << ", delta ~" << sj.delta_px << "px).";
+        rep.issues.push_back({"warning", "SUBTITLE_Y_JUMP", oss.str(), sj.time_sec});
     }
     for (const auto& ss : rep.silent_segments) {
         std::ostringstream oss;

@@ -509,6 +509,9 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
         }
         if (auto ef = opt_num(args, "expected_fps")) qopts.expected_fps = *ef;
         if (auto tl = opt_num(args, "target_lufs")) qopts.target_lufs = *tl;
+        if (auto ms = opt_num(args, "max_static_shot_sec")) qopts.max_static_shot_sec = *ms;
+        if (auto ox = opt_num(args, "overexposure_luma_pct")) qopts.overexposure_luma_pct = *ox;
+        if (auto sj = opt_num(args, "subtitle_jump_ratio")) qopts.subtitle_jump_ratio = *sj;
         if (args.contains("cut_times") && args["cut_times"].is_array()) {
             for (const auto& tv : args["cut_times"]) {
                 if (tv.is_number()) qopts.cut_times.push_back(tv.get<double>());
@@ -526,11 +529,62 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             }
             return arr;
         };
+        nlohmann::json jumps_j = nlohmann::json::array();
+        for (const auto& j : rep.subtitle_y_jumps) {
+            jumps_j.push_back({
+                {"time", round3(j.time_sec)},
+                {"prev_y_norm", round3(j.prev_y_norm)},
+                {"cur_y_norm", round3(j.cur_y_norm)},
+                {"delta_y_norm", round3(j.delta_y_norm)},
+                {"delta_px", j.delta_px}
+            });
+        }
         nlohmann::json issues_j = nlohmann::json::array();
+        nlohmann::json repair_patches_j = nlohmann::json::array();
         for (const auto& iss : rep.issues) {
             nlohmann::json ij = {{"severity", iss.severity}, {"code", iss.code}, {"message", iss.message}};
             if (iss.time_sec >= 0.0) ij["time"] = round3(iss.time_sec);
             issues_j.push_back(std::move(ij));
+
+            std::string tool_hint = "project_health_check";
+            nlohmann::json args_hint = nlohmann::json::object();
+            if (iss.code == "BLACK_FRAMES") {
+                tool_hint = "close_gaps";
+                args_hint = {{"track", "V1"}, {"at", round3(std::max(0.0, iss.time_sec))}};
+            } else if (iss.code == "FREEZE_FRAMES") {
+                tool_hint = "trim_clip";
+                args_hint = {{"at", round3(std::max(0.0, iss.time_sec))}, {"note", "Trim held/frozen tail or insert B-roll"}};
+            } else if (iss.code == "STATIC_SHOT_TOO_LONG") {
+                tool_hint = "set_transform";
+                args_hint = {{"time", round3(std::max(0.0, iss.time_sec))}, {"scale", 1.12}, {"move", "inOut"}, {"note", "Insert cut/B-roll or Ken Burns punch-in"}};
+            } else if (iss.code == "OVEREXPOSED_FRAMES") {
+                tool_hint = "set_grade";
+                args_hint = {{"time", round3(std::max(0.0, iss.time_sec))}, {"highlights", -0.25}, {"exposure", -0.20}};
+            } else if (iss.code == "SUBTITLE_Y_JUMP") {
+                tool_hint = "set_captions";
+                args_hint = {{"position", 0.84}, {"anchor", "bottom_center"}, {"note", "Normalize caption vertical anchor/position"}};
+            } else if (iss.code == "AUDIO_CLIPPING" || iss.code == "LOUDNESS_DEVIATION") {
+                tool_hint = "set_audio";
+                args_hint = {{"target_lufs", qopts.target_lufs.value_or(-14.0)}, {"true_peak_ceiling_db", -1.3}};
+            } else if (iss.code == "AUDIO_SILENCE") {
+                tool_hint = "remove_silences";
+                args_hint = {{"threshold_db", -38.0}, {"min_silence_sec", 0.5}};
+            } else if (iss.code == "EDGE_SAFE_TEXT") {
+                tool_hint = "set_captions";
+                args_hint = {{"position", 0.84}};
+            } else if (iss.code == "PARAM_MISMATCH") {
+                tool_hint = "export";
+                args_hint = {{"height", qopts.expected_height.value_or(rep.height)}, {"format", "mp4"}};
+            }
+            nlohmann::json pj = {
+                {"issue_code", iss.code},
+                {"severity", iss.severity},
+                {"summary", iss.message},
+                {"suggested_tool", tool_hint},
+                {"arguments_hint", args_hint}
+            };
+            if (iss.time_sec >= 0.0) pj["time"] = round3(iss.time_sec);
+            repair_patches_j.push_back(std::move(pj));
         }
 
         nlohmann::json out = {
@@ -550,15 +604,21 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
                 {"has_audio", rep.has_audio},
                 {"sampled_frames", rep.sampled_frames},
                 {"black_frames", rep.black_frames},
+                {"overexposed_frames", rep.overexposed_frames},
+                {"peak_overexposure_pct", round3(rep.peak_overexposure_pct)},
                 {"edge_safe_violations", rep.edge_safe_violations},
                 {"black_segments", segs_json(rep.black_segments)},
                 {"freeze_segments", segs_json(rep.freeze_segments)},
+                {"static_shot_segments", segs_json(rep.static_shot_segments)},
+                {"overexposed_segments", segs_json(rep.overexposed_segments)},
+                {"subtitle_y_jumps", jumps_j},
                 {"silent_segments", segs_json(rep.silent_segments)},
                 {"integrated_lufs", rep.integrated_lufs.has_value() ? nlohmann::json(std::round(*rep.integrated_lufs * 100.0) / 100.0) : nlohmann::json(nullptr)},
                 {"true_peak_dbtp", rep.true_peak_dbtp.has_value() ? nlohmann::json(std::round(*rep.true_peak_dbtp * 100.0) / 100.0) : nlohmann::json(nullptr)},
                 {"clipping_detected", rep.clipping_detected}
             }},
-            {"issues", issues_j}
+            {"issues", issues_j},
+            {"repair_patches", repair_patches_j}
         };
 
         if (qopts.include_cut_contact_sheet && !rep.cut_pairs.empty()) {
@@ -599,16 +659,29 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
     // ---- 76. view_contact_sheet ----
     if (name == "view_contact_sheet") {
         const std::string source = to_lower(trim_str(args.value("source", "timeline")));
-        if (source != "timeline" && source != "asset") {
-            throw ToolError("source is timeline or asset.");
+        if (source != "timeline" && source != "asset" && source != "file") {
+            throw ToolError("source is timeline, asset or file.");
         }
-        const int count = std::clamp(args.value("count", 6), 1, 12);
-        const int cols_req = std::clamp(args.value("cols", 3), 1, 6);
-        const uint32_t tile_w = std::clamp<uint32_t>(static_cast<uint32_t>(args.value("tile_width", 320)), 120u, 640u);
+        const std::string preset = to_lower(trim_str(args.value("preset", "custom")));
+        if (preset != "custom" && preset != "review_36" && preset != "review_108") {
+            throw ToolError("preset is custom, review_36 or review_108.");
+        }
+
+        const int def_count = (preset == "review_108") ? 108 : ((preset == "review_36") ? 36 : 6);
+        const int def_cols = (preset == "custom") ? 3 : 6;
+        const int def_tile_w = (preset == "custom") ? 320 : 240;
+
+        const int count = std::clamp(args.value("count", def_count), 1, 108);
+        const int cols_req = std::clamp(args.value("cols", def_cols), 1, 8);
+        const int per_sheet = std::clamp(args.value("frames_per_sheet", 36), 1, 36);
+        const uint32_t tile_w = std::clamp<uint32_t>(static_cast<uint32_t>(args.value("tile_width", def_tile_w)), 120u, 640u);
+        const int jpeg_q = std::clamp(args.value("jpeg_quality", 5), 2, 15);
+        const std::string out_dir_str = trim_str(args.value("output_dir", ""));
 
         double total_dur = 0.0;
         double aspect = static_cast<double>(std::max(1, p.width)) / static_cast<double>(std::max(1, p.height));
         const MediaAsset* target_asset = nullptr;
+        std::string file_path_src;
         if (source == "asset") {
             target_asset = &find_asset_arg(args, p);
             if (target_asset->kind == MediaKind::Audio) {
@@ -617,6 +690,18 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             total_dur = std::max(0.0, target_asset->duration);
             if (target_asset->width > 0 && target_asset->height > 0) {
                 aspect = static_cast<double>(target_asset->width) / static_cast<double>(target_asset->height);
+            }
+        } else if (source == "file") {
+            file_path_src = trim_str(args.value("path", ""));
+            if (file_path_src.empty()) throw ToolError("path is required when source is \"file\".");
+            const auto pr = probe_media_file(file_path_src);
+            if (!pr.ok) throw ToolError("Failed to probe file for view_contact_sheet: " + pr.error);
+            if (pr.asset.kind == MediaKind::Audio) {
+                throw ToolError(file_path_src + " is audio-only and cannot be rendered to a contact sheet.");
+            }
+            total_dur = std::max(0.0, pr.asset.duration);
+            if (pr.asset.width > 0 && pr.asset.height > 0) {
+                aspect = static_cast<double>(pr.asset.width) / static_cast<double>(pr.asset.height);
             }
         } else {
             total_dur = std::max(0.0, p.duration());
@@ -641,68 +726,153 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
 
         const uint32_t tile_w_even = std::max<uint32_t>(120u, (tile_w / 2u) * 2u);
         const uint32_t tile_h_even = std::max<uint32_t>(68u, (static_cast<uint32_t>(std::lround(tile_w_even / std::max(0.25, aspect))) / 2u) * 2u);
-        const uint32_t cols = std::min<uint32_t>(static_cast<uint32_t>(cols_req), static_cast<uint32_t>(sample_times.size()));
-        const uint32_t rows = (static_cast<uint32_t>(sample_times.size()) + cols - 1u) / cols;
         constexpr uint32_t kGap = 4;
 
-        const uint32_t sheet_w = ((cols * tile_w_even + (cols - 1u) * kGap) / 2u) * 2u;
-        const uint32_t sheet_h = ((rows * tile_h_even + (rows - 1u) * kGap) / 2u) * 2u;
-        std::vector<uint8_t> canvas(static_cast<size_t>(sheet_w) * sheet_h * 4u, 22);
-        for (size_t i = 3; i < canvas.size(); i += 4) canvas[i] = 255;
-
-        nlohmann::json tiles_j = nlohmann::json::array();
-        for (size_t i = 0; i < sample_times.size(); ++i) {
-            const double t = sample_times[i];
-            const uint32_t cx = static_cast<uint32_t>(i % cols) * (tile_w_even + kGap);
-            const uint32_t cy = static_cast<uint32_t>(i / cols) * (tile_h_even + kGap);
-
-            if (source == "asset" && target_asset) {
-                VideoFrameRGBA f;
-                const std::string src_path = target_asset->playable_path.value_or(target_asset->path);
-                if (decoders_.decode_frame(src_path, target_asset->kind == MediaKind::Image ? 0.0 : t, std::max(tile_w_even, tile_h_even), f)) {
-                    blit_rgba_fit(canvas, sheet_w, sheet_h, cx, cy, tile_w_even, tile_h_even, f.rgba.data(), f.width, f.height);
-                }
-            } else {
-                const auto rgba = render_project_frame(p, t, tile_w_even, tile_h_even, decoders_, gpu_);
-                if (rgba.size() >= static_cast<size_t>(tile_w_even) * tile_h_even * 4u) {
-                    blit_rgba_fit(canvas, sheet_w, sheet_h, cx, cy, tile_w_even, tile_h_even, rgba.data(), tile_w_even, tile_h_even);
-                }
-            }
-
-            std::ostringstream lbl;
-            lbl << "[" << (i + 1) << "] " << std::fixed << std::setprecision(2) << t << "s";
-            draw_badge_label_rgba(canvas, sheet_w, sheet_h, cx + 4, cy + 4, lbl.str());
-            tiles_j.push_back({
-                {"index", i + 1},
-                {"label", lbl.str()},
-                {"time", round3(t)}
-            });
+        VideoDecoderStream file_dec;
+        bool file_dec_open = false;
+        if (source == "file") {
+            file_dec_open = file_dec.open(file_path_src, static_cast<int>(std::max(tile_w_even, tile_h_even)), false);
+            if (!file_dec_open) throw ToolError("Failed to open video decoder for: " + file_path_src);
         }
 
-        const auto jpeg = encode_rgba_to_jpeg(canvas.data(), sheet_w, sheet_h, 5);
-        if (jpeg.empty()) throw ToolError("Failed to encode contact sheet JPEG.");
+        fs::path out_dir_path;
+        if (!out_dir_str.empty()) {
+            out_dir_path = utf8_to_path(out_dir_str);
+            std::error_code ec;
+            fs::create_directories(out_dir_path, ec);
+            if (ec || !fs::exists(out_dir_path, ec)) {
+                if (file_dec_open) file_dec.close();
+                throw ToolError("Failed to create output_dir: " + out_dir_str);
+            }
+        }
+
+        const size_t total_frames = sample_times.size();
+        const size_t sheet_count = (total_frames + static_cast<size_t>(per_sheet) - 1u) / static_cast<size_t>(per_sheet);
+        nlohmann::json content_arr = nlohmann::json::array();
+        nlohmann::json tiles_j = nlohmann::json::array();
+        nlohmann::json sheets_j = nlohmann::json::array();
+
+        uint32_t first_sheet_w = 0;
+        uint32_t first_sheet_h = 0;
+        uint32_t first_cols = 0;
+        uint32_t first_rows = 0;
+
+        for (size_t si = 0; si < sheet_count; ++si) {
+            const size_t idx_start = si * static_cast<size_t>(per_sheet);
+            const size_t idx_end = std::min(total_frames, idx_start + static_cast<size_t>(per_sheet));
+            const size_t n_on_sheet = idx_end - idx_start;
+
+            const uint32_t cols = std::min<uint32_t>(static_cast<uint32_t>(cols_req), static_cast<uint32_t>(n_on_sheet));
+            const uint32_t rows = (static_cast<uint32_t>(n_on_sheet) + cols - 1u) / cols;
+            const uint32_t sheet_w = ((cols * tile_w_even + (cols - 1u) * kGap) / 2u) * 2u;
+            const uint32_t sheet_h = ((rows * tile_h_even + (rows - 1u) * kGap) / 2u) * 2u;
+            if (si == 0) {
+                first_sheet_w = sheet_w;
+                first_sheet_h = sheet_h;
+                first_cols = cols;
+                first_rows = rows;
+            }
+
+            std::vector<uint8_t> canvas(static_cast<size_t>(sheet_w) * sheet_h * 4u, 22);
+            for (size_t i = 3; i < canvas.size(); i += 4) canvas[i] = 255;
+
+            for (size_t local_i = 0; local_i < n_on_sheet; ++local_i) {
+                const size_t global_i = idx_start + local_i;
+                const double t = sample_times[global_i];
+                const uint32_t cx = static_cast<uint32_t>(local_i % cols) * (tile_w_even + kGap);
+                const uint32_t cy = static_cast<uint32_t>(local_i / cols) * (tile_h_even + kGap);
+
+                if (source == "asset" && target_asset) {
+                    VideoFrameRGBA f;
+                    const std::string src_path = target_asset->playable_path.value_or(target_asset->path);
+                    if (decoders_.decode_frame(src_path, target_asset->kind == MediaKind::Image ? 0.0 : t, std::max(tile_w_even, tile_h_even), f)) {
+                        blit_rgba_fit(canvas, sheet_w, sheet_h, cx, cy, tile_w_even, tile_h_even, f.rgba.data(), f.width, f.height);
+                    }
+                } else if (source == "file" && file_dec_open) {
+                    VideoFrameRGBA f;
+                    if (file_dec.decode_at(t, f)) {
+                        blit_rgba_fit(canvas, sheet_w, sheet_h, cx, cy, tile_w_even, tile_h_even, f.rgba.data(), f.width, f.height);
+                    }
+                } else {
+                    const auto rgba = render_project_frame(p, t, tile_w_even, tile_h_even, decoders_, gpu_);
+                    if (rgba.size() >= static_cast<size_t>(tile_w_even) * tile_h_even * 4u) {
+                        blit_rgba_fit(canvas, sheet_w, sheet_h, cx, cy, tile_w_even, tile_h_even, rgba.data(), tile_w_even, tile_h_even);
+                    }
+                }
+
+                std::ostringstream lbl;
+                lbl << "[" << (global_i + 1) << "] " << std::fixed << std::setprecision(2) << t << "s";
+                draw_badge_label_rgba(canvas, sheet_w, sheet_h, cx + 4, cy + 4, lbl.str());
+                tiles_j.push_back({
+                    {"index", global_i + 1},
+                    {"sheet_index", si + 1},
+                    {"label", lbl.str()},
+                    {"time", round3(t)}
+                });
+            }
+
+            const auto jpeg = encode_rgba_to_jpeg(canvas.data(), sheet_w, sheet_h, jpeg_q);
+            if (jpeg.empty()) {
+                if (file_dec_open) file_dec.close();
+                throw ToolError("Failed to encode contact sheet JPEG.");
+            }
+
+            nlohmann::json sheet_meta = {
+                {"sheet_index", si + 1},
+                {"width", sheet_w},
+                {"height", sheet_h},
+                {"cols", cols},
+                {"rows", rows},
+                {"frame_start", idx_start + 1},
+                {"frame_end", idx_end},
+                {"count", n_on_sheet},
+                {"bytes", jpeg.size()}
+            };
+            if (!out_dir_str.empty()) {
+                std::ostringstream fn;
+                fn << "review_sheet_" << std::setfill('0') << std::setw(2) << (si + 1) << ".jpg";
+                const fs::path dst = out_dir_path / fn.str();
+                const std::string bin_str(reinterpret_cast<const char*>(jpeg.data()), jpeg.size());
+                if (!atomic_write_text_file(dst, bin_str)) {
+                    if (file_dec_open) file_dec.close();
+                    throw ToolError("Failed to write contact sheet file: " + path_to_generic_utf8(dst));
+                }
+                sheet_meta["path"] = path_to_generic_utf8(dst);
+            }
+            sheets_j.push_back(std::move(sheet_meta));
+            content_arr.push_back({
+                {"type", "image"},
+                {"data", base64_encode(jpeg.data(), jpeg.size())},
+                {"mimeType", "image/jpeg"}
+            });
+        }
+        if (file_dec_open) file_dec.close();
 
         nlohmann::json meta_out = {
             {"source", source},
-            {"width", sheet_w},
-            {"height", sheet_h},
-            {"cols", cols},
-            {"rows", rows},
+            {"preset", preset},
+            {"width", first_sheet_w},
+            {"height", first_sheet_h},
+            {"cols", first_cols},
+            {"rows", first_rows},
             {"tile_width", tile_w_even},
             {"tile_height", tile_h_even},
             {"count", sample_times.size()},
+            {"frames_per_sheet", per_sheet},
+            {"sheet_count", sheet_count},
             {"range_start", round3(range_start)},
             {"range_end", round3(range_end)},
+            {"sheets", sheets_j},
             {"tiles", tiles_j}
         };
         if (target_asset) {
             meta_out["asset_id"] = target_asset->id;
             meta_out["asset_name"] = target_asset->name;
+        } else if (!file_path_src.empty()) {
+            meta_out["path"] = file_path_src;
         }
-        return nlohmann::json::array({
-            {{"type", "image"}, {"data", base64_encode(jpeg.data(), jpeg.size())}, {"mimeType", "image/jpeg"}},
-            {{"type", "text"}, {"text", meta_out.dump(2)}}
-        });
+        content_arr.push_back({{"type", "text"}, {"text", meta_out.dump(2)}});
+        return content_arr;
     }
 
     // ---- 77. manage_versions ----

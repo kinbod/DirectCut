@@ -3794,6 +3794,49 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       `score=${qaRes.parsed?.score} dim=${qaRes.parsed?.metrics?.width}x${qaRes.parsed?.metrics?.height} sheet=${qaSheetBuf.length}B blackDet=${blackDetected}`
     )
 
+    // Dual-review V2: 36/108 high-density contact sheets (preset + source:'file' + output_dir) & overexposure/repair_patches QA
+    const drOutDir = join(outDir, 'dual_review_108')
+    const dr36Raw = await rpc('tools/call', {
+      name: 'view_contact_sheet',
+      arguments: { source: 'file', path: qaMp4Path, preset: 'review_36', tile_width: 160 }
+    })
+    const dr108Raw = await rpc('tools/call', {
+      name: 'view_contact_sheet',
+      arguments: { source: 'file', path: qaMp4Path, preset: 'review_108', tile_width: 140, output_dir: drOutDir }
+    })
+    const dr36Text = JSON.parse(dr36Raw.data?.result?.content?.find((c) => c.type === 'text')?.text || '{}')
+    const dr108Content = dr108Raw.data?.result?.content || []
+    const dr108Imgs = dr108Content.filter((c) => c.type === 'image' && c.mimeType === 'image/jpeg' && (c.data || '').length > 500)
+    const dr108Text = JSON.parse(dr108Content.find((c) => c.type === 'text')?.text || '{}')
+    const dr108DiskOk = [1, 2, 3].every((n) => existsSync(join(drOutDir, `review_sheet_0${n}.jpg`)))
+
+    const qaOverexpPath = join(outDir, 'v190_overexp_defect.mp4')
+    execSync(
+      `ffmpeg -y -f lavfi -i color=c=white:s=320x180:r=15:d=1.2 -f lavfi -i anullsrc=r=48000:cl=stereo -t 1.2 -c:v libx264 -pix_fmt yuv420p -c:a aac "${qaOverexpPath}"`,
+      { stdio: 'ignore' }
+    )
+    const qaOverexpRes = await callTool('verify_export_qa', { path: qaOverexpPath })
+    const hasOxIssue = (qaOverexpRes.parsed?.issues || []).some((i) => i.code === 'OVEREXPOSED_FRAMES')
+    const hasOxPatch = (qaOverexpRes.parsed?.repair_patches || []).some(
+      (p) => p.issue_code === 'OVEREXPOSED_FRAMES' && p.suggested_tool === 'set_grade'
+    )
+    assertCheck(
+      'DUAL_REVIEW.contact_sheet_36_108_and_qa_repair_patches',
+      dr36Raw.status === 200 &&
+        Number(dr36Text.count) === 36 &&
+        Number(dr36Text.sheet_count) === 1 &&
+        dr108Raw.status === 200 &&
+        dr108Imgs.length === 3 &&
+        Number(dr108Text.count) === 108 &&
+        Number(dr108Text.sheet_count) === 3 &&
+        dr108DiskOk &&
+        !qaOverexpRes.isError &&
+        hasOxIssue &&
+        hasOxPatch &&
+        Number(qaOverexpRes.parsed?.metrics?.peak_overexposure_pct ?? 0) > 80,
+      `36=${dr36Text.count} 108imgs=${dr108Imgs.length} disk=${dr108DiskOk} ox=${hasOxIssue} patch=${hasOxPatch}`
+    )
+
     // #77 manage_versions + set_ui_state(modal:"versions"|"transcript"): save -> SHA-256 dedupe -> mutate -> restore w/ auto backup -> Draft guard -> delete
     const verKey = `v190_e2e_${Date.now()}`
     const clipsBeforeVer = ((await callTool('get_project', {})).parsed?.clips || []).length
