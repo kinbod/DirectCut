@@ -6,19 +6,19 @@
 
 **开源、本地优先的 AI 原生视频剪辑工作台 —— C++20 & WebGPU 4K 236 FPS 实时合成、83/83 全软件 MCP 可控、零月费、100% 兼容 `.room` 工程格式。**
 
-[![正式版 v1.0.0](https://img.shields.io/badge/正式版-v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
-[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
-[![MCP 工具 83/83](https://img.shields.io/badge/MCP%20工具-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
-[![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#已验证的-v100-实测性能与质量门禁)
+[![正式版 v1.1.0](https://img.shields.io/badge/正式版-v1.1.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0)
+[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0)
+[![MCP 工具 83/83](https://img.shields.io/badge/MCP%20工具-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0)
+[![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#已验证的-v110-实测性能与质量门禁)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![三端 CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[下载 v1.0.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0) ·
+[下载 v1.1.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0) ·
 [AI 实时剪辑演示](#-ai-实时自动剪辑演示) ·
 [30 秒接入智能体](#-快速上手下载安装包与-30-秒接入-ai) ·
 [核心能力](#-核心能力与可视化画廊) ·
-[性能基准](#已验证的-v100-实测性能与质量门禁) ·
+[性能基准](#已验证的-v110-实测性能与质量门禁) ·
 [常见问题](#-常见问题-faq) ·
 [English](README.md) ·
 [日本語](README.ja.md) ·
@@ -26,7 +26,7 @@
 
 <br />
 
-<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.0.0 桌面工作台 —— 多轨时间轴、WebGPU 实时预览、音频波形示波器与 83 工具 MCP 实时状态" width="100%" />
+<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.1.0 桌面工作台 —— 多轨时间轴、WebGPU 实时预览、音频波形示波器与 83 工具 MCP 实时状态" width="100%" />
 
 <sub><em>多轨时间轴、WebGPU 零拷贝预览合成器、音画波形与 83 工具 MCP 控制中枢 100% 运行在本地机器上。</em></sub>
 
@@ -43,7 +43,7 @@
 - 🛡️ **沙箱试剪（`?draft=`）与原子回滚**：AI 可在隔离的 `?draft=` 草稿时间轴上排布 Ghost Clips，你在预览窗按空格看完效果后再决定点“完成”还是“撤销”，支持 200 步撤销重做与工程版本快照。
 - 🔄 **100% 双向无损兼容 `.room` 与 `.dcut`**：无缝读写标准 `.room` 工程（兼容 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)）与原生 `.dcut` 文件，未启用高级特性时不产生任何冗余字段。
 
-| 对比维度 | 云端 AI 剪辑 SaaS | 传统桌面剪辑软件 | **DirectCut `v1.0.0`** |
+| 对比维度 | 云端 AI 剪辑 SaaS | 传统桌面剪辑软件 | **DirectCut `v1.1.0`** |
 |---|---|---|---|
 | **费用与隐私** | 月费订阅 · 素材需上传云端 | 买断或订阅 · 纯本地 | **GPLv3 开源免费 · 100% 本地离线** |
 | **AI 控制粒度** | 黑盒抽卡 · 难微调细节 | 无 API 或仅限封闭脚本 | **83 / 83 全功能 MCP + `?draft=` 沙箱** |
@@ -77,17 +77,17 @@
 
 ## 🚀 快速上手：下载安装包与 30 秒接入 AI
 
-### 1. 下载 DirectCut `v1.0.0`（Windows x64）
+### 1. 下载 DirectCut `v1.1.0`（Windows x64）
 
 开箱即用，无需另装 Python、无需手动配置环境变量——安装包内已随附动态链接的 **FFmpeg 9.1（LGPL v3.0）**、`wgpu_native.dll`、WGSL 着色器与 `directcut-cli.exe`。
 
 | 分发包 | 适用场景 | 下载入口 |
 |---|---|---|
-| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单/桌面快捷方式及 `.room`/`.dcut` 文件关联 | [**`DirectCut-1.0.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0) |
-| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘随身携带或临时工作站 | [**`DirectCut-1.0.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0) |
-| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0) |
+| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单/桌面快捷方式及 `.room`/`.dcut` 文件关联 | [**`DirectCut-1.1.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0) |
+| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘随身携带或临时工作站 | [**`DirectCut-1.1.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0) |
+| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0) |
 
-> **关于未签名提示：** 当前 `v1.0.0` Windows 安装包采用无签名构建（`--unsigned`）。若 Windows SmartScreen 首次弹窗提醒，可对照 `SHA256SUMS.txt` 核验 SHA-256 哈希一致后，点击 **更多信息 → 仍要运行**。macOS（`dmg`/`zip`）与 Linux（`AppImage`/`deb`）已在 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) 完成工作流配置，可按需从源码构建。
+> **关于未签名提示：** 当前 `v1.1.0` Windows 安装包采用无签名构建（`--unsigned`）。若 Windows SmartScreen 首次弹窗提醒，可对照 `SHA256SUMS.txt` 核验 SHA-256 哈希一致后，点击 **更多信息 → 仍要运行**。macOS（`dmg`/`zip`）与 Linux（`AppImage`/`deb`）已在 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) 完成工作流配置，可按需从源码构建。
 
 ### 2. 30 秒接入你的 AI 智能体
 
@@ -219,9 +219,9 @@ flowchart LR
 
 ---
 
-<a id="已验证的-v100-实测性能与质量门禁"></a>
+<a id="已验证的-v110-实测性能与质量门禁"></a>
 
-## 📊 已验证的 `v1.0.0` 实测性能与质量门禁
+## 📊 已验证的 `v1.1.0` 实测性能与质量门禁
 
 基于 Windows 11 x64（`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D11VA / NVENC]`）真机实测：
 
@@ -235,7 +235,7 @@ flowchart LR
 | 6 | **前端单测、类型与打包** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 通过，0 失败**（24 套件，含 6 项 TS 属性测试与 12 动效单测）· **0 TS 错误** | **PASS** |
 | 7 | **真实 HTTP MCP 83/83 端到端** | `pnpm test:mcp` / `pnpm test:mcp:full` | **84 / 84 通过**；强制 **`called=83/83 missing=none`**（含 12 种文字动效与 `PORTRAIT_MATTE`）+ NVENC / 9:16 / ProRes / HLG | **PASS** |
 | 8 | **Electron CDP 点击级 UI 验收** | `pnpm test:ui` | **14 / 14 通过**；5 标签画廊（`text_anim=12`）、9 款模型卡片含 `MODNet`（**0 异常 / 0 控制台报错**） | **PASS** |
-| 9 | **发布预检与 Windows 打包** | `pnpm release:dry-run` | **`DRY-RUN OK (v1.0.0)`** · NSIS 安装包（`162 MiB`）+ 便携版（`146 MiB`）+ `SHA256SUMS.txt` | **PASS** |
+| 9 | **发布预检与 Windows 打包** | `pnpm release:dry-run` | **`DRY-RUN OK (v1.1.0)`** · NSIS 安装包（`161.59 MiB`）+ 便携版（`145.94 MiB`）+ `SHA256SUMS.txt` | **PASS** |
 
 ---
 
@@ -295,7 +295,7 @@ DirectCut 内置三重安全防线：`?draft=` 独立沙箱草稿预览（带 Gh
 
 <details>
 <summary><b>4. 为什么首次打开 Windows 安装包会提示未识别应用（SmartScreen）？</b></summary>
-目前 `v1.0.0` Windows 安装包以开源 `--unsigned` 模式编译，尚未购买商业 EV 代码签名证书。每次发版均随附 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`，建议核对 SHA-256 哈希无误后点击 **更多信息 → 仍要运行**。
+目前 `v1.1.0` Windows 安装包以开源 `--unsigned` 模式编译，尚未购买商业 EV 代码签名证书。每次发版均随附 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`，建议核对 SHA-256 哈希无误后点击 **更多信息 → 仍要运行**。
 </details>
 
 <details>
@@ -317,7 +317,7 @@ DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详�
 
 **如果 DirectCut 帮你省下了大量重复剪辑时间，欢迎点击右上角给仓库一颗 ⭐ Star！**
 
-[![下载 DirectCut v1.0.0](https://img.shields.io/badge/立即获取-DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
+[![下载 DirectCut v1.1.0](https://img.shields.io/badge/立即获取-DirectCut%20v1.1.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.1.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
 [![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)

@@ -340,7 +340,7 @@ export function getNativeAddon(): CoreAddonModule | null {
       backendName: 'None',
       gpuError: err instanceof Error ? err.message : String(err),
       audioAvailable: false,
-      version: '1.0.0'
+      version: '1.1.0'
     }
     return null
   }
@@ -358,7 +358,7 @@ export function getEngineStatus(): NativeEngineStatus {
       backendName: 'None',
       gpuError: 'directcut_core.node not found',
       audioAvailable: false,
-      version: '1.0.0'
+      version: '1.1.0'
     }
   )
 }

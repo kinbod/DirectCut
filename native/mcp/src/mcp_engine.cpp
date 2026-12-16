@@ -1153,7 +1153,7 @@ nlohmann::json McpEngine::execute_tool_locked(
     if (name == "get_workspace_state") {
         const auto& gs = gpu_.summary();
         return json_content({
-            {"version", "1.0.0"},
+            {"version", "1.1.0"},
             {"tool_count", tool_definitions().size()},
             {"engine", {
                 {"gpu_available", gs.available},
@@ -1901,7 +1901,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             return json_content({
                 {"action", "about"},
                 {"app_name", "DirectCut"},
-                {"version", "1.0.0"},
+                {"version", "1.1.0"},
                 {"license", "GPL-3.0-or-later OR Commercial"},
                 {"commercial_license", "COMMERCIAL_LICENSE.md"},
                 {"third_party_notices", "THIRD_PARTY_NOTICES.md"},
@@ -1917,7 +1917,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"ok", true},
                 {"checked", true},
                 {"packaged", false},
-                {"current_version", "1.0.0"},
+                {"current_version", "1.1.0"},
                 {"update_available", false},
                 {"auto_check", updater_auto_check_},
                 {"note", "Headless/unpackaged mode skips remote update network polling."}
@@ -1936,8 +1936,8 @@ nlohmann::json McpEngine::execute_tool_locked(
         // status
         return json_content({
             {"action", "status"},
-            {"version", "1.0.0"},
-            {"current_version", "1.0.0"},
+            {"version", "1.1.0"},
+            {"current_version", "1.1.0"},
             {"auto_check", updater_auto_check_},
             {"state", "idle"},
             {"update_available", false},
