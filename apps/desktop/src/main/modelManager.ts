@@ -672,7 +672,7 @@ export class DesktopModelManager {
       const resp = await fetch(url, {
         signal: ac.signal,
         redirect: 'follow',
-        headers: { 'User-Agent': `${BRAND_NAME}/1.1.0` }
+        headers: { 'User-Agent': `${BRAND_NAME}/1.2.0` }
       })
       if (!resp.ok || !resp.body) {
         throw new Error(`HTTP ${resp.status}`)
