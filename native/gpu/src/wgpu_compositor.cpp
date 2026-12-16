@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -358,6 +359,20 @@ struct PooledSrcTex {
 
 struct WgpuCompositor::Impl {
     std::mutex gpu_mu;
+    std::mutex pipeline_mu;
+    fs::path shader_dir;
+    bool has_hdr16f_shaders = false;
+    bool has_shadow_blur_shader = false;
+    bool has_fsr1_shader = false;
+    bool has_fx_post_shader = false;
+    std::atomic<bool> hdr16f_attempted{false};
+    std::atomic<bool> hdr16f_ready{false};
+    std::atomic<bool> shadow_blur_attempted{false};
+    std::atomic<bool> shadow_blur_ready{false};
+    std::atomic<bool> fsr1_attempted{false};
+    std::atomic<bool> fsr1_ready{false};
+    std::atomic<bool> fx_post_attempted{false};
+    std::atomic<bool> fx_post_ready{false};
     WGPUInstance instance = nullptr;
     WGPUAdapter adapter = nullptr;
     WGPUDevice device = nullptr;
@@ -956,6 +971,89 @@ struct WgpuCompositor::Impl {
 
         return map_readback_rgba8(readback_buf, width, height, padded_bpr);
     }
+
+    bool ensure_hdr16f_pipelines() {
+        if (hdr16f_ready.load(std::memory_order_acquire)) return true;
+        if (hdr16f_attempted.load(std::memory_order_acquire) || !device || !has_hdr16f_shaders) return false;
+        std::lock_guard<std::mutex> lk(pipeline_mu);
+        if (hdr16f_attempted.load(std::memory_order_acquire)) {
+            return hdr16f_ready.load(std::memory_order_acquire);
+        }
+        try {
+            composite_hdr16f_pipeline = compile_compute_wgsl(device, shader_dir / "composite_layer_hdr16f.wgsl", "composite_layer_hdr16f.wgsl");
+            hdr16f_resolve_pipeline = compile_compute_wgsl(device, shader_dir / "hdr16f_resolve.wgsl", "hdr16f_resolve.wgsl");
+            if (composite_hdr16f_pipeline && hdr16f_resolve_pipeline) {
+                composite_hdr16f_bgl = wgpuComputePipelineGetBindGroupLayout(composite_hdr16f_pipeline, 0);
+                hdr16f_resolve_bgl = wgpuComputePipelineGetBindGroupLayout(hdr16f_resolve_pipeline, 0);
+                hdr16f_ready.store(true, std::memory_order_release);
+            }
+        } catch (...) {
+            if (composite_hdr16f_pipeline) { wgpuComputePipelineRelease(composite_hdr16f_pipeline); composite_hdr16f_pipeline = nullptr; }
+            if (hdr16f_resolve_pipeline) { wgpuComputePipelineRelease(hdr16f_resolve_pipeline); hdr16f_resolve_pipeline = nullptr; }
+        }
+        hdr16f_attempted.store(true, std::memory_order_release);
+        return hdr16f_ready.load(std::memory_order_acquire);
+    }
+
+    bool ensure_shadow_blur_pipeline() {
+        if (shadow_blur_ready.load(std::memory_order_acquire)) return true;
+        if (shadow_blur_attempted.load(std::memory_order_acquire) || !device || !has_shadow_blur_shader) return false;
+        std::lock_guard<std::mutex> lk(pipeline_mu);
+        if (shadow_blur_attempted.load(std::memory_order_acquire)) {
+            return shadow_blur_ready.load(std::memory_order_acquire);
+        }
+        try {
+            shadow_blur_pipeline = compile_compute_wgsl(device, shader_dir / "shadow_blur.wgsl", "shadow_blur.wgsl");
+            if (shadow_blur_pipeline) {
+                shadow_blur_bgl = wgpuComputePipelineGetBindGroupLayout(shadow_blur_pipeline, 0);
+                shadow_blur_ready.store(true, std::memory_order_release);
+            }
+        } catch (...) {
+            if (shadow_blur_pipeline) { wgpuComputePipelineRelease(shadow_blur_pipeline); shadow_blur_pipeline = nullptr; }
+        }
+        shadow_blur_attempted.store(true, std::memory_order_release);
+        return shadow_blur_ready.load(std::memory_order_acquire);
+    }
+
+    bool ensure_fsr1_pipeline() {
+        if (fsr1_ready.load(std::memory_order_acquire)) return true;
+        if (fsr1_attempted.load(std::memory_order_acquire) || !device || !has_fsr1_shader) return false;
+        std::lock_guard<std::mutex> lk(pipeline_mu);
+        if (fsr1_attempted.load(std::memory_order_acquire)) {
+            return fsr1_ready.load(std::memory_order_acquire);
+        }
+        try {
+            fsr1_pipeline = compile_compute_wgsl(device, shader_dir / "fsr1_upscale.wgsl", "fsr1_upscale.wgsl");
+            if (fsr1_pipeline) {
+                fsr1_bgl = wgpuComputePipelineGetBindGroupLayout(fsr1_pipeline, 0);
+                fsr1_ready.store(true, std::memory_order_release);
+            }
+        } catch (...) {
+            if (fsr1_pipeline) { wgpuComputePipelineRelease(fsr1_pipeline); fsr1_pipeline = nullptr; }
+        }
+        fsr1_attempted.store(true, std::memory_order_release);
+        return fsr1_ready.load(std::memory_order_acquire);
+    }
+
+    bool ensure_fx_post_pipeline() {
+        if (fx_post_ready.load(std::memory_order_acquire)) return true;
+        if (fx_post_attempted.load(std::memory_order_acquire) || !device || !has_fx_post_shader) return false;
+        std::lock_guard<std::mutex> lk(pipeline_mu);
+        if (fx_post_attempted.load(std::memory_order_acquire)) {
+            return fx_post_ready.load(std::memory_order_acquire);
+        }
+        try {
+            fx_post_pipeline = compile_compute_wgsl(device, shader_dir / "fx_post.wgsl", "fx_post.wgsl");
+            if (fx_post_pipeline) {
+                fx_post_bgl = wgpuComputePipelineGetBindGroupLayout(fx_post_pipeline, 0);
+                fx_post_ready.store(true, std::memory_order_release);
+            }
+        } catch (...) {
+            if (fx_post_pipeline) { wgpuComputePipelineRelease(fx_post_pipeline); fx_post_pipeline = nullptr; }
+        }
+        fx_post_attempted.store(true, std::memory_order_release);
+        return fx_post_ready.load(std::memory_order_acquire);
+    }
 };
 
 WgpuCompositor::WgpuCompositor() : impl_(std::make_unique<Impl>()) {}
@@ -966,11 +1064,13 @@ bool WgpuCompositor::is_ready() const {
 }
 
 bool WgpuCompositor::is_hdr16f_ready() const {
-    return is_ready() && impl_->composite_hdr16f_pipeline != nullptr && impl_->hdr16f_resolve_pipeline != nullptr;
+    return is_ready() && (impl_->hdr16f_ready.load(std::memory_order_acquire) ||
+                          (!impl_->hdr16f_attempted.load(std::memory_order_acquire) && impl_->has_hdr16f_shaders));
 }
 
 bool WgpuCompositor::is_separable_shadow_ready() const {
-    return is_ready() && impl_->shadow_blur_pipeline != nullptr;
+    return is_ready() && (impl_->shadow_blur_ready.load(std::memory_order_acquire) ||
+                          (!impl_->shadow_blur_attempted.load(std::memory_order_acquire) && impl_->has_shadow_blur_shader));
 }
 
 const GpuAdapterSummary& WgpuCompositor::summary() const {
@@ -1062,21 +1162,15 @@ GpuAdapterSummary WgpuCompositor::initialize(const std::string& shader_dir) {
 
     try {
         const fs::path base = utf8_to_path(shader_dir);
+        impl_->shader_dir = base;
         impl_->grade_pipeline = compile_compute_wgsl(impl_->device, base / "grade_lut.wgsl", "grade_lut.wgsl");
         impl_->composite_pipeline = compile_compute_wgsl(impl_->device, base / "composite_layer.wgsl", "composite_layer.wgsl");
-        if (fs::exists(base / "composite_layer_hdr16f.wgsl") && fs::exists(base / "hdr16f_resolve.wgsl")) {
-            impl_->composite_hdr16f_pipeline = compile_compute_wgsl(impl_->device, base / "composite_layer_hdr16f.wgsl", "composite_layer_hdr16f.wgsl");
-            impl_->hdr16f_resolve_pipeline = compile_compute_wgsl(impl_->device, base / "hdr16f_resolve.wgsl", "hdr16f_resolve.wgsl");
-        }
-        if (fs::exists(base / "shadow_blur.wgsl")) {
-            impl_->shadow_blur_pipeline = compile_compute_wgsl(impl_->device, base / "shadow_blur.wgsl", "shadow_blur.wgsl");
-        }
-        if (fs::exists(base / "fsr1_upscale.wgsl")) {
-            impl_->fsr1_pipeline = compile_compute_wgsl(impl_->device, base / "fsr1_upscale.wgsl", "fsr1_upscale.wgsl");
-        }
-        if (fs::exists(base / "fx_post.wgsl")) {
-            impl_->fx_post_pipeline = compile_compute_wgsl(impl_->device, base / "fx_post.wgsl", "fx_post.wgsl");
-        }
+        // Defer optional heavy WGSL pipelines (HDR16F, shadow blur, FSR1, FX post) until first actual use
+        // so cold startup only compiles the 2 essential compute shaders.
+        impl_->has_hdr16f_shaders = fs::exists(base / "composite_layer_hdr16f.wgsl") && fs::exists(base / "hdr16f_resolve.wgsl");
+        impl_->has_shadow_blur_shader = fs::exists(base / "shadow_blur.wgsl");
+        impl_->has_fsr1_shader = fs::exists(base / "fsr1_upscale.wgsl");
+        impl_->has_fx_post_shader = fs::exists(base / "fx_post.wgsl");
     } catch (const std::exception& ex) {
         impl_->summary.error = ex.what();
         return impl_->summary;
@@ -1088,19 +1182,6 @@ GpuAdapterSummary WgpuCompositor::initialize(const std::string& shader_dir) {
     }
     impl_->grade_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->grade_pipeline, 0);
     impl_->composite_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->composite_pipeline, 0);
-    if (impl_->composite_hdr16f_pipeline && impl_->hdr16f_resolve_pipeline) {
-        impl_->composite_hdr16f_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->composite_hdr16f_pipeline, 0);
-        impl_->hdr16f_resolve_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->hdr16f_resolve_pipeline, 0);
-    }
-    if (impl_->shadow_blur_pipeline) {
-        impl_->shadow_blur_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->shadow_blur_pipeline, 0);
-    }
-    if (impl_->fsr1_pipeline) {
-        impl_->fsr1_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->fsr1_pipeline, 0);
-    }
-    if (impl_->fx_post_pipeline) {
-        impl_->fx_post_bgl = wgpuComputePipelineGetBindGroupLayout(impl_->fx_post_pipeline, 0);
-    }
 
     WGPUSamplerDescriptor samp_desc = WGPU_SAMPLER_DESCRIPTOR_INIT;
     samp_desc.addressModeU = WGPUAddressMode_ClampToEdge;
@@ -1537,7 +1618,7 @@ bool WgpuCompositor::compose_frame_into(
         return true;
     }
 
-    const bool use_hdr16f = is_hdr16f_ready() && (linear_hdr_16f || has_non_std_source);
+    const bool use_hdr16f = is_ready() && (linear_hdr_16f || has_non_std_source) && impl_->ensure_hdr16f_pipelines();
 
     // Persistent GPU Ping-Pong textures (RGBA8Unorm fast SDR or RGBA16Float linear HDR),
     // pooled source textures, optional per-layer FSR1 & 1/4-res two-pass separable shadow blur.
@@ -1622,7 +1703,7 @@ bool WgpuCompositor::compose_frame_into(
         // (>1.05x true upscaling), preserving exact source aspect ratio and NEVER downsampling 4K/vertical sources.
         FsrLayerPrep fsr_prep{};
         if (l.enable_fsr1 && !l.is_solid && l.src_rgba && l.src_width >= 16 && l.src_height >= 16 &&
-            impl_->fsr1_pipeline && impl_->fsr1_bgl) {
+            impl_->ensure_fsr1_pipeline()) {
             const double drawn_w = static_cast<double>(out_width) * fit_sx * l.scale;
             const double drawn_h = static_cast<double>(out_height) * fit_sy * l.scale;
             if (drawn_w > static_cast<double>(l.src_width) * 1.05 && drawn_h > static_cast<double>(l.src_height) * 1.05) {
@@ -1651,7 +1732,7 @@ bool WgpuCompositor::compose_frame_into(
         // Prepare per-clip WGSL FX Stack (zero overhead & zero extra passes when empty!)
         FxChainPrep fx_prep{};
         const auto active_fx = collect_active_fx(l);
-        if (!active_fx.empty() && impl_->fx_post_pipeline && impl_->fx_post_bgl) {
+        if (!active_fx.empty() && impl_->ensure_fx_post_pipeline()) {
             fx_prep.active = true;
             fx_prep.src_view = src_view;
             fx_prep.width = (!l.is_solid && l.src_width > 0) ? l.src_width : out_width;
@@ -1787,7 +1868,7 @@ bool WgpuCompositor::compose_frame_into(
             us.ds_offset_x = static_cast<float>(ds.offset_x / 1920.0);
             us.ds_offset_y = static_cast<float>(ds.offset_y / 1080.0);
             us.ds_blur = static_cast<float>(std::clamp(ds.blur, 0.0, 200.0) / 1080.0);
-            const bool use_sep = impl_->shadow_blur_pipeline && impl_->shadow_blur_bgl && ds.blur > 0.5;
+            const bool use_sep = ds.blur > 0.5 && impl_->ensure_shadow_blur_pipeline();
             us.flags = (pass_slot == 0 ? 1u : 0u) | 2u | 4u | (use_sep ? 8u : 0u);
             std::memcpy(impl_->uniform_staging.data() + static_cast<size_t>(pass_slot) * kUniformSlotStride, &us, sizeof(us));
 
@@ -2137,7 +2218,7 @@ std::vector<uint16_t> WgpuCompositor::compose_frame_rgba16f(
     uint32_t out_height
 ) {
     const size_t total_elems = static_cast<size_t>(out_width) * out_height * 4;
-    if (!is_hdr16f_ready() || layers.empty()) {
+    if (!is_ready() || layers.empty() || !impl_->ensure_hdr16f_pipelines()) {
         const auto sdr = compose_frame(layers, out_width, out_height, false);
         std::vector<uint16_t> out(total_elems, 0);
         for (size_t i = 0; i < total_elems && i < sdr.size(); i += 4) {
@@ -2224,7 +2305,7 @@ std::vector<uint16_t> WgpuCompositor::compose_frame_rgba16f(
 
         FxChain16 fx_chain{};
         const auto active_fx = collect_active_fx_16(l);
-        if (!active_fx.empty() && impl_->fx_post_pipeline && impl_->fx_post_bgl) {
+        if (!active_fx.empty() && impl_->ensure_fx_post_pipeline()) {
             fx_chain.active = true;
             fx_chain.width = (!l.is_solid && l.src_width > 0) ? l.src_width : out_width;
             fx_chain.height = (!l.is_solid && l.src_height > 0) ? l.src_height : out_height;
@@ -2467,7 +2548,7 @@ std::vector<uint8_t> WgpuCompositor::upscale_fsr1(
     if (rgba8_in.size() != static_cast<size_t>(in_width) * in_height * 4) return {};
 
     // Software bilinear + mild contrast-adaptive sharpen fallback when headless CI has no GPU.
-    if (!is_ready() || !impl_->fsr1_pipeline) {
+    if (!is_ready() || !impl_->ensure_fsr1_pipeline()) {
         std::vector<uint8_t> tmp(static_cast<size_t>(out_width) * out_height * 4, 255);
         for (uint32_t y = 0; y < out_height; ++y) {
             const double fy = (y + 0.5) * in_height / out_height - 0.5;

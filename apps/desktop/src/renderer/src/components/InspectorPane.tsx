@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useMemo, useState } from 'react'
+import React, { Suspense, useMemo, useState } from 'react'
 import { TRANSITION_PRESETS, type NamedLayoutId } from '../../../shared/wave2Catalog'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
@@ -18,10 +18,24 @@ import {
   type TransitionHandleRoom
 } from '../types/project'
 import { ColorWheel } from './ColorWheel'
-import { InspectorCaptions } from './InspectorCaptions'
-import { InspectorEffects } from './InspectorEffects'
 import { CollapsibleSection, ParamValueInput } from './InspectorPrimitives'
-import { SolidInspectorSection, TextInspectorSection } from './InspectorTextSolid'
+
+export const loadInspectorCaptions = () => import('./InspectorCaptions')
+export const loadInspectorEffects = () => import('./InspectorEffects')
+export const loadInspectorTextSolid = () => import('./InspectorTextSolid')
+
+const InspectorCaptions = React.lazy(() =>
+  loadInspectorCaptions().then((m) => ({ default: m.InspectorCaptions }))
+)
+const InspectorEffects = React.lazy(() =>
+  loadInspectorEffects().then((m) => ({ default: m.InspectorEffects }))
+)
+const TextInspectorSection = React.lazy(() =>
+  loadInspectorTextSolid().then((m) => ({ default: m.TextInspectorSection }))
+)
+const SolidInspectorSection = React.lazy(() =>
+  loadInspectorTextSolid().then((m) => ({ default: m.SolidInspectorSection }))
+)
 
 const SEQUENCE_PRESETS = [
   { id: '1920x1080', label: '1080p 16:9 (1920×1080)', w: 1920, h: 1080 },
@@ -630,21 +644,23 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 6 }}>{tr.noClipHint}</div>
             </div>
 
-            <InspectorCaptions
-              project={project}
-              projectName={projectTitle}
-              language={language}
-              playheadRef={playheadRef}
-              onMutateProject={onMutateProject}
-              onLiveProject={onLiveProject}
-              onCommit={onCommit}
-              onSeek={onSeek}
-              onToast={onToast}
-              showSafeZones={showSafeZones}
-              onToggleSafeZones={onToggleSafeZones}
-              onAvoidFaceSafeZone={onAvoidFaceSafeZone}
-              transcriptsByPath={transcriptsByPath}
-            />
+            <Suspense fallback={null}>
+              <InspectorCaptions
+                project={project}
+                projectName={projectTitle}
+                language={language}
+                playheadRef={playheadRef}
+                onMutateProject={onMutateProject}
+                onLiveProject={onLiveProject}
+                onCommit={onCommit}
+                onSeek={onSeek}
+                onToast={onToast}
+                showSafeZones={showSafeZones}
+                onToggleSafeZones={onToggleSafeZones}
+                onAvoidFaceSafeZone={onAvoidFaceSafeZone}
+                transcriptsByPath={transcriptsByPath}
+              />
+            </Suspense>
           </>
         ) : (
           <>
@@ -661,43 +677,49 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </button>
               {showInspectorCaptions && (
                 <div style={{ marginTop: 10 }}>
-                  <InspectorCaptions
-                    project={project}
-                    projectName={projectTitle}
-                    language={language}
-                    playheadRef={playheadRef}
-                    onMutateProject={onMutateProject}
-                    onLiveProject={onLiveProject}
-                    onCommit={onCommit}
-                    onSeek={onSeek}
-                    onToast={onToast}
-                    showSafeZones={showSafeZones}
-                    onToggleSafeZones={onToggleSafeZones}
-                    onAvoidFaceSafeZone={onAvoidFaceSafeZone}
-                    transcriptsByPath={transcriptsByPath}
-                  />
+                  <Suspense fallback={null}>
+                    <InspectorCaptions
+                      project={project}
+                      projectName={projectTitle}
+                      language={language}
+                      playheadRef={playheadRef}
+                      onMutateProject={onMutateProject}
+                      onLiveProject={onLiveProject}
+                      onCommit={onCommit}
+                      onSeek={onSeek}
+                      onToast={onToast}
+                      showSafeZones={showSafeZones}
+                      onToggleSafeZones={onToggleSafeZones}
+                      onAvoidFaceSafeZone={onAvoidFaceSafeZone}
+                      transcriptsByPath={transcriptsByPath}
+                    />
+                  </Suspense>
                 </div>
               )}
             </div>
 
             {selectedClip.kind === 'text' && (
-              <TextInspectorSection
-                clip={selectedClip}
-                language={language}
-                projectWidth={project.width}
-                projectHeight={project.height}
-                onUpdateClipLive={onUpdateSelectedClipLive}
-                onCommit={onCommit}
-              />
+              <Suspense fallback={null}>
+                <TextInspectorSection
+                  clip={selectedClip}
+                  language={language}
+                  projectWidth={project.width}
+                  projectHeight={project.height}
+                  onUpdateClipLive={onUpdateSelectedClipLive}
+                  onCommit={onCommit}
+                />
+              </Suspense>
             )}
 
             {selectedClip.kind === 'solid' && (
-              <SolidInspectorSection
-                clip={selectedClip}
-                language={language}
-                onUpdateClipLive={onUpdateSelectedClipLive}
-                onCommit={onCommit}
-              />
+              <Suspense fallback={null}>
+                <SolidInspectorSection
+                  clip={selectedClip}
+                  language={language}
+                  onUpdateClipLive={onUpdateSelectedClipLive}
+                  onCommit={onCommit}
+                />
+              </Suspense>
             )}
 
             {selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && (
@@ -1149,23 +1171,25 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               )}
             </CollapsibleSection>
 
-            <InspectorEffects
-              clip={selectedClip}
-              grade={grade}
-              language={language}
-              scopeMode={scopeMode}
-              playheadRef={playheadRef}
-              onScopeModeChange={onScopeModeChange}
-              onUpdateGrade={(patch) => onUpdateSelectedGrade(patch)}
-              onUpdateClipLive={onUpdateSelectedClipLive}
-              onRetimeClips={onRetimeClips}
-              onCommit={onCommit}
-              onToast={onToast}
-              onOpenGallery={onOpenGallery}
-              onApplyNamedLayout={onApplyNamedLayout}
-              onRunAutoReframe={onRunAutoReframe}
-              onRunObjectTrack={onRunObjectTrack}
-            />
+            <Suspense fallback={null}>
+              <InspectorEffects
+                clip={selectedClip}
+                grade={grade}
+                language={language}
+                scopeMode={scopeMode}
+                playheadRef={playheadRef}
+                onScopeModeChange={onScopeModeChange}
+                onUpdateGrade={(patch) => onUpdateSelectedGrade(patch)}
+                onUpdateClipLive={onUpdateSelectedClipLive}
+                onRetimeClips={onRetimeClips}
+                onCommit={onCommit}
+                onToast={onToast}
+                onOpenGallery={onOpenGallery}
+                onApplyNamedLayout={onApplyNamedLayout}
+                onRunAutoReframe={onRunAutoReframe}
+                onRunObjectTrack={onRunObjectTrack}
+              />
+            </Suspense>
 
             {(selectedClip.kind === 'video' ||
               selectedClip.kind === 'image' ||

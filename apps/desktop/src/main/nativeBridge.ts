@@ -169,6 +169,18 @@ interface CoreAddonModule {
     gpuError: string
     audioAvailable: boolean
   }
+  initEngineAsync?: (shaderDir: string) => Promise<{
+    gpuAvailable: boolean
+    deviceName: string
+    backendName: string
+    gpuError: string
+    audioAvailable: boolean
+    version?: string
+    ffmpegVersion?: string
+    avfilterAvailable?: boolean
+    libassAvailable?: boolean
+    ffmpegCliPath?: string
+  }>
   shutdownEngine?: () => boolean
   probeMedia: (filePath: string) => NativeProbeMedia
   probeMediaBatchAsync?: (filePaths: string[]) => Promise<NativeProbeMedia[]>
@@ -283,6 +295,8 @@ interface CoreAddonModule {
 
 let loadedAddon: CoreAddonModule | null = null
 let cachedStatus: NativeEngineStatus | null = null
+let addonReady = false
+let initPromise: Promise<CoreAddonModule | null> | null = null
 
 function locateAddonPath(): string | null {
   const candidates = [
@@ -300,23 +314,105 @@ function locateAddonPath(): string | null {
   return null
 }
 
-export function getNativeAddon(): CoreAddonModule | null {
-  if (loadedAddon) return loadedAddon
+function loadAddonBinaryOnly(): { addon: CoreAddonModule; dir: string; shaderDir: string } | null {
   const addonPath = locateAddonPath()
   if (!addonPath) return null
-
-  // Ensure Windows LoadLibrary finds wgpu_native.dll & FFmpeg LGPL DLLs placed beside the .node binary.
   const dir = dirname(addonPath)
   const sep = process.platform === 'win32' ? ';' : ':'
   if (!(process.env.PATH || '').includes(dir)) {
     process.env.PATH = `${dir}${sep}${process.env.PATH || ''}`
   }
+  const req = createRequire(import.meta.url)
+  const mod = req(addonPath) as CoreAddonModule
+  return { addon: mod, dir, shaderDir: resolve(dir, 'shaders') }
+}
+
+/** Returns already-initialized addon without triggering synchronous GPU/audio startup. */
+export function getLoadedNativeAddon(): CoreAddonModule | null {
+  return addonReady ? loadedAddon : null
+}
+
+export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
+  if (addonReady && loadedAddon) return Promise.resolve(loadedAddon)
+  if (initPromise) return initPromise
+
+  initPromise = (async () => {
+    try {
+      const loaded = loadAddonBinaryOnly()
+      if (!loaded) {
+        cachedStatus = {
+          addonLoaded: false,
+          gpuAvailable: false,
+          deviceName: 'Addon not built (run pnpm build:addon)',
+          backendName: 'None',
+          gpuError: 'directcut_core.node not found',
+          audioAvailable: false,
+          version: '1.1.0'
+        }
+        return null
+      }
+      loadedAddon = loaded.addon
+      if (loadedAddon.initEngineAsync) {
+        const init = await loadedAddon.initEngineAsync(loaded.shaderDir)
+        cachedStatus = {
+          addonLoaded: true,
+          gpuAvailable: init.gpuAvailable,
+          deviceName: init.deviceName,
+          backendName: init.backendName,
+          gpuError: init.gpuError,
+          audioAvailable: init.audioAvailable,
+          version: init.version || '1.1.0',
+          ffmpegVersion: init.ffmpegVersion,
+          avfilterAvailable: init.avfilterAvailable,
+          libassAvailable: init.libassAvailable,
+          ffmpegCliPath: init.ffmpegCliPath
+        }
+      } else {
+        const init = loadedAddon.initEngine(loaded.shaderDir)
+        const info = loadedAddon.getCoreInfo()
+        cachedStatus = {
+          addonLoaded: true,
+          gpuAvailable: init.gpuAvailable,
+          deviceName: init.deviceName,
+          backendName: init.backendName,
+          gpuError: init.gpuError,
+          audioAvailable: init.audioAvailable,
+          version: info.version,
+          ffmpegVersion: info.ffmpegVersion,
+          avfilterAvailable: info.avfilterAvailable,
+          libassAvailable: info.libassAvailable,
+          ffmpegCliPath: info.ffmpegCliPath
+        }
+      }
+      addonReady = true
+      return loadedAddon
+    } catch (err) {
+      cachedStatus = {
+        addonLoaded: false,
+        gpuAvailable: false,
+        deviceName: 'Unavailable',
+        backendName: 'None',
+        gpuError: err instanceof Error ? err.message : String(err),
+        audioAvailable: false,
+        version: '1.1.0'
+      }
+      return null
+    } finally {
+      if (!addonReady) initPromise = null
+    }
+  })()
+
+  return initPromise
+}
+
+export function getNativeAddon(): CoreAddonModule | null {
+  if (addonReady && loadedAddon) return loadedAddon
 
   try {
-    const req = createRequire(import.meta.url)
-    loadedAddon = req(addonPath) as CoreAddonModule
-    const shaderDir = resolve(dir, 'shaders')
-    const init = loadedAddon.initEngine(shaderDir)
+    const loaded = loadAddonBinaryOnly()
+    if (!loaded) return null
+    loadedAddon = loaded.addon
+    const init = loadedAddon.initEngine(loaded.shaderDir)
     const info = loadedAddon.getCoreInfo()
     cachedStatus = {
       addonLoaded: true,
@@ -331,6 +427,7 @@ export function getNativeAddon(): CoreAddonModule | null {
       libassAvailable: info.libassAvailable,
       ffmpegCliPath: info.ffmpegCliPath
     }
+    addonReady = true
     return loadedAddon
   } catch (err) {
     cachedStatus = {
@@ -344,6 +441,23 @@ export function getNativeAddon(): CoreAddonModule | null {
     }
     return null
   }
+}
+
+export async function getEngineStatusAsync(): Promise<NativeEngineStatus> {
+  if (!addonReady) {
+    await ensureNativeAddonAsync()
+  }
+  return (
+    cachedStatus ?? {
+      addonLoaded: false,
+      gpuAvailable: false,
+      deviceName: 'Addon not built (run pnpm build:addon)',
+      backendName: 'None',
+      gpuError: 'directcut_core.node not found',
+      audioAvailable: false,
+      version: '1.1.0'
+    }
+  )
 }
 
 export function getEngineStatus(): NativeEngineStatus {

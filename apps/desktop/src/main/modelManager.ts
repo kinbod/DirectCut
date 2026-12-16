@@ -511,15 +511,13 @@ export class DesktopModelManager {
     this.mirror = prefs.mirror
     this.customOnnxRuntimePath = prefs.onnxRuntimePath
     if (this.customOnnxRuntimePath && !getBrandEnv('ONNXRUNTIME_DLL') && isValidOnnxLibFile(this.customOnnxRuntimePath)) {
+      // Set env synchronously; native setOnnxRuntimeDll is applied once ensureNativeAddonAsync() settles.
       process.env.DIRECTCUT_ONNXRUNTIME_DLL = this.customOnnxRuntimePath
-      try {
-        const addon = getNativeAddon()
-        if (addon?.setOnnxRuntimeDll) addon.setOnnxRuntimeDll(this.customOnnxRuntimePath)
-        else addon?.setOnnxRuntimePath?.(this.customOnnxRuntimePath)
-      } catch {
-        // ignore optional native override error
-      }
     }
+  }
+
+  getCustomOnnxRuntimePath(): string | undefined {
+    return this.customOnnxRuntimePath
   }
 
   getSnapshot(): ModelManagerSnapshot {

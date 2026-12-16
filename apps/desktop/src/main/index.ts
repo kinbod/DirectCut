@@ -52,7 +52,7 @@ import {
   type WatchedFolderDescriptor
 } from './folderWatcher'
 import { DesktopModelManager, type ModelDownloadProgress, type ModelMirrorMode } from './modelManager'
-import { getEngineStatus, getNativeAddon, shutdownNativeEngine } from './nativeBridge'
+import { ensureNativeAddonAsync, getEngineStatus, getEngineStatusAsync, getNativeAddon, shutdownNativeEngine } from './nativeBridge'
 import { DesktopUpdater, type UpdaterStatus } from './updater'
 import {
   applyScreencastCommandLineSwitches,
@@ -572,7 +572,7 @@ function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 600,
     useContentSize: Boolean(recCfg.outputPath),
-    show: true,
+    show: false,
     icon: iconPath ? nativeImage.createFromPath(iconPath) : undefined,
     backgroundColor: '#0A0A0A',
     titleBarStyle: 'hidden',
@@ -598,11 +598,16 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    console.log(`[${BRAND_NAME}] ready-to-show`)
+  let shown = false
+  const revealWindow = (reason: string): void => {
+    if (shown || mainWindow.isDestroyed()) return
+    shown = true
+    console.log(`[${BRAND_NAME}] ${reason}`)
     mainWindow.show()
     mainWindow.focus()
-  })
+  }
+  mainWindow.once('ready-to-show', () => revealWindow('ready-to-show'))
+  setTimeout(() => revealWindow('ready-to-show(fallback)'), 800)
 
   mainWindow.webContents.on('did-finish-load', () => {
     console.log(`[${BRAND_NAME}] did-finish-load:`, mainWindow.webContents.getURL())
@@ -642,7 +647,6 @@ applyScreencastCommandLineSwitches()
 
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock && !allowMultiInstance) return
-  buildAndSetApplicationMenu()
 
   desktopUpdater = new DesktopUpdater((status: UpdaterStatus) => {
     if (mainWin && !mainWin.isDestroyed()) {
@@ -659,7 +663,7 @@ app.whenReady().then(() => {
     return true
   })
 
-  ipcMain.handle('engine:status', () => getEngineStatus())
+  ipcMain.handle('engine:status', () => getEngineStatusAsync())
 
   ipcMain.handle('media:import-dialog', async () => {
     const res = await dialog.showOpenDialog({
@@ -1173,14 +1177,14 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('project:sync', (_ev, roomJson: string, title?: string, filePath?: string) => {
-    const addon = getNativeAddon()
+  ipcMain.handle('project:sync', async (_ev, roomJson: string, title?: string, filePath?: string) => {
+    const addon = await ensureNativeAddonAsync()
     if (!addon) return false
     return addon.setProjectJson(roomJson, title, filePath)
   })
 
   ipcMain.handle('project:render-frame', async (_ev, timeSec: number, width: number, height: number) => {
-    const addon = getNativeAddon()
+    const addon = await ensureNativeAddonAsync()
     if (!addon) return null
     const frame = addon.renderFrameRawRgbaAsync
       ? await addon.renderFrameRawRgbaAsync(timeSec, width, height)
@@ -1223,8 +1227,8 @@ app.whenReady().then(() => {
     return true
   })
 
-  ipcMain.handle('audio:control', (_ev, cmd: string, ...args: unknown[]) => {
-    const addon = getNativeAddon()
+  ipcMain.handle('audio:control', async (_ev, cmd: string, ...args: unknown[]) => {
+    const addon = await ensureNativeAddonAsync()
     if (!addon) {
       return { timelineSec: 0, playing: false, peakL: 0, peakR: 0, rmsL: 0, rmsR: 0, clipped: false, tracks: {} }
     }
@@ -1242,8 +1246,8 @@ app.whenReady().then(() => {
     return snap
   })
 
-  ipcMain.handle('audio:meters', () => {
-    const addon = getNativeAddon()
+  ipcMain.handle('audio:meters', async () => {
+    const addon = await ensureNativeAddonAsync()
     if (!addon) {
       return { timelineSec: 0, playing: false, peakL: 0, peakR: 0, rmsL: 0, rmsR: 0, clipped: false, tracks: {} }
     }
@@ -2672,11 +2676,37 @@ app.whenReady().then(() => {
     forceClosingWindow = false
   })
 
-  // Defer native addon GPU shader compilation & MCP startup by one tick via setImmediate
-  // so BrowserWindow shell and renderer HTML start loading immediately.
-  setImmediate(() => {
-    const addon = getNativeAddon()
-    if (addon?.setSamplesDir) {
+  // Start MCP listener synchronously (zero native blocking) & initialize C++ GPU/audio in background thread
+  mcpDesktopBridge = createDesktopMcpBridge({
+    getMainWindow: () => mainWin,
+    getRecoveryDir: () => recoveryDir(),
+    getExportQueue: () => exportQueue,
+    getModelManager: () => modelManager,
+    getFolderWatcher: () => folderWatcher,
+    getUpdater: () => desktopUpdater,
+    onUiStatePatched: magicCallbacks.onUiStatePatched
+  })
+  mcpServer = new DesktopMcpServer(
+    magicCallbacks.onProjectMutated,
+    magicCallbacks.onPlaybackChanged,
+    (status: McpServerStatus) => {
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('mcp:status-changed', status)
+      }
+    },
+    magicCallbacks.onUiStatePatched,
+    magicCallbacks.onProjectMetaChanged,
+    magicCallbacks.onSwarmEvent,
+    magicCallbacks.onMagicStage
+  )
+  mcpServer.setToolDelegate(mcpDesktopBridge.delegate)
+  const preferredMcpPortRaw = getBrandEnv('MCP_PORT')
+  const preferredMcpPort = preferredMcpPortRaw ? Number.parseInt(preferredMcpPortRaw, 10) : DesktopMcpServer.DEFAULT_PORT
+  mcpServer.start(Number.isFinite(preferredMcpPort) && preferredMcpPort > 0 ? preferredMcpPort : DesktopMcpServer.DEFAULT_PORT)
+
+  void ensureNativeAddonAsync().then((addon) => {
+    if (!addon) return
+    if (addon.setSamplesDir) {
       const sampleCandidates = [
         resolve(app.getAppPath(), '..', '..', 'samples', 'media'),
         resolve(app.getAppPath(), '..', '..', '..', '..', 'samples', 'media'),
@@ -2692,34 +2722,22 @@ app.whenReady().then(() => {
         }
       }
     }
-    mcpDesktopBridge = createDesktopMcpBridge({
-      getMainWindow: () => mainWin,
-      getRecoveryDir: () => recoveryDir(),
-      getExportQueue: () => exportQueue,
-      getModelManager: () => modelManager,
-      getFolderWatcher: () => folderWatcher,
-      getUpdater: () => desktopUpdater,
-      onUiStatePatched: magicCallbacks.onUiStatePatched
-    })
-    mcpServer = new DesktopMcpServer(
-      magicCallbacks.onProjectMutated,
-      magicCallbacks.onPlaybackChanged,
-      (status: McpServerStatus) => {
-        if (mainWin && !mainWin.isDestroyed()) {
-          mainWin.webContents.send('mcp:status-changed', status)
-        }
-      },
-      magicCallbacks.onUiStatePatched,
-      magicCallbacks.onProjectMetaChanged,
-      magicCallbacks.onSwarmEvent,
-      magicCallbacks.onMagicStage
-    )
-    mcpServer.setToolDelegate(mcpDesktopBridge.delegate)
-    const preferredMcpPortRaw = getBrandEnv('MCP_PORT')
-    const preferredMcpPort = preferredMcpPortRaw ? Number.parseInt(preferredMcpPortRaw, 10) : DesktopMcpServer.DEFAULT_PORT
-    mcpServer.start(Number.isFinite(preferredMcpPort) && preferredMcpPort > 0 ? preferredMcpPort : DesktopMcpServer.DEFAULT_PORT)
-    desktopUpdater?.maybeCheckOnStartup()
+    const customOrt = modelManager?.getCustomOnnxRuntimePath()
+    if (customOrt) {
+      try {
+        if (addon.setOnnxRuntimeDll) addon.setOnnxRuntimeDll(customOrt)
+        else addon.setOnnxRuntimePath?.(customOrt)
+      } catch {
+        // ignore optional native override error
+      }
+    }
+    mcpServer?.refreshToolCount()
   })
+
+  setTimeout(() => {
+    buildAndSetApplicationMenu()
+    desktopUpdater?.maybeCheckOnStartup()
+  }, 80)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWin = createWindow()

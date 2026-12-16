@@ -498,7 +498,10 @@ Napi::Value GetCoreInfo(const Napi::CallbackInfo& info) {
     obj.Set("mediaEngine", "FFmpeg 9.1 LGPL (D3D11VA/NVENC)");
     obj.Set("audioEngine", "miniaudio (WASAPI 48kHz)");
     obj.Set("mcpTools", static_cast<uint32_t>(directcut::McpEngine::tool_definitions().size()));
-    const auto ff = directcut::inspect_ffmpeg_capabilities();
+    const auto ff = []() -> const directcut::FfmpegCapabilities& {
+        static const auto cached = directcut::inspect_ffmpeg_capabilities();
+        return cached;
+    }();
     obj.Set("ffmpegVersion", ff.avfilter_version.empty() ? std::string("9.1") : ff.avfilter_version);
     obj.Set("avfilterAvailable", ff.avfilter_available);
     obj.Set("libassAvailable", ff.filters.count("ass") ? ff.filters.at("ass") : false);
@@ -533,6 +536,61 @@ Napi::Value InitEngine(const Napi::CallbackInfo& info) {
     obj.Set("gpuError", summary.error);
     obj.Set("audioAvailable", audio_ok);
     return obj;
+}
+
+Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    std::string shader_dir = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "shaders";
+
+    struct InitAsyncResult {
+        directcut::GpuAdapterSummary summary;
+        bool audio_ok = false;
+        directcut::FfmpegCapabilities ff;
+        directcut::OnnxRuntimeStatus ort;
+    };
+
+    auto* worker = new LambdaAsyncWorker<InitAsyncResult,
+        std::function<InitAsyncResult(EngineState&)>,
+        std::function<Napi::Value(Napi::Env, InitAsyncResult&&)>>(
+        env,
+        [shader_dir](EngineState& st) {
+            InitAsyncResult out;
+            st.shutting_down.store(false, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                out.summary = st.gpu.is_ready() ? st.gpu.summary() : st.gpu.initialize(shader_dir);
+                out.audio_ok = st.audio.is_initialized() ? true : st.audio.initialize();
+                st.initialized = true;
+            }
+            out.ff = directcut::inspect_ffmpeg_capabilities();
+            out.ort = directcut::get_onnx_runtime_status();
+            return out;
+        },
+        [](Napi::Env env, InitAsyncResult&& out) -> Napi::Value {
+            Napi::Object obj = Napi::Object::New(env);
+            obj.Set("gpuAvailable", out.summary.available);
+            obj.Set("deviceName", out.summary.device_name);
+            obj.Set("backendName", out.summary.backend_name);
+            obj.Set("gpuError", out.summary.error);
+            obj.Set("audioAvailable", out.audio_ok);
+            obj.Set("version", "1.1.0");
+            obj.Set("ffmpegVersion", out.ff.avfilter_version.empty() ? std::string("9.1") : out.ff.avfilter_version);
+            obj.Set("avfilterAvailable", out.ff.avfilter_available);
+            obj.Set("libassAvailable", out.ff.filters.count("ass") ? out.ff.filters.at("ass") : false);
+            obj.Set("ffmpegCliPath", out.ff.ffmpeg_cli_path);
+            Napi::Object ort_j = Napi::Object::New(env);
+            ort_j.Set("available", out.ort.available);
+            ort_j.Set("path", out.ort.path);
+            ort_j.Set("apiVersion", out.ort.api_version);
+            ort_j.Set("version", out.ort.version_string);
+            obj.Set("onnxRuntime", ort_j);
+            return obj;
+        });
+    auto promise = worker->Promise();
+    worker->Queue();
+    return promise;
 }
 
 Napi::Value ShutdownEngine(const Napi::CallbackInfo& info) {
@@ -2639,6 +2697,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     directcut::register_ai_portrait_matte_provider();
     exports.Set("getCoreInfo", Napi::Function::New(env, GetCoreInfo));
     exports.Set("initEngine", Napi::Function::New(env, InitEngine));
+    exports.Set("initEngineAsync", Napi::Function::New(env, InitEngineAsync));
     exports.Set("shutdownEngine", Napi::Function::New(env, ShutdownEngine));
     exports.Set("probeMedia", Napi::Function::New(env, ProbeMedia));
     exports.Set("probeMediaBatchAsync", Napi::Function::New(env, ProbeMediaBatchAsync));

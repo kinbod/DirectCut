@@ -11,10 +11,13 @@ import type {
   TranscriptWordItem
 } from '../../preload/index.d'
 import { ContextMenu } from './components/ContextMenu'
-import { InspectorPane } from './components/InspectorPane'
+import {
+  InspectorPane,
+  loadInspectorCaptions,
+  loadInspectorEffects,
+  loadInspectorTextSolid
+} from './components/InspectorPane'
 import { MagicNotePopover } from './components/MagicNotePopover'
-import { MagicShowOverlay } from './components/MagicShowOverlay'
-import { MagicThinkingOverlay } from './components/MagicThinkingOverlay'
 import { MediaLibraryPane, type FolderDraftMode } from './components/MediaLibraryPane'
 import {
   drawLedAudioMeter,
@@ -109,11 +112,18 @@ const loadTranscriptEditorPanel = () => import('./components/TranscriptEditorPan
 const loadVersionHistoryModal = () => import('./components/VersionHistoryModal')
 const loadVisualGalleryModal = () => import('./components/VisualGalleryModal')
 const loadMulticamModal = () => import('./components/MulticamModal')
+const loadMagicThinkingOverlay = () => import('./components/MagicThinkingOverlay')
+const loadMagicShowOverlay = () => import('./components/MagicShowOverlay')
 
 const IDLE_PREFETCH_TASKS = [
+  loadInspectorEffects,
+  loadInspectorTextSolid,
+  loadInspectorCaptions,
   loadMagicBar,
   loadExportModal,
   loadSettingsModal,
+  loadMagicThinkingOverlay,
+  loadMagicShowOverlay,
   loadTranscriptEditorPanel,
   loadVersionHistoryModal,
   loadVisualGalleryModal,
@@ -141,6 +151,11 @@ const VisualGalleryModal = React.lazy(() =>
   loadVisualGalleryModal().then((m) => ({ default: m.VisualGalleryModal }))
 )
 const MulticamModal = React.lazy(() => loadMulticamModal().then((m) => ({ default: m.MulticamModal })))
+const MagicThinkingOverlay = React.lazy(() =>
+  loadMagicThinkingOverlay().then((m) => ({ default: m.MagicThinkingOverlay }))
+)
+const MagicShowOverlay = React.lazy(() => loadMagicShowOverlay().then((m) => ({ default: m.MagicShowOverlay }))
+)
 
 type ShuttleRate = -4 | -2 | -1 | 0 | 1 | 2 | 4
 
@@ -418,6 +433,9 @@ export function App(): React.ReactElement {
   const viewerStageRef = useRef<HTMLDivElement>(null)
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const webglPresenterRef = useRef<WebGL2PreviewPresenter | null>(null)
+  const hasPaintedPreviewRef = useRef<boolean>(false)
+  const sourcePreviewBadgeRef = useRef<SourcePreviewBadge | null>(null)
+  sourcePreviewBadgeRef.current = sourcePreviewBadge
   const [previewBackend, setPreviewBackend] = useState<PreviewRenderBackend>('2d')
   const [lastPreloadHit, setLastPreloadHit] = useState<boolean>(false)
   const [lastTransportMode, setLastTransportMode] = useState<string>('')
@@ -548,6 +566,12 @@ export function App(): React.ReactElement {
   // Zero-React-re-render preview painter: WebGL2 texSubImage2D GPU direct upload (with 2D fallback) + scope bus!
   const paintPreviewAt = useCallback(async (timeSec: number) => {
     if (!window.directCut) return
+    if (projectRef.current.clips.length === 0 && !sourcePreviewBadgeRef.current) {
+      if (!hasPaintedPreviewRef.current) {
+        return
+      }
+      hasPaintedPreviewRef.current = false
+    }
     if (renderInFlightRef.current) {
       pendingRenderTimeRef.current = timeSec
       return
@@ -566,6 +590,9 @@ export function App(): React.ReactElement {
           webglPresenterRef.current = new WebGL2PreviewPresenter()
         }
         const backend = webglPresenterRef.current.present(canvas, frame.rgba, frame.width, frame.height)
+        if (projectRef.current.clips.length > 0 || sourcePreviewBadgeRef.current) {
+          hasPaintedPreviewRef.current = true
+        }
         setPreviewBackend((prev) => (prev === backend ? prev : backend))
         const hit = Boolean(frame.preloadHit)
         setLastPreloadHit((prev) => (prev === hit ? prev : hit))
@@ -598,11 +625,14 @@ export function App(): React.ReactElement {
     async (asset: MediaAsset | null, timeSec: number, kind: 'source' | 'trim', label?: string) => {
       const seq = ++sourcePreviewSeqRef.current
       if (!asset) {
+        sourcePreviewBadgeRef.current = null
         setSourcePreviewBadge(null)
         void paintPreviewAt(playheadRef.current)
         return
       }
-      setSourcePreviewBadge({ kind, label: label || `${asset.name} · ${timeSec.toFixed(2)}s` })
+      const nextBadge: SourcePreviewBadge = { kind, label: label || `${asset.name} · ${timeSec.toFixed(2)}s` }
+      sourcePreviewBadgeRef.current = nextBadge
+      setSourcePreviewBadge(nextBadge)
       const api = window.directCut
       if (!api?.renderAssetFrame) return
       try {
@@ -619,6 +649,7 @@ export function App(): React.ReactElement {
           webglPresenterRef.current = new WebGL2PreviewPresenter()
         }
         const backend = webglPresenterRef.current.present(canvas, frame.rgba, frame.width, frame.height)
+        hasPaintedPreviewRef.current = true
         setPreviewBackend((prev) => (prev === backend ? prev : backend))
         setLastPreloadHit((prev) => (prev ? false : prev))
         setLastComposeMs((prev) => (prev !== null ? null : prev))
@@ -4061,45 +4092,53 @@ export function App(): React.ReactElement {
         </div>
       )}
 
-      <MagicThinkingOverlay
-        stage={magicStage}
-        worker={magicWorker}
-        color={magicColor}
-        focusAssetId={magicFocusAssetId}
-        ghostClips={magicGhostClips}
-        landedClipIdsRef={landedClipIdsRef}
-        project={project}
-        timelineRef={timelineRef}
-        resolvedTheme={resolvedTheme}
-        enabled={swarmEnabled}
-        cancelHintText={ex.magicEscCancel}
-        onAbort={handleAbortMagic}
-        onTogglePlay={() => void togglePlayback()}
-      />
+      {(magicStage !== 'idle' || magicGhostClips.length > 0) && (
+        <Suspense fallback={null}>
+          <MagicThinkingOverlay
+            stage={magicStage}
+            worker={magicWorker}
+            color={magicColor}
+            focusAssetId={magicFocusAssetId}
+            ghostClips={magicGhostClips}
+            landedClipIdsRef={landedClipIdsRef}
+            project={project}
+            timelineRef={timelineRef}
+            resolvedTheme={resolvedTheme}
+            enabled={swarmEnabled}
+            cancelHintText={ex.magicEscCancel}
+            onAbort={handleAbortMagic}
+            onTogglePlay={() => void togglePlayback()}
+          />
+        </Suspense>
+      )}
 
-      <MagicShowOverlay
-        enabled={swarmEnabled}
-        project={project}
-        thumbs={thumbs}
-        resolvedTheme={resolvedTheme}
-        timelineRef={timelineRef}
-        magicMarksRef={magicMarksRef}
-        landedClipIdsRef={landedClipIdsRef}
-        activeShowPlan={activeShowPlan}
-        showTriggerSeq={showTriggerSeq}
-        abortSeq={abortSeq}
-        onShowComplete={handleShowComplete}
-        onPrepareViewport={({ timeSec, trackId }) => {
-          revealTimelineTarget({ timeSec, trackID: trackId, mode: 'center', forceVertical: true })
-        }}
-        onPreviewFlash={(t) => {
-          if (previewFlashBusyRef.current) return
-          previewFlashBusyRef.current = true
-          void paintPreviewAt(t).finally(() => {
-            previewFlashBusyRef.current = false
-          })
-        }}
-      />
+      {activeShowPlan !== null && (
+        <Suspense fallback={null}>
+          <MagicShowOverlay
+            enabled={swarmEnabled}
+            project={project}
+            thumbs={thumbs}
+            resolvedTheme={resolvedTheme}
+            timelineRef={timelineRef}
+            magicMarksRef={magicMarksRef}
+            landedClipIdsRef={landedClipIdsRef}
+            activeShowPlan={activeShowPlan}
+            showTriggerSeq={showTriggerSeq}
+            abortSeq={abortSeq}
+            onShowComplete={handleShowComplete}
+            onPrepareViewport={({ timeSec, trackId }) => {
+              revealTimelineTarget({ timeSec, trackID: trackId, mode: 'center', forceVertical: true })
+            }}
+            onPreviewFlash={(t) => {
+              if (previewFlashBusyRef.current) return
+              previewFlashBusyRef.current = true
+              void paintPreviewAt(t).finally(() => {
+                previewFlashBusyRef.current = false
+              })
+            }}
+          />
+        </Suspense>
+      )}
 
       <MagicNotePopover
         note={magicNote}

@@ -4,7 +4,7 @@
 import http from 'http'
 import { randomUUID } from 'crypto'
 import { isClaudeAppDisconnected } from './agentConnect'
-import { getNativeAddon } from './nativeBridge'
+import { ensureNativeAddonAsync, getLoadedNativeAddon } from './nativeBridge'
 
 export interface McpClientInfo {
   id: string
@@ -387,7 +387,7 @@ export class DesktopMcpServer {
   private resolveToolCount(): number {
     if (this.cachedToolCount !== null) return this.cachedToolCount
     try {
-      const addon = getNativeAddon()
+      const addon = getLoadedNativeAddon()
       if (addon?.mcpToolList) {
         const list = JSON.parse(addon.mcpToolList())
         if (Array.isArray(list) && list.length > 0) {
@@ -398,7 +398,14 @@ export class DesktopMcpServer {
     } catch {
       // fallback
     }
-    return 82
+    return 83
+  }
+
+  refreshToolCount(): void {
+    const prev = this.cachedToolCount
+    this.cachedToolCount = null
+    const next = this.resolveToolCount()
+    if (prev !== next) this.emitStatus()
   }
 
   getStatus(): McpServerStatus {
@@ -463,29 +470,16 @@ export class DesktopMcpServer {
 
     const parsedReqUrl = new URL(rawUrl, 'http://127.0.0.1')
     const reqDraftToken = parsedReqUrl.searchParams.get('draft') || ''
-    if (!this.enabled) {
-      // With external AI Agents off, only permit active internal Magic ?draft=<token> runs.
-      const addon = getNativeAddon()
-      let validDraft = false
-      if (reqDraftToken && addon?.computeDraftDiff) {
-        try {
-          const diff = JSON.parse(addon.computeDraftDiff(reqDraftToken)) as { ok?: boolean }
-          validDraft = Boolean(diff.ok)
-        } catch {
-          validDraft = false
-        }
-      }
-      if (!validDraft) {
-        res.writeHead(403, { 'Content-Type': 'application/json', Connection: 'close' })
-        res.end(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: null,
-            error: { code: -32001, message: 'DirectCut external AI agents are currently disabled.' }
-          })
-        )
-        return
-      }
+    if (!this.enabled && !reqDraftToken) {
+      res.writeHead(403, { 'Content-Type': 'application/json', Connection: 'close' })
+      res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32001, message: 'DirectCut external AI agents are currently disabled.' }
+        })
+      )
+      return
     }
 
     if (req.method === 'DELETE') {
@@ -554,11 +548,36 @@ export class DesktopMcpServer {
     body: string,
     res: http.ServerResponse
   ): Promise<void> {
-    const addon = getNativeAddon()
+    const addon = await ensureNativeAddonAsync()
     if (!addon || !addon.mcpDispatch) {
       res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close' })
       res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Native MCP engine not loaded.' } }))
       return
+    }
+
+    const parsedUrlPre = new URL(rawUrl, 'http://127.0.0.1')
+    const draftTokenPre = parsedUrlPre.searchParams.get('draft') || ''
+    if (!this.enabled) {
+      let validDraft = false
+      if (draftTokenPre && addon.computeDraftDiff) {
+        try {
+          const diff = JSON.parse(addon.computeDraftDiff(draftTokenPre)) as { ok?: boolean }
+          validDraft = Boolean(diff.ok)
+        } catch {
+          validDraft = false
+        }
+      }
+      if (!validDraft) {
+        res.writeHead(403, { 'Content-Type': 'application/json', Connection: 'close' })
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32001, message: 'DirectCut external AI agents are currently disabled.' }
+          })
+        )
+        return
+      }
     }
 
     let parsed: Record<string, unknown> | null = null

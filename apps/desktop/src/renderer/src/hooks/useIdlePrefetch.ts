@@ -14,6 +14,7 @@ export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs =
     if (tasks.length === 0) return
     let cancelled = false
     let idleHandle: number | null = null
+    let gapTimer: number | null = null
     let nextIdx = 0
 
     const scheduleNext = (): void => {
@@ -27,7 +28,7 @@ export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs =
           })
           .finally(() => {
             if (!cancelled && nextIdx < tasks.length) {
-              scheduleNext()
+              gapTimer = window.setTimeout(scheduleNext, 120)
             }
           })
       }
@@ -44,6 +45,7 @@ export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs =
     return () => {
       cancelled = true
       window.clearTimeout(bootTimer)
+      if (gapTimer !== null) window.clearTimeout(gapTimer)
       if (idleHandle !== null) {
         if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
           window.cancelIdleCallback(idleHandle)
