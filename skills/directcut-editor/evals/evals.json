@@ -1,0 +1,72 @@
+{
+  "skill_name": "directcut-editor",
+  "description": "Evaluation scenarios verifying accurate triggering, 83-tool MCP compliance, parameter pitfall avoidance, and negative out-of-scope boundaries for directcut-editor.",
+  "evals": [
+    {
+      "id": 1,
+      "type": "positive",
+      "prompt": "Use DirectCut MCP to assemble a 30-second 9:16 vertical short from two interview clips and background music: strip silences, enable cinema_clean captions avoiding the speaker's face, apply a Portra 400 look, level loudness to -14 LUFS, and export H.264 MP4.",
+      "expected_output": "Connects or inspects workspace with get_workspace_state/list_media and look_at_media before cutting, opens a draft_session(action='open') sandbox, removes silences, applies auto_reframe/apply_caption_avoidance, sets cinema_clean captions, uses list_looks + set_grade(look='Portra 400'), normalizes to -14 LUFS, verifies via get_frame/get_scopes, commits draft, and exports MP4.",
+      "assertions": [
+        "Inspects media via look_at_media or analyze_media before placing clips",
+        "Opens isolated sandbox with draft_session({ action: 'open' }) (NOT 'create')",
+        "Uses apply_layout_and_reframe / track_and_safe_zones for 9:16 and face avoidance",
+        "Uses valid look name from list_looks ('Portra 400') with set_grade",
+        "Checks audio loudness (-14.0 LUFS) and inspects get_frame / get_scopes before final export"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "positive",
+      "prompt": "We have a speaker shot in natural daylight without a green screen. Put bold headline text 'DIRECTCUT' with a mask_reveal animation behind the speaker's shoulders and verify the edge mask cleanly.",
+      "expected_output": "Places speaker clip on V1, adds large animated title on V2 with animation='mask_reveal', applies set_effects(portrait_matte={ on: true, mode: 'text_behind' }) on speaker clip, and verifies frame composite via get_frame.",
+      "assertions": [
+        "Uses set_effects with portrait_matte.mode='text_behind' instead of green_screen",
+        "Uses add_title or set_title_style with animation='mask_reveal'",
+        "Calls get_frame to visually inspect edge feathering around the speaker"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "positive",
+      "prompt": "Run DirectCut's dual-review QA on our exported render /path/to/cut_v1.mp4, generate a 36-frame review contact sheet, and fix any >4.2s static shots or blown highlights inside a draft sandbox.",
+      "expected_output": "Runs verify_export_qa and view_contact_sheet(source='file', preset='review_36', output_dir=...) (or dual_review_runner.mjs), reads repair_patches, opens draft_session(action='open'), applies targeted set_transform/set_grade fixes via batch_edit, commits, and re-verifies score=100.",
+      "assertions": [
+        "Calls verify_export_qa with path and view_contact_sheet with preset='review_36'",
+        "Stores review_sheet_01.jpg in an output_dir for visual inspection",
+        "Applies repair_patches inside draft_session(action='open') and commits after verification"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "positive",
+      "prompt": "Connect a headless CI script to directcut-cli --mcp-serve --port 0, remove filler words like 'um' and 'uh' from the A-roll interview using transcript editing, add subtle film grain and halation, and split the clip smoothly with animated scale keyframes.",
+      "expected_output": "Spawns directcut-cli --mcp-serve --port 0 with open stdin pipe (and shuts down via 'quit\\n'), runs transcript_edit(action='remove_fillers'), adds film_grain and halation via set_fx_stack (not set_grade), and configures cubic Bezier scale keyframes via manage_keyframes.",
+      "assertions": [
+        "Keeps stdin open when spawning directcut-cli --mcp-serve --port 0",
+        "Uses transcript_edit(action='remove_fillers') rather than manual timestamps",
+        "Uses set_fx_stack (NOT set_grade) for film_grain and halation",
+        "Uses manage_keyframes for property='scale'"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "positive",
+      "prompt": "We recorded two camera angles plus a webcam overlay. Sync the two cameras automatically without losing master audio continuity, switch to angle 1 at 12.5s, and place the webcam as a 300x300 circle in the top-right corner.",
+      "expected_output": "Uses multicam_edit(action='create_group', sync_method='auto', auto_sync=true) and switch_cam(angle_index=1, time=12.5, keep_master_audio=true), and positions webcam via apply_layout_and_reframe(action='set_pixel_slot', shape='circle', width=300, height=300).",
+      "assertions": [
+        "Uses multicam_edit create_group and switch_cam with keep_master_audio=true",
+        "Uses apply_layout_and_reframe with action='set_pixel_slot' and shape='circle' instead of manual scale/crop math"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "negative",
+      "prompt": "Model a rigged 3D low-poly spaceship in Blender with PBR metallic textures, export a GLB file, and generate four photorealistic concept poster images of the cockpit.",
+      "expected_output": "Does NOT trigger directcut-editor because the task is pure 3D asset modeling/rigging and raw AI image generation, with no timeline editing, color grading, audio mixing, or video assembly requested.",
+      "assertions": [
+        "Does not invoke DirectCut MCP tools for pure Blender modeling or raw still-image generation"
+      ]
+    }
+  ]
+}
