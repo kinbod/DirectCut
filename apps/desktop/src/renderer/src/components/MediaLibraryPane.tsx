@@ -82,7 +82,7 @@ interface MediaLibraryPaneProps {
 }
 
 function readViewModePref(): 'grid' | 'list' {
-  return readBrandStorage('directcut.mediaViewMode', 'openeditroom.mediaViewMode') === 'list' ? 'list' : 'grid'
+  return readBrandStorage('directcut.mediaViewMode') === 'list' ? 'list' : 'grid'
 }
 
 export const MediaLibraryPane: React.FC<MediaLibraryPaneProps> = React.memo(({

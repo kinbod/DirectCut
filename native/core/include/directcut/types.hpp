@@ -21,7 +21,7 @@ namespace directcut {
 
 constexpr double kPi = 3.14159265358979323846;
 
-/// Reads `DIRECTCUT_<suffix>` first, falling back to legacy `OPENEDITROOM_<suffix>` for backward compatibility.
+/// Reads `DIRECTCUT_<suffix>` environment variable.
 inline std::string get_env_directcut(const char* suffix) {
     auto read_one = [](const std::string& key) -> std::string {
 #ifdef _WIN32
@@ -38,8 +38,7 @@ inline std::string get_env_directcut(const char* suffix) {
         return {};
 #endif
     };
-    if (std::string v = read_one(std::string("DIRECTCUT_") + suffix); !v.empty()) return v;
-    return read_one(std::string("OPENEDITROOM_") + suffix);
+    return read_one(std::string("DIRECTCUT_") + suffix);
 }
 
 /// Generates an uppercase RFC-4122 v4 UUID string matching Swift UUID.uuidString.

@@ -569,7 +569,6 @@ export class DesktopModelManager {
     if (!cleaned) {
       this.customOnnxRuntimePath = undefined
       delete process.env.DIRECTCUT_ONNXRUNTIME_DLL
-      delete process.env.OPENEDITROOM_ONNXRUNTIME_DLL
       try {
         const addon = getNativeAddon()
         if (addon?.setOnnxRuntimeDll) addon.setOnnxRuntimeDll('')

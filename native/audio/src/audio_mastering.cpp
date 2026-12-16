@@ -886,7 +886,7 @@ LoudnessResult normalize_loudness_lufs(
 // 7-Stage Voice Isolation & Studio Vocal Polish
 // ============================================================================
 
-// Optional external neural denoiser hook (DeepFilterNet3 / dpdfnet CLI via DIRECTCUT_DEEPFILTER_EXE / legacy OPENEDITROOM_DEEPFILTER_EXE).
+// Optional external neural denoiser hook (DeepFilterNet3 / dpdfnet CLI via DIRECTCUT_DEEPFILTER_EXE).
 std::optional<std::vector<float>> try_external_neural_denoise(const std::vector<float>& input_48k_stereo) {
     const std::string exe_env = get_env_directcut("DEEPFILTER_EXE");
     if (exe_env.empty()) return std::nullopt;
@@ -1216,7 +1216,7 @@ VoiceIsolationStems build_voice_isolation_stems_ex(
         return out;
     }
 
-    // Stage 1: Voice isolation (external neural denoiser if DIRECTCUT_DEEPFILTER_EXE / legacy OPENEDITROOM_DEEPFILTER_EXE is configured, else native MMSE-LSA).
+    // Stage 1: Voice isolation (external neural denoiser if DIRECTCUT_DEEPFILTER_EXE is configured, else native MMSE-LSA).
     std::vector<float> unaligned;
     if (auto neural = try_external_neural_denoise(original_48k_stereo)) {
         unaligned = std::move(*neural);

@@ -994,12 +994,8 @@ export interface DirectCutBridge {
   }>
 }
 
-export type OpenEditroomBridge = DirectCutBridge
-
 declare global {
   interface Window {
     directCut: DirectCutBridge
-    /** Legacy compatibility alias pointing to `window.directCut`. */
-    openEditroom: DirectCutBridge
   }
 }

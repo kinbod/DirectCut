@@ -113,7 +113,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     (projectName.replace(/\.(room|dcut|cutplay)$/i, '').trim() || 'DirectCut_Export').replace(/[<>:"/\\|?*]+/g, '_')
   )
   const [exportDir, setExportDir] = useState<string>(() => {
-    return readBrandStorage('directcut.lastExportDir', 'openeditroom.lastExportDir') || ''
+    return readBrandStorage('directcut.lastExportDir') || ''
   })
   const [targetExists, setTargetExists] = useState(false)
   const [exporting, setExporting] = useState(false)

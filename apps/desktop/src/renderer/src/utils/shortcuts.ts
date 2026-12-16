@@ -162,7 +162,7 @@ function notifyShortcutChanges(): void {
 
 export function loadShortcutOverrides(): Partial<Record<ShortcutActionId, string>> {
   try {
-    const raw = readBrandStorage(STORAGE_KEY, 'openeditroom.customShortcuts.v1')
+    const raw = readBrandStorage(STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') return parsed as Partial<Record<ShortcutActionId, string>>
@@ -183,7 +183,7 @@ export function getResolvedShortcuts(): Record<ShortcutActionId, string> {
 
 export function saveShortcutOverrides(overrides: Partial<Record<ShortcutActionId, string>>): void {
   if (Object.keys(overrides).length === 0) {
-    removeBrandStorage(STORAGE_KEY, 'openeditroom.customShortcuts.v1')
+    removeBrandStorage(STORAGE_KEY)
   } else {
     writeBrandStorage(STORAGE_KEY, JSON.stringify(overrides))
   }

@@ -181,7 +181,7 @@ export function useProjectTabs({
     try {
       const filePaths = Array.from(new Set(tabs.map((t) => t.filePath).filter((p) => Boolean(p))))
       if (filePaths.length === 0) {
-        removeBrandStorage(OPEN_TABS_STORAGE_KEY, 'openeditroom.openTabs.v1')
+        removeBrandStorage(OPEN_TABS_STORAGE_KEY)
         return
       }
       const activeTab = tabs.find((t) => t.id === activeTabId)
@@ -715,7 +715,7 @@ export function useProjectTabs({
       let restoredRecovered = 0
       // 1. Restore previously open file-backed tabs from localStorage
       try {
-        const raw = readBrandStorage(OPEN_TABS_STORAGE_KEY, 'openeditroom.openTabs.v1')
+        const raw = readBrandStorage(OPEN_TABS_STORAGE_KEY)
         if (raw) {
           const parsed = JSON.parse(raw) as PersistedTabSlots
           if (Array.isArray(parsed.filePaths)) {

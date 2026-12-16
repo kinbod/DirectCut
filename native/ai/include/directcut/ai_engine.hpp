@@ -82,7 +82,7 @@ struct ClipMoment {
 /// Lightweight multi-scale YCbCr skin-tone + facial feature contrast detector (0 external deps; complemented by optional ONNX YuNet).
 int detect_faces_rgba(const uint8_t* rgba, uint32_t width, uint32_t height);
 
-/// Returns true if an optional local ONNX Runtime dynamic library (`DIRECTCUT_ONNXRUNTIME_DLL`, legacy `OPENEDITROOM_ONNXRUNTIME_DLL`) is loadable at runtime.
+/// Returns true if an optional local ONNX Runtime dynamic library (`DIRECTCUT_ONNXRUNTIME_DLL`) is loadable at runtime.
 bool onnx_runtime_available();
 
 struct SceneTags;
@@ -568,7 +568,7 @@ ModelOperationResult delete_installed_model(const std::string& model_id, bool re
 /// Persists the preferred HuggingFace download mirror ("official" | "hf-mirror") in shared `registry.json`.
 ModelOperationResult set_model_registry_mirror(const std::string& mirror);
 
-/// Downloads a built-in model to `<Models>/<filename>` via safe curl subprocess (honors `DIRECTCUT_MODEL_BASE_URL` / legacy `OPENEDITROOM_MODEL_BASE_URL`
+/// Downloads a built-in model to `<Models>/<filename>` via safe curl subprocess (honors `DIRECTCUT_MODEL_BASE_URL`
 /// and `mirror`; empty mirror falls back to the persisted mirror in `registry.json`), verifies optional SHA-256,
 /// cleans `.part` on failure, and registers into `registry.json`.
 ModelOperationResult download_builtin_model(

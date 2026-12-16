@@ -41,7 +41,7 @@ let persistedMagicDraft = ''
 const EFFORT_STORAGE_KEY = 'directcut.magicEffort.v1'
 
 function loadStoredEffort(): MagicEffort {
-  const v = readBrandStorage(EFFORT_STORAGE_KEY, 'openeditroom.magicEffort.v1')
+  const v = readBrandStorage(EFFORT_STORAGE_KEY)
   if (v === 'low' || v === 'high') return v
   return 'medium'
 }

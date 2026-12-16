@@ -1,4 +1,4 @@
-# OpenEditroom 内置默认测试素材与 5 大社区案例库索引（`samples/`）
+# DirectCut 内置默认测试素材与 5 大社区案例库索引（`samples/`）
 
 本目录同时提供两套开箱即用的开源内置资产：
 1. **`samples/media/`（基础 Demo 素材包，7 项）**：由本机 **MiniMax H3-Image** 与 **MiniMax H3** 原生生成，用于首次启动快速体验与基础功能回归（MEDIA 面板点击 **`Demo`** 或 **`+ Load Demo Media`** 一键导入）。

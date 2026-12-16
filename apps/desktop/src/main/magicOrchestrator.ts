@@ -905,7 +905,7 @@ async function runLocalCliAgent(
           const content = Array.isArray(msg?.content) ? msg.content : []
           for (const block of content) {
             if (block.type === 'tool_use' && typeof block.name === 'string') {
-              const cleanTool = block.name.replace(/^mcp__(?:directcut-builtin|directcut|openeditroom)__/, '')
+              const cleanTool = block.name.replace(/^mcp__(?:directcut-builtin|directcut)__/, '')
               steps.push({ tool: cleanTool, label: cleanTool, ok: true, text: 'CLI tool call' })
               emitStage({ state: 'thinking', activity: `${cli.label}: ${cleanTool}` })
             } else if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {

@@ -152,7 +152,7 @@ const isWindowsPlatform = typeof navigator !== 'undefined' && /Win/i.test(naviga
 
 function loadPersistedLayout(): { libWidth?: number; timelineHeight?: number } {
   try {
-    const raw = readBrandStorage(LAYOUT_STORAGE_KEY, 'openeditroom.layout.v1')
+    const raw = readBrandStorage(LAYOUT_STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Record<string, unknown>
     const out: { libWidth?: number; timelineHeight?: number } = {}
@@ -289,7 +289,7 @@ export function App(): React.ReactElement {
   const [hideMagic, setHideMagic] = useState(false)
   const [magicEngine, setMagicEngine] = useState<'local' | 'cli' | 'api'>('local')
   const [magicEffort, setMagicEffort] = useState<'low' | 'medium' | 'high'>(() => {
-    const saved = readBrandStorage('directcut.magicEffort.v1', 'openeditroom.magicEffort.v1')
+    const saved = readBrandStorage('directcut.magicEffort.v1')
     return saved === 'low' || saved === 'high' ? saved : 'medium'
   })
   const [showGuides, setShowGuides] = useState(false)

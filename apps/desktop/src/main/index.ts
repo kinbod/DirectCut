@@ -977,7 +977,6 @@ app.whenReady().then(() => {
     }
     searchDirs.push(join(app.getPath('userData'), 'Transcripts'))
     searchDirs.push(join(tmpdir(), `${BRAND_NAME}Cache`, 'Transcripts'))
-    searchDirs.push(join(tmpdir(), 'OpenEditroomCache', 'Transcripts'))
 
     for (const ap of assetPaths) {
       if (!ap || typeof ap !== 'string') continue

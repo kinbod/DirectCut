@@ -101,7 +101,7 @@ struct VoiceIsolationStems {
     std::vector<float> voice;
     /// Residual background/noise stem (`original - isolated`, exact same length as input).
     std::vector<float> rest;
-    /// True if an external neural denoiser (DeepFilterNet3 via DIRECTCUT_DEEPFILTER_EXE / legacy OPENEDITROOM_DEEPFILTER_EXE) was invoked.
+    /// True if an external neural denoiser (DeepFilterNet3 via DIRECTCUT_DEEPFILTER_EXE) was invoked.
     bool used_external_neural = false;
     /// True if stems were loaded directly from persistent `-voice.wav` / `-rest.wav` disk cache.
     bool loaded_from_cache = false;

@@ -144,7 +144,7 @@
         "de": "48³ GPU-Chroma-Key, 85 % MMSE-LSA Stimmisolation, Stille-Jump-Cut & korrigierte Untertitel.",
         "ko": "48³ GPU 크로마키, 85% MMSE-LSA 보이스 분리, 무음 자동 컷 및 교정 자막."
       },
-      "prompt": "Key the green-screen host cleanly over the sunlit podcast studio, enable 85% voice isolation, remove awkward silence pauses, apply captionFixes (OpenEditRoom -> OpenEditroom), and duck BGM under speech.",
+      "prompt": "Key the green-screen host cleanly over the sunlit podcast studio, enable 85% voice isolation, remove awkward silence pauses, apply captionFixes (Directcut -> DirectCut), and duck BGM under speech.",
       "highlights": [
         "48³ Chroma Key",
         "MMSE-LSA 85%",

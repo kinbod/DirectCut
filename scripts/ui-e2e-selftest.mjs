@@ -376,9 +376,6 @@ async function launchIsolatedDesktopForCdp() {
 
   const args = ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`]
   const childEnv = { ...process.env }
-  delete childEnv.OPENEDITROOM_CACHE_DIR
-  delete childEnv.OPENEDITROOM_ALLOW_MULTI_INSTANCE
-  delete childEnv.OPENEDITROOM_NO_QUIT_PROMPT
   const child = spawn(bin, args, {
     cwd: DESKTOP_DIR,
     shell,
@@ -647,15 +644,14 @@ async function runUiSuite(cdp) {
 
   const brandInfo = await evalJson(`({
     title: document.title || '',
-    hasDirectCut: typeof window.directCut === 'object' && window.directCut !== null,
-    hasLegacyAlias: typeof window.openEditroom === 'object' && window.openEditroom !== null
+    hasDirectCut: typeof window.directCut === 'object' && window.directCut !== null
   })`)
   const allPositive = coreSelectors.every((id) => coreLayout?.[id]?.w > 0 && coreLayout?.[id]?.h > 0)
-  const brandOk = Boolean(brandInfo?.title?.includes('DirectCut') && brandInfo?.hasDirectCut && brandInfo?.hasLegacyAlias)
+  const brandOk = Boolean(brandInfo?.title?.includes('DirectCut') && brandInfo?.hasDirectCut)
   assertCheck(
     'UI.01_boot_and_core_layout',
     allPositive && brandOk,
-    `title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut}/${brandInfo?.hasLegacyAlias} ` +
+    `title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut} ` +
       coreSelectors.map((id) => `${id}=${coreLayout[id].w}x${coreLayout[id].h}`).join(', ')
   )
 

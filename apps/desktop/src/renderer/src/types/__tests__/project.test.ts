@@ -435,7 +435,7 @@ describe('buildDynamicCaptionBlocks (C1 dynamic word stream + fixes + overrides)
     const aClip = makeVideoClip({ id: 'A1C', trackID: 'A1', kind: 'audio', start: 1.0, duration: 5.0, sourceStart: 2.0, speed: 1.0, linkID: 'LK' })
     const proj = makeMinimalProject([vClip, aClip])
     proj.captionFixes = {
-      editrom: 'OpenEditroom'
+      editrom: 'DirectCut'
     }
     proj.captions = {
       ...defaultCaptionTrack(),
@@ -456,7 +456,7 @@ describe('buildDynamicCaptionBlocks (C1 dynamic word stream + fixes + overrides)
     // 2 transcript blocks (split by >0.45s pause between 3.5 and 5.2) + 1 manual override = 3 blocks
     assert.equal(blocks.length, 3)
     assert.equal(blocks[0].source, 'transcript')
-    assert.equal(blocks[0].text, 'Welcome to OpenEditroom')
+    assert.equal(blocks[0].text, 'Welcome to DirectCut')
     approx(blocks[0].start, 1.0)
     assert.equal(blocks[1].text, 'Fast editing')
     approx(blocks[1].start, 4.2)
@@ -1250,24 +1250,24 @@ describe('Phase 0 DirectCut brand constants & backward-compatible migration help
     assert.equal(BRAND_MCP_BUILTIN_NAME, 'directcut-builtin')
   })
 
-  it('prefers DIRECTCUT_* env vars and cleanly falls back to legacy OPENEDITROOM_*', () => {
+  it('reads DIRECTCUT_* env vars with prefix stripping and whitespace fallback handling', () => {
     assert.equal(
-      getBrandEnv('CACHE_DIR', { DIRECTCUT_CACHE_DIR: '/new', OPENEDITROOM_CACHE_DIR: '/old' }),
+      getBrandEnv('CACHE_DIR', { DIRECTCUT_CACHE_DIR: '/new' }),
       '/new'
     )
     assert.equal(
-      getBrandEnv('CACHE_DIR', { DIRECTCUT_CACHE_DIR: '   ', OPENEDITROOM_CACHE_DIR: '/old' }),
-      '/old'
+      getBrandEnv('CACHE_DIR', { DIRECTCUT_CACHE_DIR: '   ' }),
+      undefined
     )
-    assert.equal(getBrandEnv('OPENEDITROOM_MCP_PORT', { DIRECTCUT_MCP_PORT: '47921' }), '47921')
+    assert.equal(getBrandEnv('DIRECTCUT_MCP_PORT', { DIRECTCUT_MCP_PORT: '47921' }), '47921')
     assert.equal(getBrandEnv('CACHE_DIR', {}), undefined)
-    assert.equal(isBrandEnvTrue('TEST_MODE', { OPENEDITROOM_TEST_MODE: '1' }), true)
+    assert.equal(isBrandEnvTrue('TEST_MODE', { DIRECTCUT_TEST_MODE: '1' }), true)
     assert.equal(isBrandEnvTrue('TEST_MODE', { DIRECTCUT_TEST_MODE: 'true' }), true)
-    assert.equal(isBrandEnvTrue('TEST_MODE', { DIRECTCUT_TEST_MODE: '0', OPENEDITROOM_TEST_MODE: '1' }), false)
+    assert.equal(isBrandEnvTrue('TEST_MODE', { DIRECTCUT_TEST_MODE: '0' }), false)
   })
 
-  it('migrates legacy openeditroom.* localStorage keys forward to directcut.* and clears both on remove', () => {
-    const map = new Map<string, string>([['openeditroom.language', 'zh-CN']])
+  it('reads, writes, and clears directcut.* localStorage keys cleanly', () => {
+    const map = new Map<string, string>([['directcut.language', 'zh-CN']])
     const store = {
       getItem: (k: string) => (map.has(k) ? map.get(k)! : null),
       setItem: (k: string, v: string) => {
@@ -1277,16 +1277,14 @@ describe('Phase 0 DirectCut brand constants & backward-compatible migration help
         map.delete(k)
       }
     }
-    assert.equal(readBrandStorage('directcut.language', 'openeditroom.language', store), 'zh-CN')
-    assert.equal(map.get('directcut.language'), 'zh-CN')
+    assert.equal(readBrandStorage('directcut.language', undefined, store), 'zh-CN')
 
     writeBrandStorage('directcut.language', 'ja', store)
-    assert.equal(readBrandStorage('directcut.language', 'openeditroom.language', store), 'ja')
+    assert.equal(readBrandStorage('directcut.language', undefined, store), 'ja')
 
-    removeBrandStorage('directcut.language', 'openeditroom.language', store)
+    removeBrandStorage('directcut.language', undefined, store)
     assert.equal(map.has('directcut.language'), false)
-    assert.equal(map.has('openeditroom.language'), false)
-    assert.equal(readBrandStorage('directcut.language', 'openeditroom.language', store), null)
+    assert.equal(readBrandStorage('directcut.language', undefined, store), null)
   })
 
   it('accepts .room, .dcut, and .cutplay project extensions case-insensitively', () => {
@@ -1483,7 +1481,7 @@ describe('Wave 1 (v1.9.0) AI loop hardening, 3-layer compaction, auto-verify, ve
     }
   })
 
-  it('resolves all 6 agent client config paths across platforms and writes JSON configs atomically while cleaning legacy openeditroom', () => {
+  it('resolves all 6 agent client config paths across platforms and writes JSON configs atomically under directcut', () => {
     assert.equal(ALL_AGENT_CLIENT_IDS.length, 6)
     const env = { platform: 'win32' as const, homeDir: 'C:\\Users\\demo', appData: 'C:\\Users\\demo\\AppData\\Roaming' }
     assert.ok(resolveAgentConfigPath('claudeCode', env).endsWith('.claude.json'))
@@ -1499,14 +1497,13 @@ describe('Wave 1 (v1.9.0) AI loop hardening, 3-layer compaction, auto-verify, ve
       mkdirSync(join(tmpRoot, '.cursor'), { recursive: true })
       writeFileSync(
         cursorCfg,
-        JSON.stringify({ mcpServers: { openeditroom: { url: 'http://127.0.0.1:47920/mcp' }, keepMe: { url: 'http://localhost:9999' } } }),
+        JSON.stringify({ mcpServers: { keepMe: { url: 'http://localhost:9999' } } }),
         'utf8'
       )
       upsertJsonMcpServerAtomic(cursorCfg, { url: 'http://127.0.0.1:47920/mcp' })
       assert.equal(isJsonMcpServerRegistered(cursorCfg), true)
       const afterUpsert = JSON.parse(readFileSync(cursorCfg, 'utf8')) as { mcpServers: Record<string, unknown> }
       assert.ok(afterUpsert.mcpServers.directcut)
-      assert.equal('openeditroom' in afterUpsert.mcpServers, false, 'Legacy openeditroom key must be removed on connect')
       assert.ok(afterUpsert.mcpServers.keepMe, 'Unrelated MCP servers must be preserved')
 
       assert.equal(removeJsonMcpServerAtomic(cursorCfg), true)

@@ -194,7 +194,7 @@ interface CollapsibleSectionProps {
 }
 
 function readFoldPref(id: string, defaultOpen: boolean): boolean {
-  const raw = readBrandStorage(`directcut.inspFold.${id}`, `openeditroom.inspFold.${id}`)
+  const raw = readBrandStorage(`directcut.inspFold.${id}`)
   if (raw === '0') return false
   if (raw === '1') return true
   return defaultOpen

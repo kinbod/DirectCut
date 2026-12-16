@@ -331,5 +331,3 @@ const api = {
 }
 
 contextBridge.exposeInMainWorld('directCut', api)
-// Legacy alias preserved for smooth migration & automated tooling compatibility
-contextBridge.exposeInMainWorld('openEditroom', api)

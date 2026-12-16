@@ -17,18 +17,15 @@ export const BRAND_MCP_BUILTIN_NAME = 'directcut-builtin'
 export const PROJECT_FILE_EXTENSIONS = ['room', 'dcut', 'cutplay'] as const
 
 /**
- * Reads `DIRECTCUT_<suffix>` first, falling back to legacy `OPENEDITROOM_<suffix>`
- * when unset or empty for smooth migration.
+ * Reads `DIRECTCUT_<suffix>` from the environment.
  */
 export function getBrandEnv(
   suffix: string,
   env: Readonly<Record<string, string | undefined>> = typeof process !== 'undefined' ? process.env : {}
 ): string | undefined {
-  const clean = suffix.replace(/^(?:DIRECTCUT_|OPENEDITROOM_)/, '')
+  const clean = suffix.replace(/^DIRECTCUT_/, '')
   const primary = env[`DIRECTCUT_${clean}`]
   if (typeof primary === 'string' && primary.trim().length > 0) return primary.trim()
-  const legacy = env[`OPENEDITROOM_${clean}`]
-  if (typeof legacy === 'string' && legacy.trim().length > 0) return legacy.trim()
   return undefined
 }
 
@@ -47,8 +44,7 @@ export interface StorageLike {
 }
 
 /**
- * Reads `directcut.<key>` from storage, falling back to legacy `openeditroom.<key>`
- * and opportunistically migrating the value forward on hit.
+ * Reads `directcut.<key>` from storage (with optional explicit fallback key).
  */
 export function readBrandStorage(
   directCutKey: string,
@@ -65,9 +61,8 @@ export function readBrandStorage(
   try {
     const primary = store.getItem(directCutKey)
     if (primary !== null) return primary
-    const fallbackKey = legacyKey ?? directCutKey.replace(/^directcut\./, 'openeditroom.')
-    if (fallbackKey !== directCutKey) {
-      const legacyVal = store.getItem(fallbackKey)
+    if (legacyKey && legacyKey !== directCutKey) {
+      const legacyVal = store.getItem(legacyKey)
       if (legacyVal !== null) {
         try {
           store.setItem(directCutKey, legacyVal)
@@ -108,9 +103,8 @@ export function removeBrandStorage(directCutKey: string, legacyKey?: string, sto
   if (!store?.removeItem) return
   try {
     store.removeItem(directCutKey)
-    const fallbackKey = legacyKey ?? directCutKey.replace(/^directcut\./, 'openeditroom.')
-    if (fallbackKey !== directCutKey) {
-      store.removeItem(fallbackKey)
+    if (legacyKey && legacyKey !== directCutKey) {
+      store.removeItem(legacyKey)
     }
   } catch {
     // ignore storage errors

@@ -161,7 +161,6 @@ async function launchIsolatedDesktop() {
     DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
     DIRECTCUT_NO_QUIT_PROMPT: '1'
   }
-  delete env.OPENEDITROOM_MCP_PORT
   delete env.ELECTRON_RUN_AS_NODE
 
   const child = spawn(electronBin, ['.'], {
@@ -328,7 +327,7 @@ async function main() {
         const titles = [
           { start: 0.15, duration: Math.max(1.5, c2Start - 0.35), text: '顺手切瓜瓜 · 摸鱼超解压' },
           { start: c2Start + 0.15, duration: Math.max(1.6, totalSeqDur - c2Start - 1.7), text: '连切爆汁 · 1.65x 变速不变调' },
-          { start: Math.max(c2Start + 1.8, totalSeqDur - 1.55), duration: 1.45, text: 'OpenEditroom 免费开源自动剪' }
+          { start: Math.max(c2Start + 1.8, totalSeqDur - 1.55), duration: 1.45, text: 'DirectCut 免费开源自动剪' }
         ]
         for (const td of titles) {
           if (td.duration <= 0.3) continue
@@ -424,7 +423,7 @@ async function main() {
         const titles = [
           { start: 0.1, duration: 1.4, text: '3秒吸睛开场 · 竖屏直出' },
           { start: c2Start + 0.1, duration: 1.3, text: '2x 加速不变调 (WSOLA)' },
-          { start: c3Start + 0.2, duration: 2.0, text: 'OpenEditroom 免费开源' }
+          { start: c3Start + 0.2, duration: 2.0, text: 'DirectCut 免费开源' }
         ]
         for (const td of titles) {
           const tr = await mcp.callTool('add_title', { track: 'V2', start: td.start, duration: td.duration, text: td.text })
@@ -769,7 +768,7 @@ async function main() {
         writeSpeechWithPausesWav(speechWav)
         writeFileSync(
           speechSrt,
-          '1\n00:00:00,100 --> 00:00:01,500\nWelcome to OpenEditRoom on Windows!\n\n' +
+          '1\n00:00:00,100 --> 00:00:01,500\nWelcome to Directcut on Windows!\n\n' +
             '2\n00:00:02,350 --> 00:00:03,600\nSilences removed and voice isolated automatically.\n\n' +
             '3\n00:00:04,450 --> 00:00:05,300\nExported at minus 14 LUFS ready for YouTube.\n',
           'utf8'
@@ -811,7 +810,7 @@ async function main() {
 
       await mcp.callTool('set_effects', { clip_id: voiceClipId, voice_isolation: { on: true, amount: 85 } })
       const asrRes = (await mcp.callTool('transcribe_media', { asset_id: voiceAssetId, apply_to_captions: true, force: true })).parsed
-      await mcp.callTool('set_captions', { fixes: { OpenEditRoom: 'OpenEditroom' }, size: 58, position: 0.86, highlight: true })
+      await mcp.callTool('set_captions', { fixes: { Directcut: 'DirectCut' }, size: 58, position: 0.86, highlight: true })
 
       // Export corrected SRT & WebVTT
       const outSrt = join(OUT_DIR, 'case4_subtitles_fixed.srt')
@@ -854,7 +853,7 @@ async function main() {
         elapsedSec: Number(((Date.now() - t0) / 1000).toFixed(2)),
         asrBackend: asrRes.backend,
         asrCues: asrRes.cues_written,
-        captionFixApplied: srtText.includes('OpenEditroom') && !srtText.includes('OpenEditRoom'),
+        captionFixApplied: srtText.includes('DirectCut') && !srtText.includes('Directcut'),
         silencesRemoved: silRes.segments_removed,
         removedSeconds: Number((silRes.removed_seconds || 0).toFixed(2)),
         exportLufs: expVid.parsed.loudness_lufs,

@@ -37,7 +37,7 @@ export function normalizeLanguage(raw: unknown): AppLanguage | null {
 }
 
 export function detectInitialLanguage(): AppLanguage {
-  const saved = normalizeLanguage(readBrandStorage(LANGUAGE_STORAGE_KEY, 'openeditroom.language'))
+  const saved = normalizeLanguage(readBrandStorage(LANGUAGE_STORAGE_KEY))
   if (saved) return saved
   const nav = normalizeLanguage(typeof navigator !== 'undefined' ? navigator.language : 'en')
   return nav ?? 'en'

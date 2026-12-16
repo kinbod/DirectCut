@@ -657,16 +657,16 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       track: 'V3',
       start: 0.5,
       duration: 2.5,
-      text: 'OpenEditroom v1.1.0 竖屏安全区自动换行实测标题'
+      text: 'DirectCut v1.1.0 竖屏安全区自动换行实测标题'
     })
     const capRes1 = await callTool('set_captions', {
       size: 52,
       highlight: true,
       edit: [
-        { at: 1.0, text: 'OpenEditRoom 62 Tools 竖屏字幕安全区实测' },
+        { at: 1.0, text: 'Directcut 62 Tools 竖屏字幕安全区实测' },
         { at: 2.5, text: 'Temp Override To Remove' }
       ],
-      fixes: { OpenEditRoom: 'OpenEditroom', 错词测试: '正确词' }
+      fixes: { Directcut: 'DirectCut', 错词测试: '正确词' }
     })
     const capRes2 = await callTool('set_captions', {
       edit: [{ at: 2.5, text: '' }],
@@ -681,7 +681,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !capRes1.isError &&
         !capRes2.isError &&
         (capRes2.parsed?.captions?.overrides?.length ?? 0) === 1 &&
-        projCap?.caption_fixes?.OpenEditRoom === 'OpenEditroom' &&
+        projCap?.caption_fixes?.Directcut === 'DirectCut' &&
         !projCap?.caption_fixes?.['错词测试'],
       `fixes=${JSON.stringify(projCap?.caption_fixes || {})}`
     )
@@ -696,7 +696,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const vttText = existsSync(vttOut) ? readFileSync(vttOut, 'utf8') : ''
     writeFileSync(
       bomVttIn,
-      '\uFEFFWEBVTT\n\n00:00:01.000 --> 00:00:02.500\nOpenEditRoom 62 Tools 竖屏字幕安全区实测\n\n00:00:04.000 --> 00:00:05.200\nSecond VTT Cue\n',
+      '\uFEFFWEBVTT\n\n00:00:01.000 --> 00:00:02.500\nDirectcut 62 Tools 竖屏字幕安全区实测\n\n00:00:04.000 --> 00:00:05.200\nSecond VTT Cue\n',
       'utf8'
     )
     const impVtt = await callTool('import_export_captions', {
@@ -708,7 +708,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     })
     const projAfterImp = (await callTool('get_project', {})).parsed
     const importedOverrides = projAfterImp?.captions?.overrides || []
-    const importedFixed = importedOverrides.some((o) => String(o.text || '').includes('OpenEditroom 62 Tools'))
+    const importedFixed = importedOverrides.some((o) => String(o.text || '').includes('DirectCut 62 Tools'))
     // Undo back to single clean caption override for consistent export
     await callTool('history', { action: 'undo' })
     assertCheck(
@@ -717,9 +717,9 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !expVtt.isError &&
         !impVtt.isError &&
         srtText.includes('-->') &&
-        srtText.includes('OpenEditroom 62 Tools') &&
+        srtText.includes('DirectCut 62 Tools') &&
         vttText.startsWith('WEBVTT') &&
-        vttText.includes('OpenEditroom 62 Tools') &&
+        vttText.includes('DirectCut 62 Tools') &&
         impVtt.parsed?.cue_count === 2 &&
         importedFixed,
       `srt=${srtText.length}B vtt=${vttText.length}B cues=${impVtt.parsed?.cue_count}`
@@ -1125,7 +1125,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     writeSilenceTestWav(asrWavPath)
     writeFileSync(
       asrSrtPath,
-      '1\n00:00:00,200 --> 00:00:01,100\nOpenEditroom v1.2.0 live ASR\n\n2\n00:00:01,800 --> 00:00:02,900\nWSOLA and ProRes verified\n',
+      '1\n00:00:00,200 --> 00:00:01,100\nDirectCut v1.2.0 live ASR\n\n2\n00:00:01,800 --> 00:00:02,900\nWSOLA and ProRes verified\n',
       'utf8'
     )
     const impAsr = await callTool('import_media', { paths: [asrWavPath] })
@@ -1345,7 +1345,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           }
         ],
         captionFixes: {
-          'ASSET-MACOS-1': [{ start: 0.5, text: 'OpenEditroom', merged: false }]
+          'ASSET-MACOS-1': [{ start: 0.5, text: 'DirectCut', merged: false }]
         },
         magicHistory: [
           { text: 'add cinematic look', tab: 'edit', date: 789436800 }
@@ -1533,7 +1533,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       highlight_color: '#FFDC2E',
       outline: 6,
       outline_color: '#1030A0',
-      edit: [{ at: 0.0, text: 'OpenEditroom Wave B Karaoke' }]
+      edit: [{ at: 0.0, text: 'DirectCut Wave B Karaoke' }]
     })
     const karEarly = await callTool('get_frame', { time: 0.25 })
     const karLate = await callTool('get_frame', { time: 2.1 })
@@ -1650,7 +1650,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       highlight_color: '#FFDC2E',
       outline: false,
       outline_color: '#1030A0',
-      edit: [{ at: 0.0, text: 'OpenEditroom v131 Outline Check' }]
+      edit: [{ at: 0.0, text: 'DirectCut v131 Outline Check' }]
     })
     const capOffRoomPath = join(outDir, 'v131_cap_outline_off.room')
     await callTool('save_project', { path: capOffRoomPath })
@@ -2015,7 +2015,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       track: 'V3',
       start: 0.0,
       duration: 2.6,
-      text: 'OpenEditroom v1.4.0 Font Check',
+      text: 'DirectCut v1.4.0 Font Check',
       size: 130,
       fade_in: 0.3,
       fade_out: 0.3
@@ -2586,7 +2586,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     if (addon && chInitRoomJson) {
       addon.setProjectJson(chInitRoomJson)
       const chPlan = JSON.parse(
-        addon.planMagicFastPath('choreograph a 10s cinematic highlight reel "OpenEditroom v1.6"', 0.0, '', 'high')
+        addon.planMagicFastPath('choreograph a 10s cinematic highlight reel "DirectCut v1.6"', 0.0, '', 'high')
       )
       const chTasks = Array.isArray(chPlan?.dag?.tasks) ? chPlan.dag.tasks : []
       const chWaves = chTasks.reduce((mx, t) => Math.max(mx, Number(t.wave || 0)), 0)
@@ -3010,7 +3010,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     writeSilenceTestWav(legacyWavPath)
     writeFileSync(
       legacySrtPath,
-      '1\n00:00:00,000 --> 00:00:01,500\nOpenEditroom v1.8 full coverage\n\n2\n00:00:01,600 --> 00:00:03,400\nSeventy two tools verified\n',
+      '1\n00:00:00,000 --> 00:00:01,500\nDirectCut v1.8 full coverage\n\n2\n00:00:01,600 --> 00:00:03,400\nSeventy two tools verified\n',
       'utf8'
     )
     const impLeg = await callTool('import_media', {
@@ -3200,12 +3200,12 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     await callTool('import_media', { paths: [sampleVidPath, sampleVid2Path, sampleCoffeePath, sampleMusPath] })
     const mdPlan = await callTool('magic_director', {
       action: 'plan',
-      prompt: 'choreograph a 10s cinematic highlight reel "OpenEditroom v1.8"',
+      prompt: 'choreograph a 10s cinematic highlight reel "DirectCut v1.8"',
       effort: 'high'
     })
     const mdRun = await callTool('magic_director', {
       action: 'run',
-      prompt: 'choreograph a 10s cinematic highlight reel "OpenEditroom v1.8"',
+      prompt: 'choreograph a 10s cinematic highlight reel "DirectCut v1.8"',
       effort: 'high'
     })
     const projAfterMdRun = (await callTool('get_project', {})).parsed
@@ -4600,8 +4600,6 @@ async function main() {
     if (!endpoint) {
       isolatedCacheDir = join(tmpdir(), `directcut_mcp_cache_${Date.now()}`)
       mkdirSync(isolatedCacheDir, { recursive: true })
-      delete process.env.OPENEDITROOM_CACHE_DIR
-      delete process.env.OPENEDITROOM_MODEL_BASE_URL
       process.env.DIRECTCUT_CACHE_DIR = isolatedCacheDir
       modelServer = await startLocalModelTestServer()
       process.env.DIRECTCUT_MODEL_BASE_URL = modelServer.baseUrl

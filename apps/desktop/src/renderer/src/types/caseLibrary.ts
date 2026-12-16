@@ -14,7 +14,7 @@ export type CaseLibraryCategory = CaseLibraryItem['category']
 
 export function getCaseLibraryBridge(): Pick<DirectCutBridge, 'listCaseLibrary' | 'loadCaseTemplate'> | null {
   if (typeof window === 'undefined') return null
-  return window.directCut ?? window.openEditroom ?? null
+  return window.directCut ?? null
 }
 
 export function pickLocalizedCaseText(map: Record<string, string> | undefined, lang: string, fallback = ''): string {

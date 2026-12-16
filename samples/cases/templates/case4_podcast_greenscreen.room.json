@@ -411,7 +411,7 @@
       }
     ],
     "captionFixes": {
-      "OpenEditRoom": "OpenEditroom"
+      "Directcut": "DirectCut"
     },
     "captions": {
       "hidden": false,
@@ -423,7 +423,7 @@
       "overrides": [
         {
           "time": 0.12,
-          "text": "Welcome to OpenEditroom on Windows,"
+          "text": "Welcome to DirectCut on Windows,"
         },
         {
           "time": 1.86,

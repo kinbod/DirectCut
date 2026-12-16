@@ -89,7 +89,7 @@ export function isJsonMcpServerRegistered(cfgPath: string): boolean {
   if (!existsSync(cfgPath)) return false
   try {
     const json = JSON.parse(readFileSync(cfgPath, 'utf8')) as { mcpServers?: Record<string, unknown> }
-    return Boolean(json.mcpServers?.directcut || json.mcpServers?.openeditroom)
+    return Boolean(json.mcpServers?.directcut)
   } catch {
     return false
   }
@@ -110,7 +110,6 @@ export function upsertJsonMcpServerAtomic(
     data.mcpServers && typeof data.mcpServers === 'object'
       ? { ...(data.mcpServers as Record<string, unknown>) }
       : {}
-  delete servers.openeditroom
   servers.directcut = serverEntry
   data.mcpServers = servers
   writeFileAtomic(cfgPath, JSON.stringify(data, null, 2) + '\n')
@@ -121,11 +120,10 @@ export function removeJsonMcpServerAtomic(cfgPath: string): boolean {
   const raw = readFileSync(cfgPath, 'utf8').trim()
   if (!raw) return false
   const data = JSON.parse(raw) as { mcpServers?: Record<string, unknown> }
-  if (!data.mcpServers || (!('directcut' in data.mcpServers) && !('openeditroom' in data.mcpServers))) {
+  if (!data.mcpServers || !('directcut' in data.mcpServers)) {
     return false
   }
   delete data.mcpServers.directcut
-  delete data.mcpServers.openeditroom
   writeFileAtomic(cfgPath, JSON.stringify(data, null, 2) + '\n')
   return true
 }

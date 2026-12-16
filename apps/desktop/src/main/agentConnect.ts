@@ -139,7 +139,7 @@ function isCodexConnected(): boolean {
   if (!existsSync(path)) return false
   try {
     const txt = readFileSync(path, 'utf8')
-    return /\[mcp_servers\.(?:directcut|openeditroom)\]/i.test(txt)
+    return /\[mcp_servers\.directcut\]/i.test(txt)
   } catch {
     return false
   }
@@ -237,22 +237,6 @@ export async function connectAgentClient(
           await execFileAsync(bin, ['mcp', 'add', '--scope', 'user', '--transport', 'http', 'directcut', endpoint], {
             timeout: 10000
           })
-          try {
-            await execFileAsync(bin, ['mcp', 'remove', 'openeditroom', '-s', 'user'], { timeout: 6000 })
-          } catch {
-            // ignore if legacy entry is absent
-          }
-          try {
-            if (existsSync(cfgPath)) {
-              const legacyJson = JSON.parse(readFileSync(cfgPath, 'utf8')) as { mcpServers?: Record<string, unknown> }
-              if (legacyJson.mcpServers && 'openeditroom' in legacyJson.mcpServers) {
-                delete legacyJson.mcpServers.openeditroom
-                writeFileAtomic(cfgPath, JSON.stringify(legacyJson, null, 2) + '\n')
-              }
-            }
-          } catch {
-            // ignore optional cleanup failure
-          }
           return { ok: true, message: 'Connected via `claude mcp add`.' }
         } catch {
           // Fall back to direct atomic ~/.claude.json merge
@@ -276,7 +260,7 @@ export async function connectAgentClient(
       }
       const cur = existsSync(cfgPath) ? readFileSync(cfgPath, 'utf8') : ''
       const stripped = cur
-        .replace(/\n?\[mcp_servers\.(?:directcut|openeditroom)\][\s\S]*?(?=\n\[|$)/gi, '')
+        .replace(/\n?\[mcp_servers\.directcut\][\s\S]*?(?=\n\[|$)/gi, '')
         .trimEnd()
       const argsToml = bridgeArgs.map((a) => `"${tomlEscape(a)}"`).join(', ')
       const block = [
@@ -329,21 +313,19 @@ export async function disconnectAgentClient(id: AgentClientId): Promise<{ ok: bo
       let removedViaCli = false
       const claudeBin = await resolveCliExecutable('claude')
       if (claudeBin) {
-        for (const srvName of ['directcut', 'openeditroom']) {
-          try {
-            if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(claudeBin)) {
-              await execFileAsync('cmd.exe', ['/d', '/s', '/c', claudeBin, 'mcp', 'remove', '--scope', 'user', srvName], {
-                timeout: 10000
-              })
-            } else {
-              await execFileAsync(claudeBin, ['mcp', 'remove', '--scope', 'user', srvName], {
-                timeout: 10000
-              })
-            }
-            removedViaCli = true
-          } catch {
-            // Fall back to cleaning ~/.claude.json directly
+        try {
+          if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(claudeBin)) {
+            await execFileAsync('cmd.exe', ['/d', '/s', '/c', claudeBin, 'mcp', 'remove', '--scope', 'user', 'directcut'], {
+              timeout: 10000
+            })
+          } else {
+            await execFileAsync(claudeBin, ['mcp', 'remove', '--scope', 'user', 'directcut'], {
+              timeout: 10000
+            })
           }
+          removedViaCli = true
+        } catch {
+          // Fall back to cleaning ~/.claude.json directly
         }
       }
       try {
@@ -362,7 +344,7 @@ export async function disconnectAgentClient(id: AgentClientId): Promise<{ ok: bo
       if (existsSync(cfgPath)) {
         const cur = readFileSync(cfgPath, 'utf8')
         const next =
-          cur.replace(/\n?\[mcp_servers\.(?:directcut|openeditroom)\][\s\S]*?(?=\n\[|$)/gi, '').trimEnd() + '\n'
+          cur.replace(/\n?\[mcp_servers\.directcut\][\s\S]*?(?=\n\[|$)/gi, '').trimEnd() + '\n'
         writeFileAtomic(cfgPath, next)
       }
       return { ok: true, message: 'Disconnected Codex.' }

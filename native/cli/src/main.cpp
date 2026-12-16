@@ -1622,12 +1622,12 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
       { "id": "FOLD-2", "name": "LegacyIds", "assetIds": ["ASSET-2"] }
     ],
     "hiddenMedia": ["ASSET-2"],
-    "captionFixes": { "OpenEditRoom": "DirectCut", "剪及": "剪辑" },
+    "captionFixes": { "Directcut": "DirectCut", "剪及": "剪辑" },
     "magicHistory": [
       { "id": "MH-1", "time": 1733460000.5, "prompt": "加电影感调色", "mode": "fastpath", "summary": "Look: Film print" },
       { "prompt": "Legacy prompt only" }
     ],
-    "captions": { "hidden": false, "style": { "size": 60, "y": 0.8, "highlight": true }, "overrides": [{ "time": 0.5, "text": "OpenEditRoom 自动剪及" }] },
+    "captions": { "hidden": false, "style": { "size": 60, "y": 0.8, "highlight": true }, "overrides": [{ "time": 0.5, "text": "Directcut 自动剪及" }] },
     "futureRootExtra": { "flag": true }
   }
 })";
@@ -1652,7 +1652,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         const std::string resolved_cap = resolve_caption_text_at(d2.project, 1.0);
         const bool fixes_ok =
             d2.project.caption_fixes.has_value() && d2.project.caption_fixes->size() == 2 &&
-            d2.project.caption_fixes->at("OpenEditRoom") == "DirectCut" &&
+            d2.project.caption_fixes->at("Directcut") == "DirectCut" &&
             resolved_cap == "DirectCut 自动剪辑";
         check("ROOM_V1.caption_fixes_roundtrip", fixes_ok, "resolved=\"" + resolved_cap + "\"");
 
@@ -2467,10 +2467,10 @@ void test_v1_1_beyond_editroom_suite(WgpuCompositor& gpu) {
               srt_cues.size() == 2 && std::abs(srt_cues[1].end - 4.75) < 1e-4);
 
         Project cp = Project::make_default();
-        cp.caption_fixes = std::map<std::string, std::string>{{"OpenEditRoom", "DirectCut"}, {"剪及", "剪辑"}};
+        cp.caption_fixes = std::map<std::string, std::string>{{"Directcut", "DirectCut"}, {"剪及", "剪辑"}};
         CaptionTrack ct;
         ct.hidden = false;
-        ct.overrides = {{0.5, "OpenEditRoom 自动剪及"}, {3.0, "Second subtitle"}};
+        ct.overrides = {{0.5, "Directcut 自动剪及"}, {3.0, "Second subtitle"}};
         cp.captions = ct;
         const std::string out_srt = serialize_captions_srt(cp, true);
         const std::string out_vtt = serialize_captions_vtt(cp, true);
@@ -7284,7 +7284,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               db_ok && !dtok.empty() && blk_sc && blk_up && blk_mg && blk_mm && blk_ex && blk_tb && blk_pt && allow_ro);
     }
 
-    // 13. Phase 0 DirectCut brand contract: .room + .dcut roundtrip, DIRECTCUT_* -> OPENEDITROOM_* env fallback, dual HTTP headers
+    // 13. Phase 0 DirectCut brand contract: .room + .dcut roundtrip, DIRECTCUT_* env lookup, dual HTTP headers
     {
         const std::string dcut_path = path_to_generic_utf8(tmp_dir / "brand_test.dcut");
         const std::string room_path = path_to_generic_utf8(tmp_dir / "brand_test.room");
@@ -7337,17 +7337,13 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
 #endif
         };
         set_env_kv("DIRECTCUT_PHASE0_ENV_PROBE", nullptr);
-        set_env_kv("OPENEDITROOM_PHASE0_ENV_PROBE", nullptr);
         const std::string v_empty = get_env_directcut("PHASE0_ENV_PROBE");
-        set_env_kv("OPENEDITROOM_PHASE0_ENV_PROBE", "legacy_val");
-        const std::string v_legacy = get_env_directcut("PHASE0_ENV_PROBE");
         set_env_kv("DIRECTCUT_PHASE0_ENV_PROBE", "directcut_val");
         const std::string v_primary = get_env_directcut("PHASE0_ENV_PROBE");
         set_env_kv("DIRECTCUT_PHASE0_ENV_PROBE", nullptr);
-        set_env_kv("OPENEDITROOM_PHASE0_ENV_PROBE", nullptr);
-        check("V180_DIRECTCUT.env_directcut_and_legacy_fallback",
-              v_empty.empty() && v_legacy == "legacy_val" && v_primary == "directcut_val",
-              "empty='" + v_empty + "' legacy='" + v_legacy + "' primary='" + v_primary + "'");
+        check("V180_DIRECTCUT.env_directcut_lookup",
+              v_empty.empty() && v_primary == "directcut_val",
+              "empty='" + v_empty + "' primary='" + v_primary + "'");
 
         McpHttpServer dc_srv(engine);
         bool hdr_ok = false;
@@ -7986,7 +7982,6 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         };
         const std::string saved_allow = get_env_directcut("ALLOW_LOCAL_DOWNLOAD");
         set_env_kv("DIRECTCUT_ALLOW_LOCAL_DOWNLOAD", nullptr);
-        set_env_kv("OPENEDITROOM_ALLOW_LOCAL_DOWNLOAD", nullptr);
 
         const std::vector<std::string> bad_urls = {
             "https://127.0.0.1/test.mp3",
