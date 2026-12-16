@@ -21,7 +21,8 @@
 [Capabilities](#-capabilities--visual-showcase) ·
 [Benchmarks](#verified-v100-benchmarks--quality-gates) ·
 [FAQ](#-faq) ·
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) ·
+[日本語](README.ja.md)
 
 <br />
 
@@ -44,7 +45,7 @@ Most AI video tools either lock your footage behind expensive cloud subscription
 
 | Dimension | Cloud AI Video SaaS | Traditional Desktop NLE | **DirectCut `v1.0.0`** |
 |---|---|---|---|
-| **Cost & Privacy** | Monthly fee · uploads raw footage | Perpetual or subscription · local | **MIT Open Source · 100% Local** |
+| **Cost & Privacy** | Monthly fee · uploads raw footage | Perpetual or subscription · local | **GPLv3 Open Source · 100% Local** |
 | **AI Control Depth** | Black-box prompts, weak fine edits | None or isolated plugins | **83 / 83 Native MCP Tools + `?draft=`** |
 | **Preview & Render** | Cloud queue wait | Fast GPU, closed plugin SDKs | **C++20 + WebGPU (`236 fps` 4K) + NVENC** |
 | **Text & Script Editing** | Limited to talking-head tools | Paid add-ons or rigid | **Declarative `timeline.md` + A/V Transcript + Silero-VAD** |
@@ -311,5 +312,6 @@ DirectCut is dual-licensed under **GNU GPL v3.0 or later** ([LICENSE](LICENSE)) 
 
 [![Download v1.0.0](https://img.shields.io/badge/Get%20DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![简体中文首页](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
+[![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
 
 </div>

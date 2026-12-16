@@ -20,7 +20,8 @@
 [核心能力](#-核心能力与可视化画廊) ·
 [性能基准](#已验证的-v100-实测性能与质量门禁) ·
 [常见问题](#-常见问题-faq) ·
-[English](README.md)
+[English](README.md) ·
+[日本語](README.ja.md)
 
 <br />
 
@@ -43,7 +44,7 @@
 
 | 对比维度 | 云端 AI 剪辑 SaaS | 传统桌面剪辑软件 | **DirectCut `v1.0.0`** |
 |---|---|---|---|
-| **费用与隐私** | 月费订阅 · 素材需上传云端 | 买断或订阅 · 纯本地 | **MIT 开源免费 · 100% 本地离线** |
+| **费用与隐私** | 月费订阅 · 素材需上传云端 | 买断或订阅 · 纯本地 | **GPLv3 开源免费 · 100% 本地离线** |
 | **AI 控制粒度** | 黑盒抽卡 · 难微调细节 | 无 API 或仅限封闭脚本 | **83 / 83 全功能 MCP + `?draft=` 沙箱** |
 | **预览与导出** | 云端排队等待编码 | GPU 流畅但插件封闭 | **C++20 + WebGPU（4K `236 fps`）+ NVENC** |
 | **文本与脚本剪辑** | 多限口播短视频 | 依赖第三方付费插件 | **声明式 `timeline.md` + 音画文字联动 + Silero-VAD** |
@@ -310,5 +311,6 @@ DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详�
 
 [![下载 DirectCut v1.0.0](https://img.shields.io/badge/立即获取-DirectCut%20v1.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.0.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
+[![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
 
 </div>

@@ -401,21 +401,28 @@ function sendMenuAction(action: string, payload?: unknown): void {
 
 function showAboutDialog(): void {
   const prefs = loadAppPrefs()
-  const isZh = (prefs.language || '').toLowerCase().startsWith('zh')
+  const lang = (prefs.language || '').toLowerCase()
+  const isZh = lang.startsWith('zh')
+  const isJa = lang.startsWith('ja')
   const ver = getEngineStatus().version || '1.0.0'
   const opts = {
     type: 'info' as const,
-    title: isZh ? `关于 ${BRAND_NAME}` : `About ${BRAND_NAME}`,
+    title: isZh ? `关于 ${BRAND_NAME}` : isJa ? `${BRAND_NAME} について` : `About ${BRAND_NAME}`,
     message: `${BRAND_NAME} v${ver}`,
     detail: isZh
       ? '开源跨平台专业视频剪辑工作台（GPL-3.0-or-later / 商业双许可，100% 双向兼容 .room 与 .dcut 工程）\n' +
         '原生引擎：C++20 + wgpu-native WGSL 16-bit 线性 HDR 管线 + WASAPI/CoreAudio + 83 MCP 工具。\n\n' +
         '开源致谢与三方合规（GNU LGPL v3.0 声明）：\n' +
         '本软件动态链接 FFmpeg 9.1（GNU LGPL v3.0，未启用 GPL/nonfree 组件）与 wgpu-native（MIT/Apache-2.0）；可选 AI 模型由用户按需下载并受各自独立许可约束。'
-      : 'Open-source cross-platform video editor (GPL-3.0-or-later OR Commercial, 100% compatible with .room & .dcut projects)\n' +
-        'Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + 83 MCP tools.\n\n' +
-        'Third-Party Acknowledgements (GNU LGPL v3.0 Notice):\n' +
-        'Dynamically linked against FFmpeg 9.1 (GNU LGPL v3.0, no GPL/nonfree components) and wgpu-native (MIT/Apache-2.0). Optional AI weights are downloaded on demand under their own upstream licenses.',
+      : isJa
+        ? 'オープンソース・ローカルファーストのプロフェッショナル動画編集スタジオ（GPL-3.0-or-later / 商用デュアルライセンス、.room / .dcut 双方向完全互換）\n' +
+          'ネイティブエンジン：C++20 + wgpu-native WGSL 16-bit リニア HDR パイプライン + WASAPI/CoreAudio + 83 MCP ツール。\n\n' +
+          'サードパーティ表記（GNU LGPL v3.0 準拠）：\n' +
+          'FFmpeg 9.1（GNU LGPL v3.0、GPL/nonfree コンポーネント非同梱）および wgpu-native（MIT/Apache-2.0）を動的リンクしています。任意の AI モデル重みはオンデマンド取得され、各上流ライセンスに従います。'
+        : 'Open-source cross-platform video editor (GPL-3.0-or-later OR Commercial, 100% compatible with .room & .dcut projects)\n' +
+          'Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + 83 MCP tools.\n\n' +
+          'Third-Party Acknowledgements (GNU LGPL v3.0 Notice):\n' +
+          'Dynamically linked against FFmpeg 9.1 (GNU LGPL v3.0, no GPL/nonfree components) and wgpu-native (MIT/Apache-2.0). Optional AI weights are downloaded on demand under their own upstream licenses.',
     buttons: [isZh ? '确定' : 'OK'],
     noLink: true
   }
