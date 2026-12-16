@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/guides/02-ai-agent-mcp-cases-guide.md) · **简体中文** · [日本語](../i18n/ja/guides/02-ai-agent-mcp-cases-guide.md) · [한국어](../i18n/ko/guides/02-ai-agent-mcp-cases-guide.md)
+
 # Editroom 社区真实用法调研与 OpenEditroom AI Agent 实战手册（`v1.2.0`）
 
 本手册汇总了 **2026 年 11–12 月全网（X / GitHub / shattered.io / Reddit / 中文创作者社区）** 真实用户使用原版 `robbietilton/Editroom` 的五大高频工作流与避坑守则，并在 Windows 原生 **OpenEditroom `v1.2.0`（65 MCP 工具 + 软件内置 5 大案例库）** 上逐一完成真机实测、内置开箱模板与一键复现脚本沉淀。

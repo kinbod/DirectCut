@@ -1,3 +1,5 @@
+> **Languages**: **English** · [简体中文](TRADEMARKS.zh-CN.md) · [日本語](TRADEMARKS.ja.md) · [한국어](TRADEMARKS.ko.md)
+
 # Trademark Policy — DirectCut & DirectStudio
 
 **Copyright (c) 2026 方知微 (Fang Zhiwei) / @superfang119**

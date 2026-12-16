@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../docs/i18n/en/samples/INDEX.md) · **简体中文** · [日本語](../docs/i18n/ja/samples/INDEX.md) · [한국어](../docs/i18n/ko/samples/INDEX.md)
+
 # DirectCut 内置默认测试素材与 5 大社区案例库索引（`samples/`）
 
 本目录同时提供两套开箱即用的开源内置资产：

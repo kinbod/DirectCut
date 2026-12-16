@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/guides/01-windows-dev-build-guide.md) · **简体中文** · [日本語](../i18n/ja/guides/01-windows-dev-build-guide.md) · [한국어](../i18n/ko/guides/01-windows-dev-build-guide.md)
+
 # Windows 开发、验证与发行构建指南（v1.1.0）
 
 ## 1. 环境前置要求

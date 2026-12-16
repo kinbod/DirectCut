@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/reports/02-12-pro-text-animations-architecture.md) · **简体中文** · [日本語](../i18n/ja/reports/02-12-pro-text-animations-architecture.md) · [한국어](../i18n/ko/reports/02-12-pro-text-animations-architecture.md)
+
 # 08 · DirectCut 12 种专业文字动效引擎与 MCP 架构设计
 
 > 关联提交：`86b2e27` · 灵感来源：`@_creatorzz_` 视频文字动效 12 选（4 大类 × 3）

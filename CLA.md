@@ -1,3 +1,5 @@
+> **Languages**: **English** · [简体中文](CLA.zh-CN.md) · [日本語](CLA.ja.md) · [한국어](CLA.ko.md)
+
 # Contributor License Agreement (CLA) — DirectCut
 
 Thank you for your interest in contributing to **DirectCut** (repository: `https://github.com/superfang-119/DirectCut`), authored and maintained by **方知微 (Fang Zhiwei) / @superfang119**.

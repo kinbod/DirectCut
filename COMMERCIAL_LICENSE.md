@@ -1,3 +1,5 @@
+> **Languages**: **English** · [简体中文](COMMERCIAL_LICENSE.zh-CN.md) · [日本語](COMMERCIAL_LICENSE.ja.md) · [한국어](COMMERCIAL_LICENSE.ko.md)
+
 # Commercial & Dual Licensing — DirectCut / DirectStudio
 
 **Copyright (c) 2026 方知微 (Fang Zhiwei) / @superfang119. All rights reserved.**

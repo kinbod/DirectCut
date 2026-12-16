@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/reports/06-portrait-matte-benchmark-report.md) · **简体中文** · [日本語](../i18n/ja/reports/06-portrait-matte-benchmark-report.md) · [한국어](../i18n/ko/reports/06-portrait-matte-benchmark-report.md)
+
 # 26 · DirectCut 无绿幕 AI 人像抠像与「一键字在人后」真机实测验收报告
 
 > 对应提交：`001a97c`（`feat(ai): add green-screen-free portrait matting (MODNet + CV fallback) and one-click text-behind-person`）  

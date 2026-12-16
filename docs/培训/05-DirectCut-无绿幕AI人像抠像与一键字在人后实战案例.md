@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/guides/05-portrait-matte-text-behind-guide.md) · **简体中文** · [日本語](../i18n/ja/guides/05-portrait-matte-text-behind-guide.md) · [한국어](../i18n/ko/guides/05-portrait-matte-text-behind-guide.md)
+
 # 05 · DirectCut 无绿幕 AI 人像抠像与「一键字在人后」实战案例手册
 
 > 适用版本：DirectCut `v1.0.0+`（Commit `001a97c` 及以上）· 底层引擎：`MODNet Portrait Matting (ONNX, Apache-2.0)` + 纯 C++20 快速引导滤波离线回退 + `wgpu-native` WGSL 三明治合成器

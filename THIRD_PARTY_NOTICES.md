@@ -1,3 +1,5 @@
+> **Languages**: **English** · [简体中文](THIRD_PARTY_NOTICES.zh-CN.md) · [日本語](THIRD_PARTY_NOTICES.ja.md) · [한국어](THIRD_PARTY_NOTICES.ko.md)
+
 # Third-Party Notices, Dependencies & AI Model Licenses
 
 **DirectCut** (`GPL-3.0-or-later OR Commercial`) separates its core software license from dynamically linked libraries, build/runtime tools, and user-downloaded local AI model weights.

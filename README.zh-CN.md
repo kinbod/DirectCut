@@ -17,6 +17,7 @@
 [下载 v1.2.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) ·
 [AI 实时剪辑演示](#-ai-实时自动剪辑演示) ·
 [30 秒接入智能体](#-快速上手下载安装包与-30-秒接入-ai) ·
+[AI 智能体指南](docs/i18n/zh-CN/AI_AGENT_GUIDE.md) ·
 [核心能力](#-核心能力与可视化画廊) ·
 [性能基准](#已验证的-v120-实测性能与质量门禁) ·
 [常见问题](#-常见问题-faq) ·
@@ -117,6 +118,10 @@
   }
 }
 ```
+
+**方式 C — 官方通用 Agent Skill（`directcut-editor`）**
+
+将 [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md) 安装或加载到 **Antigravity、Claude Code、Codex CLI 或 Cursor**，即可让智能体一键获得完整 **83 工具 MCP 编目**、4 大实战配方、8 大接口避坑护栏、量化 + 视觉**双工审片闭环 SOP**，以及零依赖 Node 22 探测与审片脚本（`check_directcut_mcp.mjs` 与 `dual_review_runner.mjs`）。
 
 ---
 
@@ -300,15 +305,15 @@ DirectCut 内置三重安全防线：`?draft=` 独立沙箱草稿预览（带 Gh
 
 <details>
 <summary><b>5. DirectCut、FFmpeg 与本地 AI 模型的开源及商业合规如何划分？</b></summary>
-DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详见 [LICENSE](LICENSE)、[COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)、[CLA.md](CLA.md) 与 [TRADEMARKS.md](TRADEMARKS.md)）：创作者导出的成片成果归用户所有，外部 AI 智能体通过 MCP HTTP/stdio 跨进程调用亦不会触发 GPL 传染；仅商业闭源分发或换皮 OEM 需购买商业授权。FFmpeg 9.1 严格采用纯 **GNU LGPL v3.0** 动态库（`avcodec-63.dll`、`avformat-63.dll` 等，未启用 `--enable-gpl`、`libx264` 或 `libx265`），独立置于 `app.asar` 之外的 `resources/native/` 目录。可选 AI 模型权重安装包零捆绑，由用户按需下载并各自独立遵循上游许可（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详见 [LICENSE](LICENSE) 英文法律正本、[COMMERCIAL_LICENSE.zh-CN.md](COMMERCIAL_LICENSE.zh-CN.md)、[CLA.zh-CN.md](CLA.zh-CN.md) 与 [TRADEMARKS.zh-CN.md](TRADEMARKS.zh-CN.md)）：创作者导出的成片成果归用户所有，外部 AI 智能体通过 MCP HTTP/stdio 跨进程调用亦不会触发 GPL 传染；仅商业闭源分发或换皮 OEM 需购买商业授权。FFmpeg 9.1 严格采用纯 **GNU LGPL v3.0** 动态库（`avcodec-63.dll`、`avformat-63.dll` 等，未启用 `--enable-gpl`、`libx264` 或 `libx265`），独立置于 `app.asar` 之外的 `resources/native/` 目录。可选 AI 模型权重安装包零捆绑，由用户按需下载并各自独立遵循上游许可（见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)）。
 </details>
 
 ---
 
 ## 📄 开源协议、分类文档与致谢
 
-- **开源与商业双许可**：主代码遵循 **[GPL-3.0-or-later](LICENSE)**（闭源/OEM 商业授权见 [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)，贡献者协议见 [CLA.md](CLA.md)，商标保护见 [TRADEMARKS.md](TRADEMARKS.md)，第三方依赖与模型权重分离声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。FFmpeg 9.1 共享库依据 GNU LGPL v3.0 动态链接并独立随包分发。
-- **工程与测试文档**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护，总入口见 [docs/INDEX.md](docs/INDEX.md)（可重点查阅 **[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**、[外部 AI 智能体 83 工具 MCP 接入与避坑指南](docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md)、**[无绿幕 AI 人像抠像与一键字在人后实战案例](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**、**[双工视觉二审闭环实战指南](docs/培训/06-DirectCut-双工视觉二审闭环实战指南.md)**、**[双工审片闭环实测验收报告](docs/测试/27-DirectCut-双工审片闭环实测验收报告.md)**、**[人像抠像真机实测报告](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**、[四阶段深度优化总报告](docs/总结/20-DirectCut四阶段深度工程优化总报告.md)、[12 种专业文字动效架构设计](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)、[12 种文字动效双轨与 1080p60 实拍验收报告](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md)、[隐式不变量形式化证明与属性测试报告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) 与 [热路径极限加速实测基准报告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)）。
+- **开源与商业双许可**：主代码遵循 **[GPL-3.0-or-later](LICENSE)**（闭源/OEM 商业授权见 [COMMERCIAL_LICENSE.zh-CN.md](COMMERCIAL_LICENSE.zh-CN.md)，贡献者协议见 [CLA.zh-CN.md](CLA.zh-CN.md)，商标保护见 [TRADEMARKS.zh-CN.md](TRADEMARKS.zh-CN.md)，第三方依赖与模型权重分离声明见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)，贡献指南见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)）。FFmpeg 9.1 共享库依据 GNU LGPL v3.0 动态链接并独立随包分发。
+- **工程与测试文档（中 · EN · 日 · 韩四语同步）**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护，总入口见 [docs/INDEX.md](docs/INDEX.md)（可重点查阅 **[AI 智能体 MCP 接入速查手册](docs/i18n/zh-CN/AI_AGENT_GUIDE.md)**、**[官方 `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**、[外部 AI 智能体 83 工具 MCP 接入与避坑指南](docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md)、**[无绿幕 AI 人像抠像与一键字在人后实战案例](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**、**[双工视觉二审闭环实战指南](docs/培训/06-DirectCut-双工视觉二审闭环实战指南.md)**、**[双工审片闭环实测验收报告](docs/测试/27-DirectCut-双工审片闭环实测验收报告.md)**、**[人像抠像真机实测报告](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**、[四阶段深度优化总报告](docs/总结/20-DirectCut四阶段深度工程优化总报告.md)、[12 种专业文字动效架构设计](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)、[12 种文字动效双轨与 1080p60 实拍验收报告](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md)、[隐式不变量形式化证明与属性测试报告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) 与 [热路径极限加速实测基准报告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)）。
 - **致谢**：远端仓库 `https://github.com/superfang-119/DirectCut`，致敬 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT）开创了 `.room` 单文件开放剪辑格式。
 
 <div align="center">

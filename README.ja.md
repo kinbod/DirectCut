@@ -17,7 +17,7 @@
 [v1.2.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) ·
 [AI 編集デモ](#demo-ja) ·
 [30 秒セットアップ](#quickstart-ja) ·
-[AI Agent ガイド](docs/AI_AGENT_GUIDE.md) ·
+[AI Agent ガイド](docs/i18n/ja/AI_AGENT_GUIDE.md) ·
 [主な機能](#capabilities-ja) ·
 [ベンチマーク](#benchmarks-ja) ·
 [FAQ](#faq-ja) ·
@@ -124,6 +124,10 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
   }
 }
 ```
+
+**方式 C — 公式クロスエージェント Skill（`directcut-editor`）**
+
+**Antigravity、Claude Code、Codex CLI、Cursor** に [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md) を組み込むと、**83 ツール MCP カタログ**、4 つの実践レシピ、ハマりどころ対策、定量＋視覚の **デュアルレビュー検品 SOP**、および依存ゼロの Node 22 検証スクリプト（`check_directcut_mcp.mjs` / `dual_review_runner.mjs`）を即座に利用できます。
 
 ---
 
@@ -311,7 +315,7 @@ DirectCut は三段階の安全機構を備えています：隔離された `?d
 
 <details>
 <summary><b>5. DirectCut 本体、FFmpeg、ローカル AI モデルのライセンスはどう分かれていますか？</b></summary>
-DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE)）と **商用デュアルライセンス**（[COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) · [CLA.md](CLA.md) · [TRADEMARKS.md](TRADEMARKS.md)）の併用です。DirectCut で編集・書き出した動画成果物の権利は 100% ユーザーに帰属し、外部 AI エージェントからのプロセス間 MCP 接続によって外部コードに GPL が伝播することもありません（クローズドソース商用・OEM 再配布や App Store 配信等のみ商用ライセンスが必要です）。FFmpeg 9.1 は純粋な **GNU LGPL v3.0** 共有ライブラリ（`avcodec-63.dll` 等、`--enable-gpl` / `libx264` / `libx265` 非同梱）として `app.asar` 外の `resources/native/` に動的リンク配置されています。任意のローカル AI モデル重みはインストーラーに同梱せずユーザーがオンデマンドでダウンロードする構成であり、各モデル固有の上流ライセンスに従います（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE) 原文）と **商用デュアルライセンス**（[COMMERCIAL_LICENSE.ja.md](COMMERCIAL_LICENSE.ja.md) · [CLA.ja.md](CLA.ja.md) · [TRADEMARKS.ja.md](TRADEMARKS.ja.md)）の併用です。DirectCut で編集・書き出した動画成果物の権利は 100% ユーザーに帰属し、外部 AI エージェントからのプロセス間 MCP 接続によって外部コードに GPL が伝播することもありません（クローズドソース商用・OEM 再配布や App Store 配信等のみ商用ライセンスが必要です）。FFmpeg 9.1 は純粋な **GNU LGPL v3.0** 共有ライブラリ（`avcodec-63.dll` 等、`--enable-gpl` / `libx264` / `libx265` 非同梱）として `app.asar` 外の `resources/native/` に動的リンク配置されています。任意のローカル AI モデル重みはインストーラーに同梱せずユーザーがオンデマンドでダウンロードする構成であり、各モデル固有の上流ライセンスに従います（[THIRD_PARTY_NOTICES.ja.md](THIRD_PARTY_NOTICES.ja.md)）。
 </details>
 
 ---
@@ -319,8 +323,8 @@ DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE)）と **商�
 ## 📄 ライセンス・ドキュメント・クレジット
 
 - **著者**：**方知微 (Fang Zhiwei)**（[`@superfang119`](https://x.com/superfang119)）
-- **デュアルライセンス**：**GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE)、[COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)、[CLA.md](CLA.md)、[TRADEMARKS.md](TRADEMARKS.md)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご参照ください。FFmpeg 9.1 共有ライブラリは `app.asar` 外に GNU LGPL v3.0 で動的リンクされています。
-- **エンジニアリング文書**：設計書・検証レポート・形式証明ノートは [docs/INDEX.md](docs/INDEX.md) に整理されています（**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**、**[人物切り抜き＆文字背面配置 実践ガイド](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**、**[デュアルレビュー視覚検品ガイド](docs/培训/06-DirectCut-双工视觉二审闭环实战指南.md)**、**[デュアルレビュー実機検品報告](docs/测试/27-DirectCut-双工审片闭环实测验收报告.md)**、**[人物切り抜き 実機ベンチマーク報告](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**、**[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**、**[形式不変条件＆プロパティテスト報告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**、**[ホットパスベンチマーク報告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 等）。
+- **デュアルライセンス・ガバナンス**：**GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE)（英語原文）、[COMMERCIAL_LICENSE.ja.md](COMMERCIAL_LICENSE.ja.md)、[CLA.ja.md](CLA.ja.md)、[TRADEMARKS.ja.md](TRADEMARKS.ja.md)、[THIRD_PARTY_NOTICES.ja.md](THIRD_PARTY_NOTICES.ja.md)、[CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) をご参照ください。FFmpeg 9.1 共有ライブラリは `app.asar` 外に GNU LGPL v3.0 で動的リンクされています。
+- **エンジニアリング文書（4 言語同期）**：設計書・検証レポート・形式証明ノートは [docs/i18n/ja/INDEX.md](docs/i18n/ja/INDEX.md) に整理されています（**[AI Agent ガイド（83 MCP ツール）](docs/i18n/ja/AI_AGENT_GUIDE.md)**、**[公式 `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**、[83 ツール MCP 連携＆回避ガイド](docs/i18n/ja/guides/04-mcp-83-tools-agent-guide.md)、**[人物切り抜き＆文字背面配置 実践ガイド](docs/i18n/ja/guides/05-portrait-matte-text-behind-guide.md)**、**[デュアルレビュー視覚検品ガイド](docs/i18n/ja/guides/06-dual-review-visual-qa-guide.md)**、**[デュアルレビュー実機検品報告](docs/i18n/ja/reports/07-dual-review-qa-verification-report.md)**、**[人物切り抜き 実機ベンチマーク報告](docs/i18n/ja/reports/06-portrait-matte-benchmark-report.md)**、[4 段階深層最適化総括](docs/i18n/ja/reports/01-four-phase-engineering-summary.md)、[12 種テキストアニメーション設計](docs/i18n/ja/reports/02-12-pro-text-animations-architecture.md)、[12 種アニメーション検証＆1080p60 報告](docs/i18n/ja/reports/05-12-pro-text-animations-verification.md)、[形式不変条件＆プロパティテスト報告](docs/i18n/ja/reports/03-formal-invariants-and-property-tests.md)、[ホットパスベンチマーク報告](docs/i18n/ja/reports/04-hotpath-performance-benchmarks.md)）。
 - **謝辞**：`.room` 単一ファイル編集パラダイムの先駆者である [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT License）に深く感謝いたします。
 
 <div align="center">

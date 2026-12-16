@@ -119,6 +119,10 @@ Launch DirectCut Desktop (its built-in MCP server starts automatically on loopba
 }
 ```
 
+**Option C — Official Cross-Agent Skill (`directcut-editor`)**
+
+Install or load [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md) in **Antigravity, Claude Code, Codex CLI, or Cursor** to equip your agent with the complete **83-tool MCP catalog**, 4 production JSON recipes, field-tested parameter guardrails, Quantitative + Visual **Dual-Review QA SOP**, and zero-dependency Node 22 scripts (`check_directcut_mcp.mjs` & `dual_review_runner.mjs`).
+
 ---
 
 ## 🎨 Capabilities & Visual Showcase
@@ -308,8 +312,8 @@ DirectCut is dual-licensed under **GNU GPL v3.0 or later** ([LICENSE](LICENSE)) 
 
 ## 📄 License, Documentation & Credits
 
-- **License**: **GPL-3.0-or-later OR Commercial** — see [LICENSE](LICENSE), [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md), [CLA.md](CLA.md), [TRADEMARKS.md](TRADEMARKS.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). FFmpeg 9.1 shared libraries are dynamically linked outside `app.asar` under GNU LGPL v3.0.
-- **Documentation**: Browse categorized engineering reports, architecture specs, and formal verification notes in [docs/INDEX.md](docs/INDEX.md) (see **[AI Agent Guide (83 MCP Tools & Field-Tested Gotchas)](docs/AI_AGENT_GUIDE.md)**, [中文外部 AI 智能体实战与避坑指南](docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md), **[Portrait Matting & Text-Behind Case Guide](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**, **[Dual-Review Visual QA Guide](docs/培训/06-DirectCut-双工视觉二审闭环实战指南.md)**, **[Dual-Review QA Benchmark](docs/测试/27-DirectCut-双工审片闭环实测验收报告.md)**, **[Portrait Matting Real-World Benchmark](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**, [Summary Report](docs/总结/20-DirectCut四阶段深度工程优化总报告.md), [12 Pro Text Animations Architecture](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md), [12-Animation E2E & 1080p60 Report](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md), [Formal Invariants & Property Tests](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md), and [Hot-Path Benchmarks](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)).
+- **License & Governance**: **GPL-3.0-or-later OR Commercial** — see [LICENSE](LICENSE), [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md), [CLA.md](CLA.md), [TRADEMARKS.md](TRADEMARKS.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [CONTRIBUTING.md](CONTRIBUTING.md). FFmpeg 9.1 shared libraries are dynamically linked outside `app.asar` under GNU LGPL v3.0.
+- **Documentation (English · 简体中文 · 日本語 · 한국어)**: Browse all categorized engineering reports, architecture specs, and formal verification notes in [docs/i18n/en/INDEX.md](docs/i18n/en/INDEX.md) (see **[AI Agent Guide (83 MCP Tools & Field-Tested Gotchas)](docs/AI_AGENT_GUIDE.md)**, **[Official `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**, [83-Tool External AI Agent Integration & Pitfall Guide](docs/i18n/en/guides/04-mcp-83-tools-agent-guide.md), **[Portrait Matting & Text-Behind Case Guide](docs/i18n/en/guides/05-portrait-matte-text-behind-guide.md)**, **[Dual-Review Visual QA Guide](docs/i18n/en/guides/06-dual-review-visual-qa-guide.md)**, **[Dual-Review QA Benchmark](docs/i18n/en/reports/07-dual-review-qa-verification-report.md)**, **[Portrait Matting Real-World Benchmark](docs/i18n/en/reports/06-portrait-matte-benchmark-report.md)**, [Summary Report](docs/i18n/en/reports/01-four-phase-engineering-summary.md), [12 Pro Text Animations Architecture](docs/i18n/en/reports/02-12-pro-text-animations-architecture.md), [12-Animation E2E & 1080p60 Report](docs/i18n/en/reports/05-12-pro-text-animations-verification.md), [Formal Invariants & Property Tests](docs/i18n/en/reports/03-formal-invariants-and-property-tests.md), and [Hot-Path Benchmarks](docs/i18n/en/reports/04-hotpath-performance-benchmarks.md)).
 - **Inspiration**: Built with gratitude toward [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT) for pioneering the `.room` open editing paradigm.
 
 <div align="center">

@@ -17,7 +17,7 @@
 [v1.2.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) ·
 [AI 편집 데모](#demo-ko) ·
 [30초 빠른 시작](#quickstart-ko) ·
-[AI Agent 가이드](docs/AI_AGENT_GUIDE.md) ·
+[AI Agent 가이드](docs/i18n/ko/AI_AGENT_GUIDE.md) ·
 [주요 기능](#capabilities-ko) ·
 [벤치마크](#benchmarks-ko) ·
 [FAQ](#faq-ko) ·
@@ -124,6 +124,10 @@ DirectCut 데스크톱을 실행하면 DNS 리바인딩 보호가 적용된 로�
   }
 }
 ```
+
+**옵션 C — 공식 크로스 에이전트 Skill (`directcut-editor`)**
+
+**Antigravity, Claude Code, Codex CLI, Cursor**에 [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md)를 설치하거나 불러오면 **83개 MCP 도구 카탈로그**, 4대 실전 레시피, 파라미터 주의사항, 정량 + 시각 **듀얼 리뷰 QA SOP**, 무의존 Node 22 검증 스크립트(`check_directcut_mcp.mjs` / `dual_review_runner.mjs`)를 즉시 활용할 수 있습니다.
 
 ---
 
@@ -311,7 +315,7 @@ DirectCut은 3중 안전장치를 제공합니다: 격리된 `?draft=` 샌드박
 
 <details>
 <summary><b>5. DirectCut, FFmpeg 및 로컬 AI 모델의 라이선스 구조는 어떻게 나뉘나요?</b></summary>
-DirectCut 본체는 **GNU GPL v3.0 or later**([LICENSE](LICENSE))와 **상업용 듀얼 라이선스**([COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) · [CLA.md](CLA.md) · [TRADEMARKS.md](TRADEMARKS.md))를 따릅니다. 창작자가 DirectCut으로 편집·내보낸 영상 결과물의 저작권은 100% 사용자에게 있으며, 외부 AI 에이전트가 프로세스 간 MCP HTTP/stdio로 연결해도 외부 코드로 GPL이 전염되지 않습니다(클로즈드 소스 상용 배포·OEM·App Store 배포 시에만 상업용 라이선스가 필요합니다). FFmpeg 9.1은 순수 **GNU LGPL v3.0** 공유 라이브러리(`avcodec-63.dll` 등, `--enable-gpl` / `libx264` / `libx265` 미포함)로 `app.asar` 외부 `resources/native/`에 동적 링크되어 있습니다. 선택적 AI 모델 가중치는 설치 파일에 포함되지 않고 사용자가 필요 시 온디맨드로 내려받으며 각 모델의 상류 라이선스를 따릅니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+DirectCut 본체는 **GNU GPL v3.0 or later**([LICENSE](LICENSE) 영문 원본)와 **상업용 듀얼 라이선스**([COMMERCIAL_LICENSE.ko.md](COMMERCIAL_LICENSE.ko.md) · [CLA.ko.md](CLA.ko.md) · [TRADEMARKS.ko.md](TRADEMARKS.ko.md))를 따릅니다. 창작자가 DirectCut으로 편집·내보낸 영상 결과물의 저작권은 100% 사용자에게 있으며, 외부 AI 에이전트가 프로세스 간 MCP HTTP/stdio로 연결해도 외부 코드로 GPL이 전염되지 않습니다(클로즈드 소스 상용 배포·OEM·App Store 배포 시에만 상업용 라이선스가 필요합니다). FFmpeg 9.1은 순수 **GNU LGPL v3.0** 공유 라이브러리(`avcodec-63.dll` 등, `--enable-gpl` / `libx264` / `libx265` 미포함)로 `app.asar` 외부 `resources/native/`에 동적 링크되어 있습니다. 선택적 AI 모델 가중치는 설치 파일에 포함되지 않고 사용자가 필요 시 온디맨드로 내려받으며 각 모델의 상류 라이선스를 따릅니다([THIRD_PARTY_NOTICES.ko.md](THIRD_PARTY_NOTICES.ko.md)).
 </details>
 
 ---
@@ -319,8 +323,8 @@ DirectCut 본체는 **GNU GPL v3.0 or later**([LICENSE](LICENSE))와 **상업용
 ## 📄 라이선스 · 문서 · 크레딧
 
 - **작성자**: **方知微 (Fang Zhiwei)** ([`@superfang119`](https://x.com/superfang119))
-- **듀얼 라이선스**: **GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE), [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md), [CLA.md](CLA.md), [TRADEMARKS.md](TRADEMARKS.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요. FFmpeg 9.1 공유 라이브러리는 `app.asar` 외부에 GNU LGPL v3.0으로 동적 링크됩니다.
-- **엔지니어링 문서**: 분류된 아키텍처 설계서, 벤치마크 및 형식 검증 문서는 [docs/INDEX.md](docs/INDEX.md)에서 확인할 수 있습니다 (**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**, **[인물 누끼 & 글자 뒤배치 실전 가이드](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**, **[듀얼 리뷰 시각 검수 실전 가이드](docs/培训/06-DirectCut-双工视觉二审闭环实战指南.md)**, **[듀얼 리뷰 실기 검수 보고서](docs/测试/27-DirectCut-双工审片闭环实测验收报告.md)**, **[인물 누끼 실기 벤치마크 보고서](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**, **[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**, **[형식적 불변량 및 속성 테스트 보고서](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**, **[핫패스 벤치마크 보고서](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 등).
+- **듀얼 라이선스 · 거버넌스**: **GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE)(영문 원본), [COMMERCIAL_LICENSE.ko.md](COMMERCIAL_LICENSE.ko.md), [CLA.ko.md](CLA.ko.md), [TRADEMARKS.ko.md](TRADEMARKS.ko.md), [THIRD_PARTY_NOTICES.ko.md](THIRD_PARTY_NOTICES.ko.md), [CONTRIBUTING.ko.md](CONTRIBUTING.ko.md)를 참고하세요. FFmpeg 9.1 공유 라이브러리는 `app.asar` 외부에 GNU LGPL v3.0으로 동적 링크됩니다.
+- **엔지니어링 문서(4개 국어 동기화)**: 분류된 아키텍처 설계서, 벤치마크 및 형식 검증 문서는 [docs/i18n/ko/INDEX.md](docs/i18n/ko/INDEX.md)에서 확인할 수 있습니다 (**[AI Agent 가이드 (83 MCP 도구)](docs/i18n/ko/AI_AGENT_GUIDE.md)**, **[공식 `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**, [83도구 MCP 연동 & 함정 회피 가이드](docs/i18n/ko/guides/04-mcp-83-tools-agent-guide.md), **[인물 누끼 & 글자 뒤배치 실전 가이드](docs/i18n/ko/guides/05-portrait-matte-text-behind-guide.md)**, **[듀얼 리뷰 시각 검수 실전 가이드](docs/i18n/ko/guides/06-dual-review-visual-qa-guide.md)**, **[듀얼 리뷰 실기 검수 보고서](docs/i18n/ko/reports/07-dual-review-qa-verification-report.md)**, **[인물 누끼 실기 벤치마크 보고서](docs/i18n/ko/reports/06-portrait-matte-benchmark-report.md)**, [4단계 심층 최적화 총괄 보고서](docs/i18n/ko/reports/01-four-phase-engineering-summary.md), [12종 프로 텍스트 애니메이션 아키텍처](docs/i18n/ko/reports/02-12-pro-text-animations-architecture.md), [12종 애니메이션 검증 & 1080p60 보고서](docs/i18n/ko/reports/05-12-pro-text-animations-verification.md), [형식적 불변량 및 속성 테스트 보고서](docs/i18n/ko/reports/03-formal-invariants-and-property-tests.md), [핫패스 벤치마크 보고서](docs/i18n/ko/reports/04-hotpath-performance-benchmarks.md)).
 - **크레딧**: `.room` 단일 파일 오픈 편집 패러다임을 개척한 [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT License)에 깊은 감사를 전합니다.
 
 <div align="center">

@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/reports/07-dual-review-qa-verification-report.md) · **简体中文** · [日本語](../i18n/ja/reports/07-dual-review-qa-verification-report.md) · [한국어](../i18n/ko/reports/07-dual-review-qa-verification-report.md)
+
 # DirectCut 双工视觉二审闭环实测验收报告（`v1.1.0`）
 
 > **作者**：方知微（DirectCut Project）  
@@ -8,20 +10,20 @@
 
 ## 1. 本次变更清单（纯 DirectCut 核心）
 
-1. [native/media/include/directcut/media_engine.hpp](file:///e:/codexproject/自动剪辑/native/media/include/directcut/media_engine.hpp)
+1. [native/media/include/directcut/media_engine.hpp](../../native/media/include/directcut/media_engine.hpp)
    - `ExportQaOptions` 新增：`max_static_shot_sec = 4.2`、`overexposure_luma_pct = 12.0`、`subtitle_jump_ratio = 0.06`。
    - 新增结构体 `ExportQaSubtitleJump`；`ExportQaReport` 新增：`overexposed_frames`、`peak_overexposure_pct`、`static_shot_segments`、`overexposed_segments`、`subtitle_y_jumps`。
-2. [native/media/src/export_qa.cpp](file:///e:/codexproject/自动剪辑/native/media/src/export_qa.cpp)
+2. [native/media/src/export_qa.cpp](../../native/media/src/export_qa.cpp)
    - 在单遍 `160×90` 解码扫描循环中实现：
      - 高光过曝检测（统计 `luma >= 245` 像素占比，触发 `OVEREXPOSED_FRAMES`）；
      - 呆板静机位检测（`mad < 6.5 && luma_delta < 10.0` 超出 `max_static_shot_sec` 且与 `freeze_segments` 重叠 `< 80%`，触发 `STATIC_SHOT_TOO_LONG`）；
      - 底区字幕垂直跳变检测（扫描底部字幕带 Y 坐标并在非硬切镜 `mad < 22.0` 时记录 `subtitle_y_jumps`，触发 `SUBTITLE_Y_JUMP`）。
-3. [native/mcp/src/mcp_schemas.cpp](file:///e:/codexproject/自动剪辑/native/mcp/src/mcp_schemas.cpp) & [native/mcp/src/mcp_tools_v190.cpp](file:///e:/codexproject/自动剪辑/native/mcp/src/mcp_tools_v190.cpp)
+3. [native/mcp/src/mcp_schemas.cpp](../../native/mcp/src/mcp_schemas.cpp) & [native/mcp/src/mcp_tools_v190.cpp](../../native/mcp/src/mcp_tools_v190.cpp)
    - `#75 verify_export_qa`：暴露上述 3 项阈值参数并输出 `repair_patches[]`（`issue_code`、`severity`、`summary`、`suggested_tool`、`arguments_hint`、`time`）。
    - `#76 view_contact_sheet`：新增 `source: "file"` + `path` 直扫 MP4/MOV、`preset: "custom" | "review_36" | "review_108"`、`count (1..108)`、`cols (1..8)`、`frames_per_sheet (1..36)`、`jpeg_quality (2..15)` 与 `output_dir`（按 `review_sheet_01.jpg..review_sheet_NN.jpg` 落盘）。
 4. 自动化回归套件：
-   - [native/cli/src/main.cpp](file:///e:/codexproject/自动剪辑/native/cli/src/main.cpp)：新增 `DUAL_REVIEW.high_density_contact_sheet_36_108_and_qa_v2`；
-   - [scripts/mcp-e2e-selftest.mjs](file:///e:/codexproject/自动剪辑/scripts/mcp-e2e-selftest.mjs)：新增 `DUAL_REVIEW.contact_sheet_36_108_and_qa_repair_patches`。
+   - [native/cli/src/main.cpp](../../native/cli/src/main.cpp)：新增 `DUAL_REVIEW.high_density_contact_sheet_36_108_and_qa_v2`；
+   - [scripts/mcp-e2e-selftest.mjs](../../scripts/mcp-e2e-selftest.mjs)：新增 `DUAL_REVIEW.contact_sheet_36_108_and_qa_repair_patches`。
 
 ---
 

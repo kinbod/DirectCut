@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/guides/04-mcp-83-tools-agent-guide.md) · **简体中文** · [日本語](../i18n/ja/guides/04-mcp-83-tools-agent-guide.md) · [한국어](../i18n/ko/guides/04-mcp-83-tools-agent-guide.md)
+
 # DirectCut 83 工具 MCP 外部 AI 智能体接入与避坑实战指南（`v1.0.0+`）
 
 > **目标读者**：所有准备通过 MCP 驱动 DirectCut 的外部 AI 编程/创作智能体（**Claude Code、Codex CLI、Cursor、Antigravity、Windsurf 或自研 Agent**）及其开发者。

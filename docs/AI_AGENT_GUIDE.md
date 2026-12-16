@@ -1,3 +1,5 @@
+> **Languages**: **English** · [简体中文](i18n/zh-CN/AI_AGENT_GUIDE.md) · [日本語](i18n/ja/AI_AGENT_GUIDE.md) · [한국어](i18n/ko/AI_AGENT_GUIDE.md)
+
 # DirectCut AI Agent Guide (`v1.0.0+` · 83/83 Full-Software MCP)
 
 > **Purpose**: This document is written specifically for external AI agents (**Claude Code, Codex CLI, Cursor, Antigravity, Windsurf, or custom MCP clients**) so you can drive **DirectCut** accurately on the first try without blind cuts, schema mismatches, or color/layout traps.

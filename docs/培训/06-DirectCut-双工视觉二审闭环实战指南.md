@@ -1,3 +1,5 @@
+> **语言 / Languages**: [English](../i18n/en/guides/06-dual-review-visual-qa-guide.md) · **简体中文** · [日本語](../i18n/ja/guides/06-dual-review-visual-qa-guide.md) · [한국어](../i18n/ko/guides/06-dual-review-visual-qa-guide.md)
+
 # DirectCut 双工视觉二审闭环实战指南（`v1.1.0+`）
 
 > **作者**：方知微（DirectCut Project）  
