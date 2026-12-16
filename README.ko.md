@@ -143,6 +143,12 @@ DirectCut 데스크톱을 실행하면 DNS 리바인딩 보호가 적용된 로�
 
 <sub><em>네이티브 C++20 + `h264_nvenc` 1080p60으로 렌더링된 내장 12종 프로 텍스트 애니메이션 (4개 카테고리 × 3: Entrance / Impact / Stylish / Transition).</em></sub>
 
+<br /><br />
+
+<img src="docs/assets/portrait-matte-showcase.jpg" alt="DirectCut AI 인물 누끼 & 원클릭 글자 뒤배치 쇼케이스 —— 크로마키 없는 자연광 실사 원본, 글자 뒤배치 샌드위치 합성, MODNet ONNX 배경 교체, 내장 가이드 필터 비교" width="100%" />
+
+<sub><em>크로마키 없는 2K 실사 테스트: 원클릭 글자 뒤배치 <code>text_behind</code> (인물 전경 + 최상단 자막), 온디맨드 25 MB Apache-2.0 <code>MODNet ONNX</code> 배경 합성(<code>cutout</code>) 및 무의존 C++20 가이드 필터 폴백 A/B 비교.</em></sub>
+
 </div>
 
 <table>
@@ -233,11 +239,11 @@ Windows 11 x64 (`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D
 | 1 | **4K 3레이어 GPU 합성** | `pnpm bench` | **`4.23 ms / 236.52 fps`** (`p50 = 4.13 ms`, 24슬롯 정적 캐시 적용 시 베이스라인 대비 `2.20×` 가속) | **PASS** |
 | 2 | **1080p SPSC 듀얼 스레드 내보내기** | `pnpm bench` | 정적 패스트패스: **`319.56 fps`** (`469.39 ms` / 150f); 동적 + 32³ LUT: **`108.16 fps`** (`h264_nvenc`) | **PASS** |
 | 3 | **O(log N) 자막 이진 탐색** | `pnpm bench` | 400개 자막 × 1,000회 조회 **`0.23 ms`** (`0.23 μs/lookup`, `5.10×` 가속) | **PASS** |
-| 4 | **C++20 헤드리스 셀프테스트** | `pnpm selftest` | **274 / 274 passed, 0 failed** (10종 `PROP.*`, 3종 `PERF.*`, 12종 `TEXT_ANIM.*` 포함) | **PASS** |
+| 4 | **C++20 헤드리스 셀프테스트** | `pnpm selftest` | **275 / 275 passed, 0 failed** (10종 `PROP.*`, 3종 `PERF.*`, 12종 `TEXT_ANIM.*`, `PORTRAIT_MATTE.*` 포함) | **PASS** |
 | 5 | **컬러 카드 & HDR10 왕복** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`; H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
 | 6 | **데스크톱 단위 테스트 & 타입 체크** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 passed, 0 failed** (24개 스위트, 6개 TS 속성 테스트 포함) · **0 TS errors** | **PASS** |
-| 7 | **실제 HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **83 / 83 passed** (**`called=83/83 missing=none`**, 12종 텍스트 애니메이션 포함) + NVENC / 9:16 / ProRes / HLG | **PASS** |
-| 8 | **CDP 클릭 수준 데스크톱 UI** | `pnpm test:ui` | **14 / 14 passed**; 5탭 갤러리(`text_anim=12`) 및 실제 클릭/렌더링 검증 (**0 예외 / 0 콘솔 에러**) | **PASS** |
+| 7 | **실제 HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **84 / 84 passed** (**`called=83/83 missing=none`**, 12종 텍스트 애니메이션 · `PORTRAIT_MATTE` 포함) + NVENC / 9:16 / ProRes / HLG | **PASS** |
+| 8 | **CDP 클릭 수준 데스크톱 UI** | `pnpm test:ui` | **14 / 14 passed**; 5탭 갤러리(`text_anim=12`), 9종 모델 카드(`MODNet`) 및 실제 클릭 검증 (**0 예외 / 0 콘솔 에러**) | **PASS** |
 | 9 | **릴리스 사전 점검 & 패키징** | `pnpm release:dry-run` | **`DRY-RUN OK (v1.0.0)`** · NSIS Setup (`162 MiB`) + Portable (`146 MiB`) + `SHA256SUMS.txt` 검증 | **PASS** |
 
 ---
@@ -314,7 +320,7 @@ DirectCut 본체는 **GNU GPL v3.0 or later**([LICENSE](LICENSE))와 **상업용
 
 - **작성자**: **方知微 (Fang Zhiwei)** ([`@superfang119`](https://x.com/superfang119))
 - **듀얼 라이선스**: **GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE), [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md), [CLA.md](CLA.md), [TRADEMARKS.md](TRADEMARKS.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요. FFmpeg 9.1 공유 라이브러리는 `app.asar` 외부에 GNU LGPL v3.0으로 동적 링크됩니다.
-- **엔지니어링 문서**: 분류된 아키텍처 설계서, 벤치마크 및 형식 검증 문서는 [docs/INDEX.md](docs/INDEX.md)에서 확인할 수 있습니다 (**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**, **[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**, **[형식적 불변량 및 속성 테스트 보고서](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**, **[핫패스 벤치마크 보고서](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 등).
+- **엔지니어링 문서**: 분류된 아키텍처 설계서, 벤치마크 및 형식 검증 문서는 [docs/INDEX.md](docs/INDEX.md)에서 확인할 수 있습니다 (**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**, **[인물 누끼 & 글자 뒤배치 실전 가이드](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**, **[인물 누끼 실기 벤치마크 보고서](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**, **[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**, **[형식적 불변량 및 속성 테스트 보고서](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**, **[핫패스 벤치마크 보고서](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 등).
 - **크레딧**: `.room` 단일 파일 오픈 편집 패러다임을 개척한 [robbietilton/Editroom](https://github.com/robbietilton/Editroom) (MIT License)에 깊은 감사를 전합니다.
 
 <div align="center">

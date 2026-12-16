@@ -134,6 +134,12 @@
 
 <sub><em>C++20 原生光栅 + `h264_nvenc` 1080p60 实机导出 12 种文字动效总览（高级感入场 / 制造冲击力 / 时尚律动 / 专业切换，4 大类 × 3）。</em></sub>
 
+<br /><br />
+
+<img src="docs/assets/portrait-matte-showcase.jpg" alt="DirectCut 无绿幕 AI 人像抠像与一键字在人后实战效果四联图 —— 无绿幕自然日光实拍原片、一键字在人后三明治合成、MODNet ONNX 海滨换背景、以及双引擎 A/B 对比" width="100%" />
+
+<sub><em>零绿幕 2K 自然日光实拍实测：一键「字在人后」<code>text_behind</code>（前景遮挡大字且顶层字幕清晰）、按需下载 25MB Apache-2.0 <code>MODNet ONNX</code> 无绿幕换背景，以及与零依赖 C++20 引导滤波回退引擎同帧对比。</em></sub>
+
 </div>
 
 <table>
@@ -224,11 +230,11 @@ flowchart LR
 | 1 | **4K 三层 GPU 实时合成** | `pnpm bench` | **`4.23 ms / 236.52 fps`**（`p50 = 4.13 ms`，24 槽静态纹理缓存，较 Staging Ring 基线提速 `2.20×`） | **PASS** |
 | 2 | **1080p SPSC 双线程导出** | `pnpm bench` | 静态零重绘快路径：**`319.56 fps`**（`469.39 ms` / 150 帧）；动态 + 32³ LUT：**`108.16 fps`**（`h264_nvenc`） | **PASS** |
 | 3 | **O(log N) 字幕二分查表** | `pnpm bench` | 400 条字幕 × 1,000 次查表耗时 **`0.23 ms`**（单次 `0.23 μs`，提速 `5.10×`） | **PASS** |
-| 4 | **C++20 原生无头自测** | `pnpm selftest` | **274 / 274 通过，0 失败**（含 10 项 `PROP.*`、3 项 `PERF.*` 与 12 动效 `TEXT_ANIM.*` 回归） | **PASS** |
+| 4 | **C++20 原生无头自测** | `pnpm selftest` | **275 / 275 通过，0 失败**（含 10 项 `PROP.*`、3 项 `PERF.*`、12 动效 `TEXT_ANIM.*` 与 `PORTRAIT_MATTE.*`） | **PASS** |
 | 5 | **色卡与 10-bit HDR 往返** | `pnpm format-check` | `Film print` 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`；H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
 | 6 | **前端单测、类型与打包** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 通过，0 失败**（24 套件，含 6 项 TS 属性测试与 12 动效单测）· **0 TS 错误** | **PASS** |
-| 7 | **真实 HTTP MCP 83/83 端到端** | `pnpm test:mcp` / `pnpm test:mcp:full` | **83 / 83 通过**；强制 **`called=83/83 missing=none`**（含 12 种文字动效）+ NVENC / 9:16 / ProRes / HLG | **PASS** |
-| 8 | **Electron CDP 点击级 UI 验收** | `pnpm test:ui` | **14 / 14 通过**；5 标签画廊（`text_anim=12`）与真实点击/截屏校验（**0 异常 / 0 控制台报错**） | **PASS** |
+| 7 | **真实 HTTP MCP 83/83 端到端** | `pnpm test:mcp` / `pnpm test:mcp:full` | **84 / 84 通过**；强制 **`called=83/83 missing=none`**（含 12 种文字动效与 `PORTRAIT_MATTE`）+ NVENC / 9:16 / ProRes / HLG | **PASS** |
+| 8 | **Electron CDP 点击级 UI 验收** | `pnpm test:ui` | **14 / 14 通过**；5 标签画廊（`text_anim=12`）、9 款模型卡片含 `MODNet`（**0 异常 / 0 控制台报错**） | **PASS** |
 | 9 | **发布预检与 Windows 打包** | `pnpm release:dry-run` | **`DRY-RUN OK (v1.0.0)`** · NSIS 安装包（`162 MiB`）+ 便携版（`146 MiB`）+ `SHA256SUMS.txt` | **PASS** |
 
 ---
@@ -302,7 +308,7 @@ DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详�
 ## 📄 开源协议、分类文档与致谢
 
 - **开源与商业双许可**：主代码遵循 **[GPL-3.0-or-later](LICENSE)**（闭源/OEM 商业授权见 [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)，贡献者协议见 [CLA.md](CLA.md)，商标保护见 [TRADEMARKS.md](TRADEMARKS.md)，第三方依赖与模型权重分离声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。FFmpeg 9.1 共享库依据 GNU LGPL v3.0 动态链接并独立随包分发。
-- **工程与测试文档**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护，总入口见 [docs/INDEX.md](docs/INDEX.md)（可重点查阅 [四阶段深度优化总报告](docs/总结/20-DirectCut四阶段深度工程优化总报告.md)、[12 种专业文字动效架构设计](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)、[12 种文字动效双轨与 1080p60 实拍验收报告](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md)、[隐式不变量形式化证明与属性测试报告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) 与 [热路径极限加速实测基准报告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)）。
+- **工程与测试文档**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护，总入口见 [docs/INDEX.md](docs/INDEX.md)（可重点查阅 **[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**、[外部 AI 智能体 83 工具 MCP 接入与避坑指南](docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md)、**[无绿幕 AI 人像抠像与一键字在人后实战案例](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**、**[人像抠像真机实测报告](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**、[四阶段深度优化总报告](docs/总结/20-DirectCut四阶段深度工程优化总报告.md)、[12 种专业文字动效架构设计](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)、[12 种文字动效双轨与 1080p60 实拍验收报告](docs/测试/23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md)、[隐式不变量形式化证明与属性测试报告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) 与 [热路径极限加速实测基准报告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)）。
 - **致谢**：远端仓库 `https://github.com/superfang-119/DirectCut`，致敬 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT）开创了 `.room` 单文件开放剪辑格式。
 
 <div align="center">

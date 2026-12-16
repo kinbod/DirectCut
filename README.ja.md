@@ -143,6 +143,12 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 
 <sub><em>ネイティブ C++20 + `h264_nvenc` 1080p60 書き出しによる全 12 種の内蔵プロフェッショナル・テキストアニメーション（4 カテゴリ × 3：Entrance / Impact / Stylish / Transition）。</em></sub>
 
+<br /><br />
+
+<img src="docs/assets/portrait-matte-showcase.jpg" alt="DirectCut AI 人物切り抜き & 文字背面配置（Text Behind Person）ショーケース —— グリーンバック不要の自然光実写、人物背面タイトル合成、MODNet ONNX 背景差し替え、ガイドフィルタフォールバックとの A/B 比較" width="100%" />
+
+<sub><em>グリーンバック不要 2K 実写テスト：ワンクリック文字背面配置 <code>text_behind</code>（人物前面＋最前面字幕）、オンデマンド 25 MB Apache-2.0 <code>MODNet ONNX</code> による背景差し替え（<code>cutout</code>）、およびゼロ依存 C++20 ガイドフィルタとの A/B 比較。</em></sub>
+
 </div>
 
 <table>
@@ -233,11 +239,11 @@ Windows 11 x64（`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3
 | 1 | **4K 3 レイヤー GPU 合成** | `pnpm bench` | **`4.23 ms / 236.52 fps`**（`p50 = 4.13 ms`、24 スロット静的キャッシュで `2.20×` 高速化） | **PASS** |
 | 2 | **1080p SPSC 並列書き出し** | `pnpm bench` | 静的ファーストパス：**`319.56 fps`**（`469.39 ms` / 150f）；動的 + 32³ LUT：**`108.16 fps`**（`h264_nvenc`） | **PASS** |
 | 3 | **O(log N) 字幕二分探索** | `pnpm bench` | 400 キュー × 1,000 クエリを **`0.23 ms`**（`0.23 μs/lookup`、`5.10×` 高速化） | **PASS** |
-| 4 | **C++20 ヘッドレスセルフテスト** | `pnpm selftest` | **274 / 274 passed, 0 failed**（10 `PROP.*`、3 `PERF.*`、12 テキスト動效 `TEXT_ANIM.*` 含む） | **PASS** |
+| 4 | **C++20 ヘッドレスセルフテスト** | `pnpm selftest` | **275 / 275 passed, 0 failed**（10 `PROP.*`、3 `PERF.*`、12 文字動效 `TEXT_ANIM.*`、`PORTRAIT_MATTE.*` 含む） | **PASS** |
 | 5 | **カラーカード ＆ HDR10 往復** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`；H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
 | 6 | **デスクトップ単体＆型検証** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 passed, 0 failed**（24 スイート、6 TS プロパティテスト含む）· **0 TS errors** | **PASS** |
-| 7 | **実 HTTP MCP E2E（83/83）** | `pnpm test:mcp` / `pnpm test:mcp:full` | **83 / 83 passed**（**`called=83/83 missing=none`**、12 文字動效含む）+ NVENC / 9:16 / ProRes / HLG | **PASS** |
-| 8 | **CDP クリック級デスクトップ UI** | `pnpm test:ui` | **14 / 14 passed**；5 タブギャラリー（`text_anim=12`）＆実クリック検証（**0 例外 / 0 コンソールエラー**） | **PASS** |
+| 7 | **実 HTTP MCP E2E（83/83）** | `pnpm test:mcp` / `pnpm test:mcp:full` | **84 / 84 passed**（**`called=83/83 missing=none`**、12 文字動效・`PORTRAIT_MATTE` 含む）+ NVENC / 9:16 / ProRes / HLG | **PASS** |
+| 8 | **CDP クリック級デスクトップ UI** | `pnpm test:ui` | **14 / 14 passed**；5 タブギャラリー（`text_anim=12`）・9 モデルカード（`MODNet`）＆実クリック検証（**0 例外 / 0 コンソールエラー**） | **PASS** |
 | 9 | **リリース事前検証＆パッケージ** | `pnpm release:dry-run` | **`DRY-RUN OK (v1.0.0)`** · NSIS Setup (`162 MiB`) + Portable (`146 MiB`) + `SHA256SUMS.txt` | **PASS** |
 
 ---
@@ -314,7 +320,7 @@ DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE)）と **商�
 
 - **著者**：**方知微 (Fang Zhiwei)**（[`@superfang119`](https://x.com/superfang119)）
 - **デュアルライセンス**：**GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE)、[COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)、[CLA.md](CLA.md)、[TRADEMARKS.md](TRADEMARKS.md)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) をご参照ください。FFmpeg 9.1 共有ライブラリは `app.asar` 外に GNU LGPL v3.0 で動的リンクされています。
-- **エンジニアリング文書**：設計書・検証レポート・形式証明ノートは [docs/INDEX.md](docs/INDEX.md) に整理されています（**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**、**[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**、**[形式不変条件＆プロパティテスト報告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**、**[ホットパスベンチマーク報告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 等）。
+- **エンジニアリング文書**：設計書・検証レポート・形式証明ノートは [docs/INDEX.md](docs/INDEX.md) に整理されています（**[AI Agent Guide (83 MCP Tools)](docs/AI_AGENT_GUIDE.md)**、**[人物切り抜き＆文字背面配置 実践ガイド](docs/培训/05-DirectCut-无绿幕AI人像抠像与一键字在人后实战案例.md)**、**[人物切り抜き 実機ベンチマーク報告](docs/测试/26-DirectCut-无绿幕AI人像抠像与一键字在人后真机实测报告.md)**、**[`12 种专业文字动效架构设计`](docs/模块设计/08-DirectCut-12种专业文字动效引擎与MCP架构设计.md)**、**[形式不変条件＆プロパティテスト報告](docs/测试/21-DirectCut系统隐式不变量形式化证明与属性测试报告.md)**、**[ホットパスベンチマーク報告](docs/测试/22-DirectCut热路径极限加速实测基准报告.md)** 等）。
 - **謝辞**：`.room` 単一ファイル編集パラダイムの先駆者である [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT License）に深く感謝いたします。
 
 <div align="center">
