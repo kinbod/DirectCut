@@ -172,7 +172,8 @@ DirectCut 데스크톱을 실행하면 DNS 리바인딩 보호가 적용된 로�
 <td width="50%" valign="top">
 
 ### 🧠 로컬 AI · 스크립트 & 대본 기반 편집
-- **동적 ONNX Runtime (C API v28)**: **Silero-VAD**, `YuNet` 얼굴 검출, `CLIP ViT-B/32`, Aesthetic MLP 등 8개 로컬 모델 통합 관리 (SHA-256 검증 · SSRF 차단 · 모델별 독립 라이선스 표시)
+- **동적 ONNX Runtime (C API v28)**: **Silero-VAD**, `YuNet` 얼굴 검출, `CLIP ViT-B/32`, Aesthetic MLP, **MODNet** 인물 누끼 등 9개 로컬 모델 통합 관리 (SHA-256 검증 · SSRF 차단 · 모델별 독립 라이선스 표시)
+- **크로마키 없는 AI 인물 누끼 & 원클릭 글자 뒤배치 (Text Behind)**: `portrait_matte` (`cutout` / `text_behind`)로 트랙 복제 없이 상단 타이틀과 12종 텍스트 애니메이션을 인물 뒤로 깔끔하게 샌드위치 합성
 - **선언형 `timeline.md` (`script_edit`)**: Markdown을 편집하듯 타임라인 구조를 바꾸고, 콘텐츠 해시 검증으로 오래된/변조된 편집을 막으며 영상·오디오에 동기 적용
 - **단어 단위 대본 편집 (`transcript_edit`)**: 추임새, 긴 공백, 무음 구간을 영상과 오디오 트랙에 맞춰 연동 컷 편집
 - **자율 Export QA & 시각 검수**: `verify_export_qa` 블랙/프리즈 프레임 탐지 + `view_contact_sheet` 다중 프레임 썸네일 시트

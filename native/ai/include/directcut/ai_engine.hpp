@@ -378,7 +378,7 @@ SilenceCutReport remove_silences_in_project(
 
 struct BuiltinModelSpec {
     std::string id;
-    std::string kind;        // "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx"
+    std::string kind;        // "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx" | "matting_onnx"
     std::string filename;
     std::string display_name;
     std::string hf_path;     // relative path under huggingface.co / hf-mirror.com
@@ -580,5 +580,22 @@ ModelOperationResult download_builtin_model(
 
 /// Probes registered active ONNX vision/face/aesthetic models and optional ONNX Runtime session capability.
 VisionModelRoutingInfo probe_vision_model_routing();
+
+/// Computes an 8-bit foreground alpha matte (`out_alpha`, size = width * height) for green-screen-free
+/// portrait segmentation & "Text Behind Person" compositing. Uses active ONNX MODNet when available,
+/// gracefully falling back to deterministic C++20 boundary+skin+guided-filter CV segmentation (`builtin_portrait_cv`).
+bool compute_portrait_matte_alpha(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    double threshold,
+    double feather,
+    double erode,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend = nullptr
+);
+
+/// Registers the AI portrait matting provider with directcut_media (safe against static-lib dead stripping).
+void register_ai_portrait_matte_provider();
 
 } // namespace directcut

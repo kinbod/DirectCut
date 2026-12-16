@@ -2265,12 +2265,16 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const whRemovedFromDisk = Boolean(regWhPath) && !existsSync(regWhPath)
 
     const hasSileroVad = mmModels.some((m) => m.id === 'silero-vad' && m.kind === 'vad_onnx')
+    const hasModnet = mmModels.some(
+      (m) => m.id === 'onnx-modnet-portrait' && m.kind === 'matting_onnx' && m.license === 'Apache-2.0'
+    )
     assertCheck(
       'V150.model_manager_http_download_activate_and_delete',
       modalModelsOk &&
         !mmList.isError &&
-        mmModels.length === 8 &&
+        mmModels.length === 9 &&
         hasSileroVad &&
+        hasModnet &&
         httpDlOk &&
         dlShaOk &&
         badShaRejected &&
@@ -4557,6 +4561,82 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           styleRes?.parsed?.[0]?.style?.animation === 'highlight_underline' &&
           String(styleRes?.parsed?.[0]?.style?.animation_accent ?? '').toUpperCase() === '#FFD61F',
         `presets=${presets.length} clip=${taClipId ?? 'none'} frameDiff=${frameMoved} nextStyle=${styleRes?.parsed?.[0]?.style?.animation ?? 'none'} accent=${styleRes?.parsed?.[0]?.style?.animation_accent ?? ''}`
+      )
+    }
+
+    // 12c. Green-screen-free AI Portrait Matte + One-Click Text Behind Person via MCP
+    {
+      const pmSubjPng = join(outDir, 'pm_subject_mcp.png')
+      execSync(
+        `ffmpeg -y -f lavfi -i color=c=0x1226AF:s=320x180:d=0.1 -vf "drawbox=x=115:y=30:w=90:h=150:color=0xEBA578@1:t=fill" -frames:v 1 "${pmSubjPng}"`,
+        { stdio: 'ignore' }
+      )
+      await callTool('new_project', { title: 'PortraitMatte_MCP.dcut', width: 640, height: 360, fps: 30 })
+      const pmImp = await callTool('import_media', { paths: [pmSubjPng, sampleMusPath] })
+      const pmImgAsset = (pmImp.parsed?.imported || []).find((a) => String(a.name || '').includes('pm_subject_mcp'))
+      const pmAudAsset = (pmImp.parsed?.imported || []).find((a) => a.kind === 'audio')
+
+      const pmAudAdd = pmAudAsset
+        ? await callTool('add_clip', { asset_id: pmAudAsset.id, track: 'A1', start: 0.0, duration: 2.0 })
+        : { isError: true }
+      const pmAudId = pmAudAdd.parsed?.added?.[0]?.id || ''
+      const pmAudRej = pmAudId
+        ? await callTool('set_effects', { clip_id: pmAudId, portrait_matte: { on: true, mode: 'cutout' } })
+        : { isError: true }
+
+      await callTool('add_track', { kind: 'video' })
+      await callTool('add_solid', { track: 'V1', start: 0.0, duration: 2.5, color: '#14DC28' })
+      const pmV2Add = pmImgAsset
+        ? await callTool('add_clip', { asset_id: pmImgAsset.id, track: 'V2', start: 0.0, duration: 2.5 })
+        : { isError: true }
+      const pmV2Id = pmV2Add.parsed?.added?.[0]?.id || ''
+
+      const pmBeforeFrame = await callTool('get_frame', { time: 0.5 })
+      const pmCutFx = pmV2Id
+        ? await callTool('set_effects', {
+            clip_id: pmV2Id,
+            portrait_matte: { on: true, mode: 'cutout', threshold: 50, feather: 8, erode: 0 }
+          })
+        : { isError: true }
+      const pmCutFrame = await callTool('get_frame', { time: 0.5 })
+
+      const pmTbTitle = await callTool('add_title', {
+        track: 'V3',
+        start: 0.0,
+        duration: 2.5,
+        text: 'BEHIND_PERSON_BIG',
+        size: 96,
+        x: 0.5,
+        y: 0.5,
+        bold: true,
+        color: '#FFF010'
+      })
+      const pmTbOffFrame = await callTool('get_frame', { time: 0.5 })
+      const pmTbFx = pmV2Id
+        ? await callTool('set_effects', {
+            clip_id: pmV2Id,
+            portrait_matte: { on: true, mode: 'text_behind', threshold: 50, feather: 8, erode: 0 }
+          })
+        : { isError: true }
+      const pmTbOnFrame = await callTool('get_frame', { time: 0.5 })
+
+      const bBefore = pmBeforeFrame.image?.data ? Buffer.from(pmBeforeFrame.image.data, 'base64') : Buffer.alloc(0)
+      const bCut = pmCutFrame.image?.data ? Buffer.from(pmCutFrame.image.data, 'base64') : Buffer.alloc(0)
+      const bTbOff = pmTbOffFrame.image?.data ? Buffer.from(pmTbOffFrame.image.data, 'base64') : Buffer.alloc(0)
+      const bTbOn = pmTbOnFrame.image?.data ? Buffer.from(pmTbOnFrame.image.data, 'base64') : Buffer.alloc(0)
+      const cutChanged = bBefore.length > 1000 && bCut.length > 1000 && Buffer.compare(bBefore, bCut) !== 0
+      const tbChanged = bTbOff.length > 1000 && bTbOn.length > 1000 && Buffer.compare(bTbOff, bTbOn) !== 0
+
+      assertCheck(
+        'PORTRAIT_MATTE.cutout_and_text_behind_via_mcp',
+        pmAudRej.isError &&
+          !pmCutFx.isError &&
+          !pmTbTitle.isError &&
+          !pmTbFx.isError &&
+          pmTbFx.parsed?.[0]?.portrait_matte?.mode === 'text_behind' &&
+          cutChanged &&
+          tbChanged,
+        `audRej=${pmAudRej.isError} cutDiff=${cutChanged} tbDiff=${tbChanged}`
       )
     }
 

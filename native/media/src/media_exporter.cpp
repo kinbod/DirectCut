@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -208,6 +209,153 @@ bool layers_semantically_equal(const std::vector<CompositeLayer>& a, const std::
 }
 
 uint32_t even_dim(uint32_t v) { return std::max<uint32_t>(2, (v / 2) * 2); }
+
+std::atomic<PortraitMatteProviderFn> g_portrait_matte_provider{nullptr};
+std::atomic<uint64_t> g_portrait_matte_epoch{1};
+
+struct PortraitMatteCacheEntry {
+    uint64_t key = 0;
+    uint64_t last_use = 0;
+    std::shared_ptr<const std::vector<uint8_t>> matted_rgba;
+};
+
+struct PortraitMatteCacheState {
+    std::mutex mu;
+    std::vector<PortraitMatteCacheEntry> entries;
+    uint64_t tick = 0;
+};
+
+PortraitMatteCacheState& portrait_matte_cache() {
+    static PortraitMatteCacheState st;
+    return st;
+}
+
+uint64_t compute_rgba_sample_hash(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    uint64_t hash = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        hash ^= v;
+        hash *= 1099511628211ULL;
+    };
+    mix(w);
+    mix(h);
+    const size_t npix = static_cast<size_t>(w) * h;
+    const size_t step = std::max<size_t>(1, npix / 256u);
+    for (size_t i = 0; i < npix; i += step) {
+        const size_t o = i * 4u;
+        const uint64_t px = static_cast<uint64_t>(rgba[o]) |
+                            (static_cast<uint64_t>(rgba[o + 1]) << 8) |
+                            (static_cast<uint64_t>(rgba[o + 2]) << 16) |
+                            (static_cast<uint64_t>(rgba[o + 3]) << 24);
+        mix(px);
+    }
+    return hash ? hash : 1ULL;
+}
+
+uint64_t make_portrait_matte_cache_key(
+    uint64_t base_uid,
+    uint32_t w,
+    uint32_t h,
+    const PortraitMatte& pm,
+    uint64_t epoch
+) {
+    uint64_t hash = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        hash ^= v;
+        hash *= 1099511628211ULL;
+    };
+    mix(0x504D41545445ULL); // "PMATTE"
+    mix(base_uid);
+    mix(w);
+    mix(h);
+    mix(static_cast<uint64_t>(std::llround(pm.threshold * 10.0)));
+    mix(static_cast<uint64_t>(std::llround(pm.feather * 10.0)));
+    mix(static_cast<uint64_t>(std::llround((pm.erode + 100.0) * 10.0)));
+    mix(epoch);
+    hash ^= 0x9e3779b97f4a7c15ULL;
+    if (hash == 0 || hash == base_uid) hash ^= 0x123456789abcdef0ULL;
+    return hash ? hash : 1ULL;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
+    uint64_t base_uid,
+    const uint8_t* rgba,
+    uint32_t w,
+    uint32_t h,
+    const PortraitMatte& pm,
+    uint64_t& out_cache_key
+) {
+    out_cache_key = 0;
+    if (!rgba || w == 0 || h == 0) return nullptr;
+    const PortraitMatteProviderFn provider = g_portrait_matte_provider.load(std::memory_order_acquire);
+    if (!provider) return nullptr;
+
+    const uint64_t eff_uid = (base_uid != 0) ? base_uid : compute_rgba_sample_hash(rgba, w, h);
+    const uint64_t epoch = g_portrait_matte_epoch.load(std::memory_order_acquire);
+    const uint64_t key = make_portrait_matte_cache_key(eff_uid, w, h, pm, epoch);
+
+    auto& st = portrait_matte_cache();
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key && e.matted_rgba) {
+                e.last_use = ++st.tick;
+                out_cache_key = key;
+                return e.matted_rgba;
+            }
+        }
+    }
+
+    std::vector<uint8_t> alpha;
+    std::string backend;
+    if (!provider(rgba, w, h, pm.threshold, pm.feather, pm.erode, alpha, &backend)) {
+        return nullptr;
+    }
+    const size_t npix = static_cast<size_t>(w) * h;
+    if (alpha.size() < npix) return nullptr;
+
+    auto out_buf = std::make_shared<std::vector<uint8_t>>(rgba, rgba + npix * 4u);
+    uint8_t* dst = out_buf->data();
+    for (size_t i = 0; i < npix; ++i) {
+        const uint32_t orig_a = dst[i * 4u + 3u];
+        dst[i * 4u + 3u] = static_cast<uint8_t>((orig_a * static_cast<uint32_t>(alpha[i])) / 255u);
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key) {
+                e.last_use = ++st.tick;
+                e.matted_rgba = out_buf;
+                out_cache_key = key;
+                return out_buf;
+            }
+        }
+        if (st.entries.size() >= 64u) {
+            auto victim = std::min_element(st.entries.begin(), st.entries.end(),
+                [](const PortraitMatteCacheEntry& a, const PortraitMatteCacheEntry& b) {
+                    return a.last_use < b.last_use;
+                });
+            if (victim != st.entries.end()) st.entries.erase(victim);
+        }
+        st.entries.push_back({key, ++st.tick, out_buf});
+    }
+    out_cache_key = key;
+    return out_buf;
+}
+
+struct PendingTextBehindLayer {
+    size_t track_idx = 0;
+    CompositeLayer fg_layer;
+    std::shared_ptr<const VideoFrameRGBA> frame;
+    std::shared_ptr<const std::vector<uint8_t>> filtered_rgba;
+    uint64_t base_uid = 0;
+    PortraitMatte matte;
+};
+
+struct PreparedTextBehindOverlay {
+    CompositeLayer fg_layer;
+    std::shared_ptr<const std::vector<uint8_t>> matted_rgba;
+};
 
 AVRational rational_fps_for(double fps) {
     if (std::abs(fps - 23.976) < 0.02 || std::abs(fps - 24000.0 / 1001.0) < 0.01) return {24000, 1001};
@@ -542,12 +690,16 @@ void build_project_layers(
     bool allow_layer_fsr1 = false,
     DualPreloadDecoder* preloader = nullptr,
     bool* out_preload_hit = nullptr,
-    bool skip_captions = false
+    bool skip_captions = false,
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
 ) {
     if (out_preload_hit) *out_preload_hit = false;
     const double fps_tol = std::max(0.05, 1.0 / std::max(1.0, project.fps)) + 0.02;
+    std::vector<size_t> rendered_text_tracks;
+    std::vector<PendingTextBehindLayer> pending_text_behind;
     // Video tracks are ordered bottom-to-top (index 0 = V1), clips pre-sorted by start.
-    for (const auto& pt : ctx.tracks) {
+    for (size_t track_idx = 0; track_idx < ctx.tracks.size(); ++track_idx) {
+        const auto& pt = ctx.tracks[track_idx];
         const auto& tclips = pt.clips;
         if (tclips.empty()) continue;
 
@@ -768,6 +920,7 @@ void build_project_layers(
                         layer.src_rgba = buf->data();
                         pin_storage.text_buffers.push_back(std::move(buf));
                         layers.push_back(std::move(layer));
+                        rendered_text_tracks.push_back(track_idx);
                     }
                 }
             } else if ((c.kind == ClipKind::Video || c.kind == ClipKind::Image) && c.asset_id.has_value()) {
@@ -807,6 +960,8 @@ void build_project_layers(
                     layer.src_width = frame->width;
                     layer.src_height = frame->height;
                     layer.src_rgba = frame->rgba.data();
+                    uint64_t matte_base_uid = frame->frame_uid;
+                    std::shared_ptr<const std::vector<uint8_t>> pinned_filtered;
                     if (c.ffmpeg_vf.has_value() && !c.ffmpeg_vf->empty() && *c.ffmpeg_vf != "none") {
                         std::string vf_desc;
                         std::string vf_err;
@@ -815,10 +970,11 @@ void build_project_layers(
                             if (apply_ffmpeg_video_filter_rgba(frame->rgba, frame->width, frame->height,
                                                                project.fps, vf_desc, filtered_rgba, vf_err) &&
                                 filtered_rgba.size() >= static_cast<size_t>(frame->width) * frame->height * 4) {
-                                auto pinned_filtered = std::make_shared<std::vector<uint8_t>>(std::move(filtered_rgba));
+                                pinned_filtered = std::make_shared<std::vector<uint8_t>>(std::move(filtered_rgba));
                                 layer.src_cache_key = 0;
                                 layer.src_rgba = pinned_filtered->data();
-                                pin_storage.text_buffers.push_back(std::move(pinned_filtered));
+                                matte_base_uid = 0;
+                                pin_storage.text_buffers.push_back(pinned_filtered);
                             }
                         }
                     }
@@ -830,8 +986,72 @@ void build_project_layers(
                         drawn_h > static_cast<double>(frame->height) * 1.05) {
                         layer.enable_fsr1 = true;
                     }
+                    const bool pm_on = c.portrait_matte.has_value() && c.portrait_matte->on;
+                    if (pm_on && c.portrait_matte->mode != "text_behind") {
+                        uint64_t mkey = 0;
+                        if (auto mbuf = get_or_compute_matted_rgba(matte_base_uid, layer.src_rgba, frame->width, frame->height,
+                                                                   *c.portrait_matte, mkey)) {
+                            layer.has_alpha = true;
+                            layer.src_cache_key = mkey;
+                            layer.src_rgba = mbuf->data();
+                            pin_storage.text_buffers.push_back(std::move(mbuf));
+                        }
+                    } else if (pm_on && c.portrait_matte->mode == "text_behind") {
+                        PendingTextBehindLayer ptb;
+                        ptb.track_idx = track_idx;
+                        ptb.fg_layer = layer;
+                        ptb.fg_layer.background_fill.reset();
+                        ptb.fg_layer.drop_shadow.reset();
+                        ptb.fg_layer.has_alpha = true;
+                        ptb.frame = frame;
+                        ptb.filtered_rgba = pinned_filtered;
+                        ptb.base_uid = matte_base_uid;
+                        ptb.matte = *c.portrait_matte;
+                        pending_text_behind.push_back(std::move(ptb));
+                    }
                     pin_storage.decoded_frames.push_back(std::move(frame));
                     layers.push_back(std::move(layer));
+                }
+            }
+        }
+    }
+
+    // Sandwich foreground portrait matte back above overlaid Text clips ("Text Behind Person"),
+    // strictly before the top-most CaptionTrack so spoken subtitles remain legible above the speaker.
+    if (!pending_text_behind.empty()) {
+        auto has_overlapping_text_above = [&](size_t fg_track_idx) -> bool {
+            if (scope == RenderLayerScope::All) {
+                return std::any_of(rendered_text_tracks.begin(), rendered_text_tracks.end(),
+                                   [&](size_t tt) { return tt > fg_track_idx; });
+            }
+            if (scope == RenderLayerScope::VisualOnly && out_reframe_text_behind != nullptr) {
+                for (size_t tt = fg_track_idx + 1u; tt < ctx.tracks.size(); ++tt) {
+                    for (const Clip* tc : ctx.tracks[tt].clips) {
+                        if (tc->kind == ClipKind::Text && !tc->text.text.empty() &&
+                            time_sec >= tc->start - fps_tol && time_sec < tc->end() + fps_tol) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        for (auto& ptb : pending_text_behind) {
+            if (!has_overlapping_text_above(ptb.track_idx)) continue;
+            const uint8_t* raw_ptr = ptb.filtered_rgba
+                ? ptb.filtered_rgba->data()
+                : (ptb.frame ? ptb.frame->rgba.data() : nullptr);
+            if (!raw_ptr || !ptb.frame) continue;
+            uint64_t mkey = 0;
+            if (auto mbuf = get_or_compute_matted_rgba(ptb.base_uid, raw_ptr, ptb.frame->width, ptb.frame->height,
+                                                       ptb.matte, mkey)) {
+                ptb.fg_layer.src_cache_key = mkey;
+                ptb.fg_layer.src_rgba = mbuf->data();
+                if (out_reframe_text_behind != nullptr) {
+                    out_reframe_text_behind->push_back({ptb.fg_layer, std::move(mbuf)});
+                } else {
+                    pin_storage.text_buffers.push_back(std::move(mbuf));
+                    layers.push_back(std::move(ptb.fg_layer));
                 }
             }
         }
@@ -892,7 +1112,8 @@ bool render_project_frame_prepared_into(
     DualPreloadDecoder* preloader = nullptr,
     bool* out_preload_hit = nullptr,
     bool skip_captions = false,
-    bool apply_master_vf = true
+    bool apply_master_vf = true,
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
 ) {
     out_width = even_dim(out_width);
     out_height = even_dim(out_height);
@@ -907,7 +1128,8 @@ bool render_project_frame_prepared_into(
     FramePinStorage pin_storage;
     std::vector<CompositeLayer> layers;
     build_project_layers(project, ctx, time_sec, out_width, out_height, decoder_pool, scope,
-                         pin_storage, layers, allow_scrub_cache, allow_layer_fsr1, preloader, out_preload_hit, skip_captions);
+                         pin_storage, layers, allow_scrub_cache, allow_layer_fsr1, preloader, out_preload_hit,
+                         skip_captions, out_reframe_text_behind);
 
     if (!gpu.compose_frame_into(layers, out_width, out_height, dst_rgba, dst_bytes, prefer_hdr16f || project.hdr.value_or(false))) {
         return false;
@@ -947,7 +1169,8 @@ std::vector<uint8_t> render_project_frame_prepared(
     DualPreloadDecoder* preloader = nullptr,
     bool* out_preload_hit = nullptr,
     bool skip_captions = false,
-    bool apply_master_vf = true
+    bool apply_master_vf = true,
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
 ) {
     out_width = even_dim(out_width);
     out_height = even_dim(out_height);
@@ -955,7 +1178,7 @@ std::vector<uint8_t> render_project_frame_prepared(
     if (!render_project_frame_prepared_into(
             project, ctx, time_sec, out_width, out_height, out.data(), out.size(),
             decoder_pool, gpu, scope, allow_scrub_cache, allow_layer_fsr1, prefer_hdr16f, preloader, out_preload_hit,
-            skip_captions, apply_master_vf)) {
+            skip_captions, apply_master_vf, out_reframe_text_behind)) {
         out.clear();
     }
     return out;
@@ -1649,10 +1872,12 @@ ExportResult export_project(
             // then scale to (out_w, out_h). Text titles & captions are separated out so narrow vertical/square exports never clip letters.
             const uint32_t rw = proj_w;
             const uint32_t rh = proj_h;
+            std::vector<PreparedTextBehindOverlay> reframe_text_behind;
             const auto full = render_project_frame_prepared(
                 project, prepared, t, rw, rh, pool, gpu,
                 has_text_or_captions ? RenderLayerScope::VisualOnly : RenderLayerScope::All,
-                false, options.upscale_fsr1, export_hdr16f, nullptr, nullptr, use_ffmpeg_ass, false
+                false, options.upscale_fsr1, export_hdr16f, nullptr, nullptr, use_ffmpeg_ass, false,
+                has_text_or_captions ? &reframe_text_behind : nullptr
             );
             uint32_t crop_w = rw;
             uint32_t crop_h = rh;
@@ -1713,7 +1938,59 @@ ExportResult export_project(
                 ov_layers.push_back(base_layer);
 
                 build_project_layers(project, prepared, t, out_w, out_h, pool, RenderLayerScope::OverlayOnly,
-                                     ov_pins, ov_layers, false, false, nullptr, nullptr, use_ffmpeg_ass);
+                                     ov_pins, ov_layers, false, false, nullptr, nullptr, !reframe_text_behind.empty() || use_ffmpeg_ass);
+                for (auto& tb : reframe_text_behind) {
+                    if (!tb.matted_rgba) continue;
+                    tb.fg_layer.src_rgba = tb.matted_rgba->data();
+                    const auto fg_full = gpu.compose_frame({tb.fg_layer}, rw, rh);
+                    if (fg_full.size() < static_cast<size_t>(rw) * rh * 4) continue;
+                    std::vector<uint8_t> fg_cropped(static_cast<size_t>(crop_w) * crop_h * 4);
+                    for (uint32_t y = 0; y < crop_h; ++y) {
+                        std::memcpy(
+                            fg_cropped.data() + static_cast<size_t>(y) * crop_w * 4,
+                            fg_full.data() + (static_cast<size_t>(y0 + y) * rw + x0) * 4,
+                            static_cast<size_t>(crop_w) * 4
+                        );
+                    }
+                    auto fg_scaled = std::make_shared<std::vector<uint8_t>>(frame_bytes, 0);
+                    if (crop_w == out_w && crop_h == out_h) {
+                        std::memcpy(fg_scaled->data(), fg_cropped.data(), frame_bytes);
+                    } else if (rsws) {
+                        const uint8_t* sp[4] = {fg_cropped.data(), nullptr, nullptr, nullptr};
+                        int ss[4] = {static_cast<int>(crop_w * 4), 0, 0, 0};
+                        uint8_t* dp[4] = {fg_scaled->data(), nullptr, nullptr, nullptr};
+                        int ds[4] = {static_cast<int>(out_w * 4), 0, 0, 0};
+                        sws_scale(rsws, sp, ss, 0, static_cast<int>(crop_h), dp, ds);
+                    }
+                    CompositeLayer fg_ov;
+                    fg_ov.is_solid = false;
+                    fg_ov.has_alpha = true;
+                    fg_ov.src_width = out_w;
+                    fg_ov.src_height = out_h;
+                    fg_ov.src_rgba = fg_scaled->data();
+                    ov_pins.text_buffers.push_back(std::move(fg_scaled));
+                    ov_layers.push_back(std::move(fg_ov));
+                }
+                if (!reframe_text_behind.empty() && !use_ffmpeg_ass &&
+                    project.captions.has_value() && !project.captions->hidden) {
+                    const ResolvedCaptionCue cue = resolve_caption_cue_at(project, t);
+                    if (!cue.text.empty()) {
+                        const auto& st = project.captions->style;
+                        const auto preset_spec = resolve_caption_preset(st.preset.value_or("default"));
+                        const std::string eff_motion = st.motion.value_or(preset_spec.default_motion);
+                        if (auto buf = render_caption_cue_rgba_shared(cue, st, out_w, out_h, t); buf && !buf->empty()) {
+                            CompositeLayer cap_layer;
+                            cap_layer.is_solid = false;
+                            cap_layer.has_alpha = true;
+                            cap_layer.src_cache_key = compute_caption_cache_key(cue, st, eff_motion, out_w, out_h);
+                            cap_layer.src_width = out_w;
+                            cap_layer.src_height = out_h;
+                            cap_layer.src_rgba = buf->data();
+                            ov_pins.text_buffers.push_back(std::move(buf));
+                            ov_layers.push_back(std::move(cap_layer));
+                        }
+                    }
+                }
                 if (ov_layers.size() > 1) {
                     work_rgba = gpu.compose_frame(ov_layers, out_w, out_h);
                     if (work_rgba.size() >= frame_bytes) slot.rgba.swap(work_rgba);
@@ -1995,6 +2272,17 @@ bool generate_synthetic_test_mp4(
     avio_closep(&fmt->pb);
     avformat_free_context(fmt);
     return true;
+}
+
+void register_portrait_matte_provider(PortraitMatteProviderFn fn) {
+    g_portrait_matte_provider.store(fn, std::memory_order_release);
+}
+
+void invalidate_portrait_matte_cache() {
+    g_portrait_matte_epoch.fetch_add(1, std::memory_order_acq_rel);
+    auto& st = portrait_matte_cache();
+    std::lock_guard<std::mutex> lk(st.mu);
+    st.entries.clear();
 }
 
 } // namespace directcut

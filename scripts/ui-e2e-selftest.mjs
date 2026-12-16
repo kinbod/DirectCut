@@ -678,23 +678,24 @@ async function runUiSuite(cdp) {
     visitedTabs.push(tab)
   }
 
-  // Return to models tab to verify ONNX Runtime badge + 8 built-in model cards (including silero-vad)
+  // Return to models tab to verify ONNX Runtime badge + 9 built-in model cards (including silero-vad & modnet)
   await clickSelector('[data-testid="settings-tab-models"]')
   const modelsInfo = await waitFor(async () => {
     return evalJson(`(() => {
       const badge = document.querySelector('[data-testid="models-onnx-badge"]');
       const cards = document.querySelectorAll('.model-card');
-      if (!badge || cards.length < 8) return null;
+      if (!badge || cards.length < 9) return null;
       const dot = badge.querySelector('.onnx-status-dot');
       const allText = Array.from(cards).map((c) => c.textContent || '').join(' ');
       return {
         cardCount: cards.length,
         hasSileroVad: /silero/i.test(allText),
+        hasModnet: /modnet/i.test(allText),
         onnxReady: Boolean(dot && dot.classList.contains('ready')),
         badgeText: (badge.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 110)
       };
     })()`)
-  }, 'models tab with >=8 model cards (incl. silero-vad) and ONNX badge', 12000)
+  }, 'models tab with >=9 model cards (incl. silero-vad & modnet) and ONNX badge', 12000)
 
   await saveWindowScreenshot('ui_01_settings_models.png')
 
@@ -708,8 +709,8 @@ async function runUiSuite(cdp) {
 
   assertCheck(
     'UI.02_settings_5_tabs_and_models',
-    tabsAllActive && modelsInfo.cardCount >= 8 && modelsInfo.hasSileroVad && settingsClosed,
-    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} sileroVad=${modelsInfo.hasSileroVad} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
+    tabsAllActive && modelsInfo.cardCount >= 9 && modelsInfo.hasSileroVad && modelsInfo.hasModnet && settingsClosed,
+    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} sileroVad=${modelsInfo.hasSileroVad} modnet=${modelsInfo.hasModnet} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
   )
 
   // =========================================================================

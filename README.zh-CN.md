@@ -163,7 +163,8 @@
 <td width="50%" valign="top">
 
 ### 🧠 本地 AI 推理与文字/脚本双轨剪辑
-- **动态 ONNX Runtime（C API v28）**：统一管理 8 款本地模型（含 **Silero-VAD**、`YuNet` 人脸检测、`CLIP ViT-B/32`、Aesthetic MLP），支持镜像切换、SHA-256 校验与 SSRF 下载防护
+- **动态 ONNX Runtime（C API v28）**：统一管理 9 款本地模型（含 **Silero-VAD**、`YuNet` 人脸检测、`CLIP ViT-B/32`、Aesthetic MLP 与 **MODNet** 人像抠像），支持镜像切换、SHA-256 校验与 SSRF 下载防护
+- **无绿幕 AI 人像抠像与一键「字在人后」**：通过 `portrait_matte`（`cutout` / `text_behind`）在 WebGPU 合成器直接插入前后夹层，无需复制轨道即可让大号标题、12 种文字动效精准穿过人物背后（支持 MODNet ONNX 与零依赖快速回退）
 - **声明式 `timeline.md`（`script_edit`）**：像编辑 Markdown 一样调整结构，内置内容指纹校验防过期或篡改，音画同步落轨
 - **词级口播文字剪辑（`transcript_edit`）**：按词组、口水词与静音区间联动裁剪视频与音轨
 - **自动化导出质检**：`verify_export_qa` 黑场/冻帧扫描 + `view_contact_sheet` 全片缩略接触表

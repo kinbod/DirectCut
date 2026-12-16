@@ -912,11 +912,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         const auto& c = find_clip_arg(args, p);
         const std::string cid = c.id;
         const bool has_visual_effect =
-            args.contains("mask") || args.contains("green_screen") ||
+            args.contains("mask") || args.contains("green_screen") || args.contains("portrait_matte") ||
             args.contains("hue_saturation") || args.contains("levels") ||
             args.contains("drop_shadow");
         if (c.kind == ClipKind::Audio && has_visual_effect) {
-            throw ToolError("Audio clips do not support visual effects (mask, green_screen, hue_saturation, levels, drop_shadow); use voice_isolation or set_audio instead.");
+            throw ToolError("Audio clips do not support visual effects (mask, green_screen, portrait_matte, hue_saturation, levels, drop_shadow); use voice_isolation or set_audio instead.");
         }
         auto is_remove = [](const nlohmann::json& v) {
             return (v.is_boolean() && !v.get<bool>()) || (v.is_object() && v.value("remove", false));
@@ -1009,6 +1009,31 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     if (auto v = opt_num(gj, "threshold")) k.threshold = std::clamp(*v, 0.0, 100.0);
                     if (auto v = opt_num(gj, "feather")) k.feather = std::clamp(*v, 0.0, 100.0);
                     cm->green_screen = k;
+                }
+            }
+            if (args.contains("portrait_matte")) {
+                const auto& pj = args["portrait_matte"];
+                if (pj.is_null() || (pj.is_string() && to_lower(pj.get<std::string>()) == "none") || is_remove(pj)) {
+                    cm->portrait_matte.reset();
+                } else if (pj.is_object()) {
+                    if (c.kind != ClipKind::Video && c.kind != ClipKind::Image) {
+                        throw ToolError("portrait_matte is only supported on video or image clips.");
+                    }
+                    PortraitMatte pm = cm->portrait_matte.value_or(PortraitMatte{});
+                    pm.on = pj.value("on", true);
+                    if (pj.contains("mode") && pj["mode"].is_string()) {
+                        const std::string m = to_lower(pj["mode"].get<std::string>());
+                        if (m != "cutout" && m != "text_behind") {
+                            throw ToolError("portrait_matte mode must be 'cutout' or 'text_behind'.");
+                        }
+                        pm.mode = m;
+                    }
+                    if (auto v = opt_num(pj, "threshold")) pm.threshold = std::clamp(*v, 0.0, 100.0);
+                    if (auto v = opt_num(pj, "feather")) pm.feather = std::clamp(*v, 0.0, 100.0);
+                    if (auto v = opt_num(pj, "erode")) pm.erode = std::clamp(*v, -50.0, 50.0);
+                    cm->portrait_matte = pm;
+                } else {
+                    throw ToolError("portrait_matte must be an object, null, or 'none'.");
                 }
             }
             if (args.contains("hue_saturation")) {

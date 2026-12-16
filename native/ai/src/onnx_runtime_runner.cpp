@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/ai_engine.hpp"
+#include "directcut/media_engine.hpp"
 #include "directcut/room_io.hpp"
 
 #include <algorithm>
@@ -1752,6 +1753,432 @@ SileroVadResult run_silero_vad_onnx(
         out.frame_probs, frame_dur, total_sec, speech_threshold, min_speech_sec, min_silence_sec
     );
     return out;
+}
+
+namespace {
+
+inline float smoothstep_f(float e0, float e1, float x) {
+    if (e1 <= e0) return (x >= e1) ? 1.0f : 0.0f;
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+void separable_box_blur_f32(
+    const float* src,
+    float* dst,
+    uint32_t w,
+    uint32_t h,
+    int radius
+) {
+    if (!src || !dst || w == 0 || h == 0) return;
+    if (radius <= 0) {
+        std::memcpy(dst, src, static_cast<size_t>(w) * h * sizeof(float));
+        return;
+    }
+    const size_t npix = static_cast<size_t>(w) * h;
+    std::vector<float> tmp(npix, 0.0f);
+    const int iw = static_cast<int>(w);
+    const int ih = static_cast<int>(h);
+
+    // Horizontal pass with running sum
+    for (int y = 0; y < ih; ++y) {
+        const float* row = src + static_cast<size_t>(y) * w;
+        float* out_row = tmp.data() + static_cast<size_t>(y) * w;
+        double sum = 0.0;
+        int cnt = 0;
+        const int init_r = std::min(radius, iw - 1);
+        for (int x = 0; x <= init_r; ++x) {
+            sum += row[x];
+            ++cnt;
+        }
+        for (int x = 0; x < iw; ++x) {
+            if (x > 0) {
+                const int add_x = x + radius;
+                const int sub_x = x - radius - 1;
+                if (add_x < iw) { sum += row[add_x]; ++cnt; }
+                if (sub_x >= 0) { sum -= row[sub_x]; --cnt; }
+            }
+            out_row[x] = static_cast<float>(sum / static_cast<double>(std::max(1, cnt)));
+        }
+    }
+
+    // Vertical pass with running sum
+    for (int x = 0; x < iw; ++x) {
+        double sum = 0.0;
+        int cnt = 0;
+        const int init_r = std::min(radius, ih - 1);
+        for (int y = 0; y <= init_r; ++y) {
+            sum += tmp[static_cast<size_t>(y) * w + static_cast<size_t>(x)];
+            ++cnt;
+        }
+        for (int y = 0; y < ih; ++y) {
+            if (y > 0) {
+                const int add_y = y + radius;
+                const int sub_y = y - radius - 1;
+                if (add_y < ih) { sum += tmp[static_cast<size_t>(add_y) * w + static_cast<size_t>(x)]; ++cnt; }
+                if (sub_y >= 0) { sum -= tmp[static_cast<size_t>(sub_y) * w + static_cast<size_t>(x)]; --cnt; }
+            }
+            dst[static_cast<size_t>(y) * w + static_cast<size_t>(x)] =
+                static_cast<float>(sum / static_cast<double>(std::max(1, cnt)));
+        }
+    }
+}
+
+void fast_guided_filter_f32(
+    const float* guide,
+    const float* p_in,
+    float* p_out,
+    uint32_t w,
+    uint32_t h,
+    int radius,
+    float eps
+) {
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> mean_I(n), mean_p(n), mean_Ip(n), mean_II(n);
+    std::vector<float> prod_Ip(n), prod_II(n);
+    for (size_t i = 0; i < n; ++i) {
+        prod_Ip[i] = guide[i] * p_in[i];
+        prod_II[i] = guide[i] * guide[i];
+    }
+    separable_box_blur_f32(guide, mean_I.data(), w, h, radius);
+    separable_box_blur_f32(p_in, mean_p.data(), w, h, radius);
+    separable_box_blur_f32(prod_Ip.data(), mean_Ip.data(), w, h, radius);
+    separable_box_blur_f32(prod_II.data(), mean_II.data(), w, h, radius);
+
+    std::vector<float> a(n), b(n), mean_a(n), mean_b(n);
+    for (size_t i = 0; i < n; ++i) {
+        const float var_I = std::max(0.0f, mean_II[i] - mean_I[i] * mean_I[i]);
+        const float cov_Ip = mean_Ip[i] - mean_I[i] * mean_p[i];
+        a[i] = cov_Ip / (var_I + eps);
+        b[i] = mean_p[i] - a[i] * mean_I[i];
+    }
+    separable_box_blur_f32(a.data(), mean_a.data(), w, h, radius);
+    separable_box_blur_f32(b.data(), mean_b.data(), w, h, radius);
+
+    for (size_t i = 0; i < n; ++i) {
+        p_out[i] = std::clamp(mean_a[i] * guide[i] + mean_b[i], 0.0f, 1.0f);
+    }
+}
+
+void separable_morph_f32(
+    const float* src,
+    float* dst,
+    uint32_t w,
+    uint32_t h,
+    int radius,
+    bool do_erode
+) {
+    if (!src || !dst || w == 0 || h == 0) return;
+    if (radius <= 0) {
+        std::memcpy(dst, src, static_cast<size_t>(w) * h * sizeof(float));
+        return;
+    }
+    const size_t n = static_cast<size_t>(w) * h;
+    std::vector<float> tmp(n, 0.0f);
+    const int iw = static_cast<int>(w);
+    const int ih = static_cast<int>(h);
+
+    for (int y = 0; y < ih; ++y) {
+        const float* row = src + static_cast<size_t>(y) * w;
+        float* out_row = tmp.data() + static_cast<size_t>(y) * w;
+        for (int x = 0; x < iw; ++x) {
+            const int x0 = std::max(0, x - radius);
+            const int x1 = std::min(iw - 1, x + radius);
+            float v = row[x0];
+            for (int k = x0 + 1; k <= x1; ++k) {
+                v = do_erode ? std::min(v, row[k]) : std::max(v, row[k]);
+            }
+            out_row[x] = v;
+        }
+    }
+    for (int y = 0; y < ih; ++y) {
+        const int y0 = std::max(0, y - radius);
+        const int y1 = std::min(ih - 1, y + radius);
+        float* out_row = dst + static_cast<size_t>(y) * w;
+        for (int x = 0; x < iw; ++x) {
+            float v = tmp[static_cast<size_t>(y0) * w + static_cast<size_t>(x)];
+            for (int ky = y0 + 1; ky <= y1; ++ky) {
+                const float cand = tmp[static_cast<size_t>(ky) * w + static_cast<size_t>(x)];
+                v = do_erode ? std::min(v, cand) : std::max(v, cand);
+            }
+            out_row[x] = v;
+        }
+    }
+}
+
+void resize_f32_bilinear(
+    const float* src,
+    uint32_t sw,
+    uint32_t sh,
+    float* dst,
+    uint32_t dw,
+    uint32_t dh
+) {
+    if (!src || !dst || sw == 0 || sh == 0 || dw == 0 || dh == 0) return;
+    if (sw == dw && sh == dh) {
+        std::memcpy(dst, src, static_cast<size_t>(dw) * dh * sizeof(float));
+        return;
+    }
+    for (uint32_t y = 0; y < dh; ++y) {
+        const float sy = std::clamp((static_cast<float>(y) + 0.5f) * static_cast<float>(sh) / static_cast<float>(dh) - 0.5f,
+                                    0.0f, static_cast<float>(sh - 1u));
+        const uint32_t y0 = static_cast<uint32_t>(sy);
+        const uint32_t y1 = std::min(sh - 1u, y0 + 1u);
+        const float fy = sy - static_cast<float>(y0);
+        for (uint32_t x = 0; x < dw; ++x) {
+            const float sx = std::clamp((static_cast<float>(x) + 0.5f) * static_cast<float>(sw) / static_cast<float>(dw) - 0.5f,
+                                        0.0f, static_cast<float>(sw - 1u));
+            const uint32_t x0 = static_cast<uint32_t>(sx);
+            const uint32_t x1 = std::min(sw - 1u, x0 + 1u);
+            const float fx = sx - static_cast<float>(x0);
+            const float a = src[static_cast<size_t>(y0) * sw + x0];
+            const float b = src[static_cast<size_t>(y0) * sw + x1];
+            const float c = src[static_cast<size_t>(y1) * sw + x0];
+            const float d = src[static_cast<size_t>(y1) * sw + x1];
+            const float v = (a * (1.0f - fx) + b * fx) * (1.0f - fy) + (c * (1.0f - fx) + d * fx) * fy;
+            dst[static_cast<size_t>(y) * dw + x] = std::clamp(v, 0.0f, 1.0f);
+        }
+    }
+}
+
+bool compute_portrait_matte_modnet_onnx(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    const std::string& model_path,
+    std::vector<float>& out_prob
+) {
+    if (!rgba || width == 0 || height == 0 || model_path.empty()) return false;
+    std::string err;
+    auto handle = OrtRuntimeEngine::instance().create_session_from_file(model_path, err);
+    if (!handle || handle->input_names.empty() || handle->output_names.empty()) return false;
+
+    int in_h = 512;
+    int in_w = 512;
+    const auto& s0 = handle->input_shapes.empty() ? std::vector<int64_t>{} : handle->input_shapes[0];
+    if (s0.size() == 4) {
+        if (s0[2] >= 64 && s0[2] <= 1024 && s0[3] >= 64 && s0[3] <= 1024) {
+            in_h = static_cast<int>(s0[2]);
+            in_w = static_cast<int>(s0[3]);
+        } else {
+            const uint32_t long_edge = std::max(width, height);
+            const double scale = (long_edge > 0) ? (512.0 / static_cast<double>(long_edge)) : 1.0;
+            auto align32 = [](int v) -> int {
+                const int m = ((v + 16) / 32) * 32;
+                return std::clamp(m, 64, 512);
+            };
+            in_w = align32(static_cast<int>(std::lround(width * scale)));
+            in_h = align32(static_cast<int>(std::lround(height * scale)));
+        }
+    }
+
+    const size_t plane = static_cast<size_t>(in_w) * static_cast<size_t>(in_h);
+    OnnxFloatTensor inp;
+    inp.name = handle->input_names[0];
+    inp.shape = {1, 3, static_cast<int64_t>(in_h), static_cast<int64_t>(in_w)};
+    inp.data.resize(3u * plane);
+
+    for (int y = 0; y < in_h; ++y) {
+        const double sy = (static_cast<double>(y) + 0.5) * height / in_h - 0.5;
+        for (int x = 0; x < in_w; ++x) {
+            const double sx = (static_cast<double>(x) + 0.5) * width / in_w - 0.5;
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            sample_rgba_bilinear(rgba, width, height, sx, sy, r, g, b);
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(in_w) + static_cast<size_t>(x);
+            inp.data[0u * plane + idx] = (r / 255.0f) * 2.0f - 1.0f;
+            inp.data[1u * plane + idx] = (g / 255.0f) * 2.0f - 1.0f;
+            inp.data[2u * plane + idx] = (b / 255.0f) * 2.0f - 1.0f;
+        }
+    }
+
+    const auto res = execute_session_float_inputs(handle, {inp});
+    if (!res.ok || !res.executed || res.outputs.empty()) return false;
+    const auto& t0 = res.outputs[0];
+    if (t0.data.empty()) return false;
+
+    uint32_t ow = static_cast<uint32_t>(in_w);
+    uint32_t oh = static_cast<uint32_t>(in_h);
+    if (t0.shape.size() == 4 && t0.shape[2] > 0 && t0.shape[3] > 0) {
+        oh = static_cast<uint32_t>(t0.shape[2]);
+        ow = static_cast<uint32_t>(t0.shape[3]);
+    } else if (t0.shape.size() == 3 && t0.shape[1] > 0 && t0.shape[2] > 0) {
+        oh = static_cast<uint32_t>(t0.shape[1]);
+        ow = static_cast<uint32_t>(t0.shape[2]);
+    } else if (t0.shape.size() == 2 && t0.shape[0] > 0 && t0.shape[1] > 0) {
+        oh = static_cast<uint32_t>(t0.shape[0]);
+        ow = static_cast<uint32_t>(t0.shape[1]);
+    }
+    if (t0.data.size() < static_cast<size_t>(ow) * oh) return false;
+
+    std::vector<float> small_prob(static_cast<size_t>(ow) * oh);
+    for (size_t i = 0; i < small_prob.size(); ++i) {
+        small_prob[i] = std::clamp(t0.data[i], 0.0f, 1.0f);
+    }
+
+    out_prob.resize(static_cast<size_t>(width) * height);
+    resize_f32_bilinear(small_prob.data(), ow, oh, out_prob.data(), width, height);
+    return true;
+}
+
+void compute_portrait_matte_builtin_cv(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    std::vector<float>& out_prob
+) {
+    const uint32_t long_edge = std::max(width, height);
+    const double scale = (long_edge > 160u) ? (160.0 / static_cast<double>(long_edge)) : 1.0;
+    const uint32_t sw = std::max<uint32_t>(8u, static_cast<uint32_t>(std::lround(width * scale)));
+    const uint32_t sh = std::max<uint32_t>(8u, static_cast<uint32_t>(std::lround(height * scale)));
+    const size_t sn = static_cast<size_t>(sw) * sh;
+
+    std::vector<float> sr(sn), sg(sn), sb(sn), guide(sn);
+    for (uint32_t y = 0; y < sh; ++y) {
+        const double sy = (static_cast<double>(y) + 0.5) * height / sh - 0.5;
+        for (uint32_t x = 0; x < sw; ++x) {
+            const double sx = (static_cast<double>(x) + 0.5) * width / sw - 0.5;
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            sample_rgba_bilinear(rgba, width, height, sx, sy, r, g, b);
+            const size_t idx = static_cast<size_t>(y) * sw + x;
+            sr[idx] = r;
+            sg[idx] = g;
+            sb[idx] = b;
+            guide[idx] = (0.299f * r + 0.587f * g + 0.114f * b) / 255.0f;
+        }
+    }
+
+    struct BgSample { float r, g, b; };
+    std::vector<BgSample> bg_samples;
+    bg_samples.reserve(72);
+    auto push_sample = [&](uint32_t x, uint32_t y) {
+        const size_t idx = static_cast<size_t>(y) * sw + x;
+        bg_samples.push_back({sr[idx], sg[idx], sb[idx]});
+    };
+    const uint32_t step_x = std::max<uint32_t>(1u, sw / 24u);
+    for (uint32_t x = 0; x < sw; x += step_x) {
+        push_sample(x, 0);
+        if (sh > 2u) push_sample(x, 1);
+    }
+    const uint32_t side_h = std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(sh * 0.65)));
+    const uint32_t step_y = std::max<uint32_t>(1u, side_h / 16u);
+    for (uint32_t y = 0; y < side_h; y += step_y) {
+        push_sample(0, y);
+        push_sample(sw - 1u, y);
+    }
+    push_sample(0, sh - 1u);
+    push_sample(sw - 1u, sh - 1u);
+
+    std::vector<float> raw_prob(sn, 0.0f);
+    for (uint32_t y = 0; y < sh; ++y) {
+        const float ny = (static_cast<float>(y) + 0.5f) / static_cast<float>(sh);
+        for (uint32_t x = 0; x < sw; ++x) {
+            const float nx = (static_cast<float>(x) + 0.5f) / static_cast<float>(sw);
+            const size_t idx = static_cast<size_t>(y) * sw + x;
+            const float r = sr[idx];
+            const float g = sg[idx];
+            const float b = sb[idx];
+
+            float min_d2 = 1e9f;
+            for (const auto& s : bg_samples) {
+                const float dr = r - s.r;
+                const float dg = g - s.g;
+                const float db = b - s.b;
+                const float d2 = dr * dr + dg * dg + db * db;
+                if (d2 < min_d2) min_d2 = d2;
+            }
+            const float d_bg = std::sqrt(min_d2);
+            const float bg_fg = smoothstep_f(18.0f, 58.0f, d_bg);
+
+            // Standard BT.601 YCbCr skin chrominance likelihood
+            const float cb = 128.0f - 0.168736f * r - 0.331264f * g + 0.5f * b;
+            const float cr = 128.0f + 0.5f * r - 0.418688f * g - 0.081312f * b;
+            const float cb_ok = smoothstep_f(74.0f, 84.0f, cb) * (1.0f - smoothstep_f(122.0f, 132.0f, cb));
+            const float cr_ok = smoothstep_f(130.0f, 140.0f, cr) * (1.0f - smoothstep_f(168.0f, 178.0f, cr));
+            const float skin_fg = cb_ok * cr_ok;
+
+            const float dx = (nx - 0.5f) / 0.38f;
+            const float dy = (ny - 0.56f) / 0.48f;
+            const float center_prior = smoothstep_f(1.25f, 0.35f, std::sqrt(dx * dx + dy * dy));
+
+            // Suppress far-border artifacts unless color clearly differs from sampled border background
+            const float border_dist = std::min({nx, 1.0f - nx, ny});
+            const float inner_gate = smoothstep_f(0.01f, 0.08f, border_dist);
+
+            float p = std::max(bg_fg, 0.72f * skin_fg * center_prior);
+            if (bg_fg < 0.05f) {
+                p *= inner_gate;
+            }
+            raw_prob[idx] = std::clamp(p, 0.0f, 1.0f);
+        }
+    }
+
+    const int gf_rad = std::max(1, std::min<int>(3, static_cast<int>(std::min(sw, sh) / 4u)));
+    std::vector<float> filtered(sn, 0.0f);
+    fast_guided_filter_f32(guide.data(), raw_prob.data(), filtered.data(), sw, sh, gf_rad, 0.02f);
+
+    out_prob.resize(static_cast<size_t>(width) * height);
+    resize_f32_bilinear(filtered.data(), sw, sh, out_prob.data(), width, height);
+}
+
+} // namespace
+
+bool compute_portrait_matte_alpha(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    double threshold,
+    double feather,
+    double erode,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend
+) {
+    out_alpha.clear();
+    if (!rgba || width == 0 || height == 0) return false;
+
+    std::vector<float> prob;
+    std::string backend = "builtin_portrait_cv";
+    const std::string model_path = resolve_active_model_path("matting_onnx");
+    if (!model_path.empty() && onnx_runtime_available()) {
+        if (compute_portrait_matte_modnet_onnx(rgba, width, height, model_path, prob)) {
+            backend = "modnet_onnx";
+        }
+    }
+    if (prob.empty()) {
+        compute_portrait_matte_builtin_cv(rgba, width, height, prob);
+        backend = "builtin_portrait_cv";
+    }
+    if (out_backend) *out_backend = backend;
+
+    const size_t n = static_cast<size_t>(width) * height;
+    const float center = static_cast<float>(std::clamp(threshold / 100.0, 0.05, 0.95));
+    const float band = 0.16f;
+    for (size_t i = 0; i < n; ++i) {
+        prob[i] = smoothstep_f(center - band, center + band, prob[i]);
+    }
+
+    if (std::abs(erode) > 0.5) {
+        const int morph_r = std::clamp(static_cast<int>(std::lround(std::abs(erode) / 12.5)), 1, 4);
+        std::vector<float> morphed(n, 0.0f);
+        separable_morph_f32(prob.data(), morphed.data(), width, height, morph_r, erode > 0.0);
+        prob.swap(morphed);
+    }
+
+    if (feather > 0.5) {
+        const int f_rad = std::clamp(static_cast<int>(std::lround(feather / 18.0)), 1, 5);
+        std::vector<float> blurred(n, 0.0f);
+        separable_box_blur_f32(prob.data(), blurred.data(), width, height, f_rad);
+        prob.swap(blurred);
+    }
+
+    out_alpha.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        out_alpha[i] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(prob[i] * 255.0f)), 0, 255));
+    }
+    return true;
+}
+
+void register_ai_portrait_matte_provider() {
+    register_portrait_matte_provider(&compute_portrait_matte_alpha);
 }
 
 } // namespace directcut

@@ -836,6 +836,15 @@ struct ChromaKey {
     bool operator==(const ChromaKey&) const = default;
 };
 
+struct PortraitMatte {
+    bool on = false;
+    std::string mode = "cutout"; // "cutout" | "text_behind"
+    double threshold = 50.0;     // 0..100
+    double feather = 15.0;       // 0..100
+    double erode = 0.0;          // -50..50 (+shrinks edge to remove halo, -expands)
+    bool operator==(const PortraitMatte&) const = default;
+};
+
 /// Source color encoding detected from footage metadata (matching Editroom SourceColor.swift).
 enum class SourceColorSpace {
     Standard,   // Rec.709 / sRGB
@@ -957,6 +966,7 @@ struct Clip {
     std::optional<LevelsAdjust> levels;
     std::optional<DropShadow> drop_shadow;
     std::optional<ChromaKey> green_screen;
+    std::optional<PortraitMatte> portrait_matte;
     std::optional<VoiceIsolation> voice_isolation;
     // Wave 2 (v2.0.0) optional extensions (omitted from .room when unset)
     std::optional<std::vector<ClipFxItem>> fx_stack;

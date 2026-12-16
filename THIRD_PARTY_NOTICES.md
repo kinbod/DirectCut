@@ -54,6 +54,7 @@ Each third-party model weight and optional runtime library remains **strictly go
 | `onnx-clip-vit-b32-visual` | `clip-vit-b32-visual-int8.onnx` | Visual Semantics (ONNX) | https://huggingface.co/Qdrant/clip-ViT-B-32-vision | **MIT License** |
 | `onnx-aesthetic-v2` | `aesthetic_scorer_mlp.onnx` | Aesthetic Scoring (ONNX) | https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE | **MIT (Code) / Upstream Model Card** |
 | `silero-vad` | `silero_vad.onnx` | Voice Activity Detection (ONNX) | https://huggingface.co/onnx-community/silero-vad | **MIT License** |
+| `onnx-modnet-portrait` | `modnet_photographic_portrait_matting.onnx` | Portrait Matting (ONNX) | https://huggingface.co/Xenova/modnet | **Apache-2.0 License** |
 | **ONNX Runtime** *(user-supplied)* | `onnxruntime.dll` / `libonnxruntime` | Neural Network Runtime | https://github.com/microsoft/onnxruntime | **MIT License** |
 
 > Users engaging in commercial production with optional local AI models are responsible for reviewing the upstream model card terms (particularly dataset-derived weights such as `onnx-aesthetic-v2`).

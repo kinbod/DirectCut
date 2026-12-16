@@ -566,4 +566,22 @@ struct ExportQaReport {
 /// and optional before/after cut contact-sheet frames).
 ExportQaReport verify_export_qa_file(const ExportQaOptions& opts);
 
+// ============================================================================
+// AI Portrait Matting Dependency Injection Hook (implemented in directcut_ai)
+// ============================================================================
+
+using PortraitMatteProviderFn = bool (*)(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    double threshold,
+    double feather,
+    double erode,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend
+);
+
+void register_portrait_matte_provider(PortraitMatteProviderFn fn);
+void invalidate_portrait_matte_cache();
+
 } // namespace directcut

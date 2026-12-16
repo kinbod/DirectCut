@@ -448,6 +448,15 @@ nlohmann::json clip_to_json(const Clip& c) {
             {"threshold", c.green_screen->threshold}, {"feather", c.green_screen->feather}
         };
     }
+    if (c.portrait_matte.has_value()) {
+        j["portraitMatte"] = {
+            {"on", c.portrait_matte->on},
+            {"mode", c.portrait_matte->mode == "text_behind" ? "text_behind" : "cutout"},
+            {"threshold", c.portrait_matte->threshold},
+            {"feather", c.portrait_matte->feather},
+            {"erode", c.portrait_matte->erode}
+        };
+    }
     if (c.voice_isolation.has_value()) {
         j["voiceIsolation"] = {{"on", c.voice_isolation->on}, {"amount", c.voice_isolation->amount}};
     }
@@ -650,6 +659,17 @@ Clip clip_from_json(const nlohmann::json& j) {
         const auto& gs = j["greenScreen"];
         c.green_screen = ChromaKey{gs.value("on", true), gs.value("blue", false), gs.value("threshold", 40.0), gs.value("feather", 10.0)};
     }
+    if (j.contains("portraitMatte") && j["portraitMatte"].is_object()) {
+        const auto& pm = j["portraitMatte"];
+        PortraitMatte matte;
+        matte.on = pm.value("on", true);
+        const std::string raw_mode = pm.value("mode", std::string("cutout"));
+        matte.mode = (raw_mode == "text_behind") ? "text_behind" : "cutout";
+        matte.threshold = std::clamp(pm.value("threshold", 50.0), 0.0, 100.0);
+        matte.feather = std::clamp(pm.value("feather", 15.0), 0.0, 100.0);
+        matte.erode = std::clamp(pm.value("erode", 0.0), -50.0, 50.0);
+        c.portrait_matte = matte;
+    }
     if (j.contains("voiceIsolation") && j["voiceIsolation"].is_object()) {
         const auto& vi = j["voiceIsolation"];
         c.voice_isolation = VoiceIsolation{vi.value("on", true), vi.value("amount", 100.0)};
@@ -741,7 +761,7 @@ Clip clip_from_json(const nlohmann::json& j) {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
         "grade", "transform", "transitionIn", "freeze", "reversed", "ramp", "captioned",
-        "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "voiceIsolation",
+        "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
         "ffmpegVf", "ffmpegAf"
     });

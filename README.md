@@ -164,7 +164,8 @@ Launch DirectCut Desktop (its built-in MCP server starts automatically on loopba
 <td width="50%" valign="top">
 
 ### 🧠 Local AI, Script & Transcript Editing
-- **Dynamic ONNX Runtime (C API v28)**: Built-in **Silero-VAD**, `YuNet` face boxes, `CLIP ViT-B/32`, and Aesthetic MLP across 8 managed local models (with SHA-256 & SSRF download guard)
+- **Dynamic ONNX Runtime (C API v28)**: Built-in **Silero-VAD**, `YuNet` face boxes, `CLIP ViT-B/32`, Aesthetic MLP, and **MODNet** across 9 managed local models (with SHA-256 & SSRF download guard)
+- **Green-Screen-Free AI Portrait Matte & Text Behind Person**: One-click `portrait_matte` (`cutout` / `text_behind`) powered by MODNet ONNX + automatic C++20 guided-filter fallback, sandwiching bold titles cleanly behind speakers at 60 FPS with zero extra tracks
 - **Declarative `timeline.md` (`script_edit`)**: Edit your cut as readable Markdown with content-hash stale/tamper guards and linked A/V apply
 - **Word-Level Transcript Edit (`transcript_edit`)**: Strip filler words, long pauses, and silence spans synced across video and audio
 - **Autonomous Export QA & Visual Inspection**: `verify_export_qa` black/freeze detection + `view_contact_sheet` multi-frame thumbnails

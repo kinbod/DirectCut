@@ -535,7 +535,7 @@ export interface MagicAuthRequired {
   message: string
 }
 
-export type ModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx'
+export type ModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx' | 'matting_onnx'
 export type ModelMirrorMode = 'official' | 'hf-mirror'
 
 export interface ModelDownloadProgress {

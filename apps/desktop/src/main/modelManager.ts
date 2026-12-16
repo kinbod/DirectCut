@@ -20,7 +20,7 @@ import { tmpdir } from 'os'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'path'
 import { getNativeAddon } from './nativeBridge'
 
-export type ModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx'
+export type ModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx' | 'matting_onnx'
 export type ModelMirrorMode = 'official' | 'hf-mirror'
 
 export interface ModelCatalogSpec {
@@ -202,6 +202,20 @@ export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
     licenseUrl: 'https://huggingface.co/onnx-community/silero-vad',
     descriptionZh: '轻量级神经网络人声端点检测（MIT，~2.2 MB），显著提升去静音与转写分段精度',
     descriptionEn: 'Lightweight neural voice activity detector (MIT, ~2.2 MB) for cleaner silence cuts & ASR gating'
+  },
+  {
+    id: 'onnx-modnet-portrait',
+    kind: 'matting_onnx',
+    name: 'MODNet Portrait Matting (ONNX)',
+    filename: 'modnet_photographic_portrait_matting.onnx',
+    approxBytes: 25_888_640,
+    recommended: true,
+    repo: 'Xenova/modnet',
+    repoFile: 'resolve/main/onnx/model.onnx',
+    license: 'Apache-2.0',
+    licenseUrl: 'https://huggingface.co/Xenova/modnet',
+    descriptionZh: '无绿幕 AI 人像抠像与一键「字在人后」分割模型（Apache-2.0，~24.7 MB）',
+    descriptionEn: 'Green-screen-free portrait matting & Text-Behind-Person ONNX model (Apache-2.0, ~24.7 MB)'
   }
 ]
 
@@ -379,7 +393,7 @@ export function readModelRegistry(): ModelRegistryFile {
       }
     }
     if (parsed.active && typeof parsed.active === 'object') {
-      const kinds: ModelKind[] = ['whisper', 'face_onnx', 'vision_onnx', 'aesthetic_onnx', 'vad_onnx']
+      const kinds: ModelKind[] = ['whisper', 'face_onnx', 'vision_onnx', 'aesthetic_onnx', 'vad_onnx', 'matting_onnx']
       for (const k of kinds) {
         const aid = parsed.active[k]
         if (typeof aid === 'string' && aid && reg.installed[aid]) {
@@ -403,7 +417,8 @@ export function writeModelRegistry(reg: ModelRegistryFile): void {
     face_onnx: reg.active.face_onnx || '',
     vision_onnx: reg.active.vision_onnx || '',
     aesthetic_onnx: reg.active.aesthetic_onnx || '',
-    vad_onnx: reg.active.vad_onnx || ''
+    vad_onnx: reg.active.vad_onnx || '',
+    matting_onnx: reg.active.matting_onnx || ''
   }
   const payload: Record<string, unknown> = {
     version: 1,

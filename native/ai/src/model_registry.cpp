@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/ai_engine.hpp"
+#include "directcut/media_engine.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/str_util.hpp"
 
@@ -388,7 +389,8 @@ bool save_registry_unlocked(const ModelRegistrySnapshot& snap) {
         {"face_onnx", ""},
         {"vision_onnx", ""},
         {"aesthetic_onnx", ""},
-        {"vad_onnx", ""}
+        {"vad_onnx", ""},
+        {"matting_onnx", ""}
     };
     for (const auto& [k, v] : snap.active) {
         active_j[k] = v;
@@ -528,6 +530,13 @@ const std::vector<BuiltinModelSpec>& builtin_model_catalog() {
             "onnx-community/silero-vad/resolve/main/onnx/model.onnx",
             2300000ULL, true,
             "MIT", "https://huggingface.co/onnx-community/silero-vad"
+        },
+        {
+            "onnx-modnet-portrait", "matting_onnx", "modnet_photographic_portrait_matting.onnx",
+            "MODNet Portrait Matting (ONNX)",
+            "Xenova/modnet/resolve/main/onnx/model.onnx",
+            25888640ULL, true,
+            "Apache-2.0", "https://huggingface.co/Xenova/modnet"
         }
     };
     return kCatalog;
@@ -659,6 +668,9 @@ ModelOperationResult register_local_model(
         }
     }
 
+    if (spec->kind == "matting_onnx") {
+        invalidate_portrait_matte_cache();
+    }
     res.ok = true;
     res.path = final_utf8;
     res.sha256 = sha;
@@ -680,6 +692,9 @@ ModelOperationResult activate_installed_model(const std::string& model_id) {
     if (!save_registry_unlocked(snap)) {
         res.error = "Failed to save registry.json.";
         return res;
+    }
+    if (it->second.kind == "matting_onnx") {
+        invalidate_portrait_matte_cache();
     }
     res.ok = true;
     res.path = it->second.path;
@@ -732,6 +747,9 @@ ModelOperationResult delete_installed_model(const std::string& model_id, bool re
     if (!save_registry_unlocked(snap)) {
         res.error = "Failed to save registry.json after deletion.";
         return res;
+    }
+    if (kind == "matting_onnx") {
+        invalidate_portrait_matte_cache();
     }
     res.ok = true;
     res.path = mpath;
@@ -882,6 +900,9 @@ ModelOperationResult download_builtin_model(
         }
     }
 
+    if (spec->kind == "matting_onnx") {
+        invalidate_portrait_matte_cache();
+    }
     res.ok = true;
     res.path = final_utf8;
     res.sha256 = actual_sha;

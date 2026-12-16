@@ -1529,10 +1529,10 @@ describe('Wave 1 (v1.9.0) AI loop hardening, 3-layer compaction, auto-verify, ve
     assert.equal(isShortcutAllowedOnSurface('saveProject', 'modal'), true)
     assert.equal(isShortcutAllowedOnSurface('undo', 'transcript'), true)
 
-    const reg8 = normalizeModelRegistryData({
+    const reg9 = normalizeModelRegistryData({
       version: 1,
       mirror: 'official',
-      active: { vad_onnx: 'silero-vad' },
+      active: { vad_onnx: 'silero-vad', matting_onnx: 'onnx-modnet-portrait' },
       installed: {
         'silero-vad': {
           id: 'silero-vad',
@@ -1542,11 +1542,42 @@ describe('Wave 1 (v1.9.0) AI loop hardening, 3-layer compaction, auto-verify, ve
           bytes: 2300000,
           sha256: 'abc',
           installedAt: '2026-12-08T00:00:00Z'
+        },
+        'onnx-modnet-portrait': {
+          id: 'onnx-modnet-portrait',
+          kind: 'matting_onnx',
+          filename: 'modnet_photographic_portrait_matting.onnx',
+          path: 'C:/Cache/Models/modnet_photographic_portrait_matting.onnx',
+          bytes: 25888640,
+          sha256: 'def',
+          installedAt: '2026-12-16T00:00:00Z'
         }
       }
     })
-    assert.equal(reg8.active.vad_onnx, 'silero-vad')
-    assert.equal(reg8.installed['silero-vad']?.kind, 'vad_onnx')
+    assert.equal(reg9.active.vad_onnx, 'silero-vad')
+    assert.equal(reg9.installed['silero-vad']?.kind, 'vad_onnx')
+    assert.equal(reg9.active.matting_onnx, 'onnx-modnet-portrait')
+    assert.equal(reg9.installed['onnx-modnet-portrait']?.kind, 'matting_onnx')
+
+    const srcClip = makeVideoClip({
+      id: 'PM-SRC',
+      trackID: 'V1',
+      start: 0,
+      duration: 2,
+      portraitMatte: { on: true, mode: 'text_behind', threshold: 55, feather: 12, erode: 4 }
+    })
+    const dstClip = makeVideoClip({ id: 'PM-DST', trackID: 'V1', start: 2, duration: 2 })
+    const pmProj = makeMinimalProject([srcClip, dstClip])
+    const copiedPm = extractClipAttributes(srcClip, 'Source', ['effects'])
+    const appliedPm = applyClipAttributesToProject(pmProj, new Set(['PM-DST']), copiedPm, ['effects'])
+    assert.equal(appliedPm.updatedCount, 1)
+    assert.deepEqual(appliedPm.project.clips[1].portraitMatte, {
+      on: true,
+      mode: 'text_behind',
+      threshold: 55,
+      feather: 12,
+      erode: 4
+    })
   })
 
   it('prevents recursive O(2^N) magicHistory bloat, expands linkID & videoTracks/audioTracks in partial apply, tracks concurrent Claude tool deltas, enforces path traversal guard & multi-action verify routing', () => {

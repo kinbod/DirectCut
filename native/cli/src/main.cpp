@@ -5896,17 +5896,22 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
         const bool modal_models_ok = um_ok && um_j["ui_state"].value("modal", "") == "models";
 
         const auto [ls_ok, ls_j] = call_j("model_manager", {{"action", "list"}});
+        bool has_modnet = false;
         bool models_licensed = ls_ok && ls_j.contains("models_license_notice") &&
-                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 8;
+                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 9;
         if (models_licensed) {
             for (const auto& m : ls_j["models"]) {
                 if (m.value("license", "").empty() || m.value("license_url", "").empty()) {
                     models_licensed = false;
                     break;
                 }
+                if (m.value("id", "") == "onnx-modnet-portrait" && m.value("kind", "") == "matting_onnx" &&
+                    m.value("license", "") == "Apache-2.0") {
+                    has_modnet = true;
+                }
             }
         }
-        const bool list7_ok = models_licensed;
+        const bool list7_ok = models_licensed && has_modnet;
 
         const auto [rw_ok, rw_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "whisper-base"}, {"path", path_to_generic_utf8(fake_whisper)}, {"copy", false}, {"activate", true}});
         const auto [rf_ok, rf_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "onnx-yunet-face"}, {"path", path_to_generic_utf8(fake_yunet)}, {"copy", false}, {"activate", true}});
@@ -7422,21 +7427,26 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const auto [mt_ok, mt_j] = call_json("set_ui_state", {{"modal", "transcript"}});
         const auto [mm_ok, mm_j] = call_json("model_manager", {{"action", "list"}});
         bool has_silero = false;
+        bool has_modnet = false;
         if (mm_ok && mm_j.contains("models") && mm_j["models"].is_array()) {
             for (const auto& m : mm_j["models"]) {
                 if (m.value("id", "") == "silero-vad" && m.value("kind", "") == "vad_onnx" &&
                     m.value("filename", "") == "silero_vad.onnx") {
                     has_silero = true;
                 }
+                if (m.value("id", "") == "onnx-modnet-portrait" && m.value("kind", "") == "matting_onnx") {
+                    has_modnet = true;
+                }
             }
         }
         const bool has_vad_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("vad_onnx");
+        const bool has_matting_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("matting_onnx");
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
               names.size() == 83 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.0.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
-              mm_ok && mm_j["models"].size() == 8 && has_silero && has_vad_slot,
+              mm_ok && mm_j["models"].size() == 9 && has_silero && has_vad_slot && has_modnet && has_matting_slot,
               "tools=" + std::to_string(names.size()) + " models=" + std::to_string(mm_j.contains("models") ? mm_j["models"].size() : 0));
     }
 
@@ -10354,11 +10364,167 @@ void test_text_animation_12_presets_suite(WgpuCompositor& gpu) {
               "clean=" + std::string(clean_plain ? "1" : "0") + " rt=" + std::string(rt_ok ? "1" : "0") +
               " comp_diff=" + std::to_string(comp_diff));
     }
+
+    // 19. AI Green-Screen-Free Portrait Matte + One-Click "Text Behind Person" pixel verification
+    {
+        constexpr uint32_t W = 320, H = 180;
+        std::vector<uint8_t> portrait_rgba(static_cast<size_t>(W) * H * 4, 255);
+        for (uint32_t y = 0; y < H; ++y) {
+            for (uint32_t x = 0; x < W; ++x) {
+                const size_t o = (static_cast<size_t>(y) * W + x) * 4;
+                const bool in_torso = (x >= 115 && x <= 205 && y >= 65 && y < H);
+                const int dx = static_cast<int>(x) - 160;
+                const int dy = static_cast<int>(y) - 48;
+                const bool in_head = (dx * dx + dy * dy <= 28 * 28);
+                if (in_head || in_torso) {
+                    portrait_rgba[o + 0] = 235;
+                    portrait_rgba[o + 1] = 165;
+                    portrait_rgba[o + 2] = 120;
+                } else {
+                    portrait_rgba[o + 0] = 18;
+                    portrait_rgba[o + 1] = 36;
+                    portrait_rgba[o + 2] = 175;
+                }
+                portrait_rgba[o + 3] = 255;
+            }
+        }
+        std::error_code pm_ec;
+        const auto png_bytes = encode_rgba_to_png(portrait_rgba.data(), W, H);
+        const fs::path portrait_path = fs::temp_directory_path(pm_ec) / "directcut_portrait_matte_subject.png";
+        {
+            std::ofstream ofs(portrait_path, std::ios::binary | std::ios::trunc);
+            ofs.write(reinterpret_cast<const char*>(png_bytes.data()), static_cast<std::streamsize>(png_bytes.size()));
+        }
+
+        // (a) Sparse .room roundtrip
+        Project p_pm = Project::make_default();
+        p_pm.fps = 30.0;
+        p_pm.video_tracks = {Track{"V1", TrackKind::Video}, Track{"V2", TrackKind::Video}};
+        MediaAsset ma;
+        ma.id = "AST-PM";
+        ma.name = "portrait_matte_subject.png";
+        ma.path = path_to_generic_utf8(portrait_path);
+        ma.kind = MediaKind::Image;
+        ma.width = W;
+        ma.height = H;
+        ma.duration = 4.0;
+        p_pm.assets.push_back(ma);
+
+        Clip bg_solid;
+        bg_solid.id = "BG-SOLID";
+        bg_solid.track_id = "V1";
+        bg_solid.kind = ClipKind::Solid;
+        bg_solid.start = 0.0;
+        bg_solid.duration = 3.0;
+        bg_solid.color = RGBA{0.08, 0.88, 0.16, 1.0};
+
+        Clip fg_img;
+        fg_img.id = "FG-PORTRAIT";
+        fg_img.track_id = "V2";
+        fg_img.kind = ClipKind::Image;
+        fg_img.asset_id = ma.id;
+        fg_img.start = 0.0;
+        fg_img.duration = 3.0;
+        p_pm.clips = {bg_solid, fg_img};
+
+        SavedDocument doc_pm_clean;
+        doc_pm_clean.project = p_pm;
+        const bool pm_sparse_clean = serialize_room(doc_pm_clean).find("\"portraitMatte\"") == std::string::npos;
+
+        p_pm.clips[1].portrait_matte = PortraitMatte{true, "cutout", 50.0, 8.0, 0.0};
+        SavedDocument doc_pm_rt;
+        doc_pm_rt.project = p_pm;
+        const Project rt_pm = parse_room(serialize_room(doc_pm_rt)).project;
+        const bool pm_rt_ok = rt_pm.clips.size() == 2 &&
+                              rt_pm.clips[1].portrait_matte.has_value() &&
+                              rt_pm.clips[1].portrait_matte->on &&
+                              rt_pm.clips[1].portrait_matte->mode == "cutout";
+
+        // (b) Cutout mode: corner shows green V1 solid, center keeps warm subject
+        DecoderPool dec_pm(1);
+        const auto f_cut = render_project_frame(p_pm, 0.5, W, H, dec_pm, gpu);
+        auto px_rgb = [&](const std::vector<uint8_t>& buf, uint32_t x, uint32_t y) -> std::array<int, 3> {
+            const size_t o = (static_cast<size_t>(y) * W + x) * 4;
+            return {buf[o], buf[o + 1], buf[o + 2]};
+        };
+        bool cutout_ok = false;
+        if (f_cut.size() == static_cast<size_t>(W) * H * 4) {
+            const auto corner = px_rgb(f_cut, 12, 12);
+            const auto center = px_rgb(f_cut, 160, 100);
+            cutout_ok = (corner[1] > corner[0] + 70 && corner[1] > corner[2] + 50) &&
+                        (center[0] > center[1] + 20 && center[0] > center[2] + 40);
+        }
+
+        // (c) Text Behind Person mode: V1 portrait (text_behind) + V2 wide bright yellow banner across center
+        Project p_tb = Project::make_default();
+        p_tb.fps = 30.0;
+        p_tb.video_tracks = {Track{"V1", TrackKind::Video}, Track{"V2", TrackKind::Video}};
+        p_tb.assets.push_back(ma);
+
+        Clip subj = fg_img;
+        subj.id = "SUBJ-V1";
+        subj.track_id = "V1";
+        subj.portrait_matte.reset();
+
+        Clip banner;
+        banner.id = "BANNER-V2";
+        banner.track_id = "V2";
+        banner.kind = ClipKind::Text;
+        banner.start = 0.0;
+        banner.duration = 3.0;
+        banner.text.text = "WWWWWWWWWW";
+        banner.text.font_name = "Arial";
+        banner.text.bold = true;
+        banner.text.size = 220.0;
+        banner.text.x = 0.5;
+        banner.text.y = 0.52;
+        banner.text.color = RGBA{1.0, 0.94, 0.06, 1.0};
+        p_tb.clips = {subj, banner};
+
+        const auto f_front = render_project_frame(p_tb, 0.5, W, H, dec_pm, gpu);
+        p_tb.clips[0].portrait_matte = PortraitMatte{true, "text_behind", 50.0, 8.0, 0.0};
+        const auto f_behind = render_project_frame(p_tb, 0.5, W, H, dec_pm, gpu);
+
+        auto has_yellow_in_rect = [&](const std::vector<uint8_t>& buf, uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1) {
+            for (uint32_t y = y0; y <= y1; ++y) {
+                for (uint32_t x = x0; x <= x1; ++x) {
+                    const auto c = px_rgb(buf, x, y);
+                    if (c[0] > 180 && c[1] > 160 && c[2] < 90) return true;
+                }
+            }
+            return false;
+        };
+        bool tb_ok = false;
+        bool front_covered_center = false;
+        bool person_occludes_text = false;
+        bool bg_shows_text = false;
+        if (f_front.size() == f_behind.size() && !f_behind.empty()) {
+            front_covered_center = has_yellow_in_rect(f_front, 145, 175, 78, 108);
+            const auto center_after = px_rgb(f_behind, 160, 95);
+            person_occludes_text = (center_after[0] > center_after[1] + 20 && center_after[0] > center_after[2] + 40 &&
+                                    !has_yellow_in_rect(f_behind, 152, 168, 86, 104));
+            bg_shows_text = has_yellow_in_rect(f_behind, 12, 95, 70, 120) ||
+                            has_yellow_in_rect(f_behind, 225, 308, 70, 120);
+            tb_ok = front_covered_center && person_occludes_text && bg_shows_text;
+        }
+        fs::remove(portrait_path, pm_ec);
+
+        check("PORTRAIT_MATTE.room_roundtrip_cutout_and_text_behind_pixels",
+              pm_sparse_clean && pm_rt_ok && cutout_ok && tb_ok,
+              "sparse=" + std::string(pm_sparse_clean ? "1" : "0") +
+              " rt=" + std::string(pm_rt_ok ? "1" : "0") +
+              " cutout=" + std::string(cutout_ok ? "1" : "0") +
+              " textBehind=" + std::string(tb_ok ? "1" : "0") +
+              " front=" + std::string(front_covered_center ? "1" : "0") +
+              " occ=" + std::string(person_occludes_text ? "1" : "0") +
+              " bg=" + std::string(bg_shows_text ? "1" : "0"));
+    }
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
+    directcut::register_ai_portrait_matte_provider();
     std::vector<std::string> cli_args;
 #ifdef _WIN32
     {

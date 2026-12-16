@@ -156,6 +156,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
                     dst.levels = ref->levels;
                     dst.drop_shadow = ref->drop_shadow;
                     dst.green_screen = ref->green_screen;
+                    dst.portrait_matte = ref->portrait_matte;
                 }
                 dst.clamp_fades();
             };
@@ -814,6 +815,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
                 f.levels = orig->levels;
                 f.drop_shadow = orig->drop_shadow;
                 f.green_screen = orig->green_screen;
+                f.portrait_matte = orig->portrait_matte;
                 f.fx_stack = orig->fx_stack;
                 f.flex_crop = orig->flex_crop;
                 f.background_fill = orig->background_fill;
@@ -1032,6 +1034,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
                     dst->levels = src.levels;
                     dst->mask = src.mask;
                     dst->green_screen = src.green_screen;
+                    dst->portrait_matte = src.portrait_matte;
                     dst->drop_shadow = src.drop_shadow;
                     dst->fx_stack = src.fx_stack;
                     applied_any = true;

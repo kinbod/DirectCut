@@ -2032,7 +2032,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 {"face_onnx", ""},
                 {"vision_onnx", ""},
                 {"aesthetic_onnx", ""},
-                {"vad_onnx", ""}
+                {"vad_onnx", ""},
+                {"matting_onnx", ""}
             };
             for (const auto& [k, v] : snap.active) active_j[k] = v;
 

@@ -172,7 +172,8 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 <td width="50%" valign="top">
 
 ### 🧠 ローカル AI・台本＆文字起こし連動編集
-- **動的 ONNX Runtime（C API v28）**：**Silero-VAD**、`YuNet` 顔検出、`CLIP ViT-B/32`、Aesthetic MLP を含む 8 種のローカルモデルを統一管理（SHA-256 検証・SSRF 保護・独立ライセンス表示付き）
+- **動的 ONNX Runtime（C API v28）**：**Silero-VAD**、`YuNet` 顔検出、`CLIP ViT-B/32`、Aesthetic MLP、**MODNet** 人物切り抜きを含む 9 種のローカルモデルを統一管理（SHA-256 検証・SSRF 保護・独立ライセンス表示付き）
+- **グリーンバック不要の AI 人物切り抜き＆文字背面（Text Behind）**：`portrait_matte`（`cutout` / `text_behind`）で人物を自動抽出し、トラック複製なしでタイトル文字や 12 種のテキストアニメーションを人物の背後へワンクリック配置
 - **宣言的 `timeline.md`（`script_edit`）**：Markdown を編集する感覚でタイムライン構成を変更でき、ハッシュによる陳腐化/改ざん防止のうえで映像・音声へ同期適用
 - **単語単位の文字起こし編集（`transcript_edit`）**：フィラー語、長い間合い、無音区間を映像・音声連動で自動カット
 - **自律 Export QA ＆ 視覚検品**：`verify_export_qa` による黒画/フリーズ検出 ＋ `view_contact_sheet` による多フレーム一覧生成

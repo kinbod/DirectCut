@@ -10,7 +10,9 @@ namespace directcut {
 using namespace mcp_detail;
 
 McpEngine::McpEngine(DecoderPool& decoders, WgpuCompositor& gpu)
-    : decoders_(decoders), gpu_(gpu), model_(Project::make_default()) {}
+    : decoders_(decoders), gpu_(gpu), model_(Project::make_default()) {
+    register_ai_portrait_matte_provider();
+}
 
 McpEngine::~McpEngine() {
     {
@@ -166,7 +168,8 @@ nlohmann::json McpEngine::compute_draft_diff_locked(const std::string& token) co
             if (bit->second->transition_in != c.transition_in) fields.push_back("transition");
             if (bit->second->transform != c.transform) fields.push_back("transform");
             if (bit->second->speed != c.speed || bit->second->ramp != c.ramp) fields.push_back("speed");
-            if (bit->second->green_screen != c.green_screen || bit->second->mask != c.mask || bit->second->voice_isolation != c.voice_isolation ||
+            if (bit->second->green_screen != c.green_screen || bit->second->portrait_matte != c.portrait_matte ||
+                bit->second->mask != c.mask || bit->second->voice_isolation != c.voice_isolation ||
                 bit->second->fx_stack != c.fx_stack) fields.push_back("effects");
             if (bit->second->keyframes != c.keyframes) fields.push_back("keyframes");
             if (bit->second->flex_crop != c.flex_crop || bit->second->background_fill != c.background_fill) fields.push_back("layout");
@@ -409,6 +412,15 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         d["green_screen"] = {
             {"on", c.green_screen->on}, {"screen", c.green_screen->blue ? "blue" : "green"},
             {"threshold", round3(c.green_screen->threshold)}, {"feather", round3(c.green_screen->feather)}
+        };
+    }
+    if (c.portrait_matte.has_value()) {
+        d["portrait_matte"] = {
+            {"on", c.portrait_matte->on},
+            {"mode", c.portrait_matte->mode == "text_behind" ? "text_behind" : "cutout"},
+            {"threshold", round3(c.portrait_matte->threshold)},
+            {"feather", round3(c.portrait_matte->feather)},
+            {"erode", round3(c.portrait_matte->erode)}
         };
     }
     if (c.drop_shadow.has_value()) {

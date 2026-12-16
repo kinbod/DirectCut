@@ -2636,6 +2636,7 @@ Napi::Value BuildMagicShowDiffNative(const Napi::CallbackInfo& info) {
 }
 
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
+    directcut::register_ai_portrait_matte_provider();
     exports.Set("getCoreInfo", Napi::Function::New(env, GetCoreInfo));
     exports.Set("initEngine", Napi::Function::New(env, InitEngine));
     exports.Set("shutdownEngine", Napi::Function::New(env, ShutdownEngine));

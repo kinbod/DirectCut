@@ -31,6 +31,7 @@ import {
   type FxEffectItem,
   type HueSaturation,
   type LevelsAdjust,
+  type PortraitMatte,
   type ScopeMode,
   type SpeedRamp,
   type VoiceIsolation
@@ -76,6 +77,7 @@ const effectSectionClipboard: {
   levels?: LevelsAdjust
   hueSaturation?: HueSaturation
   greenScreen?: ChromaKey
+  portraitMatte?: PortraitMatte
   mask?: ClipMask
   dropShadow?: DropShadow
   transform?: ClipTransform
@@ -135,7 +137,16 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
   const levels: LevelsAdjust = clip.levels ?? { on: false, black: 0, white: 255, midtones: 1.0, midtonesGamma: true }
   const hueSat: HueSaturation = clip.hueSaturation ?? { on: false, shifts: {} }
   const activeShift = hueSat.shifts[hueRange] ?? { hue: 0, saturation: 0, lightness: 0 }
+  const ja = language === 'ja'
+  const ko = language === 'ko'
   const chroma: ChromaKey = clip.greenScreen ?? { on: false, blue: false, threshold: 40, feather: 10 }
+  const portraitMatte: PortraitMatte = clip.portraitMatte ?? {
+    on: false,
+    mode: 'cutout',
+    threshold: 50,
+    feather: 15,
+    erode: 0
+  }
   const mask: ClipMask = clip.mask ?? {
     on: false,
     x: 0.5,
@@ -237,6 +248,10 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
 
   const updateChroma = (patch: Partial<ChromaKey>): void => {
     onUpdateClipLive({ greenScreen: { ...chroma, ...patch } })
+  }
+
+  const updatePortraitMatte = (patch: Partial<PortraitMatte>): void => {
+    onUpdateClipLive({ portraitMatte: { ...portraitMatte, ...patch } })
   }
 
   const updateTransform = (patch: Partial<ClipTransform>): void => {
@@ -1014,6 +1029,164 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
             )}
           </CollapsibleSection>
 
+          {/* AI Green-Screen-Free Portrait Matte & One-Click Text Behind Person */}
+          {(clip.kind === 'video' || clip.kind === 'image') && (
+            <CollapsibleSection
+              id="portraitMatte"
+              title={
+                zh
+                  ? 'AI 人像抠像 / 字在人后'
+                  : ja
+                    ? 'AI 人物切り抜き・文字背面'
+                    : ko
+                      ? 'AI 인물 누끼 / 글자 뒤배치'
+                      : 'AI Portrait Matte / Text Behind'
+              }
+              language={language}
+              modified={portraitMatte.on}
+              defaultOpen={false}
+              onCopySection={() =>
+                copySection(
+                  'portraitMatte',
+                  portraitMatte,
+                  zh ? 'AI 人像抠像' : 'AI Portrait Matte'
+                )
+              }
+              onPasteSection={() => {
+                if (!effectSectionClipboard.portraitMatte) return
+                onUpdateClipLive({ portraitMatte: { ...effectSectionClipboard.portraitMatte } })
+                onCommit()
+                onToast?.(zh ? '已粘贴 AI 人像抠像设置' : 'Pasted AI Portrait Matte')
+              }}
+              canPasteSection={Boolean(effectSectionClipboard.portraitMatte)}
+              onResetSection={() => {
+                onUpdateClipLive({
+                  portraitMatte: { on: false, mode: 'cutout', threshold: 50, feather: 15, erode: 0 }
+                })
+                onCommit()
+              }}
+              headerRight={
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={portraitMatte.on}
+                    onChange={(e) => {
+                      updatePortraitMatte({ on: e.target.checked })
+                      onCommit()
+                    }}
+                  />
+                  {ex.lblOn}
+                </label>
+              }
+            >
+              {portraitMatte.on && (
+                <>
+                  <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode !== 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'cutout' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '纯抠像换背景' : ja ? '背景切り抜き' : ko ? '인물 누끼' : 'Cutout'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode === 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'text_behind' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '一键字在人后' : ja ? '文字を人物背面へ' : ko ? '글자 뒤배치' : 'Text Behind'}
+                    </button>
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblThreshold}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.threshold}
+                      onChange={(e) => updatePortraitMatte({ threshold: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.threshold)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.threshold)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ threshold: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblFeather}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.feather}
+                      onChange={(e) => updatePortraitMatte({ feather: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.feather)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.feather)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ feather: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>
+                      {zh ? '边缘收缩' : ja ? '境界収縮' : ko ? '경계 수축' : 'Edge Erode'}
+                    </span>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={portraitMatte.erode}
+                      onChange={(e) => updatePortraitMatte({ erode: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.erode)}
+                      min={-50}
+                      max={50}
+                      step={1}
+                      display={`${Math.round(portraitMatte.erode)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ erode: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.45, marginTop: 4 }}>
+                    {zh
+                      ? '支持 MODNet ONNX（可在「设置 → 模型管理」按需下载）或内置零依赖人像分割自动回退；上方文字轨将自动置于人物背后。'
+                      : ja
+                        ? 'MODNet ONNX（設定→モデル管理でオンデマンド取得）または内蔵ゼロ依存分割エンジンで自動動作します。'
+                        : ko
+                          ? 'MODNet ONNX(설정 → 모델 관리에서 다운로드) 또는 내장 무의존 분할 엔진으로 자동 동작합니다.'
+                          : 'Powered by MODNet ONNX (optional in Settings → Models) with automatic zero-dep portrait fallback.'}
+                  </div>
+                </>
+              )}
+            </CollapsibleSection>
+          )}
+
           {/* Rounded Feather Mask (with Rotation + Keep Outside Invert) */}
           <CollapsibleSection
             id="mask"
@@ -1171,6 +1344,164 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
             )}
           </CollapsibleSection>
 
+          {/* AI Green-Screen-Free Portrait Matte & One-Click Text Behind Person */}
+          {(clip.kind === 'video' || clip.kind === 'image') && (
+            <CollapsibleSection
+              id="portraitMatte"
+              title={
+                zh
+                  ? 'AI 人像抠像 / 字在人后'
+                  : ja
+                    ? 'AI 人物切り抜き・文字背面'
+                    : ko
+                      ? 'AI 인물 누끼 / 글자 뒤배치'
+                      : 'AI Portrait Matte / Text Behind'
+              }
+              language={language}
+              modified={portraitMatte.on}
+              defaultOpen={false}
+              onCopySection={() =>
+                copySection(
+                  'portraitMatte',
+                  portraitMatte,
+                  zh ? 'AI 人像抠像' : 'AI Portrait Matte'
+                )
+              }
+              onPasteSection={() => {
+                if (!effectSectionClipboard.portraitMatte) return
+                onUpdateClipLive({ portraitMatte: { ...effectSectionClipboard.portraitMatte } })
+                onCommit()
+                onToast?.(zh ? '已粘贴 AI 人像抠像设置' : 'Pasted AI Portrait Matte')
+              }}
+              canPasteSection={Boolean(effectSectionClipboard.portraitMatte)}
+              onResetSection={() => {
+                onUpdateClipLive({
+                  portraitMatte: { on: false, mode: 'cutout', threshold: 50, feather: 15, erode: 0 }
+                })
+                onCommit()
+              }}
+              headerRight={
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={portraitMatte.on}
+                    onChange={(e) => {
+                      updatePortraitMatte({ on: e.target.checked })
+                      onCommit()
+                    }}
+                  />
+                  {ex.lblOn}
+                </label>
+              }
+            >
+              {portraitMatte.on && (
+                <>
+                  <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode !== 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'cutout' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '纯抠像换背景' : ja ? '背景切り抜き' : ko ? '인물 누끼' : 'Cutout'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode === 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'text_behind' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '一键字在人后' : ja ? '文字を人物背面へ' : ko ? '글자 뒤배치' : 'Text Behind'}
+                    </button>
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblThreshold}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.threshold}
+                      onChange={(e) => updatePortraitMatte({ threshold: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.threshold)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.threshold)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ threshold: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblFeather}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.feather}
+                      onChange={(e) => updatePortraitMatte({ feather: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.feather)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.feather)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ feather: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>
+                      {zh ? '边缘收缩' : ja ? '境界収縮' : ko ? '경계 수축' : 'Edge Erode'}
+                    </span>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={portraitMatte.erode}
+                      onChange={(e) => updatePortraitMatte({ erode: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.erode)}
+                      min={-50}
+                      max={50}
+                      step={1}
+                      display={`${Math.round(portraitMatte.erode)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ erode: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.45, marginTop: 4 }}>
+                    {zh
+                      ? '支持 MODNet ONNX（可在「设置 → 模型管理」按需下载）或内置零依赖人像分割自动回退；上方文字轨将自动置于人物背后。'
+                      : ja
+                        ? 'MODNet ONNX（設定→モデル管理でオンデマンド取得）または内蔵ゼロ依存分割エンジンで自動動作します。'
+                        : ko
+                          ? 'MODNet ONNX(설정 → 모델 관리에서 다운로드) 또는 내장 무의존 분할 엔진으로 자동 동작합니다.'
+                          : 'Powered by MODNet ONNX (optional in Settings → Models) with automatic zero-dep portrait fallback.'}
+                  </div>
+                </>
+              )}
+            </CollapsibleSection>
+          )}
+
           {/* Standalone Drop Shadow (shared contract Clip.dropShadow) */}
           <CollapsibleSection
             id="dropShadow"
@@ -1312,6 +1643,164 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
               </>
             )}
           </CollapsibleSection>
+
+          {/* AI Green-Screen-Free Portrait Matte & One-Click Text Behind Person */}
+          {(clip.kind === 'video' || clip.kind === 'image') && (
+            <CollapsibleSection
+              id="portraitMatte"
+              title={
+                zh
+                  ? 'AI 人像抠像 / 字在人后'
+                  : ja
+                    ? 'AI 人物切り抜き・文字背面'
+                    : ko
+                      ? 'AI 인물 누끼 / 글자 뒤배치'
+                      : 'AI Portrait Matte / Text Behind'
+              }
+              language={language}
+              modified={portraitMatte.on}
+              defaultOpen={false}
+              onCopySection={() =>
+                copySection(
+                  'portraitMatte',
+                  portraitMatte,
+                  zh ? 'AI 人像抠像' : 'AI Portrait Matte'
+                )
+              }
+              onPasteSection={() => {
+                if (!effectSectionClipboard.portraitMatte) return
+                onUpdateClipLive({ portraitMatte: { ...effectSectionClipboard.portraitMatte } })
+                onCommit()
+                onToast?.(zh ? '已粘贴 AI 人像抠像设置' : 'Pasted AI Portrait Matte')
+              }}
+              canPasteSection={Boolean(effectSectionClipboard.portraitMatte)}
+              onResetSection={() => {
+                onUpdateClipLive({
+                  portraitMatte: { on: false, mode: 'cutout', threshold: 50, feather: 15, erode: 0 }
+                })
+                onCommit()
+              }}
+              headerRight={
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={portraitMatte.on}
+                    onChange={(e) => {
+                      updatePortraitMatte({ on: e.target.checked })
+                      onCommit()
+                    }}
+                  />
+                  {ex.lblOn}
+                </label>
+              }
+            >
+              {portraitMatte.on && (
+                <>
+                  <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode !== 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'cutout' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '纯抠像换背景' : ja ? '背景切り抜き' : ko ? '인물 누끼' : 'Cutout'}
+                    </button>
+                    <button
+                      type="button"
+                      className={`tool-btn ${portraitMatte.mode === 'text_behind' ? 'active' : ''}`}
+                      style={{ flex: 1, height: 22, fontSize: 11 }}
+                      onClick={() => {
+                        updatePortraitMatte({ mode: 'text_behind' })
+                        onCommit()
+                      }}
+                    >
+                      {zh ? '一键字在人后' : ja ? '文字を人物背面へ' : ko ? '글자 뒤배치' : 'Text Behind'}
+                    </button>
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblThreshold}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.threshold}
+                      onChange={(e) => updatePortraitMatte({ threshold: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.threshold)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.threshold)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ threshold: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.lblFeather}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={portraitMatte.feather}
+                      onChange={(e) => updatePortraitMatte({ feather: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.feather)}
+                      min={0}
+                      max={100}
+                      step={1}
+                      display={`${Math.round(portraitMatte.feather)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ feather: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div className="param-row">
+                    <span style={{ color: 'var(--text-dim)' }}>
+                      {zh ? '边缘收缩' : ja ? '境界収縮' : ko ? '경계 수축' : 'Edge Erode'}
+                    </span>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={portraitMatte.erode}
+                      onChange={(e) => updatePortraitMatte({ erode: Number(e.target.value) })}
+                      onMouseUp={onCommit}
+                    />
+                    <ParamValueInput
+                      value={Math.round(portraitMatte.erode)}
+                      min={-50}
+                      max={50}
+                      step={1}
+                      display={`${Math.round(portraitMatte.erode)}`}
+                      language={language}
+                      onChange={(v) => updatePortraitMatte({ erode: v })}
+                      onCommit={onCommit}
+                    />
+                  </div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', lineHeight: 1.45, marginTop: 4 }}>
+                    {zh
+                      ? '支持 MODNet ONNX（可在「设置 → 模型管理」按需下载）或内置零依赖人像分割自动回退；上方文字轨将自动置于人物背后。'
+                      : ja
+                        ? 'MODNet ONNX（設定→モデル管理でオンデマンド取得）または内蔵ゼロ依存分割エンジンで自動動作します。'
+                        : ko
+                          ? 'MODNet ONNX(설정 → 모델 관리에서 다운로드) 또는 내장 무의존 분할 엔진으로 자동 동작합니다.'
+                          : 'Powered by MODNet ONNX (optional in Settings → Models) with automatic zero-dep portrait fallback.'}
+                  </div>
+                </>
+              )}
+            </CollapsibleSection>
+          )}
 
           {/* Transform + 76pt Zoom Curve + X/Y AxisMove Curves */}
           <CollapsibleSection

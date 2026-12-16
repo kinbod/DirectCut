@@ -435,14 +435,15 @@ nlohmann::json McpEngine::tool_definitions() {
             {"clear", bool_prop("Clear the range.")}
         }));
 
-    arr.push_back(make_tool("set_effects", "Hue/saturation, levels, mask, green screen, drop shadow and voice isolation",
-        "Configures or removes hue_saturation, levels, mask (with x, y, width, height, rotation, feather, corners, shadow, keep_outside, and inward erode 0..100), green_screen, drop_shadow and voice_isolation effects.",
+    arr.push_back(make_tool("set_effects", "Hue/saturation, levels, mask, green screen, AI portrait matte, drop shadow and voice isolation",
+        "Configures or removes hue_saturation, levels, mask (with x, y, width, height, rotation, feather, corners, shadow, keep_outside, and inward erode 0..100), green_screen, portrait_matte (green-screen-free AI cutout or one-click 'text_behind' person layering), drop_shadow and voice_isolation effects.",
         {
             {"clip_id", str_prop("Clip id.")},
             {"hue_saturation", {{"type", "object"}}},
             {"levels", {{"type", "object"}}},
             {"mask", {{"type", "object"}, {"description", "Rounded rectangle mask object: {on, x, y, width, height, rotation, feather, corners, shadow, keep_outside, erode (0..100)} or {remove:true}."}}},
             {"green_screen", {{"type", "object"}}},
+            {"portrait_matte", {{"type", "object"}, {"description", "Green-screen-free AI portrait segmentation: {on, mode ('cutout' | 'text_behind'), threshold (0..100), feather (0..100), erode (-50..50)} or {remove:true}. Use mode='text_behind' to sandwich overlaid Text titles behind the speaker."}}},
             {"drop_shadow", {{"type", "object"}}},
             {"voice_isolation", {{"type", "object"}}}
         },

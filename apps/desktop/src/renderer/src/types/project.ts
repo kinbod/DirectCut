@@ -181,6 +181,14 @@ export interface ChromaKey {
   feather: number
 }
 
+export interface PortraitMatte {
+  on: boolean
+  mode: 'cutout' | 'text_behind'
+  threshold: number
+  feather: number
+  erode: number
+}
+
 export interface VoiceIsolation {
   on: boolean
   amount: number
@@ -348,6 +356,7 @@ export interface Clip {
   levels?: LevelsAdjust
   dropShadow?: DropShadow
   greenScreen?: ChromaKey
+  portraitMatte?: PortraitMatte
   voiceIsolation?: VoiceIsolation
   /** Wave 2 (v2.0.0) optional fields (omitted when unset to keep legacy .room byte-clean) */
   fxStack?: FxEffectItem[]
@@ -1391,6 +1400,7 @@ export function cloneClipDeep(c: Clip): Clip {
     levels: c.levels ? { ...c.levels } : undefined,
     dropShadow: c.dropShadow ? { ...c.dropShadow, color: { ...c.dropShadow.color } } : undefined,
     greenScreen: c.greenScreen ? { ...c.greenScreen } : undefined,
+    portraitMatte: c.portraitMatte ? { ...c.portraitMatte } : undefined,
     voiceIsolation: c.voiceIsolation ? { ...c.voiceIsolation } : undefined,
     ...(c.fxStack
       ? {
@@ -1792,7 +1802,7 @@ export function amendUndoStep(
   return { amended: false, nextMeta: { tag, timeMs: nowMs } }
 }
 
-export type NormalizedModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx'
+export type NormalizedModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx' | 'matting_onnx'
 
 export interface NormalizedModelRegistry {
   version: number
@@ -1812,7 +1822,7 @@ export interface NormalizedModelRegistry {
   >
 }
 
-const VALID_MODEL_KINDS = new Set<string>(['whisper', 'face_onnx', 'vision_onnx', 'aesthetic_onnx', 'vad_onnx'])
+const VALID_MODEL_KINDS = new Set<string>(['whisper', 'face_onnx', 'vision_onnx', 'aesthetic_onnx', 'vad_onnx', 'matting_onnx'])
 
 export function normalizeModelRegistryData(raw: unknown): NormalizedModelRegistry {
   const out: NormalizedModelRegistry = { version: 1, mirror: 'official', active: {}, installed: {} }
@@ -2838,6 +2848,7 @@ export interface CopiedClipAttributes {
     levels?: LevelsAdjust
     mask?: ClipMask
     greenScreen?: ChromaKey
+    portraitMatte?: PortraitMatte
     dropShadow?: DropShadow
     fxStack?: FxEffectItem[]
     flexCrop?: ClipFlexCrop
@@ -2872,6 +2883,7 @@ export function extractClipAttributes(
       levels: clip.levels ? { ...clip.levels } : undefined,
       mask: clip.mask ? { ...clip.mask } : undefined,
       greenScreen: clip.greenScreen ? { ...clip.greenScreen } : undefined,
+      portraitMatte: clip.portraitMatte ? { ...clip.portraitMatte } : undefined,
       dropShadow: clip.dropShadow ? { ...clip.dropShadow, color: { ...clip.dropShadow.color } } : undefined,
       fxStack: clip.fxStack ? (JSON.parse(JSON.stringify(clip.fxStack)) as FxEffectItem[]) : undefined,
       flexCrop: clip.flexCrop ? { ...clip.flexCrop } : undefined,
@@ -2931,6 +2943,7 @@ export function applyClipAttributesToProject(
       next.levels = copied.effects.levels ? { ...copied.effects.levels } : undefined
       next.mask = copied.effects.mask ? { ...copied.effects.mask } : undefined
       next.greenScreen = copied.effects.greenScreen ? { ...copied.effects.greenScreen } : undefined
+      next.portraitMatte = copied.effects.portraitMatte ? { ...copied.effects.portraitMatte } : undefined
       next.dropShadow = copied.effects.dropShadow
         ? { ...copied.effects.dropShadow, color: { ...copied.effects.dropShadow.color } }
         : undefined
