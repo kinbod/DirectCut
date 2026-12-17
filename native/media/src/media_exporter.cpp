@@ -536,9 +536,15 @@ struct PreparedTrackClips {
     double max_trans = 0.0;
 };
 
+struct PreparedTransitionClip {
+    const Clip* clip = nullptr;
+    size_t target_track_idx = 0;
+};
+
 struct PreparedProjectContext {
     std::vector<PreparedTrackClips> tracks;
     std::unordered_map<std::string, const MediaAsset*> asset_by_id;
+    std::vector<PreparedTransitionClip> transition_clips;
 };
 
 PreparedProjectContext prepare_project_context(const Project& project) {
@@ -548,12 +554,13 @@ PreparedProjectContext prepare_project_context(const Project& project) {
         ctx.asset_by_id.emplace(a.id, &a);
     }
     ctx.tracks.reserve(project.video_tracks.size());
+    std::unordered_map<std::string, size_t> track_idx_by_id;
     for (const auto& track : project.video_tracks) {
         if (track.hidden) continue;
         PreparedTrackClips pt;
         pt.track = &track;
         for (const auto& c : project.clips) {
-            if (c.track_id == track.id && c.kind != ClipKind::Audio) {
+            if (c.track_id == track.id && c.kind != ClipKind::Audio && c.kind != ClipKind::Transition) {
                 pt.clips.push_back(&c);
             }
         }
@@ -574,7 +581,41 @@ PreparedProjectContext prepare_project_context(const Project& project) {
             pt.max_end = running_end;
             pt.max_trans = max_tr;
         }
+        track_idx_by_id.emplace(track.id, ctx.tracks.size());
         ctx.tracks.push_back(std::move(pt));
+    }
+
+    // Collect independent ClipKind::Transition overlays and bind each to its target visual track.
+    for (const auto& c : project.clips) {
+        if (c.kind != ClipKind::Transition || c.duration <= 1e-4) continue;
+        size_t target_idx = ctx.tracks.size();
+        if (c.transition_clip.has_value() && c.transition_clip->target_track_id.has_value()) {
+            auto tit = track_idx_by_id.find(*c.transition_clip->target_track_id);
+            if (tit != track_idx_by_id.end()) {
+                target_idx = tit->second;
+            }
+        }
+        if (target_idx == ctx.tracks.size()) {
+            auto sit = track_idx_by_id.find(c.track_id);
+            if (sit == track_idx_by_id.end()) continue; // placed on a hidden track
+            if (!ctx.tracks[sit->second].clips.empty()) {
+                target_idx = sit->second;
+            } else {
+                // If placed on a dedicated transition/overlay track with no visual clips, bind downward
+                // to the nearest underlying non-empty visual track (bottom-to-top ordering).
+                for (size_t j = sit->second; j-- > 0;) {
+                    if (!ctx.tracks[j].clips.empty()) {
+                        target_idx = j;
+                        break;
+                    }
+                }
+                if (target_idx == ctx.tracks.size()) target_idx = sit->second;
+            }
+        }
+        if (target_idx < ctx.tracks.size()) {
+            ctx.tracks[target_idx].max_trans = std::max(ctx.tracks[target_idx].max_trans, c.duration);
+            ctx.transition_clips.push_back({&c, target_idx});
+        }
     }
     return ctx;
 }
@@ -682,6 +723,48 @@ TransitionSpan compute_video_transition_span(
     return sp;
 }
 
+inline const Clip* find_seam_transition_clip(
+    const PreparedProjectContext& ctx,
+    size_t track_idx,
+    const Clip& prev,
+    const Clip& curr,
+    double touch_tol
+) {
+    if (ctx.transition_clips.empty()) return nullptr;
+    if (std::abs(prev.end() - curr.start) > touch_tol) return nullptr;
+    const double seam_t = 0.5 * (prev.end() + curr.start);
+    const Clip* best = nullptr;
+    for (const auto& pt : ctx.transition_clips) {
+        if (pt.target_track_idx != track_idx || !pt.clip) continue;
+        const Clip* tr = pt.clip;
+        if (tr->start < seam_t + touch_tol * 0.5 && tr->end() > seam_t - touch_tol * 0.5) {
+            best = tr;
+        }
+    }
+    return best;
+}
+
+inline const Clip* find_solo_transition_clip(
+    const PreparedProjectContext& ctx,
+    size_t track_idx,
+    const Clip& clip,
+    double time_sec,
+    double touch_tol
+) {
+    if (ctx.transition_clips.empty()) return nullptr;
+    const Clip* best = nullptr;
+    for (const auto& pt : ctx.transition_clips) {
+        if (pt.target_track_idx != track_idx || !pt.clip) continue;
+        const Clip* tr = pt.clip;
+        if (time_sec >= tr->start - 1e-6 && time_sec < tr->end() + 1e-6 &&
+            tr->end() > clip.start + 1e-4 && tr->start < clip.end() - 1e-4) {
+            best = tr;
+        }
+    }
+    (void)touch_tol;
+    return best;
+}
+
 void build_project_layers(
     const Project& project,
     const PreparedProjectContext& ctx,
@@ -734,8 +817,45 @@ void build_project_layers(
             double trans_prog = 1.0;
             bool trans_outgoing = false;
 
-            // Incoming transition on clip `c` (supports all 16 Wave 2 cinematic transitions).
-            if (c.transition_in.has_value() && i > 0) {
+            // Incoming transition on clip `c`: independent movable ClipKind::Transition across seam wins over legacy transition_in.
+            const Clip* incoming_tr_clip = (i > 0) ? find_seam_transition_clip(ctx, track_idx, *tclips[i - 1], c, fps_tol) : nullptr;
+            bool handled_by_seam_tr = false;
+            if (incoming_tr_clip != nullptr) {
+                handled_by_seam_tr = true;
+                const double t0 = incoming_tr_clip->start;
+                const double t1 = incoming_tr_clip->end();
+                const TransitionKind tk = incoming_tr_clip->transition_clip.has_value()
+                    ? incoming_tr_clip->transition_clip->kind : TransitionKind::Dissolve;
+                const double tr_int = incoming_tr_clip->transition_clip.has_value()
+                    ? std::clamp(incoming_tr_clip->transition_clip->intensity, 0.0, 2.0) : 1.0;
+                if (tk == TransitionKind::DipToBlack) {
+                    const double span_in = std::max(1e-6, t1 - c.start);
+                    if (time_sec >= c.start && time_sec < t1) {
+                        trans_opacity *= std::clamp((time_sec - c.start) / span_in, 0.0, 1.0);
+                    }
+                } else {
+                    eff_start = std::min(eff_start, t0);
+                    if (time_sec >= t0 && time_sec < t1) {
+                        const double raw_p = std::clamp((time_sec - t0) / std::max(1e-6, t1 - t0), 0.0, 1.0);
+                        const double p = std::clamp(raw_p, 0.0, 1.0);
+                        if (tk == TransitionKind::Dissolve) {
+                            trans_opacity *= (1.0 - tr_int) + tr_int * p;
+                        } else if (tk == TransitionKind::Wipe) {
+                            wipe_on = true;
+                            wipe_prog = smoothstep(p);
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = wipe_prog;
+                            trans_outgoing = false;
+                        } else {
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = false;
+                        }
+                    }
+                }
+            } else if (c.transition_in.has_value() && i > 0) {
                 const auto sp = compute_video_transition_span(project, *tclips[i - 1], c);
                 if (sp.active) {
                     const double t0 = sp.start;
@@ -770,8 +890,31 @@ void build_project_layers(
                 }
             }
 
-            // Outgoing transition triggered by next clip `tclips[i + 1]`.
-            if (i + 1 < tclips.size() && tclips[i + 1]->transition_in.has_value()) {
+            // Outgoing transition triggered by independent Transition clip across next seam or legacy next->transition_in.
+            const Clip* outgoing_tr_clip = (i + 1 < tclips.size()) ? find_seam_transition_clip(ctx, track_idx, c, *tclips[i + 1], fps_tol) : nullptr;
+            if (outgoing_tr_clip != nullptr) {
+                handled_by_seam_tr = true;
+                const auto& next = *tclips[i + 1];
+                const double t0 = outgoing_tr_clip->start;
+                const double t1 = outgoing_tr_clip->end();
+                const TransitionKind tk = outgoing_tr_clip->transition_clip.has_value()
+                    ? outgoing_tr_clip->transition_clip->kind : TransitionKind::Dissolve;
+                if (tk == TransitionKind::DipToBlack) {
+                    const double span_out = std::max(1e-6, next.start - t0);
+                    if (time_sec >= t0 && time_sec < next.start) {
+                        trans_opacity *= std::clamp((next.start - time_sec) / span_out, 0.0, 1.0);
+                    }
+                } else {
+                    eff_end = std::max(eff_end, t1);
+                    if (time_sec >= t0 && time_sec < t1 && tk != TransitionKind::Dissolve && tk != TransitionKind::Wipe) {
+                        const double p = std::clamp((time_sec - t0) / std::max(1e-6, t1 - t0), 0.0, 1.0);
+                        trans_active = true;
+                        trans_kind = tk;
+                        trans_prog = p;
+                        trans_outgoing = true;
+                    }
+                }
+            } else if (i + 1 < tclips.size() && tclips[i + 1]->transition_in.has_value()) {
                 const auto& next = *tclips[i + 1];
                 const auto sp = compute_video_transition_span(project, c, next);
                 if (sp.active) {
@@ -791,6 +934,65 @@ void build_project_layers(
                             trans_kind = tk;
                             trans_prog = p;
                             trans_outgoing = true;
+                        }
+                    }
+                }
+            }
+
+            // Solo / non-seam independent Transition clip overlapping head, tail, or body of clip `c`.
+            if (!handled_by_seam_tr) {
+                if (const Clip* solo_tr = find_solo_transition_clip(ctx, track_idx, c, time_sec, fps_tol)) {
+                    const double t0 = solo_tr->start;
+                    const double t1 = solo_tr->end();
+                    const double p = std::clamp((time_sec - t0) / std::max(1e-6, t1 - t0), 0.0, 1.0);
+                    const TransitionKind tk = solo_tr->transition_clip.has_value()
+                        ? solo_tr->transition_clip->kind : TransitionKind::Dissolve;
+                    const double tr_int = solo_tr->transition_clip.has_value()
+                        ? std::clamp(solo_tr->transition_clip->intensity, 0.0, 2.0) : 1.0;
+                    const bool at_head = (t0 <= c.start + fps_tol && t1 < c.end() - fps_tol);
+                    const bool at_tail = (t1 >= c.end() - fps_tol && t0 > c.start + fps_tol);
+                    if (at_head) {
+                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                            trans_opacity *= (1.0 - tr_int) + tr_int * p;
+                        } else if (tk == TransitionKind::Wipe) {
+                            wipe_on = true;
+                            wipe_prog = smoothstep(p);
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = wipe_prog;
+                            trans_outgoing = false;
+                        } else {
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = false;
+                        }
+                    } else if (at_tail) {
+                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                            trans_opacity *= (1.0 - tr_int) + tr_int * (1.0 - p);
+                        } else if (tk == TransitionKind::Wipe) {
+                            wipe_on = true;
+                            wipe_prog = smoothstep(1.0 - p);
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = true;
+                        } else {
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = true;
+                        }
+                    } else {
+                        // Mid-clip transition burst/pulse
+                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                            const double bell = std::sin(3.14159265358979323846 * p);
+                            trans_opacity *= std::clamp(1.0 - 0.65 * tr_int * bell, 0.0, 1.0);
+                        } else {
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = false;
                         }
                     }
                 }
@@ -963,6 +1165,9 @@ void build_project_layers(
                 double src_t = 0.0;
                 if (c.kind != ClipKind::Image) {
                     src_t = c.is_freeze() ? c.source_start : std::max(0.0, c.source_time_at(time_sec));
+                    if (asset->duration > 0.0) {
+                        src_t = std::clamp(src_t, 0.0, std::max(0.0, asset->duration - 0.001));
+                    }
                     if (c.reversed.value_or(false) && asset->duration > 0.0) {
                         src_t = std::clamp(asset->duration - src_t, 0.0, asset->duration);
                     }

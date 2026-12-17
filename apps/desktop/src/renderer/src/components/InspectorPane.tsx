@@ -24,6 +24,7 @@ export const loadInspectorCaptions = () => import('./InspectorCaptions')
 export const loadInspectorEffects = () => import('./InspectorEffects')
 export const loadInspectorTextSolid = () => import('./InspectorTextSolid')
 export const loadInspectorShape = () => import('./InspectorShape')
+export const loadInspectorTransitionClip = () => import('./InspectorTransitionClip')
 export const loadMotionPickerPanel = () => import('./MotionPickerPanel')
 
 const InspectorCaptions = React.lazy(() =>
@@ -40,6 +41,9 @@ const SolidInspectorSection = React.lazy(() =>
 )
 const InspectorShapeSection = React.lazy(() =>
   loadInspectorShape().then((m) => ({ default: m.InspectorShapeSection }))
+)
+const InspectorTransitionClipSection = React.lazy(() =>
+  loadInspectorTransitionClip().then((m) => ({ default: m.InspectorTransitionClipSection }))
 )
 const MotionPickerPanel = React.lazy(() =>
   loadMotionPickerPanel().then((m) => ({ default: m.MotionPickerPanel }))
@@ -91,6 +95,7 @@ interface InspectorPaneProps {
   onApplyNamedLayout?: (layoutId: NamedLayoutId) => void
   onRunAutoReframe?: () => void
   onRunObjectTrack?: () => void
+  onCenterTransitionClipAtNearestCut?: (clipId: string) => void
 }
 
 function isGradeModified(g: ColorGrade): boolean {
@@ -211,7 +216,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   onOpenGallery,
   onApplyNamedLayout,
   onRunAutoReframe,
-  onRunObjectTrack
+  onRunObjectTrack,
+  onCenterTransitionClipAtNearestCut
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -233,7 +239,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
             ? ex.inspSolid
             : selectedClip.kind === 'shape'
               ? `${zh ? '形状' : 'Shape'}: ${selectedClip.shape?.kind ?? 'rounded_rect'}`
-              : project.assets.find((a) => a.id === selectedClip.assetID)?.name ?? ex.inspClip
+              : selectedClip.kind === 'transition'
+                ? `⇄ ${zh ? '转场' : 'Transition'}: ${selectedClip.transitionClip?.kind ?? 'dissolve'}`
+                : project.assets.find((a) => a.id === selectedClip.assetID)?.name ?? ex.inspClip
         : tr.sequence
 
   const headerBadge = selectedClip
@@ -243,7 +251,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
         ? ex.inspSolidColor
         : selectedClip.kind === 'shape'
           ? '2D SDF'
-          : '32³ WGSL LUT'
+          : selectedClip.kind === 'transition'
+            ? 'TRN CLIP'
+            : '32³ WGSL LUT'
     : `${project.fps} fps`
 
   const captionStateLabel = project.captions
@@ -745,7 +755,22 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </Suspense>
             )}
 
-            {selectedClip.kind !== 'audio' && (
+            {selectedClip.kind === 'transition' && (
+              <Suspense fallback={null}>
+                <InspectorTransitionClipSection
+                  clip={selectedClip}
+                  project={project}
+                  language={language}
+                  onUpdateClip={onUpdateSelectedClip}
+                  onUpdateClipLive={onUpdateSelectedClipLive}
+                  onCommit={onCommit}
+                  onOpenGallery={onOpenGallery}
+                  onCenterAtNearestCut={onCenterTransitionClipAtNearestCut}
+                />
+              </Suspense>
+            )}
+
+            {selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
               <CollapsibleSection
                 id="clip-motion"
                 title={zh ? '入场 / 出场 / 循环动画 (实时卡片)' : 'In / Out / Loop Motion (Live Cards)'}
@@ -783,7 +808,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </CollapsibleSection>
             )}
 
-            {selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && (
+            {selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
               <CollapsibleSection
                 id="color-grade"
                 title={tr.gradeHeader}
@@ -964,7 +989,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
             )}
 
             {/* Dedicated Transitions (In / Out) section — 16 Wave 2 Cinematic Transitions */}
-            {selectedClip.kind !== 'audio' && (
+            {selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
               <CollapsibleSection
                 id="transitions"
                 title={wb.secTransitions}
@@ -1116,8 +1141,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
             )}
 
             {/* Fade In / Fade Out with 4 curve modes + Volume */}
-            <CollapsibleSection
-              id="fade-audio"
+            {selectedClip.kind !== 'transition' && (
+              <CollapsibleSection
+                id="fade-audio"
               title={tr.fadeAndTransition}
               language={language}
               modified={selectedClip.fadeIn > 0 || selectedClip.fadeOut > 0 || selectedClip.gainDB !== 0}
@@ -1230,27 +1256,30 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   />
                 </div>
               )}
-            </CollapsibleSection>
+              </CollapsibleSection>
+            )}
 
-            <Suspense fallback={null}>
-              <InspectorEffects
-                clip={selectedClip}
-                grade={grade}
-                language={language}
-                scopeMode={scopeMode}
-                playheadRef={playheadRef}
-                onScopeModeChange={onScopeModeChange}
-                onUpdateGrade={(patch) => onUpdateSelectedGrade(patch)}
-                onUpdateClipLive={onUpdateSelectedClipLive}
-                onRetimeClips={onRetimeClips}
-                onCommit={onCommit}
-                onToast={onToast}
-                onOpenGallery={onOpenGallery}
-                onApplyNamedLayout={onApplyNamedLayout}
-                onRunAutoReframe={onRunAutoReframe}
-                onRunObjectTrack={onRunObjectTrack}
-              />
-            </Suspense>
+            {selectedClip.kind !== 'transition' && (
+              <Suspense fallback={null}>
+                <InspectorEffects
+                  clip={selectedClip}
+                  grade={grade}
+                  language={language}
+                  scopeMode={scopeMode}
+                  playheadRef={playheadRef}
+                  onScopeModeChange={onScopeModeChange}
+                  onUpdateGrade={(patch) => onUpdateSelectedGrade(patch)}
+                  onUpdateClipLive={onUpdateSelectedClipLive}
+                  onRetimeClips={onRetimeClips}
+                  onCommit={onCommit}
+                  onToast={onToast}
+                  onOpenGallery={onOpenGallery}
+                  onApplyNamedLayout={onApplyNamedLayout}
+                  onRunAutoReframe={onRunAutoReframe}
+                  onRunObjectTrack={onRunObjectTrack}
+                />
+              </Suspense>
+            )}
 
             {(selectedClip.kind === 'video' ||
               selectedClip.kind === 'image' ||

@@ -385,6 +385,7 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
     else if (c.kind == ClipKind::Solid) kind = "solid";
     else if (c.kind == ClipKind::Text) kind = "text";
     else if (c.kind == ClipKind::Shape) kind = "shape";
+    else if (c.kind == ClipKind::Transition) kind = "transition";
 
     nlohmann::json d = {
         {"id", c.id},
@@ -637,6 +638,17 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
             mj["loop"] = {{"kind", c.motion->loop->kind}, {"speed", round3(c.motion->loop->speed)}, {"intensity", round3(c.motion->loop->intensity)}};
         }
         if (!mj.empty()) d["motion"] = std::move(mj);
+    }
+    if (c.kind == ClipKind::Transition || c.transition_clip.has_value()) {
+        const TransitionClipStyle& tc = c.transition_clip.has_value() ? *c.transition_clip : TransitionClipStyle{};
+        nlohmann::json tcj = {
+            {"kind", transition_kind_to_string(tc.kind)},
+            {"intensity", round3(tc.intensity)}
+        };
+        if (tc.target_track_id.has_value() && !tc.target_track_id->empty()) {
+            tcj["target_track"] = p.track_name(*tc.target_track_id);
+        }
+        d["transition_clip"] = std::move(tcj);
     }
     return d;
 }

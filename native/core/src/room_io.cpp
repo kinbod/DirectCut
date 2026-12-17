@@ -42,22 +42,24 @@ TrackKind parse_track_kind(const std::string& s) { return s == "audio" ? TrackKi
 
 std::string clip_kind_str(ClipKind k) {
     switch (k) {
-        case ClipKind::Video: return "video";
-        case ClipKind::Audio: return "audio";
-        case ClipKind::Image: return "image";
-        case ClipKind::Solid: return "solid";
-        case ClipKind::Text:  return "text";
-        case ClipKind::Shape: return "shape";
+        case ClipKind::Video:      return "video";
+        case ClipKind::Audio:      return "audio";
+        case ClipKind::Image:      return "image";
+        case ClipKind::Solid:      return "solid";
+        case ClipKind::Text:       return "text";
+        case ClipKind::Shape:      return "shape";
+        case ClipKind::Transition: return "transition";
     }
     return "video";
 }
 
 ClipKind parse_clip_kind(const std::string& s) {
-    if (s == "audio") return ClipKind::Audio;
-    if (s == "image") return ClipKind::Image;
-    if (s == "solid") return ClipKind::Solid;
-    if (s == "text")  return ClipKind::Text;
-    if (s == "shape") return ClipKind::Shape;
+    if (s == "audio")      return ClipKind::Audio;
+    if (s == "image")      return ClipKind::Image;
+    if (s == "solid")      return ClipKind::Solid;
+    if (s == "text")       return ClipKind::Text;
+    if (s == "shape")      return ClipKind::Shape;
+    if (s == "transition") return ClipKind::Transition;
     return ClipKind::Video;
 }
 
@@ -562,6 +564,18 @@ nlohmann::json clip_to_json(const Clip& c) {
         }
         if (!mj.empty()) j["motion"] = std::move(mj);
     }
+    if (c.kind == ClipKind::Transition || c.transition_clip.has_value()) {
+        const TransitionClipStyle& tc = c.transition_clip.has_value() ? *c.transition_clip : TransitionClipStyle{};
+        nlohmann::json tcj = {
+            {"kind", transition_kind_str(tc.kind)},
+            {"intensity", tc.intensity}
+        };
+        if (tc.target_track_id.has_value() && !tc.target_track_id->empty()) {
+            tcj["targetTrackID"] = *tc.target_track_id;
+        }
+        merge_extra(tcj, tc.extra_fields);
+        j["transitionClip"] = std::move(tcj);
+    }
     merge_extra(j, c.extra_fields);
     return j;
 }
@@ -867,13 +881,28 @@ Clip clip_from_json(const nlohmann::json& j) {
         if (mj.contains("loop")) cm.loop = parse_slot(mj["loop"], true);
         if (cm.is_active()) c.motion = std::move(cm);
     }
+    if (j.contains("transitionClip") && j["transitionClip"].is_object()) {
+        const auto& tcj = j["transitionClip"];
+        TransitionClipStyle tc;
+        tc.kind = parse_transition_kind(tcj.value("kind", "dissolve"));
+        if (tcj.contains("targetTrackID") && tcj["targetTrackID"].is_string() && !tcj["targetTrackID"].get<std::string>().empty()) {
+            tc.target_track_id = tcj["targetTrackID"].get<std::string>();
+        } else if (tcj.contains("target_track_id") && tcj["target_track_id"].is_string() && !tcj["target_track_id"].get<std::string>().empty()) {
+            tc.target_track_id = tcj["target_track_id"].get<std::string>();
+        }
+        tc.intensity = std::clamp(tcj.value("intensity", 1.0), 0.0, 2.0);
+        tc.extra_fields = extract_unknown(tcj, {"kind", "targetTrackID", "target_track_id", "intensity"});
+        c.transition_clip = std::move(tc);
+    } else if (c.kind == ClipKind::Transition) {
+        c.transition_clip = TransitionClipStyle{};
+    }
     c.extra_fields = extract_unknown(j, {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
         "grade", "transform", "transitionIn", "freeze", "reversed", "ramp", "captioned",
         "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
-        "ffmpegVf", "ffmpegAf", "shape", "motion"
+        "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip"
     });
     return c;
 }

@@ -429,12 +429,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'multicam_edit',
       'ffmpeg_filter',
       'manage_shape',
-      'set_clip_motion'
+      'set_clip_motion',
+      'manage_transition_clip'
     ]
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_85',
-      toolCount === 85 && missingTools.length === 0,
+      'MCP.tools_list_86',
+      toolCount === 86 && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
 
@@ -807,7 +808,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !uiHealth.isError &&
         !uiMagic.isError &&
         wsSys?.version === '1.3.0' &&
-        wsSys?.tool_count === 85 &&
+        wsSys?.tool_count === 86 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -4771,20 +4772,91 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 85 advertised MCP tools MUST be called & verified
+    // 12e. Wave 3 Phase B: #86 manage_transition_clip E2E movable/trimmable & pixel blend verification
+    {
+      await callTool('new_project', { title: 'Wave3PhaseBE2E.dcut', width: 320, height: 180, fps: 30 })
+      const trList0 = await callTool('manage_transition_clip', { action: 'list' })
+      const sA = await callTool('add_solid', { color: '#EE2020', start: 0.0, duration: 2.0, track: 'V1' })
+      const sB = await callTool('add_solid', { color: '#2045EE', start: 2.0, duration: 2.0, track: 'V1' })
+      const trAdd = await callTool('manage_transition_clip', {
+        action: 'add',
+        kind: 'dissolve',
+        at_cut: 2.0,
+        duration: 1.0,
+        track: 'V1'
+      })
+      const trId = trAdd.parsed?.clip_id || ''
+      const sAId = sA.parsed?.clip_id || sA.parsed?.[0]?.id || ''
+      const sBId = sB.parsed?.clip_id || sB.parsed?.[0]?.id || ''
+
+      const fMid = await callTool('get_frame', { time: 1.75, width: 160, height: 90 })
+      const mvOff = trId ? await callTool('move_clip', { clip_id: trId, start: 0.1 }) : { isError: true }
+      const fMoved = await callTool('get_frame', { time: 1.75, width: 160, height: 90 })
+
+      const trUpd = trId
+        ? await callTool('manage_transition_clip', {
+            action: 'update',
+            clip_id: trId,
+            kind: 'wipe',
+            at_cut: 2.0,
+            duration: 0.8
+          })
+        : { isError: true }
+      const trTrim = trId ? await callTool('trim_clip', { clip_id: trId, start: 1.7, end: 2.3 }) : { isError: true }
+      const trList1 = await callTool('manage_transition_clip', { action: 'list' })
+
+      const bMid = fMid.image?.data ? Buffer.from(fMid.image.data, 'base64') : Buffer.alloc(0)
+      const bMoved = fMoved.image?.data ? Buffer.from(fMoved.image.data, 'base64') : Buffer.alloc(0)
+      const blendPixelChanged = bMid.length > 500 && bMoved.length > 500 && Buffer.compare(bMid, bMoved) !== 0
+
+      const w3bRoom = join(outDir, 'wave3b_transition.dcut').replace(/\\/g, '/')
+      const w3bSave = await callTool('save_project', { path: w3bRoom })
+      await callTool('new_project', { title: 'Empty', width: 320, height: 180, fps: 30 })
+      const w3bOpen = await callTool('open_project', { path: w3bRoom })
+      const w3bProj = await callTool('get_project', {})
+      const reopenedTr = (w3bProj.parsed?.clips || []).find((c) => c.id === trId)
+      const reopenedSA = (w3bProj.parsed?.clips || []).find((c) => c.id === sAId)
+
+      const cleanupIds = [trId, sAId, sBId].filter(Boolean)
+      const trDel = cleanupIds.length > 0 ? await callTool('delete_clips', { clip_ids: cleanupIds }) : { isError: false }
+
+      assertCheck(
+        'WAVE3B.transition_clip_move_trim_and_blend',
+        !trList0.isError &&
+          Array.isArray(trList0.parsed?.presets) &&
+          trList0.parsed.presets.length >= 16 &&
+          Boolean(trId) &&
+          !mvOff.isError &&
+          blendPixelChanged &&
+          !trUpd.isError &&
+          !trTrim.isError &&
+          !trList1.isError &&
+          trList1.parsed?.count === 1 &&
+          !w3bSave.isError &&
+          !w3bOpen.isError &&
+          reopenedTr?.kind === 'transition' &&
+          reopenedTr?.transition_clip?.kind === 'wipe' &&
+          Math.abs((reopenedTr?.duration ?? 0) - 0.6) < 0.05 &&
+          Math.abs((reopenedSA?.duration ?? 0) - 2.0) < 0.05 &&
+          !trDel.isError,
+        `presets=${trList0.parsed?.presets?.length} b1=${bMid.length} b2=${bMoved.length} pxDiff=${blendPixelChanged} trKind=${reopenedTr?.transition_clip?.kind} dur=${reopenedTr?.duration}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 86 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all85Covered =
-      listedToolNames.length === 85 &&
-      calledTools.size === 85 &&
+    const all86Covered =
+      listedToolNames.length === 86 &&
+      calledTools.size === 86 &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_85_tools_called_and_passed',
-      all85Covered,
+      'MCP.100pct_all_86_tools_called_and_passed',
+      all86Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all85Covered) {
+    if (!all86Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

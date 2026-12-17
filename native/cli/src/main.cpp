@@ -1151,7 +1151,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
         auto j = nlohmann::json::parse(list_resp.body);
         tool_count = static_cast<int>(j["result"]["tools"].size());
     }
-    check("MCP_TOOLS.exact_85", tool_count == 85, "count=" + std::to_string(tool_count));
+    check("MCP_TOOLS.exact_86", tool_count == 86, "count=" + std::to_string(tool_count));
 
     auto rpc_tool = [&](const std::string& name, const nlohmann::json& args, const std::string& draft_tok = "") -> nlohmann::json {
         const std::string p = draft_tok.empty() ? "/mcp" : ("/mcp?draft=" + draft_tok);
@@ -1327,7 +1327,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     check("MCP_TOOLS.ui_and_workspace_state",
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
-          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 85 &&
+          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 86 &&
           ws_j.value("version", "") == "1.3.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
@@ -1985,7 +1985,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 85 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 86 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -7114,8 +7114,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("get_telemetry") && names.count("quick_timeline_ops") &&
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
-              names.size() == 85 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.3.0" && inst.find("85 MCP tools") != std::string::npos && has_new6,
+              names.size() == 86 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
+              ver == "1.3.0" && inst.find("86 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7356,7 +7356,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               u1_j.value("current_version", "") == "1.3.0" &&
               u2_j.value("auto_check", true) == false &&
               u6_j.value("version", "") == "1.3.0" &&
-              u6_j.value("mcp_tools", 0) == 85 &&
+              u6_j.value("mcp_tools", 0) == 86 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
@@ -7644,7 +7644,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() == 85 && has_new5 &&
+              names.size() == 86 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
@@ -8416,10 +8416,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() == 85 && has_new5 &&
+              names.size() == 86 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 85 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 86 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -11147,6 +11147,103 @@ void test_wave3_phase_a_motion_and_shapes_suite(WgpuCompositor& gpu) {
           "diff=" + std::to_string(diff_sum));
 }
 
+void test_wave3_phase_b_transition_clips_suite(WgpuCompositor& gpu) {
+    // 1. Project::resolve_overlaps keeps ClipKind::Transition & underlying ClipKind::Solid disjointly coexisting on the same track,
+    // and .room round-trip stays lossless while normal clips do not emit transitionClip pollution.
+    Project p = Project::make_default();
+    const std::string v1 = p.video_tracks[0].id;
+    Clip s1; s1.id = generate_uuid(); s1.track_id = v1; s1.kind = ClipKind::Solid; s1.start = 0.0; s1.duration = 2.0; s1.color = RGBA{0.92, 0.12, 0.12, 1.0};
+    Clip s2; s2.id = generate_uuid(); s2.track_id = v1; s2.kind = ClipKind::Solid; s2.start = 2.0; s2.duration = 2.0; s2.color = RGBA{0.12, 0.28, 0.92, 1.0};
+    Clip tr; tr.id = generate_uuid(); tr.track_id = v1; tr.kind = ClipKind::Transition; tr.start = 1.5; tr.duration = 1.0;
+    TransitionClipStyle tcs; tcs.kind = TransitionKind::Dissolve; tcs.intensity = 1.0;
+    tr.transition_clip = tcs;
+    p.clips = {s1, s2, tr};
+    p.resolve_overlaps({tr.id});
+    bool both_solids_intact = false;
+    {
+        int solid_count = 0, trans_count = 0;
+        for (const auto& c : p.clips) {
+            if (c.kind == ClipKind::Solid && std::abs(c.duration - 2.0) < 1e-6) solid_count++;
+            if (c.kind == ClipKind::Transition && std::abs(c.start - 1.5) < 1e-6 && std::abs(c.duration - 1.0) < 1e-6) trans_count++;
+        }
+        both_solids_intact = (solid_count == 2 && trans_count == 1);
+    }
+
+    SavedDocument doc;
+    doc.project = p;
+    const std::string raw_json = serialize_room(doc);
+    const nlohmann::json jdoc = nlohmann::json::parse(raw_json);
+    bool clean_json = false;
+    if (jdoc.contains("project") && jdoc["project"].contains("clips") && jdoc["project"]["clips"].size() == 3) {
+        const auto& cj0 = jdoc["project"]["clips"][0];
+        const auto& cj2 = jdoc["project"]["clips"][2];
+        clean_json = !cj0.contains("transitionClip") &&
+                     cj2.value("kind", "") == "transition" &&
+                     cj2.contains("transitionClip") &&
+                     cj2["transitionClip"].value("kind", "") == "dissolve";
+    }
+    const SavedDocument parsed = parse_room(raw_json);
+    const Clip* rt_tr = parsed.project.find_clip(tr.id);
+    check("WAVE3B.transition_clip_model_and_room_roundtrip",
+          both_solids_intact && clean_json && rt_tr != nullptr &&
+          rt_tr->kind == ClipKind::Transition && rt_tr->transition_clip == tr.transition_clip);
+
+    // 2. MCP #86 manage_transition_clip + move_clip + trim_clip + GPU compositor blending check
+    DecoderPool pool(2);
+    McpEngine eng(pool, gpu);
+    auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+        nlohmann::json req = {
+            {"jsonrpc", "2.0"}, {"id", 200}, {"method", "tools/call"},
+            {"params", {{"name", name}, {"arguments", args}}}
+        };
+        const auto resp = eng.dispatch_jsonrpc(req, "WAVE3B").response;
+        if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+        return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+    };
+    call_json("new_project", {{"title", "Wave3B_Test"}, {"width", 160}, {"height", 90}, {"fps", 30.0}});
+
+    auto [a1_ok, a1_j] = call_json("add_solid", {{"color", "#EB2020"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}});
+    auto [a2_ok, a2_j] = call_json("add_solid", {{"color", "#2040EB"}, {"start", 2.0}, {"duration", 2.0}, {"track", "V1"}});
+    auto [tadd_ok, tadd_j] = call_json("manage_transition_clip", {
+        {"action", "add"}, {"kind", "dissolve"}, {"at_cut", 2.0}, {"duration", 1.0}, {"track", "V1"}
+    });
+    const std::string tid = tadd_j.value("clip_id", "");
+
+    // Sample at t=1.75 (inside [1.5, 2.5]): dissolve outgoing red -> incoming blue should blend blue channel up!
+    const auto rgba_mid = render_project_frame(eng.snapshot_project(), 1.75, 160, 90, pool, gpu);
+    const bool r_mid = (rgba_mid.size() == 160u * 90u * 4u);
+
+    // Move transition clip so it no longer touches seam t=2.0 (move to [0.2, 1.2]) => t=1.75 becomes pure red again
+    auto [mv_ok, mv_j] = call_json("move_clip", {{"clip_id", tid}, {"start", 0.2}});
+    const auto rgba_after_move = render_project_frame(eng.snapshot_project(), 1.75, 160, 90, pool, gpu);
+    const bool r_moved = (rgba_after_move.size() == 160u * 90u * 4u);
+
+    // Now move back onto seam with wipe + trim_clip shorter & verify list/update
+    auto [up_ok, up_j] = call_json("manage_transition_clip", {
+        {"action", "update"}, {"clip_id", tid}, {"kind", "wipe"}, {"at_cut", 2.0}, {"duration", 0.8}
+    });
+    auto [tr_ok, tr_j] = call_json("trim_clip", {{"clip_id", tid}, {"start", 1.7}, {"end", 2.3}});
+    auto [ls_ok, ls_j] = call_json("manage_transition_clip", {{"action", "list"}});
+
+    bool mid_blended = false;
+    bool pure_red_after_move = false;
+    if (r_mid && r_moved && rgba_mid.size() >= 160 * 90 * 4 && rgba_after_move.size() >= 160 * 90 * 4) {
+        const size_t idx = (45 * 160 + 80) * 4;
+        mid_blended = (rgba_mid[idx + 2] > rgba_after_move[idx + 2] + 20) && (rgba_mid[idx] < rgba_after_move[idx] - 15);
+        pure_red_after_move = (rgba_after_move[idx] > 180 && rgba_after_move[idx + 2] < 60);
+    }
+    const auto proj_after = eng.snapshot_project();
+    const Clip* tr_after = proj_after.find_clip(tid);
+    const bool trim_ok = tr_after && std::abs(tr_after->start - 1.7) < 0.05 && std::abs(tr_after->duration - 0.6) < 0.05 &&
+                         tr_after->transition_clip.has_value() && tr_after->transition_clip->kind == TransitionKind::Wipe;
+    check("WAVE3B.mcp86_transition_clip_render_move_trim",
+          a1_ok && a2_ok && tadd_ok && mv_ok && up_ok && tr_ok && ls_ok &&
+          ls_j.value("count", 0) == 1 && mid_blended && pure_red_after_move && trim_ok,
+          "mid_blended=" + std::string(mid_blended ? "1" : "0") +
+          " moved_red=" + std::string(pure_red_after_move ? "1" : "0") +
+          " trim_ok=" + std::string(trim_ok ? "1" : "0"));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -11196,7 +11293,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.3.0 (83 MCP Tools, 18 WGSL FX, 16 Cinematic Transitions, 14 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.3.0 (86 MCP Tools, 18 WGSL FX, 16 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 14 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -11330,6 +11427,7 @@ int main(int argc, char** argv) {
         test_text_animation_12_presets_suite(gpu);
         test_dual_review_v2_suite(gpu);
         test_wave3_phase_a_motion_and_shapes_suite(gpu);
+        test_wave3_phase_b_transition_clips_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

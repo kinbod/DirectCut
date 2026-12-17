@@ -1984,7 +1984,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         if (wildcard) {
             target_ids.clear();
             for (const auto& c : p.clips) {
-                if (c.kind != ClipKind::Audio && !p.is_track_locked(c.track_id)) {
+                if (c.kind != ClipKind::Audio && c.kind != ClipKind::Transition && !p.is_track_locked(c.track_id)) {
                     target_ids.push_back(c.id);
                 }
             }
@@ -1995,8 +1995,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
                 const auto* fc = p.find_clip(cid);
                 if (!fc) throw ToolError("Clip '" + cid + "' not found.");
                 if (p.is_track_locked(fc->track_id)) throw ToolError("Track is locked.");
-                if (fc->kind == ClipKind::Audio) {
-                    throw ToolError("Clip '" + cid + "' is sound; clip motion only applies to visual clips.");
+                if (fc->kind == ClipKind::Audio || fc->kind == ClipKind::Transition) {
+                    throw ToolError("Clip '" + cid + "' is not a visual clip; clip motion only applies to visual clips.");
                 }
             }
         }
@@ -2072,6 +2072,179 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             {"action", clear_all ? "clear" : "set"},
             {"updated_count", updated_clips.size()},
             {"clips", std::move(updated_clips)}
+        });
+    }
+
+    // =========================================================================
+    // 86. manage_transition_clip — Independent Movable/Trimmable Transition Clips
+    // =========================================================================
+    if (name == "manage_transition_clip") {
+        const std::string action = to_lower(trim_str(args.value("action", "")));
+        if (action != "list" && action != "add" && action != "update") {
+            throw ToolError("action is list, add or update.");
+        }
+
+        if (action == "list") {
+            nlohmann::json items = nlohmann::json::array();
+            for (const auto& c : p.clips) {
+                if (c.kind == ClipKind::Transition) {
+                    items.push_back(clip_to_mcp_json_locked(c, p));
+                }
+            }
+            nlohmann::json presets = nlohmann::json::array();
+            for (TransitionKind tk : all_transition_kinds()) {
+                presets.push_back(transition_kind_to_string(tk));
+            }
+            return json_content({
+                {"action", "list"},
+                {"count", items.size()},
+                {"transition_clips", std::move(items)},
+                {"presets", std::move(presets)}
+            });
+        }
+
+        auto parse_kind_strict = [&](const std::string& raw) -> TransitionKind {
+            if (auto opt = parse_transition_kind_opt(raw)) return *opt;
+            throw ToolError("Unknown transition kind '" + raw + "'. Call manage_transition_clip(action='list') to inspect presets.");
+        };
+
+        auto nearest_cut_time = [&](const std::string& tid) -> std::optional<double> {
+            std::vector<const Clip*> vis;
+            for (const auto& c : p.clips) {
+                if (c.track_id == tid && c.kind != ClipKind::Audio && c.kind != ClipKind::Transition) {
+                    vis.push_back(&c);
+                }
+            }
+            std::sort(vis.begin(), vis.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
+            double best_cut = -1.0;
+            double best_dist = 1e18;
+            const double ph = draft ? draft->playhead : playhead_;
+            for (size_t i = 1; i < vis.size(); ++i) {
+                if (std::abs(vis[i - 1]->end() - vis[i]->start) <= 0.15) {
+                    const double seam = 0.5 * (vis[i - 1]->end() + vis[i]->start);
+                    const double d = std::abs(seam - ph);
+                    if (d < best_dist) {
+                        best_dist = d;
+                        best_cut = seam;
+                    }
+                }
+            }
+            if (best_cut >= 0.0) return best_cut;
+            return std::nullopt;
+        };
+
+        if (action == "add") {
+            const TransitionKind tk = parse_kind_strict(args.value("kind", "dissolve"));
+            const double dur = p.snap_frame(std::clamp(opt_num(args, "duration").value_or(0.8), 0.05, 10.0));
+            const double intensity = std::clamp(opt_num(args, "intensity").value_or(1.0), 0.0, 2.0);
+
+            std::string target_track_id;
+            if (args.contains("target_track") && args["target_track"].is_string()) {
+                const std::string raw_tt = trim_str(args["target_track"].get<std::string>());
+                if (!raw_tt.empty()) target_track_id = resolve_track_id(raw_tt, p, TrackKind::Video);
+            }
+            std::string track_id;
+            if (args.contains("track") && args["track"].is_string()) {
+                const std::string raw_tr = trim_str(args["track"].get<std::string>());
+                if (!raw_tr.empty()) track_id = resolve_track_id(raw_tr, p, TrackKind::Video);
+            }
+            if (track_id.empty()) {
+                if (!target_track_id.empty()) track_id = target_track_id;
+                else if (!p.video_tracks.empty()) track_id = p.video_tracks[0].id;
+            }
+            if (track_id.empty()) throw ToolError("No video track available for transition clip.");
+            if (p.is_track_locked(track_id)) throw ToolError("Target track is locked.");
+
+            double start_t = 0.0;
+            if (auto ac = opt_num(args, "at_cut")) {
+                start_t = p.snap_frame(std::max(0.0, *ac - dur * 0.5));
+            } else if (auto st = opt_num(args, "start")) {
+                start_t = p.snap_frame(std::max(0.0, *st));
+            } else if (auto seam = nearest_cut_time(target_track_id.empty() ? track_id : target_track_id)) {
+                start_t = p.snap_frame(std::max(0.0, *seam - dur * 0.5));
+            } else {
+                const double cur_ph = draft ? draft->playhead : playhead_;
+                start_t = p.snap_frame(std::max(0.0, cur_ph - dur * 0.5));
+            }
+
+            TransitionClipStyle tcs;
+            tcs.kind = tk;
+            tcs.intensity = intensity;
+            if (!target_track_id.empty()) tcs.target_track_id = target_track_id;
+
+            const std::string new_id = generate_uuid();
+            mutate([&](Project& q) {
+                Clip tc;
+                tc.id = new_id;
+                tc.track_id = track_id;
+                tc.kind = ClipKind::Transition;
+                tc.start = start_t;
+                tc.duration = dur;
+                tc.transition_clip = tcs;
+                q.clips.push_back(std::move(tc));
+                q.resolve_overlaps({new_id});
+            });
+
+            const auto* added = active.project().find_clip(new_id);
+            const nlohmann::json summary = added ? clip_to_mcp_json_locked(*added, active.project()) : nlohmann::json::object();
+            return json_content({
+                {"action", "add"},
+                {"clip_id", new_id},
+                {"added", summary},
+                {"clips", nlohmann::json::array({summary})}
+            });
+        }
+
+        // action == "update"
+        const auto& target = find_clip_arg(args, p);
+        if (target.kind != ClipKind::Transition) {
+            throw ToolError("Clip '" + target.id + "' is not a transition clip.");
+        }
+        if (p.is_track_locked(target.track_id)) throw ToolError("Track is locked.");
+        const std::string cid = target.id;
+        std::string next_track_id = target.track_id;
+        if (args.contains("track") && args["track"].is_string()) {
+            const std::string raw_tr = trim_str(args["track"].get<std::string>());
+            if (!raw_tr.empty()) {
+                next_track_id = resolve_track_id(raw_tr, p, TrackKind::Video);
+                if (p.is_track_locked(next_track_id)) throw ToolError("Destination track is locked.");
+            }
+        }
+        std::optional<std::string> next_target_track;
+        bool update_target_track = false;
+        if (args.contains("target_track") && args["target_track"].is_string()) {
+            update_target_track = true;
+            const std::string raw_tt = trim_str(args["target_track"].get<std::string>());
+            if (!raw_tt.empty()) next_target_track = resolve_track_id(raw_tt, p, TrackKind::Video);
+        }
+
+        mutate([&](Project& q) {
+            auto* mc = q.find_clip_mut(cid);
+            if (!mc) return;
+            TransitionClipStyle tcs = mc->transition_clip.value_or(TransitionClipStyle{});
+            if (args.contains("kind") && args["kind"].is_string()) {
+                tcs.kind = parse_kind_strict(args["kind"].get<std::string>());
+            }
+            if (auto v = opt_num(args, "intensity")) tcs.intensity = std::clamp(*v, 0.0, 2.0);
+            if (update_target_track) tcs.target_track_id = next_target_track;
+            mc->transition_clip = std::move(tcs);
+            mc->track_id = next_track_id;
+            if (auto d = opt_num(args, "duration")) {
+                mc->duration = q.snap_frame(std::clamp(*d, 0.05, 10.0));
+            }
+            if (auto ac = opt_num(args, "at_cut")) {
+                mc->start = q.snap_frame(std::max(0.0, *ac - mc->duration * 0.5));
+            } else if (auto st = opt_num(args, "start")) {
+                mc->start = q.snap_frame(std::max(0.0, *st));
+            }
+            q.resolve_overlaps({cid});
+        });
+
+        const auto* updated = active.project().find_clip(cid);
+        return json_content({
+            {"action", "update"},
+            {"clip_id", cid},
+            {"clip", updated ? clip_to_mcp_json_locked(*updated, active.project()) : nlohmann::json::object()}
         });
     }
 

@@ -42,6 +42,7 @@ interface VisualGalleryModalProps {
   ) => void
   onApplyMotion?: (motion: ClipMotion | undefined) => void
   onAddShape?: (shapeKind: ShapeKind) => void
+  onAddTransitionClip?: (kind: Wave2TransitionKind, duration: number) => void
 }
 
 function rgbaBufferToDataUrl(rgba: Uint8Array, width: number, height: number): string | null {
@@ -72,11 +73,13 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   onApplyLayout,
   onApplyTextAnimation,
   onApplyMotion,
-  onAddShape
+  onAddShape,
+  onAddTransitionClip
 }) => {
   const zh = language.toLowerCase().startsWith('zh')
   const dialogRef = useDialogA11y(open, onClose)
   const [activeTab, setActiveTab] = useState<GalleryTab>(initialTab)
+  const [transitionMode, setTransitionMode] = useState<'clip' | 'seam'>(onAddTransitionClip ? 'clip' : 'seam')
   const [search, setSearch] = useState('')
   const [fxCategory, setFxCategory] = useState<string>('all')
   const [textAnimCategory, setTextAnimCategory] = useState<'all' | TextAnimationCategory>('all')
@@ -223,10 +226,13 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   if (!open) return null
 
   const activeFxKinds = new Set((selectedClip?.fxStack ?? []).filter((f) => f.enabled !== false).map((f) => f.kind))
-  const currentTransitionKind = selectedClip?.transitionIn?.kind
+  const currentTransitionKind =
+    selectedClip?.kind === 'transition'
+      ? selectedClip.transitionClip?.kind
+      : selectedClip?.transitionIn?.kind
   const currentLook = selectedClip?.grade?.look || ''
   const currentTextAnim = selectedClip?.kind === 'text' ? selectedClip.text.animation : undefined
-  const canApplyToClip = Boolean(selectedClip && selectedClip.kind !== 'audio')
+  const canApplyToClip = Boolean(selectedClip && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition')
 
   return (
     <div
@@ -369,45 +375,80 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
           )}
 
           {activeTab === 'transitions' && (
-            <div className="gallery-grid">
-              {filteredTransitions.map((tr, idx) => {
-                const unlocked = idx < unlockedCount
-                const isHover = activeHoverId === `tr:${tr.id}`
-                const isApplied = currentTransitionKind === tr.id
-                return (
-                  <button
-                    key={tr.id}
-                    className={`gallery-card${isHover ? ' hovered' : ''}${isApplied ? ' applied' : ''}`}
-                    data-testid={`gallery-tr-${tr.id}`}
-                    disabled={!canApplyToClip}
-                    onMouseEnter={() => setActiveHoverId(`tr:${tr.id}`)}
-                    onMouseLeave={() => setActiveHoverId((prev) => (prev === `tr:${tr.id}` ? null : prev))}
-                    onClick={() => {
-                      onApplyTransition(tr.id, tr.defaultDuration)
-                      showFeedback(zh ? `已应用转场：${tr.nameZh}` : `Applied transition: ${tr.nameEn}`)
-                    }}
-                  >
-                    <div className="gallery-thumb">
-                      {unlocked && frameDataUrl ? (
-                        <img src={frameDataUrl} alt={tr.nameEn} className="gallery-thumb-img" />
-                      ) : (
-                        <div className="gallery-thumb-placeholder" />
-                      )}
-                      <div
-                        className={`gallery-tr-sweep${isHover ? ' running' : ''}`}
-                        style={{ background: `linear-gradient(90deg, transparent, ${tr.accent}88, transparent)` }}
-                      />
-                      <span className="gallery-badge">{tr.defaultDuration.toFixed(2)}s</span>
-                      {isApplied && <span className="gallery-badge active" style={{ left: 6, right: 'auto' }}>{zh ? '当前' : 'On'}</span>}
-                    </div>
-                    <div className="gallery-card-meta">
-                      <span className="gallery-card-name">{zh ? tr.nameZh : tr.nameEn}</span>
-                      <span className="gallery-card-code mono">{tr.id}</span>
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
+            <>
+              <div className="gallery-chips" style={{ marginBottom: 10 }}>
+                <button
+                  type="button"
+                  className={`gallery-chip${transitionMode === 'clip' ? ' active' : ''}`}
+                  data-testid="gallery-mode-tr-clip"
+                  onClick={() => setTransitionMode('clip')}
+                >
+                  {zh ? '⇄ 独立可移动转场片段 (推荐)' : '⇄ Independent Movable Clip'}
+                </button>
+                <button
+                  type="button"
+                  className={`gallery-chip${transitionMode === 'seam' ? ' active' : ''}`}
+                  data-testid="gallery-mode-tr-seam"
+                  onClick={() => setTransitionMode('seam')}
+                >
+                  {zh ? '贴合片段入场接缝 (兼容)' : 'Attach to Clip Seam'}
+                </button>
+              </div>
+              <div className="gallery-grid">
+                {filteredTransitions.map((tr, idx) => {
+                  const unlocked = idx < unlockedCount
+                  const isHover = activeHoverId === `tr:${tr.id}`
+                  const isApplied = currentTransitionKind === tr.id
+                  const useClipMode = transitionMode === 'clip' && Boolean(onAddTransitionClip)
+                  const disabled = !useClipMode && !canApplyToClip
+                  return (
+                    <button
+                      key={tr.id}
+                      className={`gallery-card${isHover ? ' hovered' : ''}${isApplied ? ' applied' : ''}`}
+                      data-testid={`gallery-tr-${tr.id}`}
+                      disabled={disabled}
+                      onMouseEnter={() => setActiveHoverId(`tr:${tr.id}`)}
+                      onMouseLeave={() => setActiveHoverId((prev) => (prev === `tr:${tr.id}` ? null : prev))}
+                      onClick={() => {
+                        if (useClipMode && onAddTransitionClip) {
+                          onAddTransitionClip(tr.id, tr.defaultDuration)
+                          showFeedback(
+                            selectedClip?.kind === 'transition'
+                              ? zh
+                                ? `已切换独立转场：${tr.nameZh}`
+                                : `Updated transition clip: ${tr.nameEn}`
+                              : zh
+                                ? `已插入可移动转场片段：${tr.nameZh}`
+                                : `Added movable transition clip: ${tr.nameEn}`
+                          )
+                        } else {
+                          onApplyTransition(tr.id, tr.defaultDuration)
+                          showFeedback(zh ? `已应用转场：${tr.nameZh}` : `Applied transition: ${tr.nameEn}`)
+                        }
+                      }}
+                    >
+                      <div className="gallery-thumb">
+                        {unlocked && frameDataUrl ? (
+                          <img src={frameDataUrl} alt={tr.nameEn} className="gallery-thumb-img" />
+                        ) : (
+                          <div className="gallery-thumb-placeholder" />
+                        )}
+                        <div
+                          className={`gallery-tr-sweep${isHover ? ' running' : ''}`}
+                          style={{ background: `linear-gradient(90deg, transparent, ${tr.accent}88, transparent)` }}
+                        />
+                        <span className="gallery-badge">{tr.defaultDuration.toFixed(2)}s</span>
+                        {isApplied && <span className="gallery-badge active" style={{ left: 6, right: 'auto' }}>{zh ? '当前' : 'On'}</span>}
+                      </div>
+                      <div className="gallery-card-meta">
+                        <span className="gallery-card-name">{zh ? tr.nameZh : tr.nameEn}</span>
+                        <span className="gallery-card-code mono">{tr.id}</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </>
           )}
 
           {activeTab === 'looks' && (

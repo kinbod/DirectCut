@@ -81,7 +81,7 @@ struct Track {
     bool operator==(const Track&) const = default;
 };
 
-enum class ClipKind { Video, Audio, Image, Solid, Text, Shape };
+enum class ClipKind { Video, Audio, Image, Solid, Text, Shape, Transition };
 
 inline TrackKind clip_track_kind(ClipKind k) {
     return k == ClipKind::Audio ? TrackKind::Audio : TrackKind::Video;
@@ -293,6 +293,16 @@ struct Transition {
     TransitionKind kind = TransitionKind::Dissolve;
     double duration = 0.5;
     bool operator==(const Transition&) const = default;
+};
+
+/// Wave 3 Phase B: Independent movable/trimmable transition clip overlay style.
+struct TransitionClipStyle {
+    TransitionKind kind = TransitionKind::Dissolve;
+    std::optional<std::string> target_track_id; // empty => applies to same track or nearest underlying visual track
+    double intensity = 1.0;
+    nlohmann::json extra_fields = nlohmann::json::object();
+
+    bool operator==(const TransitionClipStyle&) const = default;
 };
 
 struct WheelPoint {
@@ -1036,6 +1046,8 @@ struct Clip {
     // Wave 3 Phase A optional extensions (omitted from .room when unset)
     std::optional<ShapeStyle> shape;
     std::optional<ClipMotion> motion;
+    // Wave 3 Phase B optional extension (omitted from .room when unset)
+    std::optional<TransitionClipStyle> transition_clip;
     nlohmann::json extra_fields = nlohmann::json::object();
 
     double end() const { return start + duration; }
@@ -1187,6 +1199,10 @@ struct Project {
         if (c.kind == ClipKind::Text) return c.text.text.empty() ? "Title" : c.text.text;
         if (c.kind == ClipKind::Solid) return "Solid";
         if (c.kind == ClipKind::Shape) return c.shape.has_value() && !c.shape->kind.empty() ? ("Shape: " + c.shape->kind) : "Shape";
+        if (c.kind == ClipKind::Transition) {
+            const TransitionKind tk = c.transition_clip.has_value() ? c.transition_clip->kind : TransitionKind::Dissolve;
+            return "Transition: " + transition_kind_to_string(tk);
+        }
         return "Clip";
     }
 
@@ -1287,10 +1303,10 @@ struct Project {
         std::map<std::string, std::vector<LinkedSplitSpan>> linked_split_map;
 
         for (const auto& c : clips) {
-            if (keeping.count(c.id) || c.kind == ClipKind::Audio || !c.link_id.has_value() || is_track_locked(c.track_id)) continue;
+            if (keeping.count(c.id) || c.kind == ClipKind::Audio || c.kind == ClipKind::Transition || !c.link_id.has_value() || is_track_locked(c.track_id)) continue;
             std::vector<std::pair<double, double>> cuts;
             for (const auto& k : keepers) {
-                if (k.track_id != c.track_id) continue;
+                if (k.track_id != c.track_id || k.kind == ClipKind::Transition) continue;
                 const double ov_a = std::max(c.start, k.start);
                 const double ov_b = std::min(c.end(), k.end());
                 if (ov_b > ov_a + 1e-6) cuts.push_back({ov_a, ov_b});
@@ -1327,7 +1343,9 @@ struct Project {
             }
             std::vector<std::pair<double, double>> cuts;
             for (const auto& k : keepers) {
-                if (k.track_id == c.track_id) cuts.push_back({k.start, k.end()});
+                if (k.track_id == c.track_id && (k.kind == ClipKind::Transition) == (c.kind == ClipKind::Transition)) {
+                    cuts.push_back({k.start, k.end()});
+                }
             }
             const bool linked_from_video =
                 (c.kind == ClipKind::Audio && c.link_id.has_value() && !is_track_locked(c.track_id) &&
@@ -1382,7 +1400,8 @@ struct Project {
         for (size_t i = 0; i < next.size() && !keeper_overlap; ++i) {
             if (!keeping.count(next[i].id) || is_track_locked(next[i].track_id)) continue;
             for (size_t j = i + 1; j < next.size(); ++j) {
-                if (!keeping.count(next[j].id) || next[j].track_id != next[i].track_id) continue;
+                if (!keeping.count(next[j].id) || next[j].track_id != next[i].track_id ||
+                    (next[j].kind == ClipKind::Transition) != (next[i].kind == ClipKind::Transition)) continue;
                 if (std::min(next[i].end(), next[j].end()) > std::max(next[i].start, next[j].start) + 1e-6) {
                     keeper_overlap = true;
                     break;
@@ -1400,7 +1419,8 @@ struct Project {
                 }
                 std::vector<std::pair<double, double>> k_cuts;
                 for (size_t j = i + 1; j < next.size(); ++j) {
-                    if (keeping.count(next[j].id) && next[j].track_id == c.track_id) {
+                    if (keeping.count(next[j].id) && next[j].track_id == c.track_id &&
+                        (next[j].kind == ClipKind::Transition) == (c.kind == ClipKind::Transition)) {
                         const double ov_a = std::max(c.start, next[j].start);
                         const double ov_b = std::min(c.end(), next[j].end());
                         if (ov_b > ov_a + 1e-6) k_cuts.push_back({ov_a, ov_b});

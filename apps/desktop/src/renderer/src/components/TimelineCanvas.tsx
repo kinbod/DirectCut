@@ -808,12 +808,23 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
 
     const { clipTop, clipHeight: clipH } = trackRowYBounds(rowIdx, showCaptionRow, rowHeight)
 
-    for (const c of project.clips) {
-      if (c.trackID !== track.id) continue
+    const hitOrderedClips = [
+      ...project.clips.filter((c) => c.trackID === track.id && c.kind === 'transition'),
+      ...project.clips.filter((c) => c.trackID === track.id && c.kind !== 'transition')
+    ]
+    for (const c of hitOrderedClips) {
       const cx0 = timeToX(c.start)
       const cx1 = timeToX(c.start + c.duration)
       const cw = Math.max(8, cx1 - cx0)
       if (x >= cx0 - 4 && x <= cx1 + 4) {
+        if (c.kind === 'transition') {
+          if (x >= cx0 - 2 && x <= cx1 + 2) {
+            if (x - cx0 <= EDGE_HIT_PX) return { clip: c, edge: 'left' }
+            if (cx1 - x <= EDGE_HIT_PX) return { clip: c, edge: 'right' }
+            return { clip: c, edge: 'body' }
+          }
+          continue
+        }
         // Priority 1: Fade-in / Fade-out top-corner drag handles when hovered or selected
         const showFadeHandle = !track.locked && cw >= 26 && (selectedClipIds.has(c.id) || hoverClipId === c.id)
         if (showFadeHandle) {
@@ -1008,15 +1019,20 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
 
       const assetMap = new Map(project.assets.map((a) => [a.id, a]))
 
-      // Clips (viewport-culled)
-      for (const c of project.clips) {
+      // Clips (viewport-culled; draw movable Transition overlay clips last on top of underlying media cuts)
+      const drawOrderedClips = [
+        ...project.clips.filter((c) => c.kind !== 'transition'),
+        ...project.clips.filter((c) => c.kind === 'transition')
+      ]
+      for (const c of drawOrderedClips) {
         const row = trackIndexById.get(c.trackID)
         if (row === undefined) continue
         const x = timeToX(c.start)
         const cw = Math.max(8, c.duration * pps)
         if (x + cw < -4 || x > w + 4) continue
-        const y = tracksTop + row * rowHeight + 5
-        const ch = rowHeight - 10
+        const isTrClip = c.kind === 'transition'
+        const y = tracksTop + row * rowHeight + (isTrClip ? 9 : 5)
+        const ch = isTrClip ? Math.max(16, rowHeight - 18) : rowHeight - 10
         const asset = c.assetID ? assetMap.get(c.assetID) : undefined
         const label =
           c.kind === 'text'
@@ -1025,17 +1041,25 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
               ? 'Solid'
               : c.kind === 'shape'
                 ? `Shape: ${c.shape?.kind ?? 'rounded_rect'}`
-                : asset?.name ?? 'Clip'
+                : c.kind === 'transition'
+                  ? `⇄ ${c.transitionClip?.kind ?? 'dissolve'}`
+                  : asset?.name ?? 'Clip'
         const isSel = selectedClipIds.has(c.id)
         const isPrimarySel = c.id === selectedClipId
         const isHovered = c.id === hoverClipId
 
         ctx.save()
         ctx.beginPath()
-        ctx.roundRect(x, y, cw, ch, 6)
+        ctx.roundRect(x, y, cw, ch, isTrClip ? 8 : 6)
         ctx.clip()
 
-        if (!stripMode) {
+        if (isTrClip) {
+          const tGrad = ctx.createLinearGradient(x, 0, x + cw, 0)
+          tGrad.addColorStop(0, 'rgba(245, 158, 11, 0.72)')
+          tGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.88)')
+          tGrad.addColorStop(1, 'rgba(245, 158, 11, 0.72)')
+          ctx.fillStyle = tGrad
+        } else if (!stripMode) {
           ctx.fillStyle =
             c.kind === 'video' || c.kind === 'image'
               ? '#3A5A80'
@@ -1055,6 +1079,19 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
           ctx.fillStyle = c.kind === 'video' || c.kind === 'image' ? clipVideo : c.kind === 'audio' ? clipAudio : clipText
         }
         ctx.fillRect(x, y, cw, ch)
+
+        if (isTrClip) {
+          ctx.fillStyle = '#181002'
+          ctx.font = '700 11px "Segoe UI", sans-serif'
+          ctx.fillText(label, x + 7, y + Math.round(ch * 0.5) + 4)
+          ctx.restore()
+          ctx.strokeStyle = isPrimarySel ? '#FFFFFF' : isSel ? accent : '#FCD34D'
+          ctx.lineWidth = isSel ? 2 : 1.3
+          ctx.beginPath()
+          ctx.roundRect(x + 0.5, y + 0.5, cw - 1, ch - 1, 8)
+          ctx.stroke()
+          continue
+        }
 
         // Multi-frame Filmstrip (prefers live LUT-graded filmstrip for graded video clips; falls back cleanly to raw strip/thumb)
         if (stripMode && (c.kind === 'video' || c.kind === 'image') && c.assetID) {

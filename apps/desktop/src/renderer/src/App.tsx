@@ -1973,6 +1973,8 @@ export function App(): React.ReactElement {
     handleAddTitle,
     handleAddSolid,
     handleAddShape,
+    handleAddTransitionClip,
+    handleCenterTransitionClipAtNearestCut,
     handleAddTrack,
     handleDeleteTrack,
     handleCloseGaps,
@@ -3641,6 +3643,7 @@ export function App(): React.ReactElement {
           onApplyNamedLayout={(layoutId) => void handleApplyNamedLayout(layoutId)}
           onRunAutoReframe={() => void handleRunAutoReframe()}
           onRunObjectTrack={() => void handleRunObjectTrack()}
+          onCenterTransitionClipAtNearestCut={handleCenterTransitionClipAtNearestCut}
         />
       </div>
 
@@ -3995,6 +3998,7 @@ export function App(): React.ReactElement {
             onApplyTextAnimation={handleApplyGalleryTextAnimation}
             onApplyMotion={(motion) => updateSelectedClip({ motion })}
             onAddShape={(shapeKind) => handleAddShape(shapeKind)}
+            onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
           />
         )}
 

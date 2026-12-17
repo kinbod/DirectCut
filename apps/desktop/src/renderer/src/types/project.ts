@@ -220,6 +220,12 @@ export interface Transition {
   duration: number
 }
 
+export interface TransitionClipStyle {
+  kind: TransitionKind
+  targetTrackID?: string
+  intensity: number
+}
+
 export interface TextOutline {
   on: boolean
   color: RGBA
@@ -330,7 +336,7 @@ export interface MediaAsset {
 export interface Clip {
   id: string
   trackID: string
-  kind: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
+  kind: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape' | 'transition'
   assetID?: string
   start: number
   duration: number
@@ -345,8 +351,11 @@ export interface Clip {
   linkID?: string
   color: RGBA
   text: TextStyle
+  /** Wave 3 Phase A optional fields (omitted when unset to keep legacy .room byte-clean) */
   shape?: ShapeStyle
   motion?: ClipMotion
+  /** Wave 3 Phase B optional movable/trimmable transition clip overlay style */
+  transitionClip?: TransitionClipStyle
   grade?: ColorGrade
   transform?: ClipTransform
   transitionIn?: Transition
@@ -1521,7 +1530,8 @@ export function cloneClipDeep(c: Clip): Clip {
             ...(c.motion.loop ? { loop: { ...c.motion.loop } } : {})
           }
         }
-      : {})
+      : {}),
+    ...(c.transitionClip ? { transitionClip: { ...c.transitionClip } } : {})
   }
 }
 
@@ -2464,6 +2474,7 @@ export function resolveOverlapsInProject(p: Project, keepingIds: Set<string>): P
         keepingIds.has(c.id) ||
         isTrackLocked(p, c.trackID) ||
         c.trackID !== m.trackID ||
+        (c.kind === 'transition') !== (m.kind === 'transition') ||
         cEnd <= m.start + eps ||
         c.start >= mEnd - eps
       ) {
@@ -2503,7 +2514,7 @@ export function resolveOverlapsInProject(p: Project, keepingIds: Set<string>): P
       if (!keepingIds.has(a.id) || isTrackLocked(p, a.trackID)) continue
       for (let j = i + 1; j < clips.length; j++) {
         const b = clips[j]
-        if (!keepingIds.has(b.id) || b.trackID !== a.trackID) continue
+        if (!keepingIds.has(b.id) || b.trackID !== a.trackID || (b.kind === 'transition') !== (a.kind === 'transition')) continue
         if (Math.min(a.start + a.duration, b.start + b.duration) > Math.max(a.start, b.start) + eps) {
           return true
         }
@@ -2543,7 +2554,7 @@ export function resolveOverlapsInProject(p: Project, keepingIds: Set<string>): P
       const kCuts: Array<[number, number]> = []
       for (let j = i + 1; j < clips.length; j++) {
         const later = clips[j]
-        if (keepingIds.has(later.id) && later.trackID === c.trackID) {
+        if (keepingIds.has(later.id) && later.trackID === c.trackID && (later.kind === 'transition') === (c.kind === 'transition')) {
           const ovA = Math.max(c.start, later.start)
           const ovB = Math.min(c.start + c.duration, later.start + later.duration)
           if (ovB > ovA + eps) kCuts.push([ovA, ovB])

@@ -400,7 +400,7 @@ export interface MagicShowOp {
   assetId?: string
   trackID?: string
   trackName?: string
-  clipKind?: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
+  clipKind?: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape' | 'transition'
   name?: string
   linkID?: string
   fromTime?: number

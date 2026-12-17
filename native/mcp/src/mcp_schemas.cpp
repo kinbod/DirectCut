@@ -74,12 +74,12 @@ nlohmann::json make_tool(
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (85 MCP tools) are agent-controllable. Times are in seconds. "
+        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (86 MCP tools) are agent-controllable. Times are in seconds. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
         "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
         "Start with get_workspace_state, get_project and list_media (or call load_demo_media for built-in MiniMax H3 samples). "
-        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule) and set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips. "
+        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule), set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips, and manage_transition_clip for independent movable/trimmable transition clips across cuts or standalone clips. "
         "Use set_fx_stack for 18 real-time WGSL visual FX, set_transition for 16 cinematic transitions, list_looks & set_grade for 14 film looks + .cube LUTs, "
         "set_captions for 19 viral caption templates (including borderless cinema_clean) / 5 motions / 3x3 anchors / pill background / bilingual subtitles, manage_keyframes for 9-property cubic Bezier keyframes (exact de Casteljau split), "
         "apply_layout_and_reframe for FlexCrop / BackgroundFill / 8 named split-PiP-grid layouts / Auto-Reframe / exact pixel-slot PiP & circle placement (set_pixel_slot), ffmpeg_filter for native FFmpeg libavfilter video/audio filters, broadcast alimiter, libass subtitle burn-in and controlled CLI graphs, "
@@ -1148,6 +1148,22 @@ nlohmann::json McpEngine::tool_definitions() {
             {"loop", {{"type", "object"}, {"description", "Loop slot: {kind, speed (0.1..5), intensity (0.05..3)} or string preset id ('none' to remove)."}}},
             {"clear", bool_prop("When true, clears all In/Out/Loop animations on target clip(s).")}
         }));
+
+    // 86: Independent Movable / Trimmable Transition Clips
+    arr.push_back(make_tool("manage_transition_clip", "List, add or update independent transition clips",
+        "Lists all transition clips and available presets, or adds/updates an independent movable & trimmable transition clip across an edit cut or clip edge without disturbing underlying media (move/trim with move_clip/trim_clip/delete_clips).",
+        {
+            {"action", enum_prop({"list", "add", "update"}, "Operation to perform.")},
+            {"clip_id", str_prop("Existing transition clip id (required for update).")},
+            {"kind", str_prop("Transition preset id (dissolve, dipToBlack, wipe, whipPanLeft, whipPanRight, anticipationZoom, impactShake, rackFocus, burnDissolve, pageCurl, glitchCut, flashWhite, zoomBlur, slideLeft, slideUp, irisCircle).")},
+            {"at_cut", num_prop("Center the transition clip around this cut time in seconds (sets start = max(0, at_cut - duration/2)).")},
+            {"start", num_prop("Explicit timeline start in seconds (for add/update when at_cut is not specified).")},
+            {"duration", num_prop("Transition duration in seconds (0.05..10.0; default 0.8).")},
+            {"track", str_prop("Video track placement (e.g. V1 or V2; defaults to target_track or V1).")},
+            {"target_track", str_prop("Optional target visual track that the transition blends (e.g. V1; empty for auto).")},
+            {"intensity", num_prop("Blend intensity 0..2 (default 1.0).")}
+        },
+        {"action"}));
 
     return arr;
 }

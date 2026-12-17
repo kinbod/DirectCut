@@ -231,7 +231,7 @@ std::string generate_fcpxml_1_10(const Project& project, const std::string& titl
 
     bool needs_dissolve = false, needs_title = false, needs_solid = false;
     for (const auto& c : project.clips) {
-        if (c.transition_in.has_value()) needs_dissolve = true;
+        if (c.transition_in.has_value() || c.kind == ClipKind::Transition) needs_dissolve = true;
         if (c.kind == ClipKind::Text) needs_title = true;
         if (c.kind == ClipKind::Solid || c.kind == ClipKind::Shape) needs_solid = true;
     }
@@ -246,6 +246,7 @@ std::string generate_fcpxml_1_10(const Project& project, const std::string& titl
     std::vector<ConnectedItem> connected;
 
     for (const auto& c : project.clips) {
+        if (c.kind == ClipKind::Transition) continue;
         if (c.kind == ClipKind::Audio) {
             if (consumed_audio_ids.count(c.id)) continue;
             auto it = audio_track_idx.find(c.track_id);

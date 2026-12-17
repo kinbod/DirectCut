@@ -48,7 +48,8 @@ import {
   type MediaAsset,
   type Project,
   type SpeedRamp,
-  type Track
+  type Track,
+  type TransitionKind
 } from '../types/project'
 
 export interface SharedClipClipboard {
@@ -424,6 +425,109 @@ export function useTimelineActions({
       selectSingleClip(newId)
     },
     [mutateProject, playheadRef, selectSingleClip]
+  )
+
+  const handleAddTransitionClip = useCallback(
+    (kind: TransitionKind = 'dissolve', duration = 0.8) => {
+      const sid = selectedClipIdRef.current
+      const existingSelected = sid ? projectRef.current.clips.find((c) => c.id === sid) : undefined
+      if (existingSelected && existingSelected.kind === 'transition') {
+        mutateProject((prev) => ({
+          ...prev,
+          clips: prev.clips.map((c) =>
+            c.id === existingSelected.id
+              ? {
+                  ...c,
+                  duration: Math.max(0.1, duration),
+                  transitionClip: { ...(c.transitionClip ?? { kind, intensity: 1 }), kind }
+                }
+              : c
+          )
+        }))
+        return
+      }
+
+      const dur = Math.max(0.1, Math.min(10, duration))
+      const ph = Math.max(0, playheadRef.current)
+      const newId = makeUuid()
+      mutateProject((prev) => {
+        const trackId =
+          existingSelected && existingSelected.kind !== 'audio'
+            ? existingSelected.trackID
+            : (prev.videoTracks.find((t) => !t.locked) ?? prev.videoTracks[0])?.id
+        if (!trackId) return prev
+        const sameTrackVis = prev.clips
+          .filter((c) => c.trackID === trackId && c.kind !== 'audio' && c.kind !== 'transition')
+          .sort((a, b) => a.start - b.start)
+        let centerT = ph
+        let bestDist = Infinity
+        for (let i = 1; i < sameTrackVis.length; i++) {
+          if (Math.abs(sameTrackVis[i - 1].start + sameTrackVis[i - 1].duration - sameTrackVis[i].start) <= 0.15) {
+            const seam = sameTrackVis[i].start
+            const dist = Math.abs(seam - ph)
+            if (dist < bestDist) {
+              bestDist = dist
+              centerT = seam
+            }
+          }
+        }
+        const start = Math.max(0, centerT - dur * 0.5)
+        const tc: Clip = {
+          id: newId,
+          trackID: trackId,
+          kind: 'transition',
+          start,
+          duration: dur,
+          sourceStart: 0,
+          speed: 1,
+          fadeIn: 0,
+          fadeOut: 0,
+          gainDB: 0,
+          color: { r: 0.96, g: 0.62, b: 0.05, a: 1 },
+          text: defaultTextStyle('Text'),
+          transitionClip: { kind, intensity: 1 }
+        }
+        return resolveOverlapsInProject({ ...prev, clips: [...prev.clips, tc] }, new Set([newId]))
+      })
+      selectSingleClip(newId)
+    },
+    [mutateProject, playheadRef, projectRef, selectSingleClip, selectedClipIdRef]
+  )
+
+  const handleCenterTransitionClipAtNearestCut = useCallback(
+    (clipId: string) => {
+      mutateProject((prev) => {
+        const tc = prev.clips.find((c) => c.id === clipId && c.kind === 'transition')
+        if (!tc) return prev
+        const targetTrack = tc.transitionClip?.targetTrackID || tc.trackID
+        const vis = prev.clips
+          .filter((c) => c.trackID === targetTrack && c.kind !== 'audio' && c.kind !== 'transition')
+          .sort((a, b) => a.start - b.start)
+        const mid = tc.start + tc.duration * 0.5
+        let bestSeam: number | null = null
+        let bestDist = Infinity
+        for (let i = 1; i < vis.length; i++) {
+          if (Math.abs(vis[i - 1].start + vis[i - 1].duration - vis[i].start) <= 0.15) {
+            const seam = vis[i].start
+            const d = Math.abs(seam - mid)
+            if (d < bestDist) {
+              bestDist = d
+              bestSeam = seam
+            }
+          }
+        }
+        if (bestSeam === null) return prev
+        const nextStart = Math.max(0, bestSeam - tc.duration * 0.5)
+        return resolveOverlapsInProject(
+          {
+            ...prev,
+            clips: prev.clips.map((c) => (c.id === clipId ? { ...c, start: nextStart } : c))
+          },
+          new Set([clipId])
+        )
+      })
+    },
+    [mutateProject]
   )
 
   const handleAddTrack = useCallback((kind: 'video' | 'audio') => {
@@ -1652,6 +1756,8 @@ export function useTimelineActions({
     handleAddTitle,
     handleAddSolid,
     handleAddShape,
+    handleAddTransitionClip,
+    handleCenterTransitionClipAtNearestCut,
     handleAddTrack,
     handleDeleteTrack,
     handleCloseGaps,
