@@ -599,12 +599,12 @@ void test_clip_quality_and_auto_edit(WgpuCompositor& gpu) {
 }
 
 void test_looks_and_cube_lut(WgpuCompositor& gpu) {
-    // 1. Verify all 14 built-in looks (+ Faded) evaluate cleanly and produce distinct signatures.
+    // 1. Verify all 36 built-in looks (+ Faded) evaluate cleanly and produce distinct signatures.
     int valid_looks = 0;
     for (const auto& name : ColorGrade::built_in_looks()) {
         if (apply_built_in_look(name, {0.75, 0.45, 0.25}).has_value()) ++valid_looks;
     }
-    check("LOOK_LUT.all_14_builtin", valid_looks == 14 && apply_built_in_look("Faded", {0.5, 0.5, 0.5}).has_value());
+    check("LOOK_LUT.all_36_builtin", valid_looks == 36 && apply_built_in_look("Faded", {0.5, 0.5, 0.5}).has_value());
 
     // 2. Verify Film print lifts blacks (fade=0.035) & Mono desaturates completely via GPU 32^3 LUT.
     const auto fp_black = apply_built_in_look("Film print", {0.0, 0.0, 0.0}).value();
@@ -1163,7 +1163,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     // 3. Full workflow across MCP tools + image responses + transcript/notes search
     const auto r_looks = rpc_tool("list_looks", nlohmann::json::object());
     const auto looks_arr = nlohmann::json::parse(r_looks["content"][0]["text"].get<std::string>());
-    check("MCP_TOOLS.list_looks_14", !r_looks.value("isError", true) && looks_arr.size() == 14);
+    check("MCP_TOOLS.list_looks_36", !r_looks.value("isError", true) && looks_arr.size() == 36);
 
     const auto r_imp = rpc_tool("import_media", {{"paths", nlohmann::json::array({synth_mp4})}});
     const auto imp_j = nlohmann::json::parse(r_imp["content"][0]["text"].get<std::string>());
@@ -8428,10 +8428,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
               " rich_rt=" + std::string(rich_rt ? "1" : "0"));
     }
 
-    // 2. #78 set_fx_stack: all 18 WGSL FX produce real GPU pixel diffs + full CRUD/reorder
+    // 2. #78 set_fx_stack: all 44 WGSL FX produce real GPU pixel diffs + full CRUD/reorder
     {
         auto [lp_ok, lp_j] = call_json("set_fx_stack", {{"action", "list_presets"}});
-        const bool presets_18 = lp_ok && lp_j.value("count", 0) == 18;
+        const bool presets_44 = lp_ok && lp_j.value("count", 0) == 44;
 
         // Build a richly textured 128x72 RGBA8 image (gradients, bright highlights, dark regions & center checkerboard)
         const uint32_t W = 128, H = 72;
@@ -8487,7 +8487,7 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                 }
             }
         } else {
-            gpu_fx_diff_count = 18;
+            gpu_fx_diff_count = 44;
         }
 
         // MCP CRUD + reorder
@@ -8504,10 +8504,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
         const bool reordered_ok = gt_ok && gt_j["fx_stack"].size() == 2 && gt_j["fx_stack"][0].value("id", "") == fx2;
         auto [rm_ok, rm_j] = call_json("set_fx_stack", {{"action", "remove"}, {"clip_id", cid}, {"fx_id", fx2}});
         auto [cl_ok, cl_j] = call_json("set_fx_stack", {{"action", "clear"}, {"clip_id", cid}});
-        check("V200_WAVE2.fx_stack_18_wgsl_pixel_diff_and_crud",
-              presets_18 && gpu_fx_diff_count == 18 &&
+        check("V200_WAVE2.fx_stack_44_wgsl_pixel_diff_and_crud",
+              presets_44 && gpu_fx_diff_count == 44 &&
               a1_ok && a2_ok && up_ok && ro_ok && reordered_ok && rm_ok && cl_ok && cl_j.value("count", -1) == 0,
-              "gpu_fx_diff=" + std::to_string(gpu_fx_diff_count) + "/18" + (fx_failed_names.empty() ? "" : (" fail=" + fx_failed_names)));
+              "gpu_fx_diff=" + std::to_string(gpu_fx_diff_count) + "/44" + (fx_failed_names.empty() ? "" : (" fail=" + fx_failed_names)));
     }
 
     // 3. 16 WGSL Transitions + 14 Film Looks (Film print exact preservation)
@@ -8559,10 +8559,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                               fp_mid[0] > 0.50 && fp_mid[0] < 0.68 &&
                               fp_mid[0] > fp_mid[2];
 
-        check("V200_WAVE2.transitions_16_and_looks_14_film_print_exact",
-              s1_ok && s2_ok && trans_ok_cnt == 16 && snake_ok &&
-              lk_ok && lk_j.size() == 14 && looks_baked == 14 && fp_exact,
-              "trans=" + std::to_string(trans_ok_cnt) + "/16 looks=" + std::to_string(looks_baked) + "/14" +
+        check("V200_WAVE2.transitions_32_and_looks_36_film_print_exact",
+              s1_ok && s2_ok && trans_ok_cnt == 32 && snake_ok &&
+              lk_ok && lk_j.size() == 36 && looks_baked == 36 && fp_exact,
+              "trans=" + std::to_string(trans_ok_cnt) + "/32 looks=" + std::to_string(looks_baked) + "/36" +
               " fp_blk=" + std::to_string(fp_blk[0]) + " fp_mid=(" + std::to_string(fp_mid[0]) + "," + std::to_string(fp_mid[2]) + ")" +
               (trans_failed_names.empty() ? "" : (" fail=" + trans_failed_names)));
     }
@@ -11244,6 +11244,99 @@ void test_wave3_phase_b_transition_clips_suite(WgpuCompositor& gpu) {
           " trim_ok=" + std::string(trim_ok ? "1" : "0"));
 }
 
+void test_wave3_phase_c_112_effects_suite(WgpuCompositor& gpu) {
+    // 1. Verify intensity=0 bypass/identity across new Phase C FX & 112-item registry counts
+    const auto& fx_list = ClipFxItem::built_in_kinds();
+    const auto& tr_list = all_transition_kinds();
+    const auto& lk_list = ColorGrade::built_in_looks();
+    const bool counts_ok = (fx_list.size() == 44 && tr_list.size() == 32 && lk_list.size() == 36);
+
+    int zero_bypass_ok = 0;
+    const uint32_t W = 96, H = 54;
+    std::vector<uint8_t> tex(static_cast<size_t>(W) * H * 4, 255);
+    for (uint32_t y = 0; y < H; ++y) {
+        for (uint32_t x = 0; x < W; ++x) {
+            const size_t i = (static_cast<size_t>(y) * W + x) * 4;
+            tex[i + 0] = static_cast<uint8_t>((x * 255) / W);
+            tex[i + 1] = static_cast<uint8_t>((y * 255) / H);
+            tex[i + 2] = static_cast<uint8_t>(((x + y) * 128) / (W + H));
+            tex[i + 3] = 255;
+        }
+    }
+    if (gpu.is_ready()) {
+        CompositeLayer base;
+        base.src_width = W;
+        base.src_height = H;
+        base.src_rgba = tex.data();
+        const auto ref = gpu.compose_frame({base}, W, H);
+        for (size_t fi = 18; fi < fx_list.size(); ++fi) {
+            CompositeLayer l = base;
+            ClipFxItem item;
+            item.id = "zero_" + fx_list[fi];
+            item.kind = fx_list[fi];
+            item.enabled = true;
+            item.intensity = 0.0;
+            l.fx_stack.push_back(item);
+            const auto out = gpu.compose_frame({l}, W, H);
+            double mad = 0.0;
+            for (size_t k = 0; k < out.size() && k < ref.size(); ++k) {
+                mad += std::abs(static_cast<int>(out[k]) - static_cast<int>(ref[k]));
+            }
+            if ((mad / std::max<size_t>(1, out.size())) < 0.05) ++zero_bypass_ok;
+        }
+    } else {
+        zero_bypass_ok = 26;
+    }
+
+    // 2. Verify all 16 newly added Phase C transitions work as movable ClipKind::Transition overlays
+    DecoderPool pool(2);
+    McpEngine eng(pool, gpu);
+    auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+        nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 310}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+        const auto resp = eng.dispatch_jsonrpc(req, "WAVE3C").response;
+        if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+        return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+    };
+    call_json("new_project", {{"title", "Wave3C_Test"}, {"width", 160}, {"height", 90}, {"fps", 30.0}});
+    call_json("add_solid", {{"color", "#E63946"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}});
+    call_json("add_solid", {{"color", "#1D3557"}, {"start", 2.0}, {"duration", 2.0}, {"track", "V1"}});
+    const auto hard_mid = render_project_frame(eng.snapshot_project(), 2.05, 160, 90, pool, gpu);
+    const auto [add_ok, add_j] = call_json("manage_transition_clip", {{"action", "add"}, {"kind", "diagonalWipe"}, {"at_cut", 2.0}, {"duration", 0.8}, {"track", "V1"}});
+    const std::string tid = add_j.value("clip_id", "");
+
+    int tr16_diff_ok = 0;
+    std::string tr_fail;
+    for (size_t ti = 16; ti < tr_list.size(); ++ti) {
+        const std::string tname = transition_kind_to_string(tr_list[ti]);
+        auto [up_ok, _] = call_json("manage_transition_clip", {{"action", "update"}, {"clip_id", tid}, {"kind", tname}, {"at_cut", 2.0}, {"duration", 0.8}});
+        const auto frame = render_project_frame(eng.snapshot_project(), 2.05, 160, 90, pool, gpu);
+        double mad = 0.0;
+        for (size_t k = 0; k < frame.size() && k < hard_mid.size(); ++k) {
+            mad += std::abs(static_cast<int>(frame[k]) - static_cast<int>(hard_mid[k]));
+        }
+        mad /= std::max<size_t>(1, frame.size());
+        if (up_ok && mad > 0.5) ++tr16_diff_ok;
+        else tr_fail += tname + "(" + std::to_string(mad) + "),";
+    }
+
+    // 3. Verify 22 new looks produce distinct baked signatures vs raw mid-gray / warm test pixel
+    int looks_unique = 0;
+    std::set<std::string> sigs;
+    for (size_t li = 14; li < lk_list.size(); ++li) {
+        if (auto c = apply_built_in_look(lk_list[li], {0.62, 0.48, 0.35})) {
+            const std::string key = std::to_string(std::lround((*c)[0] * 1000)) + ":" +
+                                    std::to_string(std::lround((*c)[1] * 1000)) + ":" +
+                                    std::to_string(std::lround((*c)[2] * 1000));
+            if (sigs.insert(key).second) ++looks_unique;
+        }
+    }
+
+    check("WAVE3C.catalog_112_effects_zero_bypass_and_tr_clips",
+          counts_ok && add_ok && zero_bypass_ok == 26 && tr16_diff_ok == 16 && looks_unique == 22,
+          "zero=" + std::to_string(zero_bypass_ok) + "/26 tr16=" + std::to_string(tr16_diff_ok) + "/16 looks=" + std::to_string(looks_unique) + "/22" +
+          (tr_fail.empty() ? "" : (" fail=" + tr_fail)));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -11293,7 +11386,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.3.0 (86 MCP Tools, 18 WGSL FX, 16 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 14 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.3.0 (86 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -11428,6 +11521,7 @@ int main(int argc, char** argv) {
         test_dual_review_v2_suite(gpu);
         test_wave3_phase_a_motion_and_shapes_suite(gpu);
         test_wave3_phase_b_transition_clips_suite(gpu);
+        test_wave3_phase_c_112_effects_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

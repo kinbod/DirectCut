@@ -1007,7 +1007,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                       style={{ height: 18, fontSize: 10, padding: '0 6px' }}
                       onClick={() => onOpenGallery('transitions')}
                     >
-                      {zh ? '画廊 16' : 'Gallery 16'}
+                      {zh ? '画廊 32' : 'Gallery 32'}
                     </button>
                   ) : undefined
                 }

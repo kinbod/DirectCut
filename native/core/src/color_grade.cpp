@@ -382,6 +382,135 @@ std::optional<RGB3> apply_built_in_look(const std::string& name, const RGB3& rgb
     if (name == "Ricoh GR")       return look_ricoh_gr(rgb);
     if (name == "Kodak Gold 200") return look_kodak_gold_200(rgb);
     if (name == "CineStill 800T") return look_cinestill_800t(rgb);
+    if (name == "Fuji Eterna") {
+        SimpleRecipe r;
+        r.contrast = -6.0; r.saturation = -14.0; r.temperature = -4.0;
+        r.shadows = {-0.02, 0.015, 0.02}; r.midtones = {0.0, 0.01, 0.0}; r.highlights = {0.02, 0.01, -0.02}; r.fade = 0.045;
+        return r.apply(rgb);
+    }
+    if (name == "Kodak 2383") {
+        RGB3 c = look_split(clamp_rgb(rgb), {-0.035, 0.01, 0.045}, {0.055, 0.02, -0.055});
+        c = look_contrast(c, 0.22);
+        return look_saturate(c, 1.12);
+    }
+    if (name == "Kodak Vision3 500T") {
+        SimpleRecipe r;
+        r.exposure = -0.05; r.contrast = 10.0; r.saturation = -4.0; r.temperature = -14.0; r.tint = 4.0;
+        r.shadows = {-0.03, 0.015, 0.05}; r.highlights = {0.04, 0.01, -0.03}; r.fade = 0.025;
+        return r.apply(rgb);
+    }
+    if (name == "Agfa Vista 400") {
+        SimpleRecipe r;
+        r.contrast = 14.0; r.saturation = 18.0; r.temperature = 6.0; r.tint = 8.0;
+        r.shadows = {0.02, -0.01, 0.02}; r.highlights = {0.04, 0.02, -0.03};
+        return r.apply(rgb);
+    }
+    if (name == "Ilford HP5") {
+        SimpleRecipe r;
+        r.contrast = 18.0; r.saturation = -100.0; r.fade = 0.04;
+        return r.apply(rgb);
+    }
+    if (name == "Tri-X 400") {
+        SimpleRecipe r;
+        r.exposure = 0.05; r.contrast = 32.0; r.saturation = -100.0; r.fade = 0.015;
+        return r.apply(rgb);
+    }
+    if (name == "Fujicolor Pro 400H") {
+        SimpleRecipe r;
+        r.exposure = 0.12; r.contrast = -4.0; r.saturation = -8.0; r.temperature = -6.0; r.tint = -8.0;
+        r.shadows = {-0.01, 0.02, 0.025}; r.highlights = {0.02, 0.02, 0.0}; r.fade = 0.035;
+        return r.apply(rgb);
+    }
+    if (name == "Cyberpunk Neon") {
+        SimpleRecipe r;
+        r.contrast = 20.0; r.saturation = 28.0; r.temperature = -12.0; r.tint = 22.0;
+        r.shadows = {-0.04, 0.02, 0.08}; r.highlights = {0.08, -0.02, 0.05};
+        return r.apply(rgb);
+    }
+    if (name == "Tokyo Night") {
+        SimpleRecipe r;
+        r.exposure = -0.18; r.contrast = 15.0; r.saturation = 12.0; r.temperature = -26.0; r.tint = 10.0;
+        r.shadows = {-0.03, 0.02, 0.07}; r.highlights = {0.03, 0.04, 0.06};
+        return r.apply(rgb);
+    }
+    if (name == "Nordic Frost") {
+        SimpleRecipe r;
+        r.exposure = 0.06; r.contrast = 4.0; r.saturation = -26.0; r.temperature = -24.0;
+        r.shadows = {-0.02, 0.01, 0.04}; r.highlights = {0.0, 0.02, 0.04}; r.fade = 0.04;
+        return r.apply(rgb);
+    }
+    if (name == "Desert Dune") {
+        SimpleRecipe r;
+        r.exposure = 0.05; r.contrast = 12.0; r.saturation = 6.0; r.temperature = 28.0; r.tint = 6.0;
+        r.shadows = {0.03, 0.01, -0.04}; r.highlights = {0.07, 0.04, -0.05};
+        return r.apply(rgb);
+    }
+    if (name == "Emerald Forest") {
+        SimpleRecipe r;
+        r.exposure = -0.06; r.contrast = 12.0; r.saturation = 8.0; r.temperature = -8.0; r.tint = -18.0;
+        r.shadows = {-0.03, 0.04, 0.02}; r.midtones = {-0.02, 0.03, -0.01};
+        return r.apply(rgb);
+    }
+    if (name == "Sunset Amber") {
+        SimpleRecipe r;
+        r.contrast = 10.0; r.saturation = 16.0; r.temperature = 32.0; r.tint = 10.0;
+        r.shadows = {0.04, -0.01, -0.03}; r.highlights = {0.09, 0.04, -0.06};
+        return r.apply(rgb);
+    }
+    if (name == "Vintage 70s") {
+        SimpleRecipe r;
+        r.contrast = -8.0; r.saturation = -18.0; r.temperature = 20.0; r.tint = -6.0;
+        r.lift = {0.03, 0.025, 0.0}; r.shadows = {0.03, 0.02, -0.02}; r.fade = 0.08;
+        return r.apply(rgb);
+    }
+    if (name == "Moody Matte") {
+        SimpleRecipe r;
+        r.exposure = -0.12; r.contrast = 6.0; r.saturation = -24.0; r.temperature = -6.0;
+        r.shadows = {-0.02, 0.0, 0.02}; r.fade = 0.09;
+        return r.apply(rgb);
+    }
+    if (name == "Clean Commercial") {
+        SimpleRecipe r;
+        r.exposure = 0.10; r.contrast = 10.0; r.saturation = 12.0; r.temperature = 3.0;
+        r.highlights = {0.02, 0.02, 0.02};
+        return r.apply(rgb);
+    }
+    if (name == "High Key Airy") {
+        SimpleRecipe r;
+        r.exposure = 0.25; r.contrast = -10.0; r.saturation = -12.0; r.temperature = 4.0;
+        r.lift = {0.03, 0.03, 0.03}; r.fade = 0.05;
+        return r.apply(rgb);
+    }
+    if (name == "Noir Contrast") {
+        SimpleRecipe r;
+        r.exposure = -0.08; r.contrast = 38.0; r.saturation = -100.0;
+        r.shadows = {-0.04, -0.04, -0.04}; r.highlights = {0.05, 0.05, 0.05};
+        return r.apply(rgb);
+    }
+    if (name == "Hong Kong 90s") {
+        SimpleRecipe r;
+        r.contrast = 14.0; r.saturation = 10.0; r.temperature = -10.0; r.tint = -14.0;
+        r.shadows = {-0.04, 0.04, 0.02}; r.highlights = {0.06, 0.03, -0.04}; r.fade = 0.03;
+        return r.apply(rgb);
+    }
+    if (name == "Cyber Mint") {
+        SimpleRecipe r;
+        r.contrast = 16.0; r.saturation = 14.0; r.temperature = -16.0; r.tint = -12.0;
+        r.shadows = {-0.04, 0.04, 0.05}; r.highlights = {0.02, 0.05, 0.04};
+        return r.apply(rgb);
+    }
+    if (name == "Rose Cinema") {
+        SimpleRecipe r;
+        r.contrast = 6.0; r.saturation = 4.0; r.temperature = 8.0; r.tint = 20.0;
+        r.shadows = {0.02, -0.02, 0.03}; r.highlights = {0.06, 0.01, 0.03}; r.fade = 0.035;
+        return r.apply(rgb);
+    }
+    if (name == "Autumn Copper") {
+        SimpleRecipe r;
+        r.contrast = 14.0; r.saturation = 12.0; r.temperature = 24.0; r.tint = 8.0;
+        r.shadows = {0.02, -0.01, -0.03}; r.midtones = {0.04, 0.01, -0.02}; r.highlights = {0.05, 0.02, -0.04};
+        return r.apply(rgb);
+    }
     if (name == "Faded") {
         SimpleRecipe r;
         r.contrast = -18.0; r.saturation = -20.0; r.fade = 0.07;

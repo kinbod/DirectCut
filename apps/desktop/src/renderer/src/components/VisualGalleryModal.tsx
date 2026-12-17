@@ -82,6 +82,8 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   const [transitionMode, setTransitionMode] = useState<'clip' | 'seam'>(onAddTransitionClip ? 'clip' : 'seam')
   const [search, setSearch] = useState('')
   const [fxCategory, setFxCategory] = useState<string>('all')
+  const [trCategory, setTrCategory] = useState<string>('all')
+  const [lookCategory, setLookCategory] = useState<string>('all')
   const [textAnimCategory, setTextAnimCategory] = useState<'all' | TextAnimationCategory>('all')
   const [frameDataUrl, setFrameDataUrl] = useState<string | null>(null)
   const [activeHoverId, setActiveHoverId] = useState<string | null>(null)
@@ -121,10 +123,10 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   // All timeout/idle handles are tracked and canceled cleanly on tab switch or unmount.
   useEffect(() => {
     if (!open) return
-    setUnlockedCount(6)
+    setUnlockedCount(8)
     let cancelled = false
-    let current = 6
-    const maxItems = 20
+    let current = 8
+    const maxItems = 60
     let timerId: number | null = null
     let idleId: number | null = null
     const scheduleNext = (): void => {
@@ -146,7 +148,7 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
     }
     const step = (): void => {
       if (cancelled || current >= maxItems) return
-      current = Math.min(maxItems, current + 4)
+      current = Math.min(maxItems, current + 8)
       setUnlockedCount(current)
       scheduleNext()
     }
@@ -186,22 +188,25 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   }, [fxCategory, query])
 
   const filteredTransitions = useMemo(() => {
-    if (!query) return TRANSITION_PRESETS
-    return TRANSITION_PRESETS.filter(
-      (t) =>
+    return TRANSITION_PRESETS.filter((t) => {
+      if (trCategory !== 'all' && t.category !== trCategory) return false
+      if (!query) return true
+      return (
         t.id.toLowerCase().includes(query) ||
         t.snakeId.includes(query) ||
         t.nameEn.toLowerCase().includes(query) ||
         t.nameZh.includes(query)
-    )
-  }, [query])
+      )
+    })
+  }, [trCategory, query])
 
   const filteredLooks = useMemo(() => {
-    if (!query) return FILM_LOOK_PRESETS
-    return FILM_LOOK_PRESETS.filter(
-      (l) => l.id.toLowerCase().includes(query) || l.nameZh.includes(query) || l.group.includes(query)
-    )
-  }, [query])
+    return FILM_LOOK_PRESETS.filter((l) => {
+      if (lookCategory !== 'all' && l.group !== lookCategory) return false
+      if (!query) return true
+      return l.id.toLowerCase().includes(query) || l.nameZh.includes(query) || l.group.includes(query)
+    })
+  }, [lookCategory, query])
 
   const filteredLayouts = useMemo(() => {
     if (!query) return NAMED_LAYOUT_PRESETS
@@ -312,6 +317,8 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
                 ['blur', zh ? '模糊' : 'Blur'],
                 ['optics', zh ? '光学镜头' : 'Optics'],
                 ['film', zh ? '胶片质感' : 'Film'],
+                ['kinetic', zh ? '冲击抖动' : 'Kinetic'],
+                ['retro', zh ? '复古 VHS' : 'Retro'],
                 ['stylize', zh ? '风格化' : 'Stylize'],
                 ['keying', zh ? '抠像' : 'Keying']
               ] as const
@@ -320,6 +327,50 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
                 key={cat}
                 className={`pill-btn${fxCategory === cat ? ' active' : ''}`}
                 onClick={() => setFxCategory(cat)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeTab === 'transitions' && (
+          <div className="gallery-subfilters">
+            {(
+              [
+                ['all', zh ? '全部 (32)' : 'All (32)'],
+                ['classic', zh ? '经典过渡' : 'Classic'],
+                ['kinetic', zh ? '动感冲击' : 'Kinetic'],
+                ['optical', zh ? '光学质感' : 'Optical'],
+                ['geometric', zh ? '擦除/几何' : 'Geometric']
+              ] as const
+            ).map(([cat, label]) => (
+              <button
+                key={cat}
+                className={`pill-btn${trCategory === cat ? ' active' : ''}`}
+                onClick={() => setTrCategory(cat)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeTab === 'looks' && (
+          <div className="gallery-subfilters">
+            {(
+              [
+                ['all', zh ? '全部 (36)' : 'All (36)'],
+                ['film_stock', zh ? '胶片模拟' : 'Film Stock'],
+                ['cinema', zh ? '电影风格' : 'Cinema'],
+                ['mono_retro', zh ? '黑白/复古' : 'B&W & Retro'],
+                ['classic', zh ? '基础/商业' : 'Classic']
+              ] as const
+            ).map(([cat, label]) => (
+              <button
+                key={cat}
+                className={`pill-btn${lookCategory === cat ? ' active' : ''}`}
+                onClick={() => setLookCategory(cat)}
               >
                 {label}
               </button>

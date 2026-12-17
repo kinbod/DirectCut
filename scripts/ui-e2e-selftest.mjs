@@ -1043,9 +1043,9 @@ async function runUiSuite(cdp) {
   }, 'gallery modal visible', 8000)
 
   const galleryTabSpecs = [
-    { id: 'fx', prefix: 'gallery-fx-', expected: 18 },
-    { id: 'transitions', prefix: 'gallery-tr-', expected: 16 },
-    { id: 'looks', prefix: 'gallery-look-', expected: 14 },
+    { id: 'fx', prefix: 'gallery-fx-', expected: 44 },
+    { id: 'transitions', prefix: 'gallery-tr-', expected: 32 },
+    { id: 'looks', prefix: 'gallery-look-', expected: 36 },
     { id: 'layouts', prefix: 'gallery-layout-', expected: 8 },
     { id: 'text_anim', prefix: 'gallery-text-anim-', expected: 12 }
   ]

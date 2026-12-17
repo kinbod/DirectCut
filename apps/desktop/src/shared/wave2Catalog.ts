@@ -26,8 +26,34 @@ export type Wave2FxKind =
   | 'posterize'
   | 'halation'
   | 'sharpen'
+  | 'impact_shake'
+  | 'camera_zoom_pulse'
+  | 'earthquake'
+  | 'speed_lines'
+  | 'vhs_tape'
+  | 'crt_scanlines'
+  | 'old_film'
+  | 'sepia_vintage'
+  | 'polaroid_fade'
+  | 'bad_tv'
+  | 'chromatic_pulse'
+  | 'radial_blur'
+  | 'directional_blur'
+  | 'prism_refraction'
+  | 'anamorphic_flare'
+  | 'dreamy_soft'
+  | 'lens_vignette_warm'
+  | 'mirror_kaleidoscope'
+  | 'pixel_art'
+  | 'halftone_dots'
+  | 'sketch_edges'
+  | 'thermal_vision'
+  | 'night_vision'
+  | 'neon_edges'
+  | 'emboss'
+  | 'solarize'
 
-export type Wave2FxCategory = 'blur' | 'stylize' | 'optics' | 'film' | 'keying'
+export type Wave2FxCategory = 'blur' | 'stylize' | 'optics' | 'film' | 'keying' | 'kinetic' | 'retro'
 
 export interface FxPresetDef {
   id: Wave2FxKind
@@ -57,7 +83,34 @@ export const FX_PRESETS: readonly FxPresetDef[] = [
   { id: 'clarity', nameEn: 'Midtone Clarity', nameZh: '局部清晰度', category: 'optics', defaultIntensity: 0.45, defaultParams: { radius: 14 }, cssPreviewFilter: 'contrast(1.22) saturate(1.08)' },
   { id: 'posterize', nameEn: 'Posterize', nameZh: '色调分离', category: 'stylize', defaultIntensity: 0.55, defaultParams: { levels: 6 }, cssPreviewFilter: 'contrast(1.42) saturate(1.28)' },
   { id: 'halation', nameEn: 'Film Halation', nameZh: '红晕光晕', category: 'film', defaultIntensity: 0.5, defaultParams: { threshold: 0.78, spread: 16 }, cssPreviewFilter: 'sepia(0.18) saturate(1.2) brightness(1.06)' },
-  { id: 'sharpen', nameEn: 'Unsharp Mask', nameZh: '智能锐化', category: 'optics', defaultIntensity: 0.4, defaultParams: { radius: 1.2 }, cssPreviewFilter: 'contrast(1.16)' }
+  { id: 'sharpen', nameEn: 'Unsharp Mask', nameZh: '智能锐化', category: 'optics', defaultIntensity: 0.4, defaultParams: { radius: 1.2 }, cssPreviewFilter: 'contrast(1.16)' },
+  // 18..43 Wave 3 Phase C (Kinetic, Retro, Optics, Stylized)
+  { id: 'impact_shake', nameEn: 'Impact Shake', nameZh: '强力冲击震动', category: 'kinetic', defaultIntensity: 0.65, defaultParams: { frequency: 2.8, amplitude: 0.025 }, cssPreviewFilter: 'contrast(1.16) saturate(1.12)' },
+  { id: 'camera_zoom_pulse', nameEn: 'Zoom Pulse', nameZh: '节拍呼吸缩放', category: 'kinetic', defaultIntensity: 0.55, defaultParams: { speed: 2.2 }, cssPreviewFilter: 'brightness(1.08) contrast(1.08)' },
+  { id: 'earthquake', nameEn: 'Earthquake', nameZh: '剧烈地震抖动', category: 'kinetic', defaultIntensity: 0.6, cssPreviewFilter: 'contrast(1.2) brightness(0.96)' },
+  { id: 'speed_lines', nameEn: 'Speed Lines', nameZh: '动漫高速线', category: 'kinetic', defaultIntensity: 0.6, cssPreviewFilter: 'contrast(1.26) brightness(1.08)' },
+  { id: 'vhs_tape', nameEn: 'VHS Tape', nameZh: 'VHS 录像带', category: 'retro', defaultIntensity: 0.6, cssPreviewFilter: 'sepia(0.18) hue-rotate(-10deg) saturate(1.24) contrast(1.12)' },
+  { id: 'crt_scanlines', nameEn: 'CRT Scanlines', nameZh: 'CRT 扫描线', category: 'retro', defaultIntensity: 0.55, defaultParams: { scanlines: 240 }, cssPreviewFilter: 'contrast(1.22) brightness(0.94)' },
+  { id: 'old_film', nameEn: '16mm Old Film', nameZh: '16mm 老电影', category: 'retro', defaultIntensity: 0.6, cssPreviewFilter: 'sepia(0.45) contrast(1.18) brightness(0.92)' },
+  { id: 'sepia_vintage', nameEn: 'Sepia Vintage', nameZh: '怀旧褐调', category: 'retro', defaultIntensity: 0.65, cssPreviewFilter: 'sepia(0.75) contrast(1.08)' },
+  { id: 'polaroid_fade', nameEn: 'Polaroid Fade', nameZh: '宝丽来褪黑', category: 'retro', defaultIntensity: 0.6, cssPreviewFilter: 'sepia(0.22) contrast(0.92) brightness(1.08) saturate(0.88)' },
+  { id: 'bad_tv', nameEn: 'Bad TV Signal', nameZh: '恶劣电视雪花', category: 'retro', defaultIntensity: 0.6, cssPreviewFilter: 'contrast(1.32) hue-rotate(8deg) saturate(0.8)' },
+  { id: 'chromatic_pulse', nameEn: 'Chromatic Pulse', nameZh: '径向色散脉冲', category: 'kinetic', defaultIntensity: 0.55, cssPreviewFilter: 'saturate(1.36) contrast(1.14)' },
+  { id: 'radial_blur', nameEn: 'Radial Blur', nameZh: '径向冲焦模糊', category: 'blur', defaultIntensity: 0.5, cssPreviewFilter: 'blur(2.5px) contrast(1.06)' },
+  { id: 'directional_blur', nameEn: 'Directional Blur', nameZh: '方向运动模糊', category: 'blur', defaultIntensity: 0.5, defaultParams: { angle: 25 }, cssPreviewFilter: 'blur(2px) brightness(1.04)' },
+  { id: 'prism_refraction', nameEn: 'Prism Split', nameZh: '三棱镜折射', category: 'optics', defaultIntensity: 0.55, cssPreviewFilter: 'saturate(1.42) contrast(1.12)' },
+  { id: 'anamorphic_flare', nameEn: 'Anamorphic Flare', nameZh: '宽银幕炫光', category: 'optics', defaultIntensity: 0.6, cssPreviewFilter: 'hue-rotate(12deg) brightness(1.16) contrast(1.12)' },
+  { id: 'dreamy_soft', nameEn: 'Dreamy Orton', nameZh: '梦幻柔焦', category: 'optics', defaultIntensity: 0.55, cssPreviewFilter: 'blur(1.2px) brightness(1.18) saturate(1.12)' },
+  { id: 'lens_vignette_warm', nameEn: 'Warm Vignette', nameZh: '暖色镜头暗角', category: 'film', defaultIntensity: 0.55, cssPreviewFilter: 'sepia(0.24) brightness(0.94) contrast(1.14)' },
+  { id: 'mirror_kaleidoscope', nameEn: 'Kaleidoscope', nameZh: '万花筒镜像', category: 'stylize', defaultIntensity: 0.7, defaultParams: { segments: 6 }, cssPreviewFilter: 'hue-rotate(18deg) saturate(1.28) contrast(1.14)' },
+  { id: 'pixel_art', nameEn: 'Pixel Art 16-bit', nameZh: '复古像素风', category: 'stylize', defaultIntensity: 0.65, cssPreviewFilter: 'contrast(1.36) saturate(1.32)' },
+  { id: 'halftone_dots', nameEn: 'Halftone Print', nameZh: '印刷网点波普', category: 'stylize', defaultIntensity: 0.65, defaultParams: { dots: 42 }, cssPreviewFilter: 'contrast(1.42) grayscale(0.25)' },
+  { id: 'sketch_edges', nameEn: 'Pencil Sketch', nameZh: '铅笔素描线稿', category: 'stylize', defaultIntensity: 0.7, cssPreviewFilter: 'grayscale(1) contrast(1.75) brightness(1.24)' },
+  { id: 'thermal_vision', nameEn: 'Thermal IR', nameZh: '红外热成像', category: 'stylize', defaultIntensity: 0.75, cssPreviewFilter: 'hue-rotate(155deg) saturate(2.2) contrast(1.35)' },
+  { id: 'night_vision', nameEn: 'Night Vision', nameZh: '战术夜视仪', category: 'stylize', defaultIntensity: 0.75, cssPreviewFilter: 'sepia(1) hue-rotate(68deg) saturate(2.4) contrast(1.22)' },
+  { id: 'neon_edges', nameEn: 'Neon Outlines', nameZh: '霓虹边缘发光', category: 'stylize', defaultIntensity: 0.75, cssPreviewFilter: 'invert(0.82) saturate(2.4) contrast(1.45)' },
+  { id: 'emboss', nameEn: '3D Relief Emboss', nameZh: '立体浮雕', category: 'stylize', defaultIntensity: 0.65, cssPreviewFilter: 'grayscale(0.85) contrast(1.65)' },
+  { id: 'solarize', nameEn: 'Darkroom Solarize', nameZh: '暗房曝光反转', category: 'stylize', defaultIntensity: 0.65, cssPreviewFilter: 'invert(0.75) contrast(1.38) saturate(1.35)' }
 ] as const
 
 export const FX_PRESET_MAP: Readonly<Record<string, FxPresetDef>> = Object.fromEntries(
@@ -81,6 +134,22 @@ export type Wave2TransitionKind =
   | 'slideLeft'
   | 'slideUp'
   | 'irisCircle'
+  | 'wipeRight'
+  | 'wipeUp'
+  | 'wipeDown'
+  | 'diagonalWipe'
+  | 'slideRight'
+  | 'slideDown'
+  | 'zoomOut'
+  | 'spinBlur'
+  | 'crossZoom'
+  | 'lightLeakCut'
+  | 'lumaFade'
+  | 'pixelateCut'
+  | 'splitHorizontal'
+  | 'splitVertical'
+  | 'diamondIris'
+  | 'rgbGlitchCut'
 
 export interface TransitionPresetDef {
   id: Wave2TransitionKind
@@ -108,7 +177,24 @@ export const TRANSITION_PRESETS: readonly TransitionPresetDef[] = [
   { id: 'zoomBlur', snakeId: 'zoom_blur', nameEn: 'Zoom Blur', nameZh: '径向冲焦模糊', category: 'optical', defaultDuration: 0.4, accent: '#818cf8' },
   { id: 'slideLeft', snakeId: 'slide_left', nameEn: 'Slide Left', nameZh: '向左推入', category: 'geometric', defaultDuration: 0.4, accent: '#14b8a6' },
   { id: 'slideUp', snakeId: 'slide_up', nameEn: 'Slide Up', nameZh: '向上推入', category: 'geometric', defaultDuration: 0.4, accent: '#2dd4bf' },
-  { id: 'irisCircle', snakeId: 'iris_circle', nameEn: 'Iris Circle', nameZh: '圆形光圈开合', category: 'geometric', defaultDuration: 0.55, accent: '#eab308' }
+  { id: 'irisCircle', snakeId: 'iris_circle', nameEn: 'Iris Circle', nameZh: '圆形光圈开合', category: 'geometric', defaultDuration: 0.55, accent: '#eab308' },
+  // Wave 3 Phase C (16 new transitions -> 32 total)
+  { id: 'wipeRight', snakeId: 'wipe_right', nameEn: 'Wipe Right', nameZh: '向右擦除', category: 'geometric', defaultDuration: 0.45, accent: '#0ea5e9' },
+  { id: 'wipeUp', snakeId: 'wipe_up', nameEn: 'Wipe Up', nameZh: '向上擦除', category: 'geometric', defaultDuration: 0.45, accent: '#38bdf8' },
+  { id: 'wipeDown', snakeId: 'wipe_down', nameEn: 'Wipe Down', nameZh: '向下擦除', category: 'geometric', defaultDuration: 0.45, accent: '#0284c7' },
+  { id: 'diagonalWipe', snakeId: 'diagonal_wipe', nameEn: 'Diagonal Wipe', nameZh: '斜角对角擦除', category: 'geometric', defaultDuration: 0.5, accent: '#06b6d4' },
+  { id: 'slideRight', snakeId: 'slide_right', nameEn: 'Slide Right', nameZh: '向右推入', category: 'kinetic', defaultDuration: 0.4, accent: '#14b8a6' },
+  { id: 'slideDown', snakeId: 'slide_down', nameEn: 'Slide Down', nameZh: '向下推入', category: 'kinetic', defaultDuration: 0.4, accent: '#2dd4bf' },
+  { id: 'zoomOut', snakeId: 'zoom_out', nameEn: 'Zoom Out Cut', nameZh: '拉远转场', category: 'kinetic', defaultDuration: 0.42, accent: '#8b5cf6' },
+  { id: 'spinBlur', snakeId: 'spin_blur', nameEn: 'Spin Swirl Blur', nameZh: '旋转甩镜模糊', category: 'kinetic', defaultDuration: 0.45, accent: '#c084fc' },
+  { id: 'crossZoom', snakeId: 'cross_zoom', nameEn: 'Cross Zoom', nameZh: '穿透冲焦', category: 'optical', defaultDuration: 0.45, accent: '#a855f7' },
+  { id: 'lightLeakCut', snakeId: 'light_leak_cut', nameEn: 'Light Leak Cut', nameZh: '漏光闪切', category: 'optical', defaultDuration: 0.55, accent: '#fb923c' },
+  { id: 'lumaFade', snakeId: 'luma_fade', nameEn: 'Luma Wipe Fade', nameZh: '亮度渐融', category: 'optical', defaultDuration: 0.6, accent: '#fbbf24' },
+  { id: 'pixelateCut', snakeId: 'pixelate_cut', nameEn: 'Pixelate Cut', nameZh: '像素马赛克切', category: 'kinetic', defaultDuration: 0.4, accent: '#22d3ee' },
+  { id: 'splitHorizontal', snakeId: 'split_horizontal', nameEn: 'Split Horizontal', nameZh: '上下开门', category: 'geometric', defaultDuration: 0.5, accent: '#34d399' },
+  { id: 'splitVertical', snakeId: 'split_vertical', nameEn: 'Split Vertical', nameZh: '幕布双开', category: 'geometric', defaultDuration: 0.5, accent: '#4ade80' },
+  { id: 'diamondIris', snakeId: 'diamond_iris', nameEn: 'Diamond Iris', nameZh: '菱形几何光圈', category: 'geometric', defaultDuration: 0.55, accent: '#facc15' },
+  { id: 'rgbGlitchCut', snakeId: 'rgb_glitch_cut', nameEn: 'RGB Glitch Cut', nameZh: 'RGB 色散闪切', category: 'kinetic', defaultDuration: 0.32, accent: '#f43f5e' }
 ] as const
 
 const TRANSITION_ALIAS_MAP: Readonly<Record<string, Wave2TransitionKind>> = Object.fromEntries(
@@ -126,12 +212,12 @@ export function normalizeTransitionKind(raw: unknown): Wave2TransitionKind {
 export interface FilmLookPresetDef {
   id: string
   nameZh: string
-  group: 'classic' | 'film_stock'
+  group: 'classic' | 'film_stock' | 'cinema' | 'mono_retro'
   cssPreviewFilter: string
   swatch: [string, string, string]
 }
 
-/** 14 official built-in looks (8 original + 6 Wave 2 film stocks). `Film print` stays unmodified. */
+/** 36 official built-in looks (14 baseline + 22 Wave 3 Phase C cinema/film stocks). */
 export const FILM_LOOK_PRESETS: readonly FilmLookPresetDef[] = [
   { id: 'Warm film', nameZh: '暖调胶片', group: 'classic', cssPreviewFilter: 'sepia(0.18) saturate(1.12) contrast(1.04)', swatch: ['#38261d', '#b8764a', '#f2d3a8'] },
   { id: 'Golden hour', nameZh: '黄金时刻', group: 'classic', cssPreviewFilter: 'sepia(0.24) saturate(1.24) brightness(1.04)', swatch: ['#402514', '#d68232', '#ffdf9c'] },
@@ -139,14 +225,37 @@ export const FILM_LOOK_PRESETS: readonly FilmLookPresetDef[] = [
   { id: 'Teal and orange', nameZh: '青橙电影', group: 'classic', cssPreviewFilter: 'contrast(1.12) saturate(1.18) hue-rotate(-6deg)', swatch: ['#113644', '#2e7d82', '#e08245'] },
   { id: 'Pastel', nameZh: '粉彩柔调', group: 'classic', cssPreviewFilter: 'brightness(1.06) contrast(0.92) saturate(0.88)', swatch: ['#4b4453', '#b89db8', '#f2e2dc'] },
   { id: 'Bleach bypass', nameZh: '漂白跳过', group: 'classic', cssPreviewFilter: 'saturate(0.45) contrast(1.32) brightness(0.98)', swatch: ['#14171a', '#646b73', '#d6dce2'] },
-  { id: 'Mono', nameZh: '黑白单色', group: 'classic', cssPreviewFilter: 'grayscale(1) contrast(1.16)', swatch: ['#111111', '#777777', '#eeeeee'] },
+  { id: 'Mono', nameZh: '黑白单色', group: 'mono_retro', cssPreviewFilter: 'grayscale(1) contrast(1.16)', swatch: ['#111111', '#777777', '#eeeeee'] },
   { id: 'Cool night', nameZh: '冷调夜景', group: 'classic', cssPreviewFilter: 'hue-rotate(12deg) saturate(0.95) brightness(0.94) contrast(1.08)', swatch: ['#101c30', '#315880', '#9ec5e6'] },
   { id: 'Classic Chrome', nameZh: '经典正片 CC', group: 'film_stock', cssPreviewFilter: 'saturate(0.76) contrast(1.12) sepia(0.1)', swatch: ['#1f292e', '#76827c', '#ddd8cc'] },
   { id: 'Portra 400', nameZh: '柯达 Portra 400', group: 'film_stock', cssPreviewFilter: 'sepia(0.12) saturate(1.06) brightness(1.04) contrast(0.98)', swatch: ['#3c2e28', '#c79b83', '#f5e4d2'] },
   { id: 'Velvia 50', nameZh: '富士 Velvia 50', group: 'film_stock', cssPreviewFilter: 'saturate(1.42) contrast(1.16)', swatch: ['#153028', '#2a8f63', '#e06253'] },
   { id: 'Ricoh GR', nameZh: '理光 GR 正片', group: 'film_stock', cssPreviewFilter: 'contrast(1.24) saturate(1.12) brightness(0.96)', swatch: ['#161b20', '#4f5d6b', '#d9cbb8'] },
   { id: 'Kodak Gold 200', nameZh: '柯达金 200', group: 'film_stock', cssPreviewFilter: 'sepia(0.22) saturate(1.22) brightness(1.03)', swatch: ['#3d2914', '#cc9635', '#f7de9c'] },
-  { id: 'CineStill 800T', nameZh: 'CineStill 800T 钨丝', group: 'film_stock', cssPreviewFilter: 'hue-rotate(8deg) contrast(1.15) saturate(1.18)', swatch: ['#112536', '#2e7285', '#ef6351'] }
+  { id: 'CineStill 800T', nameZh: 'CineStill 800T 钨丝', group: 'film_stock', cssPreviewFilter: 'hue-rotate(8deg) contrast(1.15) saturate(1.18)', swatch: ['#112536', '#2e7285', '#ef6351'] },
+  // 15..36 Wave 3 Phase C
+  { id: 'Fuji Eterna', nameZh: '富士 Eterna 电影', group: 'film_stock', cssPreviewFilter: 'saturate(0.84) contrast(0.95) brightness(1.02)', swatch: ['#1d2829', '#6d827e', '#dad6cb'] },
+  { id: 'Kodak 2383', nameZh: '柯达 2383 院线', group: 'film_stock', cssPreviewFilter: 'contrast(1.22) saturate(1.14) sepia(0.1)', swatch: ['#11232d', '#49736b', '#eed9b6'] },
+  { id: 'Kodak Vision3 500T', nameZh: '柯达 500T 夜戏', group: 'film_stock', cssPreviewFilter: 'hue-rotate(10deg) contrast(1.12) saturate(0.96)', swatch: ['#122238', '#416987', '#ebd3b7'] },
+  { id: 'Agfa Vista 400', nameZh: '爱克发 Vista 400', group: 'film_stock', cssPreviewFilter: 'saturate(1.24) contrast(1.12) sepia(0.08)', swatch: ['#2c1c28', '#c45b68', '#f5d8b2'] },
+  { id: 'Ilford HP5', nameZh: '伊尔福 HP5 黑白', group: 'mono_retro', cssPreviewFilter: 'grayscale(1) contrast(1.2) brightness(1.02)', swatch: ['#181818', '#787878', '#e8e8e8'] },
+  { id: 'Tri-X 400', nameZh: '柯达 Tri-X 硬朗黑白', group: 'mono_retro', cssPreviewFilter: 'grayscale(1) contrast(1.38)', swatch: ['#0a0a0a', '#646464', '#f2f2f2'] },
+  { id: 'Fujicolor Pro 400H', nameZh: '富士 400H 日系空气', group: 'film_stock', cssPreviewFilter: 'brightness(1.08) saturate(0.92) hue-rotate(-4deg)', swatch: ['#293836', '#7eb0a5', '#f2ede4'] },
+  { id: 'Cyberpunk Neon', nameZh: '赛博霓虹夜景', group: 'cinema', cssPreviewFilter: 'saturate(1.42) contrast(1.24) hue-rotate(-14deg)', swatch: ['#14123a', '#d92882', '#3de8ff'] },
+  { id: 'Tokyo Night', nameZh: '东京蓝调夜幕', group: 'cinema', cssPreviewFilter: 'hue-rotate(18deg) saturate(1.16) contrast(1.16) brightness(0.94)', swatch: ['#0b1933', '#2d5ea6', '#d6b4fc'] },
+  { id: 'Nordic Frost', nameZh: '北欧冷冽霜雾', group: 'cinema', cssPreviewFilter: 'saturate(0.72) hue-rotate(14deg) brightness(1.04)', swatch: ['#1b2a38', '#68879c', '#ddeaf2'] },
+  { id: 'Desert Dune', nameZh: '沙丘金沙电影', group: 'cinema', cssPreviewFilter: 'sepia(0.32) saturate(1.18) contrast(1.12)', swatch: ['#3b2410', '#c77f3c', '#f6dbb0'] },
+  { id: 'Emerald Forest', nameZh: '幽暗森林祖母绿', group: 'cinema', cssPreviewFilter: 'hue-rotate(-18deg) saturate(1.1) contrast(1.14) brightness(0.95)', swatch: ['#0d261d', '#2b7355', '#b9dbc5'] },
+  { id: 'Sunset Amber', nameZh: '日落琥珀金光', group: 'cinema', cssPreviewFilter: 'sepia(0.35) saturate(1.32) contrast(1.08)', swatch: ['#451f10', '#e3772b', '#ffe0a3'] },
+  { id: 'Vintage 70s', nameZh: '70年代暖褪复古', group: 'mono_retro', cssPreviewFilter: 'sepia(0.38) contrast(0.94) saturate(0.86) brightness(1.03)', swatch: ['#3d2e1b', '#a6824e', '#ebd8b5'] },
+  { id: 'Moody Matte', nameZh: '暗调哑光灰阶', group: 'mono_retro', cssPreviewFilter: 'saturate(0.74) contrast(1.08) brightness(0.92)', swatch: ['#1a1d21', '#5a6069', '#c7ccd4'] },
+  { id: 'Clean Commercial', nameZh: '通透商业广告', group: 'classic', cssPreviewFilter: 'brightness(1.06) contrast(1.08) saturate(1.14)', swatch: ['#242c36', '#5685b8', '#f7fafc'] },
+  { id: 'High Key Airy', nameZh: '高调通透奶油白', group: 'classic', cssPreviewFilter: 'brightness(1.16) contrast(0.9) saturate(0.92)', swatch: ['#4a4640', '#c4bcb0', '#faf6f0'] },
+  { id: 'Noir Contrast', nameZh: '黑色电影高反差', group: 'mono_retro', cssPreviewFilter: 'grayscale(1) contrast(1.48) brightness(0.92)', swatch: ['#050505', '#4f4f4f', '#ffffff'] },
+  { id: 'Hong Kong 90s', nameZh: '90年代港风青绿', group: 'cinema', cssPreviewFilter: 'hue-rotate(-14deg) contrast(1.16) saturate(1.12) sepia(0.1)', swatch: ['#0e2924', '#39806e', '#e8b976'] },
+  { id: 'Cyber Mint', nameZh: '薄荷冰青赛博', group: 'cinema', cssPreviewFilter: 'hue-rotate(-10deg) saturate(1.2) contrast(1.18)', swatch: ['#0e2b30', '#299e98', '#a1f2e6'] },
+  { id: 'Rose Cinema', nameZh: '玫瑰胶片柔粉', group: 'cinema', cssPreviewFilter: 'sepia(0.14) hue-rotate(-24deg) saturate(1.12) contrast(1.06)', swatch: ['#381c2b', '#b85c80', '#f5d0de'] },
+  { id: 'Autumn Copper', nameZh: '深秋铜锈橙红', group: 'cinema', cssPreviewFilter: 'sepia(0.28) saturate(1.22) contrast(1.14)', swatch: ['#361b12', '#bd582b', '#f2cca0'] }
 ] as const
 
 export const BUILTIN_LOOK_NAMES: readonly string[] = FILM_LOOK_PRESETS.map((l) => l.id)

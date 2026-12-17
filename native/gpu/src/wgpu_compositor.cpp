@@ -128,6 +128,22 @@ uint32_t transition_kind_to_gpu_mode(TransitionKind k) {
         case TransitionKind::SlideLeft:        return 13u;
         case TransitionKind::SlideUp:          return 14u;
         case TransitionKind::IrisCircle:       return 15u;
+        case TransitionKind::WipeRight:        return 16u;
+        case TransitionKind::WipeUp:           return 17u;
+        case TransitionKind::WipeDown:         return 18u;
+        case TransitionKind::DiagonalWipe:     return 19u;
+        case TransitionKind::SlideRight:       return 20u;
+        case TransitionKind::SlideDown:        return 21u;
+        case TransitionKind::ZoomOut:          return 22u;
+        case TransitionKind::SpinBlur:         return 23u;
+        case TransitionKind::CrossZoom:        return 24u;
+        case TransitionKind::LightLeakCut:     return 25u;
+        case TransitionKind::LumaFade:         return 26u;
+        case TransitionKind::PixelateCut:      return 27u;
+        case TransitionKind::SplitHorizontal:  return 28u;
+        case TransitionKind::SplitVertical:    return 29u;
+        case TransitionKind::DiamondIris:      return 30u;
+        case TransitionKind::RgbGlitchCut:     return 31u;
     }
     return 0u;
 }
@@ -176,9 +192,9 @@ FxPostUniforms build_fx_post_uniforms(
         fu.p2 = gp_any({"hueShadow", "hue_shadow", "p2"}, -1.0f);
         fu.p3 = gp_any({"hueHighlight", "hue_highlight", "p3"}, -1.0f);
     } else {
-        fu.p0 = gp_any({"blockSize", "cell_size", "cx", "threshold", "frequency", "slices", "warmth", "size", "curvature", "levels", "p0"}, -1.0f);
-        fu.p1 = gp_any({"cy", "feather", "amplitude", "focus_y", "focusY", "jitter", "roughness", "softness", "p1"}, -1.0f);
-        fu.p2 = gp_any({"radius", "band", "bandWidth", "band_width", "spread", "p2"}, -1.0f);
+        fu.p0 = gp_any({"blockSize", "cell_size", "cx", "threshold", "frequency", "slices", "warmth", "size", "curvature", "levels", "strength", "segments", "angle", "p0"}, -1.0f);
+        fu.p1 = gp_any({"cy", "feather", "amplitude", "focus_y", "focusY", "jitter", "roughness", "softness", "scanlines", "speed", "p1"}, -1.0f);
+        fu.p2 = gp_any({"radius", "band", "bandWidth", "band_width", "spread", "dots", "p2"}, -1.0f);
         fu.p3 = gp_any({"zoom", "invert", "p3"}, -1.0f);
     }
     fu.p4 = gp_any({"region_x", "regionX"}, 0.5f);

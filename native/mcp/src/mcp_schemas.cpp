@@ -80,7 +80,7 @@ const std::string& McpEngine::instructions() {
         "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
         "Start with get_workspace_state, get_project and list_media (or call load_demo_media for built-in MiniMax H3 samples). "
         "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule), set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips, and manage_transition_clip for independent movable/trimmable transition clips across cuts or standalone clips. "
-        "Use set_fx_stack for 18 real-time WGSL visual FX, set_transition for 16 cinematic transitions, list_looks & set_grade for 14 film looks + .cube LUTs, "
+        "Use set_fx_stack for 44 real-time WGSL visual FX, set_transition & manage_transition_clip for 32 cinematic transitions, list_looks & set_grade for 36 film looks + .cube LUTs, "
         "set_captions for 19 viral caption templates (including borderless cinema_clean) / 5 motions / 3x3 anchors / pill background / bilingual subtitles, manage_keyframes for 9-property cubic Bezier keyframes (exact de Casteljau split), "
         "apply_layout_and_reframe for FlexCrop / BackgroundFill / 8 named split-PiP-grid layouts / Auto-Reframe / exact pixel-slot PiP & circle placement (set_pixel_slot), ffmpeg_filter for native FFmpeg libavfilter video/audio filters, broadcast alimiter, libass subtitle burn-in and controlled CLI graphs, "
         "track_and_safe_zones for 18x32 face-avoiding safe zones & two-level pyramid NCC tracking, "
@@ -316,7 +316,7 @@ nlohmann::json McpEngine::tool_definitions() {
         }));
 
     arr.push_back(make_tool("list_looks", "List looks",
-        "Lists all 14 built-in film & color looks for set_grade (8 original + Classic Chrome, Portra 400, Velvia 50, Ricoh GR, Kodak Gold 200, CineStill 800T).", nlohmann::json::object(), {}, true));
+        "Lists all 36 built-in film & cinema looks for set_grade (Classic Chrome, Portra 400, Kodak 2383, Fuji Eterna, Cyberpunk Neon, Noir Contrast, Hong Kong 90s, and more).", nlohmann::json::object(), {}, true));
 
     arr.push_back(make_tool("set_audio", "Set level and fades",
         "Sets a clip's gain_db (-60..12), fade_in / fade_out durations and fade curves.",
@@ -331,10 +331,10 @@ nlohmann::json McpEngine::tool_definitions() {
         {"clip_id"}));
 
     arr.push_back(make_tool("set_transition", "Set transition",
-        "Sets one of 16 real-time WGSL cinematic transitions into a clip from the touching clip before it on the same track (accepts camelCase or snake_case).",
+        "Sets one of 32 real-time WGSL cinematic transitions into a clip from the touching clip before it on the same track (accepts camelCase or snake_case).",
         {
             {"clip_id", str_prop("The later clip's id.")},
-            {"kind", enum_prop({"dissolve", "dipToBlack", "wipe", "whipPanLeft", "whipPanRight", "anticipationZoom", "impactShake", "rackFocus", "burnDissolve", "pageCurl", "glitchCut", "flashWhite", "zoomBlur", "slideLeft", "slideUp", "irisCircle", "none"})},
+            {"kind", enum_prop({"dissolve", "dipToBlack", "wipe", "whipPanLeft", "whipPanRight", "anticipationZoom", "impactShake", "rackFocus", "burnDissolve", "pageCurl", "glitchCut", "flashWhite", "zoomBlur", "slideLeft", "slideUp", "irisCircle", "wipeRight", "wipeUp", "wipeDown", "diagonalWipe", "slideRight", "slideDown", "zoomOut", "spinBlur", "crossZoom", "lightLeakCut", "lumaFade", "pixelateCut", "splitHorizontal", "splitVertical", "diamondIris", "rgbGlitchCut", "none"})},
             {"duration", num_prop("Seconds (default 0.5).")}
         },
         {"clip_id", "kind"}));
@@ -964,15 +964,15 @@ nlohmann::json McpEngine::tool_definitions() {
         },
         {"action"}));
 
-    // 78..82: DirectCut v2.0.0 Wave 2 Tools (18 WGSL FX Stack, Cubic Bezier Keyframes, FlexCrop/Layouts/Auto-Reframe, Safe Zones & NCC Tracker, Multicam)
-    arr.push_back(make_tool("set_fx_stack", "Manage 18 WGSL per-clip visual FX stack",
-        "Lists all 18 built-in WGSL FX presets (mosaic, gaussian_blur, magnifier, luma_key, handheld_shake, tilt_shift, glow, glitch, rgb_split, light_leak, film_grain, vignette, duotone, fisheye, clarity, posterize, halation, sharpen) or gets, adds, updates, removes, reorders, or clears FX items on a visual clip.",
+    // 78..82: DirectCut v2.0.0 Wave 2 Tools (44 WGSL FX Stack, Cubic Bezier Keyframes, FlexCrop/Layouts/Auto-Reframe, Safe Zones & NCC Tracker, Multicam)
+    arr.push_back(make_tool("set_fx_stack", "Manage 44 WGSL per-clip visual FX stack",
+        "Lists all 44 built-in WGSL FX presets (blur, stylize, optics, film, keying, kinetic shake/impact, retro VHS/CRT) or gets, adds, updates, removes, reorders, or clears FX items on a visual clip.",
         {
             {"action", enum_prop({"list_presets", "get", "add", "update", "remove", "reorder", "clear"})},
             {"clip_id", str_prop("Target visual clip id (required except for list_presets).")},
             {"fx_id", str_prop("FX item id (for update, remove, or optional explicit id on add).")},
             {"index", int_prop("0-based stack index (for add insert position, update or remove).")},
-            {"kind", enum_prop({"mosaic", "gaussian_blur", "magnifier", "luma_key", "handheld_shake", "tilt_shift", "glow", "glitch", "rgb_split", "light_leak", "film_grain", "vignette", "duotone", "fisheye", "clarity", "posterize", "halation", "sharpen"})},
+            {"kind", enum_prop({"mosaic", "gaussian_blur", "magnifier", "luma_key", "handheld_shake", "tilt_shift", "glow", "glitch", "rgb_split", "light_leak", "film_grain", "vignette", "duotone", "fisheye", "clarity", "posterize", "halation", "sharpen", "impact_shake", "camera_zoom_pulse", "earthquake", "speed_lines", "vhs_tape", "crt_scanlines", "old_film", "sepia_vintage", "polaroid_fade", "bad_tv", "chromatic_pulse", "radial_blur", "directional_blur", "prism_refraction", "anamorphic_flare", "dreamy_soft", "lens_vignette_warm", "mirror_kaleidoscope", "pixel_art", "halftone_dots", "sketch_edges", "thermal_vision", "night_vision", "neon_edges", "emboss", "solarize"})},
             {"enabled", bool_prop("Enable or bypass this FX item (default true).")},
             {"intensity", num_prop("Effect strength 0..1 (default 0.5).")},
             {"params", {{"type", "object"}, {"description", "Optional numeric effect parameters (e.g. blockSize, radius, zoom, threshold, slices, levels)."}}},
@@ -1155,7 +1155,7 @@ nlohmann::json McpEngine::tool_definitions() {
         {
             {"action", enum_prop({"list", "add", "update"}, "Operation to perform.")},
             {"clip_id", str_prop("Existing transition clip id (required for update).")},
-            {"kind", str_prop("Transition preset id (dissolve, dipToBlack, wipe, whipPanLeft, whipPanRight, anticipationZoom, impactShake, rackFocus, burnDissolve, pageCurl, glitchCut, flashWhite, zoomBlur, slideLeft, slideUp, irisCircle).")},
+            {"kind", str_prop("Transition preset id (32 WGSL transitions: dissolve, dipToBlack, wipe, whipPanLeft, whipPanRight, anticipationZoom, impactShake, rackFocus, burnDissolve, pageCurl, glitchCut, flashWhite, zoomBlur, slideLeft, slideUp, irisCircle, wipeRight, wipeUp, wipeDown, diagonalWipe, slideRight, slideDown, zoomOut, spinBlur, crossZoom, lightLeakCut, lumaFade, pixelateCut, splitHorizontal, splitVertical, diamondIris, rgbGlitchCut).")},
             {"at_cut", num_prop("Center the transition clip around this cut time in seconds (sets start = max(0, at_cut - duration/2)).")},
             {"start", num_prop("Explicit timeline start in seconds (for add/update when at_cut is not specified).")},
             {"duration", num_prop("Transition duration in seconds (0.05..10.0; default 0.8).")},

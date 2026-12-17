@@ -216,7 +216,24 @@ enum class TransitionKind {
     ZoomBlur,
     SlideLeft,
     SlideUp,
-    IrisCircle
+    IrisCircle,
+    // Wave 3 Phase C (16 new real-time GPU transitions -> 32 total)
+    WipeRight,
+    WipeUp,
+    WipeDown,
+    DiagonalWipe,
+    SlideRight,
+    SlideDown,
+    ZoomOut,
+    SpinBlur,
+    CrossZoom,
+    LightLeakCut,
+    LumaFade,
+    PixelateCut,
+    SplitHorizontal,
+    SplitVertical,
+    DiamondIris,
+    RgbGlitchCut
 };
 
 inline std::string transition_kind_to_string(TransitionKind k) {
@@ -237,6 +254,22 @@ inline std::string transition_kind_to_string(TransitionKind k) {
         case TransitionKind::SlideLeft:        return "slideLeft";
         case TransitionKind::SlideUp:          return "slideUp";
         case TransitionKind::IrisCircle:       return "irisCircle";
+        case TransitionKind::WipeRight:        return "wipeRight";
+        case TransitionKind::WipeUp:           return "wipeUp";
+        case TransitionKind::WipeDown:         return "wipeDown";
+        case TransitionKind::DiagonalWipe:     return "diagonalWipe";
+        case TransitionKind::SlideRight:       return "slideRight";
+        case TransitionKind::SlideDown:        return "slideDown";
+        case TransitionKind::ZoomOut:          return "zoomOut";
+        case TransitionKind::SpinBlur:         return "spinBlur";
+        case TransitionKind::CrossZoom:        return "crossZoom";
+        case TransitionKind::LightLeakCut:     return "lightLeakCut";
+        case TransitionKind::LumaFade:         return "lumaFade";
+        case TransitionKind::PixelateCut:      return "pixelateCut";
+        case TransitionKind::SplitHorizontal:  return "splitHorizontal";
+        case TransitionKind::SplitVertical:    return "splitVertical";
+        case TransitionKind::DiamondIris:      return "diamondIris";
+        case TransitionKind::RgbGlitchCut:     return "rgbGlitchCut";
     }
     return "dissolve";
 }
@@ -250,7 +283,7 @@ inline std::optional<TransitionKind> parse_transition_kind_opt(const std::string
     }
     if (k == "dissolve" || k == "crossdissolve" || k == "crossfade") return TransitionKind::Dissolve;
     if (k == "diptoblack" || k == "dip" || k == "fadeblack")        return TransitionKind::DipToBlack;
-    if (k == "wipe" || k == "linearwipe")                            return TransitionKind::Wipe;
+    if (k == "wipe" || k == "linearwipe" || k == "wipeleft")        return TransitionKind::Wipe;
     if (k == "whippanleft" || k == "whipleft")                       return TransitionKind::WhipPanLeft;
     if (k == "whippanright" || k == "whipright")                     return TransitionKind::WhipPanRight;
     if (k == "anticipationzoom" || k == "zoomin")                    return TransitionKind::AnticipationZoom;
@@ -264,6 +297,22 @@ inline std::optional<TransitionKind> parse_transition_kind_opt(const std::string
     if (k == "slideleft" || k == "pushleft")                         return TransitionKind::SlideLeft;
     if (k == "slideup" || k == "pushup")                             return TransitionKind::SlideUp;
     if (k == "iriscircle" || k == "iris")                            return TransitionKind::IrisCircle;
+    if (k == "wiperight")                                            return TransitionKind::WipeRight;
+    if (k == "wipeup")                                               return TransitionKind::WipeUp;
+    if (k == "wipedown")                                             return TransitionKind::WipeDown;
+    if (k == "diagonalwipe" || k == "wipe45")                        return TransitionKind::DiagonalWipe;
+    if (k == "slideright" || k == "pushright")                       return TransitionKind::SlideRight;
+    if (k == "slidedown" || k == "pushdown")                         return TransitionKind::SlideDown;
+    if (k == "zoomout")                                              return TransitionKind::ZoomOut;
+    if (k == "spinblur" || k == "spin" || k == "swirlcut")           return TransitionKind::SpinBlur;
+    if (k == "crosszoom")                                            return TransitionKind::CrossZoom;
+    if (k == "lightleakcut" || k == "leakcut")                       return TransitionKind::LightLeakCut;
+    if (k == "lumafade" || k == "lumawipe")                          return TransitionKind::LumaFade;
+    if (k == "pixelatecut" || k == "mosaiccut")                      return TransitionKind::PixelateCut;
+    if (k == "splithorizontal" || k == "barhsplit")                  return TransitionKind::SplitHorizontal;
+    if (k == "splitvertical" || k == "curtain" || k == "barvsplit")  return TransitionKind::SplitVertical;
+    if (k == "diamondiris" || k == "diamond")                        return TransitionKind::DiamondIris;
+    if (k == "rgbglitchcut" || k == "rgbcut")                        return TransitionKind::RgbGlitchCut;
     return std::nullopt;
 }
 
@@ -284,7 +333,23 @@ inline const std::vector<TransitionKind>& all_transition_kinds() {
         TransitionKind::ZoomBlur,
         TransitionKind::SlideLeft,
         TransitionKind::SlideUp,
-        TransitionKind::IrisCircle
+        TransitionKind::IrisCircle,
+        TransitionKind::WipeRight,
+        TransitionKind::WipeUp,
+        TransitionKind::WipeDown,
+        TransitionKind::DiagonalWipe,
+        TransitionKind::SlideRight,
+        TransitionKind::SlideDown,
+        TransitionKind::ZoomOut,
+        TransitionKind::SpinBlur,
+        TransitionKind::CrossZoom,
+        TransitionKind::LightLeakCut,
+        TransitionKind::LumaFade,
+        TransitionKind::PixelateCut,
+        TransitionKind::SplitHorizontal,
+        TransitionKind::SplitVertical,
+        TransitionKind::DiamondIris,
+        TransitionKind::RgbGlitchCut
     };
     return kAll;
 }
@@ -411,7 +476,30 @@ struct ColorGrade {
             "Velvia 50",
             "Ricoh GR",
             "Kodak Gold 200",
-            "CineStill 800T"
+            "CineStill 800T",
+            // Wave 3 Phase C (22 new cinema/film looks -> 36 total)
+            "Fuji Eterna",
+            "Kodak 2383",
+            "Kodak Vision3 500T",
+            "Agfa Vista 400",
+            "Ilford HP5",
+            "Tri-X 400",
+            "Fujicolor Pro 400H",
+            "Cyberpunk Neon",
+            "Tokyo Night",
+            "Nordic Frost",
+            "Desert Dune",
+            "Emerald Forest",
+            "Sunset Amber",
+            "Vintage 70s",
+            "Moody Matte",
+            "Clean Commercial",
+            "High Key Airy",
+            "Noir Contrast",
+            "Hong Kong 90s",
+            "Cyber Mint",
+            "Rose Cinema",
+            "Autumn Copper"
         };
         return kLooks;
     }
@@ -662,17 +750,23 @@ struct ClipTransform {
 
 struct ClipFxItem {
     std::string id;
-    std::string kind; // 18 WGSL FX kinds
+    std::string kind; // 44 WGSL FX kinds
     bool enabled = true;
     double intensity = 0.5; // 0..1
     std::map<std::string, double> params;
 
     static const std::vector<std::string>& built_in_kinds() {
         static const std::vector<std::string> kKinds = {
+            // 0..17 (Wave 2 baseline)
             "mosaic", "gaussian_blur", "magnifier", "luma_key", "handheld_shake",
             "tilt_shift", "glow", "glitch", "rgb_split", "light_leak",
             "film_grain", "vignette", "duotone", "fisheye", "clarity",
-            "posterize", "halation", "sharpen"
+            "posterize", "halation", "sharpen",
+            // 18..43 (Wave 3 Phase C: Kinetic Shake, Retro VHS/CRT, Optics, Stylized)
+            "impact_shake", "camera_zoom_pulse", "earthquake", "speed_lines",
+            "vhs_tape", "crt_scanlines", "old_film", "sepia_vintage", "polaroid_fade", "bad_tv", "chromatic_pulse",
+            "radial_blur", "directional_blur", "prism_refraction", "anamorphic_flare", "dreamy_soft", "lens_vignette_warm", "mirror_kaleidoscope",
+            "pixel_art", "halftone_dots", "sketch_edges", "thermal_vision", "night_vision", "neon_edges", "emboss", "solarize"
         };
         return kKinds;
     }

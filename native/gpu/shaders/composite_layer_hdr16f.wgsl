@@ -314,6 +314,73 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         let r = sp * max_r;
         if (d > r + 0.015) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
         trans_alpha = 1.0 - smoothstep(r - 0.015, r + 0.015, d);
+    } else if (tm == 16u && u.trans_outgoing == 0u) {
+        if ((1.0 - uv.x) > sp) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+    } else if (tm == 17u && u.trans_outgoing == 0u) {
+        if ((1.0 - uv.y) > sp) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+    } else if (tm == 18u && u.trans_outgoing == 0u) {
+        if (uv.y > sp) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+    } else if (tm == 19u && u.trans_outgoing == 0u) {
+        if ((uv.x + uv.y) * 0.5 > sp) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+    } else if (tm == 20u) {
+        eff_uv.x = select(uv.x + (1.0 - sp), uv.x - sp, u.trans_outgoing != 0u);
+    } else if (tm == 21u) {
+        eff_uv.y = select(uv.y + (1.0 - sp), uv.y - sp, u.trans_outgoing != 0u);
+    } else if (tm == 22u) {
+        let z = select(0.58 + 0.42 * sp, 1.0 - 0.42 * sp, u.trans_outgoing != 0u);
+        eff_uv = (uv - vec2<f32>(0.5)) / max(0.2, z) + vec2<f32>(0.5);
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.15, 0.85, tp); }
+    } else if (tm == 23u) {
+        let bell = sin(tp * 3.14159265);
+        let dir = select(-1.0, 1.0, u.trans_outgoing != 0u);
+        let ang = bell * 0.55 * dir;
+        let ca = cos(ang); let sa = sin(ang);
+        let p = (uv - vec2<f32>(0.5)) * vec2<f32>(aspect, 1.0);
+        eff_uv = vec2<f32>(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / vec2<f32>(aspect, 1.0) + vec2<f32>(0.5);
+        trans_radial = bell * 0.045;
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.18, 0.82, tp); }
+    } else if (tm == 24u) {
+        let bell = sin(tp * 3.14159265);
+        let z = select(1.0 + 0.85 * (1.0 - sp) * (1.0 - sp), 1.0 + 0.85 * sp * sp, u.trans_outgoing != 0u);
+        eff_uv = (uv - vec2<f32>(0.5)) / max(0.2, z) + vec2<f32>(0.5);
+        trans_radial = bell * 0.06;
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.25, 0.75, tp); }
+    } else if (tm == 25u) {
+        let bell = sin(tp * 3.14159265);
+        let d_leak = length(uv - vec2<f32>(0.2 + 0.6 * sp, 0.3));
+        let flare = exp(-d_leak * d_leak * 3.5) * bell;
+        trans_add_rgb = vec3<f32>(1.0, 0.58, 0.22) * (flare * 0.85 + bell * 0.28);
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.20, 0.80, tp); }
+    } else if (tm == 26u && u.trans_outgoing == 0u) {
+        let l_pattern = hash12(floor(uv * vec2<f32>(48.0, 27.0))) * 0.14 + 0.43 * (uv.x + uv.y);
+        trans_alpha = smoothstep(l_pattern - 0.18, l_pattern + 0.18, tp * 1.36 - 0.18);
+    } else if (tm == 27u) {
+        let bell = sin(tp * 3.14159265);
+        if (bell > 0.05) {
+            let cells = max(10.0, mix(140.0, 12.0, bell));
+            let grid = vec2<f32>(cells * aspect, cells);
+            eff_uv = (floor(uv * grid) + vec2<f32>(0.5)) / grid;
+        }
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.30, 0.70, tp); }
+    } else if (tm == 28u && u.trans_outgoing == 0u) {
+        let d = abs(uv.y - 0.5) * 2.0;
+        if (d > sp + 0.02) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+        trans_alpha = 1.0 - smoothstep(sp - 0.02, sp + 0.02, d);
+    } else if (tm == 29u && u.trans_outgoing == 0u) {
+        let d = abs(uv.x - 0.5) * 2.0;
+        if (d > sp + 0.02) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+        trans_alpha = 1.0 - smoothstep(sp - 0.02, sp + 0.02, d);
+    } else if (tm == 30u && u.trans_outgoing == 0u) {
+        let d = abs(uv.x - 0.5) + abs(uv.y - 0.5);
+        let lim = sp * 1.05;
+        if (d > lim + 0.02) { textureStore(dst_tex, vec2<i32>(gid.xy), out_px); return; }
+        trans_alpha = 1.0 - smoothstep(lim - 0.02, lim + 0.02, d);
+    } else if (tm == 31u) {
+        let bell = sin(tp * 3.14159265);
+        let rn = hash12(vec2<f32>(floor(uv.y * 28.0), floor(tp * 18.0) + 9.0));
+        eff_uv.x = uv.x + select(0.0, (rn - 0.5) * 0.16 * bell, rn > 0.44);
+        trans_rgb_split = 0.036 * bell;
+        if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.32, 0.68, tp); }
     }
 
     let src_uv = canvas_to_src_uv(eff_uv, aspect);

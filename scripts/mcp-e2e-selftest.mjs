@@ -551,11 +551,11 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       `bytes=${rawPng.length}`
     )
 
-    // 6. Color Grade (32^3 LUT + 14 Built-in Film Looks + Wheels) & Regression Guard: get_histogram PMF math
+    // 6. Color Grade (32^3 LUT + 36 Built-in Film Looks + Wheels) & Regression Guard: get_histogram PMF math
     const looks = await callTool('list_looks', {})
     assertCheck(
-      'COLOR.list_looks_14',
-      !looks.isError && Array.isArray(looks.parsed) && looks.parsed.length === 14,
+      'COLOR.list_looks_36',
+      !looks.isError && Array.isArray(looks.parsed) && looks.parsed.length === 36,
       `looks=${Array.isArray(looks.parsed) ? looks.parsed.length : 0}`
     )
 
@@ -3977,9 +3977,9 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const fxRem = await callTool('set_fx_stack', { action: 'remove', clip_id: v200Clip1, fx_id: fxId2 })
     const fxClr = await callTool('set_fx_stack', { action: 'clear', clip_id: v200Clip1 })
     assertCheck(
-      'V200.fx_stack_18_presets_and_pixel_diff',
+      'V200.fx_stack_44_presets_and_pixel_diff',
       !fxPresetsRes.isError &&
-        Number(fxPresetsRes.parsed?.count ?? 0) === 18 &&
+        Number(fxPresetsRes.parsed?.count ?? 0) === 44 &&
         !fxAdd1.isError &&
         !fxAdd2.isError &&
         !fxUpd.isError &&
@@ -4028,8 +4028,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const lookDiffOk = gradeRawBuf.length > 5000 && gradeAfterBuf.length > 5000 && !gradeRawBuf.equals(gradeAfterBuf)
     await callTool('set_grade', { clip_ids: [v200Clip1], reset: true })
     assertCheck(
-      'V200.transitions_16_and_looks_14',
-      !trWhip.isError && !trGlitch.isError && trDiffOk && lookNames.length === 14 && hasNewLooks && !gradeCine.isError && lookDiffOk,
+      'V200.transitions_32_and_looks_36',
+      !trWhip.isError && !trGlitch.isError && trDiffOk && lookNames.length === 36 && hasNewLooks && !gradeCine.isError && lookDiffOk,
       `looks=${lookNames.length} trDiff=${trDiffOk} lookDiff=${lookDiffOk}`
     )
 
@@ -4824,7 +4824,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         'WAVE3B.transition_clip_move_trim_and_blend',
         !trList0.isError &&
           Array.isArray(trList0.parsed?.presets) &&
-          trList0.parsed.presets.length >= 16 &&
+          trList0.parsed.presets.length === 32 &&
           Boolean(trId) &&
           !mvOff.isError &&
           blendPixelChanged &&
@@ -4840,6 +4840,36 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           Math.abs((reopenedSA?.duration ?? 0) - 2.0) < 0.05 &&
           !trDel.isError,
         `presets=${trList0.parsed?.presets?.length} b1=${bMid.length} b2=${bMoved.length} pxDiff=${blendPixelChanged} trKind=${reopenedTr?.transition_clip?.kind} dur=${reopenedTr?.duration}`
+      )
+
+      // 12f. Wave 3 Phase C: 112-item catalog spot verification (vhs_tape FX + Kodak 2383 look + diagonalWipe transition clip)
+      await callTool('new_project', { title: 'Wave3PhaseCE2E.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmC = await callTool('list_media', {})
+      const vidAssetC = (Array.isArray(lmC.parsed) ? lmC.parsed : []).find((m) => m.kind === 'video')
+      const cA = vidAssetC
+        ? await callTool('add_clip', { asset_id: vidAssetC.id, track: 'V1', start: 0.0, duration: 1.5, source_start: 0.0 })
+        : await callTool('add_solid', { color: '#EA3546', start: 0.0, duration: 1.5, track: 'V1' })
+      const cB = await callTool('add_solid', { color: '#2E86AB', start: 1.5, duration: 2.0, track: 'V1' })
+      const cAId = cA.parsed?.clip_id || cA.parsed?.added?.[0]?.id || cA.parsed?.[0]?.id || firstClipId(cA.parsed, 'video') || ''
+      const fBaseC = await callTool('get_frame', { time: 0.6, width: 160, height: 90 })
+      const fxVhs = cAId ? await callTool('set_fx_stack', { action: 'add', clip_id: cAId, kind: 'vhs_tape', intensity: 0.85 }) : { isError: true }
+      const lk2383 = cAId && vidAssetC ? await callTool('set_grade', { clip_ids: [cAId], look: 'Kodak 2383', look_intensity: 0.9 }) : { isError: !cAId }
+      const fFxC = await callTool('get_frame', { time: 0.6, width: 160, height: 90 })
+      const fCutRaw = await callTool('get_frame', { time: 1.55, width: 160, height: 90 })
+      const trDiag = await callTool('manage_transition_clip', { action: 'add', kind: 'diagonalWipe', at_cut: 1.5, duration: 0.8, track: 'V1' })
+      const fCutDiag = await callTool('get_frame', { time: 1.55, width: 160, height: 90 })
+
+      const bBaseC = fBaseC.image?.data ? Buffer.from(fBaseC.image.data, 'base64') : Buffer.alloc(0)
+      const bFxC = fFxC.image?.data ? Buffer.from(fFxC.image.data, 'base64') : Buffer.alloc(0)
+      const bCutRaw = fCutRaw.image?.data ? Buffer.from(fCutRaw.image.data, 'base64') : Buffer.alloc(0)
+      const bCutDiag = fCutDiag.image?.data ? Buffer.from(fCutDiag.image.data, 'base64') : Buffer.alloc(0)
+      const fxLookDiffC = bBaseC.length > 500 && bFxC.length > 500 && Buffer.compare(bBaseC, bFxC) !== 0
+      const diagDiffC = bCutRaw.length > 500 && bCutDiag.length > 500 && Buffer.compare(bCutRaw, bCutDiag) !== 0
+      assertCheck(
+        'WAVE3C.catalog_112_fx_looks_transitions_live_render',
+        !cA.isError && !cB.isError && Boolean(cAId) && !fxVhs.isError && !lk2383.isError && !trDiag.isError && fxLookDiffC && diagDiffC,
+        `cA=${!cA.isError} cid=${Boolean(cAId)} vhs=${!fxVhs.isError} lk=${!lk2383.isError} tr=${!trDiag.isError} fxLookDiff=${fxLookDiffC} diagDiff=${diagDiffC}`
       )
     }
 

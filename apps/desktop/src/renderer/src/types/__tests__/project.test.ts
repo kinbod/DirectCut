@@ -1722,21 +1722,24 @@ describe('Wave 1 (v1.9.0) AI loop hardening, 3-layer compaction, auto-verify, ve
   })
 })
 
-describe('Wave 2 (v2.0.0) Creative Suite: 18 FX, 16 transitions, 14 looks, 18 captions, cubic Bezier de Casteljau splitting, Slip & .room parity', () => {
+describe('Wave 2 + Wave 3 Phase C Creative Suite: 44 FX, 32 transitions, 36 looks, 19 captions, cubic Bezier de Casteljau splitting, Slip & .room parity', () => {
   it('locks byte-exact catalog counts and canonical IDs across FX, transitions, looks, captions, layouts, and keyframes', () => {
-    assert.equal(FX_PRESETS.length, 18)
-    assert.equal(new Set(FX_PRESETS.map((f) => f.id)).size, 18)
-    assert.equal(TRANSITION_PRESETS.length, 16)
+    assert.equal(FX_PRESETS.length, 44)
+    assert.equal(new Set(FX_PRESETS.map((f) => f.id)).size, 44)
+    assert.equal(TRANSITION_PRESETS.length, 32)
     assert.equal(normalizeTransitionKind('whip_pan_left'), 'whipPanLeft')
     assert.equal(normalizeTransitionKind('burn_dissolve'), 'burnDissolve')
     assert.equal(normalizeTransitionKind('dip_to_black'), 'dipToBlack')
     assert.equal(normalizeTransitionKind('irisCircle'), 'irisCircle')
+    assert.equal(normalizeTransitionKind('diagonal_wipe'), 'diagonalWipe')
+    assert.equal(normalizeTransitionKind('spin_blur'), 'spinBlur')
     assert.equal(normalizeProjectTransitionKind('page_curl'), 'pageCurl')
+    assert.equal(normalizeProjectTransitionKind('rgb_glitch_cut'), 'rgbGlitchCut')
 
-    assert.equal(BUILTIN_LOOK_NAMES.length, 14)
+    assert.equal(BUILTIN_LOOK_NAMES.length, 36)
     assert.ok(BUILTIN_LOOK_NAMES.includes('Film print'))
-    for (const stock of ['Classic Chrome', 'Portra 400', 'Velvia 50', 'Ricoh GR', 'Kodak Gold 200', 'CineStill 800T']) {
-      assert.ok(BUILTIN_LOOK_NAMES.includes(stock), `Missing Wave 2 film stock ${stock}`)
+    for (const stock of ['Classic Chrome', 'Portra 400', 'Velvia 50', 'Ricoh GR', 'Kodak Gold 200', 'CineStill 800T', 'Kodak 2383', 'Fuji Eterna', 'Hong Kong 90s']) {
+      assert.ok(BUILTIN_LOOK_NAMES.includes(stock), `Missing film stock ${stock}`)
     }
 
     assert.equal(CAPTION_STYLE_PRESETS.length, 19)

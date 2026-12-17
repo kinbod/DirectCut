@@ -214,6 +214,22 @@ export type TransitionKind =
   | 'slideLeft'
   | 'slideUp'
   | 'irisCircle'
+  | 'wipeRight'
+  | 'wipeUp'
+  | 'wipeDown'
+  | 'diagonalWipe'
+  | 'slideRight'
+  | 'slideDown'
+  | 'zoomOut'
+  | 'spinBlur'
+  | 'crossZoom'
+  | 'lightLeakCut'
+  | 'lumaFade'
+  | 'pixelateCut'
+  | 'splitHorizontal'
+  | 'splitVertical'
+  | 'diamondIris'
+  | 'rgbGlitchCut'
 
 export interface Transition {
   kind: TransitionKind
@@ -1002,7 +1018,39 @@ const PROJECT_TRANSITION_ALIASES: Readonly<Record<string, TransitionKind>> = {
   slideup: 'slideUp',
   slide_up: 'slideUp',
   iriscircle: 'irisCircle',
-  iris_circle: 'irisCircle'
+  iris_circle: 'irisCircle',
+  wiperight: 'wipeRight',
+  wipe_right: 'wipeRight',
+  wipeup: 'wipeUp',
+  wipe_up: 'wipeUp',
+  wipedown: 'wipeDown',
+  wipe_down: 'wipeDown',
+  diagonalwipe: 'diagonalWipe',
+  diagonal_wipe: 'diagonalWipe',
+  slideright: 'slideRight',
+  slide_right: 'slideRight',
+  slidedown: 'slideDown',
+  slide_down: 'slideDown',
+  zoomout: 'zoomOut',
+  zoom_out: 'zoomOut',
+  spinblur: 'spinBlur',
+  spin_blur: 'spinBlur',
+  crosszoom: 'crossZoom',
+  cross_zoom: 'crossZoom',
+  lightleakcut: 'lightLeakCut',
+  light_leak_cut: 'lightLeakCut',
+  lumafade: 'lumaFade',
+  luma_fade: 'lumaFade',
+  pixelatecut: 'pixelateCut',
+  pixelate_cut: 'pixelateCut',
+  splithorizontal: 'splitHorizontal',
+  split_horizontal: 'splitHorizontal',
+  splitvertical: 'splitVertical',
+  split_vertical: 'splitVertical',
+  diamondiris: 'diamondIris',
+  diamond_iris: 'diamondIris',
+  rgbglitchcut: 'rgbGlitchCut',
+  rgb_glitch_cut: 'rgbGlitchCut'
 }
 
 export function normalizeProjectTransitionKind(raw: unknown): TransitionKind {
