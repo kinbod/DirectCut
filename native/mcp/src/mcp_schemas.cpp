@@ -1219,7 +1219,7 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         return ok({
             {"protocolVersion", supported ? asked : kVersions[0]},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.3.0"}}},
+            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.4.0"}}},
             {"instructions", instructions()}
         });
     }

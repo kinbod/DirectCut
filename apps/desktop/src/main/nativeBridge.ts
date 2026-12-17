@@ -347,7 +347,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
           backendName: 'None',
           gpuError: 'directcut_core.node not found',
           audioAvailable: false,
-          version: '1.3.0'
+          version: '1.4.0'
         }
         return null
       }
@@ -361,7 +361,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
           backendName: init.backendName,
           gpuError: init.gpuError,
           audioAvailable: init.audioAvailable,
-          version: init.version || '1.3.0',
+          version: init.version || '1.4.0',
           ffmpegVersion: init.ffmpegVersion,
           avfilterAvailable: init.avfilterAvailable,
           libassAvailable: init.libassAvailable,
@@ -394,7 +394,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
         backendName: 'None',
         gpuError: err instanceof Error ? err.message : String(err),
         audioAvailable: false,
-        version: '1.3.0'
+        version: '1.4.0'
       }
       return null
     } finally {
@@ -437,7 +437,7 @@ export function getNativeAddon(): CoreAddonModule | null {
       backendName: 'None',
       gpuError: err instanceof Error ? err.message : String(err),
       audioAvailable: false,
-      version: '1.3.0'
+      version: '1.4.0'
     }
     return null
   }
@@ -455,7 +455,7 @@ export async function getEngineStatusAsync(): Promise<NativeEngineStatus> {
       backendName: 'None',
       gpuError: 'directcut_core.node not found',
       audioAvailable: false,
-      version: '1.3.0'
+      version: '1.4.0'
     }
   )
 }
@@ -472,7 +472,7 @@ export function getEngineStatus(): NativeEngineStatus {
       backendName: 'None',
       gpuError: 'directcut_core.node not found',
       audioAvailable: false,
-      version: '1.3.0'
+      version: '1.4.0'
     }
   )
 }

@@ -4,17 +4,17 @@
 
 # DirectCut
 
-**オープンソース・ローカルファーストの AI ネイティブ動画編集スタジオ —— C++20 & WebGPU 4K 236 FPS リアルタイム合成、全機能 83/83 MCP 制御、サブスク不要、`.room` プロジェクト 100% 双方向互換。**
+**オープンソース・ローカルファーストの AI ネイティブ動画編集スタジオ —— C++20 & WebGPU 4K 128 FPS リアルタイム合成、全機能 87/87 MCP 制御、CapCut 風 4 ゾーンスタジオ、サブスク不要、`.room` プロジェクト 100% 双方向互換。**
 
-[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
-[![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
-[![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#benchmarks-ja)
+[![Release v1.4.0](https://img.shields.io/badge/Release-v1.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0)
+[![MCP Tools 87/87](https://img.shields.io/badge/MCP%20Tools-87%2F87%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0)
+[![4K GPU 128 FPS](https://img.shields.io/badge/4K%20GPU-128.6%20FPS-8b5cf6?style=for-the-badge)](#benchmarks-ja)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v1.3.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) ·
+[v1.4.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0) ·
 [AI 編集デモ](#demo-ja) ·
 [30 秒セットアップ](#quickstart-ja) ·
 [AI Agent ガイド](docs/i18n/ja/AI_AGENT_GUIDE.md) ·
@@ -27,9 +27,9 @@
 
 <br />
 
-<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.3.0 デスクトップスタジオ —— マルチトラックタイムライン、リアルタイム WebGPU プレビュー、波形スコープ、83 ツール MCP ステータス" width="100%" />
+<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.4.0 CapCut 風 4 ゾーンスタジオ —— 常設 7 カテゴリ素材ドック、リアルタイム WebGPU プレビュー、5 タブ属性インスペクタ、マルチトラックタイムライン、87 ツール MCP ステータス" width="100%" />
 
-<sub><em>マルチトラックタイムライン、WebGPU ゼロコピー合成プレビュー、オーディオ波形スコープ、そして 83 ツールの MCP 制御プレーンがすべてローカルマシン上で動作します。</em></sub>
+<sub><em>CapCut 風 4 ゾーンワークスペース：30fps ホバーライブカード付き 7 カテゴリ素材ドック、WebGPU ゼロコピー合成プレビュー、5 タブ属性パネル、マルチトラックタイムライン、87 ツール MCP 制御プレーンがすべてローカル上で動作します。</em></sub>
 
 </div>
 
@@ -41,17 +41,17 @@
 
 既存の AI 動画ツールの多くは、高額な月額課金と引き換えに素材をクラウドへアップロードさせるか、従来型ソフトの隅に「カット程度しかできないチャット欄」を載せただけにとどまっています。**DirectCut はその構造を根本から刷新します**。ハードウェアアクセラレーションを備えた **C++20 + `wgpu-native` + FFmpeg 9.1 LGPL** ベースの本格ノンリニア動画編集ソフトであり、初日から **すべての編集機能を AI エージェントが安全かつ正確に制御できるよう** 設計されています。
 
-- 🤖 **100% 全ソフトウェア MCP 制御（`83 / 83` ツール + OS ネイティブ対話対応）**：タイムライン編集、カラーグレーディング、WGSL シェーダースタック、ベジェキーフレーム、マルチカム同期切替、台本・字幕連動、12 種の OS ファイル/保存ダイアログ、クリップボード・エクスプローラー表示、任意 Hex マーカー色まで Streamable HTTP（`/mcp`）および stdio（`directcut-cli --mcp`）で完全公開しています。
-- ⚡ **C++20 + WebGPU 4K 236 FPS ＆ 78× オフライン音声字幕同期**：プロセス内 **`sherpa-onnx` C-API**（`SenseVoice-Small INT8` + `Silero-VAD v5`、約 **`78×` リアルタイム**）と PCM オンセット吸着・過密防止動的字幕、非同期初期化（メインスレッド **`609 ms → 11.9 ms`**、`-98%`）、24 スロット静的キャッシュ（4K 3 レイヤー **`4.23 ms / 236.52 fps`**）、3 スロット SPSC 書き出し（1080p 静的 **`319.56 fps`**）を実現。
+- 🤖 **100% 全ソフトウェア MCP 制御（`87 / 87` ツール + OS ネイティブ対話対応）**：タイムライン編集、112 種の WGSL リアルタイム FX・トランジション・ルック、28 種の汎用クリップモーション、8 種のパラメトリック 2D SDF シェイプ、移動・トリム可能な独立トランジションクリップ、30 種の CC0 オフライン AI オーディオ素材、ベジェキーフレーム、マルチカム同期切替、台本・字幕連動まで Streamable HTTP（`/mcp`）および stdio（`directcut-cli --mcp`）で完全公開しています。
+- ⚡ **C++20 + WebGPU 4K 128 FPS ＆ オフライン音声字幕同期**：プロセス内 **`sherpa-onnx` C-API**（`SenseVoice-Small INT8` + `Silero-VAD v5`）と PCM オンセット吸着・過密防止動的字幕、常駐ソーステクスチャキャッシュ（4K 3 レイヤー **`7.78 ms / 128.58 fps`**）、デュアルステージングリング（**`11.04 ms / 90.55 fps`**）、SPSC 書き出し（1080p 静的 **`304.03 fps`**）を実現。
 - 🛡️ **サンドボックス試編集（`?draft=`）＆ アトミックロールバック**：AI は隔離された `?draft=` タイムライン上で Ghost Clips アニメーションとともに編集案を組み、ユーザーがスペースキーで再生確認してから「確定」またはワンクリックで「破棄（ロールバック）」できます（200 ステップのアンドゥ・スナップショット対応）。
 - 🔄 **`.room` ＆ `.dcut` 100% ロスレス相互運用**：標準 `.room` プロジェクト（[robbietilton/Editroom](https://github.com/robbietilton/Editroom) 互換）とネイティブ `.dcut` プロジェクトをシームレスに双方向読み書きでき、拡張機能未使用時は不要なフィールド汚染を一切出しません。
 
-| 比較項目 | クラウド AI 動画 SaaS | 従来のデスクトップ NLE | **DirectCut `v1.3.0`** |
+| 比較項目 | クラウド AI 動画 SaaS | 従来のデスクトップ NLE | **DirectCut `v1.4.0`** |
 |---|---|---|---|
 | **コスト・プライバシー** | 月額課金・素材をクラウド送信 | 買切りまたはサブスク・ローカル | **GPLv3 オープンソース・100% ローカル完結** |
-| **AI 制御の深さ** | ブラックボックス生成・微調整困難 | API なし / 限定プラグインのみ | **83 / 83 ネイティブ MCP + OS GUI + `?draft=`** |
-| **プレビュー・書き出し** | クラウドキュー待ち | 高速 GPU・閉鎖的な SDK | **C++20 + WebGPU（4K `236 fps`）+ NVENC** |
-| **音声・台本編集** | トーキングヘッド特化中心 | 有料拡張や硬直的な仕様 | **`sherpa-onnx`（`78×` RT）+ 過密防止動的字幕 + `timeline.md`** |
+| **AI 制御の深さ** | ブラックボックス生成・微調整困難 | API なし / 限定プラグインのみ | **87 / 87 ネイティブ MCP + OS GUI + `?draft=`** |
+| **プレビュー・書き出し** | クラウドキュー待ち | 高速 GPU・閉鎖的な SDK | **C++20 + WebGPU（4K `128 fps`）+ NVENC** |
+| **音声・台本編集** | トーキングヘッド特化中心 | 有料拡張や硬直的な仕様 | **`sherpa-onnx` + 過密防止動的字幕 + `timeline.md`** |
 | **プロジェクト可搬性** | ベンダーロックイン | 独自バイナリ形式 | **ロスレス `.room` + `.dcut` + FCPXML 1.10** |
 
 ---
@@ -84,17 +84,17 @@
 
 ## 🚀 クイックスタート：ダウンロード＆30 秒で AI 連携
 
-### 1. DirectCut `v1.3.0` をダウンロード（Windows x64）
+### 1. DirectCut `v1.4.0` をダウンロード（Windows x64）
 
-Python 環境、手動の FFmpeg 導入、コンパイラは一切不要です。動的リンクされた **FFmpeg 9.1（LGPL v3.0）**、`wgpu_native.dll`、WGSL シェーダー、`directcut-cli.exe` がすべて同梱されています。
+Python 環境、手動の FFmpeg 導入、コンパイラは一切不要です。動的リンクされた **FFmpeg 9.1（LGPL v3.0）**、`wgpu_native.dll`、WGSL シェーダー、30 種のオフライン CC0 オーディオ素材、`directcut-cli.exe` がすべて同梱されています。
 
 | パッケージ | おすすめ用途 | ダウンロード |
 |---|---|---|
-| **Windows x64 インストーラー（NSIS Setup）** | 通常のデスクトップ利用、スタートメニュー登録、`.room` / `.dcut` 関連付け | [**`DirectCut-1.3.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
-| **Windows x64 ポータブル版（Portable）** | インストール不要の単一実行ファイル（USB や検証環境向け） | [**`DirectCut-1.3.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
-| **チェックサム＆更新メタデータ** | バイナリ整合性検証用（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**リリースアセット一覧を見る**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
+| **Windows x64 インストーラー（NSIS Setup）** | 通常のデスクトップ利用、スタートメニュー登録、`.room` / `.dcut` 関連付け | [**`DirectCut-1.4.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0) |
+| **Windows x64 ポータブル版（Portable）** | インストール不要の単一実行ファイル（USB や検証環境向け） | [**`DirectCut-1.4.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0) |
+| **チェックサム＆更新メタデータ** | バイナリ整合性検証用（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**リリースアセット一覧を見る**](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0) |
 
-> **未署名ビルドに関するご注意：** `v1.3.0` の Windows バイナリは現在 `--unsigned`（コード署名なし）でビルドされています。初回起動時に Windows SmartScreen が表示された場合は、`SHA256SUMS.txt` と SHA-256 ハッシュを照合のうえ **詳細情報 → 実行** を選択してください。macOS（`dmg`/`zip`）および Linux（`AppImage`/`deb`）向けワークフローも [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) に用意されており、ソースからビルド可能です。
+> **未署名ビルドに関するご注意：** `v1.4.0` の Windows バイナリは現在 `--unsigned`（コード署名なし）でビルドされています。初回起動時に Windows SmartScreen が表示された場合は、`SHA256SUMS.txt` と SHA-256 ハッシュを照合のうえ **詳細情報 → 実行** を選択してください。macOS（`dmg`/`zip`）および Linux（`AppImage`/`deb`）向けワークフローも [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) に用意されており、ソースからビルド可能です。
 
 ### 2. 30 秒で AI エージェントを接続する
 
@@ -127,7 +127,7 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 
 **方式 C — 公式クロスエージェント Skill（`directcut-editor`）**
 
-**Antigravity、Claude Code、Codex CLI、Cursor** に [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md) を組み込むと、**83 ツール MCP カタログ**、4 つの実践レシピ、ハマりどころ対策、定量＋視覚の **デュアルレビュー検品 SOP**、および依存ゼロの Node 22 検証スクリプト（`check_directcut_mcp.mjs` / `dual_review_runner.mjs`）を即座に利用できます。
+**Antigravity、Claude Code、Codex CLI、Cursor** に [skills/directcut-editor/SKILL.md](skills/directcut-editor/SKILL.md) を組み込むと、**87 ツール MCP カタログ**、4 つの実践レシピ、ハマりどころ対策、定量＋視覚の **デュアルレビュー検品 SOP**、および依存ゼロの Node 22 検証スクリプト（`check_directcut_mcp.mjs` / `dual_review_runner.mjs`）を即座に利用できます。
 
 ---
 
@@ -159,18 +159,18 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 <tr>
 <td width="50%" valign="top">
 
-### 🎞️ GPU ビジュアル・FX・モーション
-- **18 種の WGSL ポスト FX スタック**（`fx_post.wgsl`）：未使用時は自動でゼロパスバイパス
-- **16 種のシネマティック GPU トランジション** ＆ **14 種のフィルムルック数式** + `.cube` 3D LUT（32³ / 64³）
-- **19 種のバイラル字幕プリセット**：角丸ピル背景、5 種のフレーム決定論的モーション、CJK 意味的改行、`libass` 完全一致描画、UTF-16 `djb2` 多言語フィンガープリント
-- **12 種のプロ向けテキストアニメーション（4 カテゴリ × 3）**：Mask Reveal、Blur Reveal、Tracking Expand、Bounce Drop、Rapid Zoom、Highlight Underline、Char Stagger、Wave Motion、Outline Fill、Cross Slide、Slice Split、Width Morph（60Hz キャッシュ付きベクターラスタライザー、5 タブギャラリー `text_anim`、`add_title` / `set_title_style` による完全 MCP 制御）
-- **9 プロパティ 3 次ベジェキーフレーム**：オーバーシュート曲線も厳密保存する `de Casteljau` クリップ分割
-- **FlexCrop / 背景ブラー埋め / 8 種レイアウト** ＋ 動的 **Auto-Reframe**、**`18×32` 単調スタック顔回避セーフゾーン**、2 段階 **NCC トラッキング**、**3 段階マルチカム同期**、**`Y` キー 2 画面 Slip**
+### 🎞️ CapCut 風 4 ゾーンスタジオ・WGSL ビジュアル・モーション
+- **CapCut 風 4 ゾーンワークスペース＆ライブプレビューカード**：常設 **7 カテゴリ素材ドック**（メディア / オーディオ / テキスト / エフェクト / トランジション / フィルター / シェイプ＆レイアウト）＋ 右側 **5 タブ属性インスペクタ** ＋ **30fps ホバーライブプレビュー**
+- **112 種のリアルタイム WGSL カタログ（`44 + 32 + 36`）**：**44 種の WGSL ポスト FX**、**32 種の GPU トランジション**（移動・トリム可能な独立 **`Transition` クリップ** `manage_transition_clip` 含む）、**36 種のフィルムルック数式** + `.cube` 3D LUT（32³ / 64³）
+- **28 種の汎用クリップモーション ＆ 8 種の 2D SDF ベクターシェイプ**：映像・画像・テキスト・シェイプ共通の **16 種の対称 In/Out ＋ 12 種の Loop アニメーション**（`set_clip_motion`）、および **8 種の GPU パラメトリック 2D SDF シェイプ**（`rectangle`, `rounded_rect`, `circle`, `ellipse`, `triangle`, `star`, `arrow`, `capsule` via `manage_shape`）
+- **19 種のバイラル字幕 ＆ 12 種のプロテキストアニメーション（4 カテゴリ × 3）**：角丸ピル背景、CJK 意味的改行、`libass` 互換、Mask Reveal や Bounce Drop 等 60Hz キャッシュ描画
+- **9 プロパティ 3 次ベジェキーフレーム ＆ 構図支援**：`de Casteljau` 分割、**FlexCrop / 8 種レイアウト**、動的 **Auto-Reframe**、**`18×32` 顔回避セーフゾーン**、2 段階 **NCC トラッキング**、**3 段階マルチカム同期**、**`Y` キー 2 画面 Slip**
 
 </td>
 <td width="50%" valign="top">
 
-### 🔊 放送品質オーディオ・FFmpeg 9.1・書き出し
+### 🔊 放送品質オーディオ・30 種 AI 音源・FFmpeg 9.1 書き出し
+- **30 種の内蔵 CC0 オフライン AI オーディオ素材（`sound_library`）**：ビルド時 SHA-256 検証済みのロイヤリティフリー BGM ＆ SFX をローカル同梱し、即時試聴・ミックス挿入可能
 - **ハードウェアエンコード（NVENC / HEVC）**：10-bit **HLG / PQ HDR**、Apple **ProRes 422 HQ / 4444**、24-bit WAV、FCPXML 1.10、`.srt` / `.vtt`
 - **`ffmpeg_filter` パイプライン**：ネイティブ `libavfilter` グラフ検証、ピクセルスロット PiP 配置、`libass` 字幕焼き込み、トゥルーピーク `alimiter`（`<= -1.3 dBTP`）
 - **`miniaudio` マスタークロック**：WASAPI / CoreAudio / PipeWire ロックフリーミキサー、オートダッキング（`duckUnder`）、**ITU-R BS.1770-4** ラウドネス正規化（`-14 LUFS`）、WSOLA ピッチ維持倍速、2 段階 **MMSE-LSA 音声強調**
@@ -201,17 +201,17 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 </table>
 
 <details>
-<summary><b>🧰 全 83 個の MCP ツール一覧（自動 E2E ゲートで 100% カバレッジ検証済み）</b></summary>
+<summary><b>🧰 全 87 個の MCP ツール一覧（自動 E2E ゲートで 100% カバレッジ検証済み）</b></summary>
 
 | カテゴリ | ツール名 | 数 |
 |---|---|---:|
 | **メディア管理・AI 解析** | `list_media`, `import_media`, `download_media`, `analyze_media`, `get_transcript`, `look_at_media`, `note_media`, `search_media`, `organize_media`, `relink_media`, `transcribe_media`, `model_manager` | 12 |
-| **タイムライン・台本・マルチカム** | `get_project`, `add_clip`, `add_title`, `move_clip`, `trim_clip`, `split_clip`, `delete_clips`, `freeze_frame`, `reverse_clip`, `detach_audio`, `duplicate_clip`, `add_track`, `set_track`, `delete_track`, `add_solid`, `set_solid_color`, `close_gaps`, `set_in_out`, `set_marker`, `delete_markers`, `set_sequence`, `quick_timeline_ops`, `script_edit`, `transcript_edit`, `multicam_edit` | 25 |
-| **FX・カラー・キーフレーム・構図** | `set_speed`, `set_speed_ramp`, `set_captions`, `import_export_captions`, `set_grade`, `list_looks`, `set_effects`, `set_transform`, `set_transition`, `set_title_style`, `copy_attributes`, `set_fx_stack`, `manage_keyframes`, `apply_layout_and_reframe`, `track_and_safe_zones`, `ffmpeg_filter` | 16 |
-| **オーディオ・スコープ・書き出し** | `set_audio`, `remove_silences`, `measure_loudness`, `get_frame`, `get_histogram`, `get_scopes`, `view_contact_sheet`, `export`, `export_status`, `verify_export_qa` | 10 |
+| **タイムライン・シェイプ・台本・マルチカム** | `get_project`, `add_clip`, `add_title`, `manage_shape`, `move_clip`, `trim_clip`, `split_clip`, `delete_clips`, `freeze_frame`, `reverse_clip`, `detach_audio`, `duplicate_clip`, `add_track`, `set_track`, `delete_track`, `add_solid`, `set_solid_color`, `close_gaps`, `set_in_out`, `set_marker`, `delete_markers`, `set_sequence`, `quick_timeline_ops`, `script_edit`, `transcript_edit`, `multicam_edit`, `manage_transition_clip` | 27 |
+| **FX・モーション・カラー・構図** | `set_speed`, `set_speed_ramp`, `set_captions`, `import_export_captions`, `set_grade`, `list_looks`, `set_effects`, `set_transform`, `set_transition`, `set_title_style`, `set_clip_motion`, `copy_attributes`, `set_fx_stack`, `manage_keyframes`, `apply_layout_and_reframe`, `track_and_safe_zones`, `ffmpeg_filter` | 17 |
+| **オーディオ・音源ライブラリ・書き出し** | `set_audio`, `sound_library`, `remove_silences`, `measure_loudness`, `get_frame`, `get_histogram`, `get_scopes`, `view_contact_sheet`, `export`, `export_status`, `verify_export_qa` | 11 |
 | **ディレクター・サンドボックス・UI 制御** | `auto_edit`, `magic_director`, `batch_edit`, `draft_session`, `history`, `playback`, `new_project`, `open_project`, `save_project`, `load_demo_media`, `remove_media`, `project_health_check`, `case_library`, `manage_versions`, `set_ui_state`, `get_workspace_state`, `manage_tabs`, `get_telemetry`, `manage_shortcuts`, `app_updater` | 20 |
 
-<sub>`12 + 25 + 16 + 10 + 20 = 83` の全ツール（`native/mcp/src/mcp_schemas.cpp` 定義）は、`pnpm test:mcp` および `pnpm test:mcp:full` 実行時に必ず `called=83/83 missing=none` で全数テストされます。</sub>
+<sub>`12 + 27 + 17 + 11 + 20 = 87` の全ツール（`native/mcp/src/mcp_schemas.cpp` 定義）は、`pnpm test:mcp` および `pnpm test:mcp:full` 実行時に必ず `called=87/87 missing=none` で全数テストされます。</sub>
 
 </details>
 
@@ -221,12 +221,12 @@ DirectCut デスクトップを起動すると、DNS リバインディング保
 
 ```mermaid
 flowchart LR
-    Agent["AI エージェント (Claude / Codex / Cursor / Antigravity)"] <-->|"Streamable HTTP /mcp または --mcp stdio"| MCP["83 ツール MCP 制御プレーン + ?draft= サンドボックス"]
-    MCP <-->|"Node-API v8 (directcut_core.node)"| Desktop["Electron 35 + React 19 UI (WebGL2 Dual-PBO + SharedFrameRing)"]
+    Agent["AI エージェント (Claude / Codex / Cursor / Antigravity)"] <-->|"Streamable HTTP /mcp または --mcp stdio"| MCP["87 ツール MCP 制御プレーン + ?draft= サンドボックス"]
+    MCP <-->|"Node-API v8 (directcut_core.node)"| Desktop["Electron 35 + React 19 UI (CapCut 風 4 ゾーン + WebGL2 PBO)"]
     MCP --> Core["C++20 コアエンジン (.room / .dcut / Undo / キーフレーム / Script Edit)"]
-    Core --> GPU["wgpu-native WGSL GPU (Staging Ring + 24 スロットテクスチャキャッシュ)"]
+    Core --> GPU["wgpu-native WGSL GPU (112 FX/Looks/Tr + 8 シェイプ + テクスチャキャッシュ)"]
     Core --> Media["FFmpeg 9.1 LGPL v3.0 (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
-    Core --> Audio["miniaudio マスタークロック (WASAPI / BS.1770-4 / MMSE-LSA)"]
+    Core --> Audio["miniaudio マスタークロック (WASAPI / BS.1770-4 / 30 種 CC0 音源)"]
     Core --> AI["動的 ONNX & sherpa-onnx C-API (SenseVoice / Silero-VAD / MODNet / YuNet / CLIP)"]
 ```
 
@@ -234,21 +234,20 @@ flowchart LR
 
 <a id="benchmarks-ja"></a>
 
-## 📊 検証済み `v1.3.0` パフォーマンスベンチマーク＆品質ゲート
+## 📊 検証済み `v1.4.0` パフォーマンスベンチマーク＆品質ゲート
 
 Windows 11 x64（`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D11VA / NVENC]`）での実測値：
 
 | # | ゲート / ベンチマーク | コマンド | 検証結果 | 状態 |
 |---:|---|---|---|---|
-| 1 | **4K 3 レイヤー GPU 合成** | `pnpm bench` | **`4.23 ms / 236.52 fps`**（`p50 = 4.13 ms`、24 スロット静的キャッシュで `2.20×` 高速化） | **PASS** |
-| 2 | **1080p SPSC 並列書き出し** | `pnpm bench` | 静的ファーストパス：**`319.56 fps`**（`469.39 ms` / 150f）；動的 + 32³ LUT：**`108.16 fps`**（`h264_nvenc`） | **PASS** |
-| 3 | **オフライン `sherpa-onnx` ASR** | `pnpm selftest` | `SenseVoice-Small INT8` + `Silero-VAD v5`：**`145 ms` / `11.26s` 音声（`RTF 0.013`、`78×` RT）**、開始誤差 `-4..+8 ms` | **PASS** |
-| 4 | **C++20 ヘッドレスセルフテスト** | `pnpm selftest` | **280 / 280 passed, 0 failed**（`ASR_V1_2.*`、`sherpa-onnx`、Hex マーカー、OS GUI MCP、`TEXT_ANIM.*`、`PORTRAIT_MATTE.*`、`DUAL_REVIEW.*` 含む） | **PASS** |
-| 5 | **カラーカード ＆ HDR10 往復** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`；H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
-| 6 | **デスクトップ単体＆型検証** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 passed, 0 failed**（6 TS プロパティテスト含む）· **0 TS errors** · 初期バンドル `-23.3%` | **PASS** |
-| 7 | **実 HTTP MCP E2E（83/83）** | `pnpm test:mcp` / `pnpm test:mcp:full` | **88 / 88 passed**（`27.89s`、**`called=83/83 missing=none`**）+ 19/19 レッドチーム検証（スキーマ欠落 `0`） | **PASS** |
-| 8 | **CDP クリック級デスクトップ UI** | `pnpm test:ui` | **14 / 14 passed**（`17.73s`）；5 タブギャラリー（`text_anim=12`）・11 モデル（`SenseVoice`/`MODNet`）（**0 エラー**） | **PASS** |
-| 9 | **起動最適化＆パッケージ** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.3.0)`** · メインスレッド初期化 **`-98%`**（`609→11.9 ms`）· Setup `162.21 MiB` + Portable `146.54 MiB` | **PASS** |
+| 1 | **4K 3 レイヤー GPU 合成** | `pnpm bench` | 常駐キャッシュ：**`7.78 ms / 128.58 fps`**（`1.42×` 高速化）；基礎 3 層 **`12.64 ms / 79.11 fps`**；Staging Ring **`11.04 ms / 90.55 fps`** | **PASS** |
+| 2 | **1080p SPSC 並列書き出し** | `pnpm bench` | 静的ファーストパス：**`304.03 fps`**（`493.36 ms` / 150f）；動的 + 32³ LUT：**`107.51 fps`**（`h264_nvenc`）；12fps mmap 逆再生：**`1382.17 fps`**（`0.72 ms`） | **PASS** |
+| 3 | **C++20 ヘッドレスセルフテスト** | `pnpm selftest` | **288 / 288 passed, 0 failed**（`WAVE3A..D`、`10 PROP.*`、`ASR_V1_2.*`、`sherpa-onnx 1.13.8`、`TEXT_ANIM.*`、`PORTRAIT_MATTE.*`、`DUAL_REVIEW.*` 含む） | **PASS** |
+| 4 | **カラーカード ＆ HDR10 往復** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `RMSE = 0.3711`, `max_abs_err = 1/255`；H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
+| 5 | **デスクトップ単体＆型検証** | `pnpm test:unit && pnpm typecheck && pnpm build` | **66 / 66 passed, 0 failed**（`skipped = 0`）· **0 TS errors** · Vite ビルド `1.03s` | **PASS** |
+| 6 | **実 HTTP MCP E2E（87/87）** | `pnpm test:mcp:full` | **92 / 92 passed**（`31.21s`、**`called=87/87 missing=none`**）+ NVENC 720p / 9:16 `-14.17 LUFS` 書き出し・セキュリティ検証 | **PASS** |
+| 7 | **CDP クリック級デスクトップ UI** | `pnpm test:ui` | **14 / 14 passed**（`210.70s`）；4 ゾーンドック（`fx=44, tr=32, looks=36, layouts=8, text_anim=12, audio=30`）（**0 エラー**） | **PASS** |
+| 8 | **リリースの検証＆パッケージ** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.4.0)`** · Setup `163.40 MiB` + Portable `147.66 MiB` + `SHA256SUMS.txt` | **PASS** |
 
 ---
 
@@ -295,7 +294,7 @@ npx --yes electron-builder --config electron-builder.yml --projectDir apps/deskt
 
 <details>
 <summary><b>1. 既存の `.room` プロジェクトは 100% 互換のまま行き来できますか？</b></summary>
-はい。DirectCut は標準 `.room` ファイルの読み書きに完全対応しており、旧プロジェクトを壊しません。`v1.3.0` で追加されたフィールド（WGSL エフェクトスタック、ベジェキーフレーム、FlexCrop、マルチカム、`textAnimation`、`portraitMatte`、`maxCharsPerLine`、Hex マーカー色等）はスパース保存され、未使用時は一切出力されません（C++ `--selftest` と Node プロパティテストの双方で往復検証済み）。
+はい。DirectCut は標準 `.room` ファイルの読み書きに完全対応しており、旧プロジェクトを壊しません。`v1.4.0` で追加されたフィールド（WGSL エフェクトスタック、ベジェキーフレーム、FlexCrop、マルチカム、`clipMotion`、2D SDF シェイプ、独立トランジションクリップ、`textAnimation`、`portraitMatte`、`maxCharsPerLine`、Hex マーカー色等）はスパース保存され、未使用時は一切出力されません（C++ `--selftest` と Node プロパティテストの双方で往復検証済み）。
 </details>
 
 <details>
@@ -310,7 +309,7 @@ DirectCut は三段階の安全機構を備えています：隔離された `?d
 
 <details>
 <summary><b>4. Windows 初回起動時に SmartScreen 警告が出るのはなぜですか？</b></summary>
-`v1.3.0` の Windows インストーラーは現在、商用 EV コード署名証明書を用いない `--unsigned` 形式でリリースされているためです。各リリースには `SHA256SUMS.txt`、`latest.yml`、`appcast.xml` が同梱されているため、ハッシュ確認後に **詳細情報 → 実行** で安心して起動できます。
+`v1.4.0` の Windows インストーラーは現在、商用 EV コード署名証明書を用いない `--unsigned` 形式でリリースされているためです。各リリースには `SHA256SUMS.txt`、`latest.yml`、`appcast.xml` が同梱されているため、ハッシュ確認後に **詳細情報 → 実行** で安心して起動できます。
 </details>
 
 <details>
@@ -324,7 +323,7 @@ DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE) 原文）と 
 
 - **著者**：**方知微 (Fang Zhiwei)**（[`@superfang119`](https://x.com/superfang119)）
 - **デュアルライセンス・ガバナンス**：**GPL-3.0-or-later OR Commercial** — [LICENSE](LICENSE)（英語原文）、[COMMERCIAL_LICENSE.ja.md](COMMERCIAL_LICENSE.ja.md)、[CLA.ja.md](CLA.ja.md)、[TRADEMARKS.ja.md](TRADEMARKS.ja.md)、[THIRD_PARTY_NOTICES.ja.md](THIRD_PARTY_NOTICES.ja.md)、[CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) をご参照ください。FFmpeg 9.1 共有ライブラリは `app.asar` 外に GNU LGPL v3.0 で動的リンクされています。
-- **エンジニアリング文書（4 言語同期）**：設計書・検証レポート・形式証明ノートは [docs/i18n/ja/INDEX.md](docs/i18n/ja/INDEX.md) に整理されています（**[AI Agent ガイド（83 MCP ツール）](docs/i18n/ja/AI_AGENT_GUIDE.md)**、**[公式 `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**、[83 ツール MCP 連携＆回避ガイド](docs/i18n/ja/guides/04-mcp-83-tools-agent-guide.md)、**[人物切り抜き＆文字背面配置 実践ガイド](docs/i18n/ja/guides/05-portrait-matte-text-behind-guide.md)**、**[デュアルレビュー視覚検品ガイド](docs/i18n/ja/guides/06-dual-review-visual-qa-guide.md)**、**[デュアルレビュー実機検品報告](docs/i18n/ja/reports/07-dual-review-qa-verification-report.md)**、**[人物切り抜き 実機ベンチマーク報告](docs/i18n/ja/reports/06-portrait-matte-benchmark-report.md)**、[4 段階深層最適化総括](docs/i18n/ja/reports/01-four-phase-engineering-summary.md)、[12 種テキストアニメーション設計](docs/i18n/ja/reports/02-12-pro-text-animations-architecture.md)、[12 種アニメーション検証＆1080p60 報告](docs/i18n/ja/reports/05-12-pro-text-animations-verification.md)、[形式不変条件＆プロパティテスト報告](docs/i18n/ja/reports/03-formal-invariants-and-property-tests.md)、[ホットパスベンチマーク報告](docs/i18n/ja/reports/04-hotpath-performance-benchmarks.md)）。
+- **エンジニアリング文書（4 言語同期）**：設計書・検証レポート・形式証明ノートは [docs/i18n/ja/INDEX.md](docs/i18n/ja/INDEX.md) に整理されています（**[AI Agent ガイド（87 MCP ツール）](docs/i18n/ja/AI_AGENT_GUIDE.md)**、**[公式 `directcut-editor` Agent Skill](skills/directcut-editor/SKILL.md)**、[MCP 連携＆回避ガイド](docs/i18n/ja/guides/04-mcp-83-tools-agent-guide.md)、**[人物切り抜き＆文字背面配置 実践ガイド](docs/i18n/ja/guides/05-portrait-matte-text-behind-guide.md)**、**[デュアルレビュー視覚検品ガイド](docs/i18n/ja/guides/06-dual-review-visual-qa-guide.md)**、**[デュアルレビュー実機検品報告](docs/i18n/ja/reports/07-dual-review-qa-verification-report.md)**、**[人物切り抜き 実機ベンチマーク報告](docs/i18n/ja/reports/06-portrait-matte-benchmark-report.md)**、[4 段階深層最適化総括](docs/i18n/ja/reports/01-four-phase-engineering-summary.md)、[12 種テキストアニメーション設計](docs/i18n/ja/reports/02-12-pro-text-animations-architecture.md)、[12 種アニメーション検証＆1080p60 報告](docs/i18n/ja/reports/05-12-pro-text-animations-verification.md)、[形式不変条件＆プロパティテスト報告](docs/i18n/ja/reports/03-formal-invariants-and-property-tests.md)、[ホットパスベンチマーク報告](docs/i18n/ja/reports/04-hotpath-performance-benchmarks.md)）。
 - **謝辞**：`.room` 単一ファイル編集パラダイムの先駆者である [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT License）に深く感謝いたします。
 
 <div align="center">
@@ -333,7 +332,7 @@ DirectCut 本体は **GNU GPL v3.0 or later**（[LICENSE](LICENSE) 原文）と 
 
 **DirectCut が編集作業の時間を大幅に節約し、ローカル AI 動画ワークフローの可能性を広げたなら、ぜひリポジトリに ⭐ Star をお願いします！**
 
-[![Download v1.3.0](https://img.shields.io/badge/Get%20DirectCut%20v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![Download v1.4.0](https://img.shields.io/badge/Get%20DirectCut%20v1.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.4.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![简体中文 README](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
 [![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)

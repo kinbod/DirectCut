@@ -1169,7 +1169,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>
-                        DirectCut <span className="mono">v{updater?.currentVersion || '1.3.0'}</span>
+                        DirectCut <span className="mono">v{updater?.currentVersion || '1.4.0'}</span>
                       </div>
                       <div className="settings-hint" style={{ marginTop: 3 }}>
                         {updaterStateLabel(updater)}
