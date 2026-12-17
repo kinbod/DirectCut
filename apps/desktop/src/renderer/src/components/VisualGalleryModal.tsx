@@ -361,6 +361,11 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {feedback && (
+              <span className="gallery-feedback" style={{ marginLeft: 0, whiteSpace: 'nowrap' }}>
+                {feedback}
+              </span>
+            )}
             <input
               type="search"
               className="gallery-search"
@@ -399,7 +404,6 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
               {tab.label}
             </button>
           ))}
-          {feedback && <span className="gallery-feedback">{feedback}</span>}
         </div>
 
         {activeTab === 'fx' && (

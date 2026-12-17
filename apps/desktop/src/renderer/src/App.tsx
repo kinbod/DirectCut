@@ -20,7 +20,8 @@ import {
   loadMotionPickerPanel
 } from './components/InspectorPane'
 import { MagicNotePopover } from './components/MagicNotePopover'
-import { MediaLibraryPane, type FolderDraftMode } from './components/MediaLibraryPane'
+import type { FolderDraftMode } from './components/MediaLibraryPane'
+import { ResourceDockPane } from './components/ResourceDockPane'
 import {
   drawLedAudioMeter,
   linearToDbfs,
@@ -190,7 +191,7 @@ function computeInitialLibWidth(): number {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1480
   const saved = typeof window !== 'undefined' ? loadPersistedLayout().libWidth : undefined
   if (typeof saved === 'number') return clampLibWidth(saved, vw)
-  return Math.round(Math.max(200, Math.min(284, vw * 0.19)))
+  return Math.round(Math.max(228, Math.min(308, vw * 0.21)))
 }
 
 function computeInitialTimelineHeight(): number {
@@ -3598,10 +3599,24 @@ export function App(): React.ReactElement {
       )}
 
       <div className={`workspace-top${magicEditingLock ? ' magic-editing-lock' : ''}`}>
-        <MediaLibraryPane
+        <ResourceDockPane
           language={language}
           libWidth={libWidth}
           dragHover={dragHover}
+          selectedClip={selectedClip}
+          activeLookId={grade.look}
+          onApplyFx={handleApplyGalleryFx}
+          onApplyTransition={handleApplyGalleryTransition}
+          onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
+          onApplyLook={handleApplyGalleryLook}
+          onApplyTextAnimation={handleApplyGalleryTextAnimation}
+          onAddShape={(shapeKind) => handleAddShape(shapeKind)}
+          onAddPlainTitle={handleAddTitle}
+          onInsertSoundAsset={handleInsertSoundAsset}
+          onOpenGallery={(tab) => {
+            setGalleryInitialTab(tab)
+            setShowGalleryModal(true)
+          }}
           totalAssetsCount={project.assets.length}
           allAssets={project.assets}
           filteredAssets={filteredAssets}

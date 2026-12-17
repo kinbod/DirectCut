@@ -101,6 +101,7 @@ interface InspectorEffectsProps {
   onApplyNamedLayout?: (layoutId: NamedLayoutId) => void
   onRunAutoReframe?: () => void
   onRunObjectTrack?: () => void
+  sectionGroup?: 'all' | 'video' | 'audio' | 'speed' | 'adjust'
 }
 
 export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
@@ -118,7 +119,8 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
   onOpenGallery,
   onApplyNamedLayout,
   onRunAutoReframe,
-  onRunObjectTrack
+  onRunObjectTrack,
+  sectionGroup = 'all'
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -573,7 +575,7 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
 
   return (
     <>
-      {isVisual && (
+      {isVisual && (sectionGroup === 'all' || sectionGroup === 'adjust') && (
         <>
           {/* Look & .cube 3D LUT */}
           <CollapsibleSection
@@ -921,7 +923,11 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
               />
             </div>
           </CollapsibleSection>
+        </>
+      )}
 
+      {isVisual && (sectionGroup === 'all' || sectionGroup === 'video') && (
+        <>
           {/* Green / Blue Screen Chroma Key */}
           <CollapsibleSection
             id="chroma"
@@ -2321,28 +2327,31 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
       )}
 
       {/* Wave 2: Universal Cubic Bezier Keyframe Curve Editor (9 properties) */}
-      <CollapsibleSection
-        id="keyframes"
-        title={zh ? `贝塞尔关键帧 (${keyframeCountTotal})` : `Bezier Keyframes (${keyframeCountTotal})`}
-        language={language}
-        modified={keyframeCountTotal > 0}
-        defaultOpen={keyframeCountTotal > 0}
-        onResetSection={() => {
-          onUpdateClipLive({ keyframes: undefined })
-          onCommit()
-        }}
-      >
-        <KeyframeEditor
-          clip={clip}
+      {(sectionGroup === 'all' || sectionGroup === 'video') && (
+        <CollapsibleSection
+          id="keyframes"
+          title={zh ? `贝塞尔关键帧 (${keyframeCountTotal})` : `Bezier Keyframes (${keyframeCountTotal})`}
           language={language}
-          playheadSec={playheadSec}
-          onUpdateKeyframesLive={(next) => onUpdateClipLive({ keyframes: next })}
-          onCommit={onCommit}
-        />
-      </CollapsibleSection>
+          modified={keyframeCountTotal > 0}
+          defaultOpen={keyframeCountTotal > 0}
+          onResetSection={() => {
+            onUpdateClipLive({ keyframes: undefined })
+            onCommit()
+          }}
+        >
+          <KeyframeEditor
+            clip={clip}
+            language={language}
+            playheadSec={playheadSec}
+            onUpdateKeyframesLive={(next) => onUpdateClipLive({ keyframes: next })}
+            onCommit={onCommit}
+          />
+        </CollapsibleSection>
+      )}
 
       {/* Speed (10% - 5000% log slider) & 76pt SpeedRamp Curve + WSOLA Pitch Preservation */}
-      {(clip.kind === 'video' || clip.kind === 'audio') && (
+      {(clip.kind === 'video' || clip.kind === 'audio') &&
+        (sectionGroup === 'all' || sectionGroup === 'speed') && (
         <CollapsibleSection
           id="speed"
           title={ex.secSpeedRamp}
@@ -2465,7 +2474,7 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
       )}
 
       {/* Voice Isolation (Ephraim-Malah MMSE-LSA + DeepFilterNet3 Hook) */}
-      {hasAudio && (
+      {hasAudio && (sectionGroup === 'all' || sectionGroup === 'audio') && (
         <CollapsibleSection
           id="voiceIso"
           title={ex.secVoiceIso}

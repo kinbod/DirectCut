@@ -33,7 +33,8 @@ function splitBreadcrumbSegments(dir: string): Array<{ label: string; fullPath: 
   return out
 }
 
-interface MediaLibraryPaneProps {
+export interface MediaLibraryPaneProps {
+  embedded?: boolean
   language: AppLanguage
   libWidth: number
   dragHover: boolean
@@ -86,6 +87,7 @@ function readViewModePref(): 'grid' | 'list' {
 }
 
 export const MediaLibraryPane: React.FC<MediaLibraryPaneProps> = React.memo(({
+  embedded = false,
   language,
   libWidth,
   dragHover,
@@ -243,19 +245,8 @@ export const MediaLibraryPane: React.FC<MediaLibraryPaneProps> = React.memo(({
     if (asset.kind === 'video') onHoverSourcePreview?.(null, 0)
   }
 
-  return (
-    <aside
-      className="library-pane"
-      data-shortcut-surface="media"
-      data-testid="media-library-pane"
-      data-swarm-zone="media"
-      data-magic-anchor="library"
-      style={{
-        width: libWidth,
-        outline: dragHover ? '2px solid var(--accent)' : 'none',
-        outlineOffset: -2
-      }}
-    >
+  const content = (
+    <>
       <div className="pane-header">
         <span className="section-label">
           {tr.mediaHeader}{totalAssetsCount > 0 ? ` (${filteredAssets.length}/${totalAssetsCount})` : ''}
@@ -799,6 +790,27 @@ export const MediaLibraryPane: React.FC<MediaLibraryPaneProps> = React.memo(({
           })
         )}
       </div>
+    </>
+  )
+
+  if (embedded) {
+    return <div className="dock-panel-wrap">{content}</div>
+  }
+
+  return (
+    <aside
+      className="library-pane"
+      data-shortcut-surface="media"
+      data-testid="media-library-pane"
+      data-swarm-zone="media"
+      data-magic-anchor="library"
+      style={{
+        width: libWidth,
+        outline: dragHover ? '2px solid var(--accent)' : 'none',
+        outlineOffset: -2
+      }}
+    >
+      {content}
     </aside>
   )
 })

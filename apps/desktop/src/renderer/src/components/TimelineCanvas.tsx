@@ -1062,19 +1062,18 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         } else if (!stripMode) {
           ctx.fillStyle =
             c.kind === 'video' || c.kind === 'image'
-              ? '#3A5A80'
+              ? '#244162'
               : c.kind === 'audio'
-                ? '#2F6A47'
+                ? '#1B493E'
                 : c.kind === 'text'
-                  ? '#664675'
+                  ? '#5B3427'
                   : c.kind === 'shape'
-                    ? '#1E6F78'
-                    : '#7A6428'
+                    ? '#392B5C'
+                    : '#464C5C'
         } else if (c.kind === 'solid') {
           ctx.fillStyle = `rgb(${Math.round(c.color.r * 255)}, ${Math.round(c.color.g * 255)}, ${Math.round(c.color.b * 255)})`
         } else if (c.kind === 'shape') {
-          const fc = c.shape?.fill ?? { r: 0.18, g: 0.56, b: 1, a: 1 }
-          ctx.fillStyle = `rgb(${Math.round(fc.r * 255)}, ${Math.round(fc.g * 255)}, ${Math.round(fc.b * 255)})`
+          ctx.fillStyle = '#392B5C'
         } else {
           ctx.fillStyle = c.kind === 'video' || c.kind === 'image' ? clipVideo : c.kind === 'audio' ? clipAudio : clipText
         }

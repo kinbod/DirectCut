@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { Suspense, useMemo, useState } from 'react'
+import React, { Suspense, useEffect, useMemo, useState } from 'react'
 import { TRANSITION_PRESETS, type NamedLayoutId } from '../../../shared/wave2Catalog'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
@@ -228,6 +228,81 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   const [copiedGrade, setCopiedGrade] = useState<ColorGrade | null>(null)
   const [addEffectMenuOpen, setAddEffectMenuOpen] = useState(false)
   const [clipPropsMenuOpen, setClipPropsMenuOpen] = useState(false)
+  type InspectorGroupTab = 'video' | 'audio' | 'speed' | 'motion' | 'adjust'
+  const [inspectorTab, setInspectorTab] = useState<InspectorGroupTab>('video')
+
+  const inspectorTabs = useMemo((): Array<{ id: InspectorGroupTab; label: string; modified: boolean }> => {
+    if (!selectedClip || selectedClip.kind === 'transition') return []
+    const kfModified = Boolean(selectedClip.keyframes && Object.keys(selectedClip.keyframes).length > 0)
+    const vidModified = Boolean(
+      selectedClip.fxStack?.length ||
+        selectedClip.mask?.on ||
+        selectedClip.greenScreen?.on ||
+        selectedClip.portraitMatte?.on ||
+        selectedClip.dropShadow?.on ||
+        selectedClip.transitionIn ||
+        selectedClip.flexCrop ||
+        selectedClip.backgroundFill?.mode ||
+        selectedClip.ffmpegVf ||
+        kfModified
+    )
+    const audModified = Boolean(
+      selectedClip.gainDB !== 0 ||
+        selectedClip.fadeIn > 0 ||
+        selectedClip.fadeOut > 0 ||
+        selectedClip.voiceIsolation?.on ||
+        selectedClip.ffmpegAf
+    )
+    const spdModified = Boolean(Math.abs(selectedClip.speed - 1) > 1e-4 || selectedClip.ramp)
+    const motModified = Boolean(
+      selectedClip.motion &&
+        (selectedClip.motion.in?.kind || selectedClip.motion.out?.kind || selectedClip.motion.loop?.kind)
+    )
+    const adjModified = Boolean(isGradeModified(grade) || selectedClip.levels?.on || selectedClip.hueSaturation?.on)
+
+    if (selectedClip.kind === 'audio') {
+      return [
+        { id: 'audio', label: zh ? '音频' : 'Audio', modified: audModified },
+        { id: 'speed', label: zh ? '变速' : 'Speed', modified: spdModified }
+      ]
+    }
+    if (selectedClip.kind === 'text') {
+      return [
+        { id: 'video', label: zh ? '文本' : 'Text', modified: vidModified },
+        { id: 'motion', label: zh ? '动画' : 'Motion', modified: motModified }
+      ]
+    }
+    if (selectedClip.kind === 'shape') {
+      return [
+        { id: 'video', label: zh ? '形状' : 'Shape', modified: vidModified },
+        { id: 'motion', label: zh ? '动画' : 'Motion', modified: motModified },
+        { id: 'adjust', label: zh ? '调节' : 'Adjust', modified: adjModified }
+      ]
+    }
+    if (selectedClip.kind === 'image' || selectedClip.kind === 'solid') {
+      return [
+        { id: 'video', label: zh ? '画面' : 'Video', modified: vidModified },
+        { id: 'motion', label: zh ? '动画' : 'Motion', modified: motModified },
+        { id: 'adjust', label: zh ? '调节' : 'Adjust', modified: adjModified }
+      ]
+    }
+    return [
+      { id: 'video', label: zh ? '画面' : 'Video', modified: vidModified },
+      { id: 'audio', label: zh ? '音频' : 'Audio', modified: audModified },
+      { id: 'speed', label: zh ? '变速' : 'Speed', modified: spdModified },
+      { id: 'motion', label: zh ? '动画' : 'Motion', modified: motModified },
+      { id: 'adjust', label: zh ? '调节' : 'Adjust', modified: adjModified }
+    ]
+  }, [grade, selectedClip, zh])
+
+  useEffect(() => {
+    if (inspectorTabs.length > 0 && !inspectorTabs.some((t) => t.id === inspectorTab)) {
+      setInspectorTab(inspectorTabs[0].id)
+    }
+  }, [inspectorTabs, inspectorTab])
+
+  const activeTab: InspectorGroupTab =
+    inspectorTabs.find((t) => t.id === inspectorTab)?.id ?? inspectorTabs[0]?.id ?? 'video'
 
   const headerTitle =
     selectedClipCount > 1
@@ -577,6 +652,25 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
         )}
       </div>
 
+      {selectedClip && inspectorTabs.length > 0 && (
+        <div className="inspector-capcut-tabs" role="tablist" aria-label={zh ? '属性分类' : 'Inspector Tabs'}>
+          {inspectorTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              data-testid={`inspector-tab-${tab.id}`}
+              className={`inspector-capcut-tab${activeTab === tab.id ? ' active' : ''}`}
+              onClick={() => setInspectorTab(tab.id)}
+            >
+              <span>{tab.label}</span>
+              {tab.modified && <span className="inspector-tab-dot" aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="inspector-body">
         {!selectedClip ? (
           <>
@@ -686,41 +780,43 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
           </>
         ) : (
           <>
-            <div>
-              <button
-                type="button"
-                className="inspector-captions-toggle"
-                onClick={onToggleInspectorCaptions}
-              >
-                <span className="section-label" style={{ color: 'inherit' }}>
-                  {tr.captions} {captionStateLabel}
-                </span>
-                <span className="mono" style={{ fontSize: 10 }}>{showInspectorCaptions ? '▾' : '▸'}</span>
-              </button>
-              {showInspectorCaptions && (
-                <div style={{ marginTop: 10 }}>
-                  <Suspense fallback={null}>
-                    <InspectorCaptions
-                      project={project}
-                      projectName={projectTitle}
-                      language={language}
-                      playheadRef={playheadRef}
-                      onMutateProject={onMutateProject}
-                      onLiveProject={onLiveProject}
-                      onCommit={onCommit}
-                      onSeek={onSeek}
-                      onToast={onToast}
-                      showSafeZones={showSafeZones}
-                      onToggleSafeZones={onToggleSafeZones}
-                      onAvoidFaceSafeZone={onAvoidFaceSafeZone}
-                      transcriptsByPath={transcriptsByPath}
-                    />
-                  </Suspense>
-                </div>
-              )}
-            </div>
+            {activeTab === 'video' && (
+              <div>
+                <button
+                  type="button"
+                  className="inspector-captions-toggle"
+                  onClick={onToggleInspectorCaptions}
+                >
+                  <span className="section-label" style={{ color: 'inherit' }}>
+                    {tr.captions} {captionStateLabel}
+                  </span>
+                  <span className="mono" style={{ fontSize: 10 }}>{showInspectorCaptions ? '▾' : '▸'}</span>
+                </button>
+                {showInspectorCaptions && (
+                  <div style={{ marginTop: 10 }}>
+                    <Suspense fallback={null}>
+                      <InspectorCaptions
+                        project={project}
+                        projectName={projectTitle}
+                        language={language}
+                        playheadRef={playheadRef}
+                        onMutateProject={onMutateProject}
+                        onLiveProject={onLiveProject}
+                        onCommit={onCommit}
+                        onSeek={onSeek}
+                        onToast={onToast}
+                        showSafeZones={showSafeZones}
+                        onToggleSafeZones={onToggleSafeZones}
+                        onAvoidFaceSafeZone={onAvoidFaceSafeZone}
+                        transcriptsByPath={transcriptsByPath}
+                      />
+                    </Suspense>
+                  </div>
+                )}
+              </div>
+            )}
 
-            {selectedClip.kind === 'text' && (
+            {activeTab === 'video' && selectedClip.kind === 'text' && (
               <Suspense fallback={null}>
                 <TextInspectorSection
                   clip={selectedClip}
@@ -733,7 +829,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </Suspense>
             )}
 
-            {selectedClip.kind === 'solid' && (
+            {activeTab === 'video' && selectedClip.kind === 'solid' && (
               <Suspense fallback={null}>
                 <SolidInspectorSection
                   clip={selectedClip}
@@ -744,7 +840,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </Suspense>
             )}
 
-            {selectedClip.kind === 'shape' && (
+            {activeTab === 'video' && selectedClip.kind === 'shape' && (
               <Suspense fallback={null}>
                 <InspectorShapeSection
                   clip={selectedClip}
@@ -770,30 +866,35 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </Suspense>
             )}
 
-            {selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
-              <CollapsibleSection
-                id="clip-motion"
-                title={zh ? '入场 / 出场 / 循环动画 (实时卡片)' : 'In / Out / Loop Motion (Live Cards)'}
-                language={language}
-                defaultOpen={selectedClip.kind === 'shape' || Boolean(selectedClip.motion)}
-                modified={Boolean(
-                  selectedClip.motion &&
-                    (selectedClip.motion.in?.kind || selectedClip.motion.out?.kind || selectedClip.motion.loop?.kind)
-                )}
-                onResetSection={() => onUpdateSelectedClip({ motion: undefined })}
-                headerRight={
-                  onOpenGallery && (
-                    <button
-                      type="button"
-                      className="tool-btn"
-                      style={{ height: 18, fontSize: 10, padding: '0 6px' }}
-                      onClick={() => onOpenGallery('motion')}
-                    >
-                      {zh ? '大图画廊' : 'Gallery'}
-                    </button>
-                  )
-                }
-              >
+            {activeTab === 'motion' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
+              <div className="inspector-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span className="section-label">
+                    {zh ? '入场 / 出场 / 循环动画' : 'In / Out / Loop Motion'}
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {onOpenGallery && (
+                      <button
+                        type="button"
+                        className="tool-btn"
+                        style={{ height: 20, fontSize: 10, padding: '0 6px' }}
+                        onClick={() => onOpenGallery('motion')}
+                      >
+                        {zh ? '大图画廊' : 'Gallery'}
+                      </button>
+                    )}
+                    {selectedClip.motion && (
+                      <button
+                        type="button"
+                        className="tool-btn"
+                        style={{ height: 20, fontSize: 10, padding: '0 6px' }}
+                        onClick={() => onUpdateSelectedClip({ motion: undefined })}
+                      >
+                        {zh ? '重置' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <Suspense fallback={null}>
                   <MotionPickerPanel
                     motion={selectedClip.motion}
@@ -805,10 +906,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                     }}
                   />
                 </Suspense>
-              </CollapsibleSection>
+              </div>
             )}
 
-            {selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
+            {activeTab === 'adjust' && selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
               <CollapsibleSection
                 id="color-grade"
                 title={tr.gradeHeader}
@@ -988,8 +1089,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </CollapsibleSection>
             )}
 
-            {/* Dedicated Transitions (In / Out) section — 16 Wave 2 Cinematic Transitions */}
-            {selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
+            {/* Dedicated Transitions (In / Out) section — 32 Cinematic Transitions */}
+            {activeTab === 'video' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
               <CollapsibleSection
                 id="transitions"
                 title={wb.secTransitions}
@@ -1141,7 +1242,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
             )}
 
             {/* Fade In / Fade Out with 4 curve modes + Volume */}
-            {selectedClip.kind !== 'transition' && (
+            {selectedClip.kind !== 'transition' &&
+              ((selectedClip.kind === 'video' || selectedClip.kind === 'audio')
+                ? activeTab === 'audio'
+                : activeTab === 'video') && (
               <CollapsibleSection
                 id="fade-audio"
               title={tr.fadeAndTransition}
@@ -1259,7 +1363,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
               </CollapsibleSection>
             )}
 
-            {selectedClip.kind !== 'transition' && (
+            {selectedClip.kind !== 'transition' && activeTab !== 'motion' && (
               <Suspense fallback={null}>
                 <InspectorEffects
                   clip={selectedClip}
@@ -1267,6 +1371,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   language={language}
                   scopeMode={scopeMode}
                   playheadRef={playheadRef}
+                  sectionGroup={activeTab}
                   onScopeModeChange={onScopeModeChange}
                   onUpdateGrade={(patch) => onUpdateSelectedGrade(patch)}
                   onUpdateClipLive={onUpdateSelectedClipLive}
@@ -1284,21 +1389,25 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
             {(selectedClip.kind === 'video' ||
               selectedClip.kind === 'image' ||
               selectedClip.kind === 'audio' ||
-              selectedClip.kind === 'solid') && (
+              selectedClip.kind === 'solid') &&
+              (activeTab === 'video' || activeTab === 'audio') && (
               <CollapsibleSection
                 id="ffmpeg-filter"
                 title={zh ? 'FFmpeg 滤镜 (libavfilter)' : 'FFmpeg Filter (libavfilter)'}
                 language={language}
                 defaultOpen={false}
-                modified={Boolean(selectedClip.ffmpegVf || selectedClip.ffmpegAf)}
+                modified={Boolean(
+                  activeTab === 'video' ? selectedClip.ffmpegVf : selectedClip.ffmpegAf
+                )}
                 onResetSection={() =>
-                  onUpdateSelectedClip({
-                    ffmpegVf: undefined,
-                    ffmpegAf: undefined
-                  })
+                  onUpdateSelectedClip(
+                    activeTab === 'video'
+                      ? { ffmpegVf: undefined }
+                      : { ffmpegAf: undefined }
+                  )
                 }
               >
-                {selectedClip.kind !== 'audio' && (
+                {activeTab === 'video' && selectedClip.kind !== 'audio' && (
                   <>
                     <div className="param-row" style={{ gridTemplateColumns: '64px 1fr' }}>
                       <span style={{ color: 'var(--text-dim)' }}>{zh ? '视频预设' : 'VF Preset'}</span>
@@ -1346,7 +1455,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   </>
                 )}
 
-                {(selectedClip.kind === 'video' || selectedClip.kind === 'audio') && (
+                {activeTab === 'audio' && (selectedClip.kind === 'video' || selectedClip.kind === 'audio') && (
                   <>
                     <div className="param-row" style={{ gridTemplateColumns: '64px 1fr' }}>
                       <span style={{ color: 'var(--text-dim)' }}>{zh ? '音频预设' : 'AF Preset'}</span>
