@@ -290,12 +290,28 @@ struct AsrOptions {
 struct AsrTranscribeResult {
     bool ok = false;
     std::string status;   // "ready", "no_speech", "unavailable", "failed"
-    std::string backend;  // "cache", "sidecar", "whisper.cpp", "vad_segments", "none"
+    std::string backend;  // "cache", "sidecar", "sherpa-onnx", "whisper.cpp", "vad_segments", "none"
     std::string vad_backend = "energy_fallback"; // "silero_onnx" | "energy_fallback"
     std::string note;
     std::string model_used;
     Transcript transcript;
 };
+
+struct SherpaOnnxStatus {
+    bool available = false;
+    std::string path;
+    std::string version_string;
+};
+
+/// Returns dynamic sherpa-onnx C-API runtime availability, resolved DLL/SO path, and library version.
+SherpaOnnxStatus get_sherpa_onnx_status();
+bool sherpa_onnx_available();
+
+/// Overrides the runtime sherpa-onnx C-API shared library path (empty string restores auto-probe).
+void set_sherpa_onnx_dll_override(const std::string& dll_path);
+
+/// Runs offline ASR via dynamically loaded sherpa-onnx C-API (SenseVoice / Paraformer + Silero-VAD).
+AsrTranscribeResult transcribe_with_sherpa_onnx(const std::string& file_path, const AsrOptions& opts = {});
 
 /// Writes a 16kHz 16-bit mono PCM WAV extracted from any audio/video file (ready for whisper.cpp / ASR).
 bool write_pcm_16k_mono_wav(const std::string& media_path, const std::string& wav_out_path, double max_seconds = 600.0);
@@ -378,10 +394,10 @@ SilenceCutReport remove_silences_in_project(
 
 struct BuiltinModelSpec {
     std::string id;
-    std::string kind;        // "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx" | "matting_onnx"
+    std::string kind;        // "sherpa_asr" | "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx" | "matting_onnx"
     std::string filename;
     std::string display_name;
-    std::string hf_path;     // relative path under huggingface.co / hf-mirror.com
+    std::string hf_path;     // relative path under huggingface.co / hf-mirror.com, OR direct https:// URL
     uint64_t approx_bytes = 0;
     bool recommended = false;
     std::string license;     // Independent upstream license of the weights/model

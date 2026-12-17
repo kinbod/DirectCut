@@ -19,6 +19,7 @@
 #include <numeric>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -581,13 +582,15 @@ struct OrtRuntimeEngine {
         } og{api, opts};
 
         if (api->SetIntraOpNumThreads) {
-            if (OrtStatus* st = api->SetIntraOpNumThreads(opts, 2)) api->ReleaseStatus(st);
+            const unsigned int hw = std::thread::hardware_concurrency();
+            const int intra_threads = std::clamp<int>(hw > 0 ? static_cast<int>(hw / 2u) : 4, 2, 8);
+            if (OrtStatus* st = api->SetIntraOpNumThreads(opts, intra_threads)) api->ReleaseStatus(st);
         }
         if (api->SetInterOpNumThreads) {
             if (OrtStatus* st = api->SetInterOpNumThreads(opts, 1)) api->ReleaseStatus(st);
         }
         if (api->SetSessionGraphOptimizationLevel) {
-            if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, OER_ORT_ENABLE_BASIC)) api->ReleaseStatus(st);
+            if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, OER_ORT_ENABLE_ALL)) api->ReleaseStatus(st);
         }
 
         OrtSession* sess = nullptr;
@@ -1941,12 +1944,66 @@ void resize_f32_bilinear(
     }
 }
 
+void resize_f32_bilinear_to_u8(
+    const float* src,
+    uint32_t sw,
+    uint32_t sh,
+    uint8_t* dst,
+    uint32_t dw,
+    uint32_t dh
+) {
+    if (!src || !dst || sw == 0 || sh == 0 || dw == 0 || dh == 0) return;
+    if (sw == dw && sh == dh) {
+        const size_t n = static_cast<size_t>(dw) * dh;
+        for (size_t i = 0; i < n; ++i) {
+            const float v = std::clamp(src[i], 0.0f, 1.0f);
+            dst[i] = static_cast<uint8_t>(v * 255.0f + 0.5f);
+        }
+        return;
+    }
+    // Precompute horizontal bilinear LUT once per frame (eliminates inner clamp/div/lround across 2M+ pixels).
+    std::vector<uint32_t> x0_lut(dw), x1_lut(dw);
+    std::vector<float> fx_lut(dw);
+    const float sx_scale = static_cast<float>(sw) / static_cast<float>(dw);
+    const float sx_max = static_cast<float>(sw - 1u);
+    for (uint32_t x = 0; x < dw; ++x) {
+        const float sx = std::clamp((static_cast<float>(x) + 0.5f) * sx_scale - 0.5f, 0.0f, sx_max);
+        const uint32_t x0 = static_cast<uint32_t>(sx);
+        x0_lut[x] = x0;
+        x1_lut[x] = (x0 + 1u < sw) ? (x0 + 1u) : x0;
+        fx_lut[x] = sx - static_cast<float>(x0);
+    }
+    const float sy_scale = static_cast<float>(sh) / static_cast<float>(dh);
+    const float sy_max = static_cast<float>(sh - 1u);
+    for (uint32_t y = 0; y < dh; ++y) {
+        const float sy = std::clamp((static_cast<float>(y) + 0.5f) * sy_scale - 0.5f, 0.0f, sy_max);
+        const uint32_t y0 = static_cast<uint32_t>(sy);
+        const uint32_t y1 = (y0 + 1u < sh) ? (y0 + 1u) : y0;
+        const float fy = sy - static_cast<float>(y0);
+        const float ify = 1.0f - fy;
+        const float* row0 = src + static_cast<size_t>(y0) * sw;
+        const float* row1 = src + static_cast<size_t>(y1) * sw;
+        uint8_t* out_row = dst + static_cast<size_t>(y) * dw;
+        for (uint32_t x = 0; x < dw; ++x) {
+            const uint32_t ix0 = x0_lut[x];
+            const uint32_t ix1 = x1_lut[x];
+            const float fx = fx_lut[x];
+            const float top = row0[ix0] + (row0[ix1] - row0[ix0]) * fx;
+            const float bot = row1[ix0] + (row1[ix1] - row1[ix0]) * fx;
+            const float v = std::clamp(top * ify + bot * fy, 0.0f, 1.0f);
+            out_row[x] = static_cast<uint8_t>(v * 255.0f + 0.5f);
+        }
+    }
+}
+
 bool compute_portrait_matte_modnet_onnx(
     const uint8_t* rgba,
     uint32_t width,
     uint32_t height,
     const std::string& model_path,
-    std::vector<float>& out_prob
+    std::vector<float>& out_prob,
+    uint32_t& out_pw,
+    uint32_t& out_ph
 ) {
     if (!rgba || width == 0 || height == 0 || model_path.empty()) return false;
     std::string err;
@@ -2010,13 +2067,12 @@ bool compute_portrait_matte_modnet_onnx(
     }
     if (t0.data.size() < static_cast<size_t>(ow) * oh) return false;
 
-    std::vector<float> small_prob(static_cast<size_t>(ow) * oh);
-    for (size_t i = 0; i < small_prob.size(); ++i) {
-        small_prob[i] = std::clamp(t0.data[i], 0.0f, 1.0f);
+    out_prob.resize(static_cast<size_t>(ow) * oh);
+    for (size_t i = 0; i < out_prob.size(); ++i) {
+        out_prob[i] = std::clamp(t0.data[i], 0.0f, 1.0f);
     }
-
-    out_prob.resize(static_cast<size_t>(width) * height);
-    resize_f32_bilinear(small_prob.data(), ow, oh, out_prob.data(), width, height);
+    out_pw = ow;
+    out_ph = oh;
     return true;
 }
 
@@ -2024,7 +2080,9 @@ void compute_portrait_matte_builtin_cv(
     const uint8_t* rgba,
     uint32_t width,
     uint32_t height,
-    std::vector<float>& out_prob
+    std::vector<float>& out_prob,
+    uint32_t& out_pw,
+    uint32_t& out_ph
 ) {
     const uint32_t long_edge = std::max(width, height);
     const double scale = (long_edge > 160u) ? (160.0 / static_cast<double>(long_edge)) : 1.0;
@@ -2113,11 +2171,10 @@ void compute_portrait_matte_builtin_cv(
     }
 
     const int gf_rad = std::max(1, std::min<int>(3, static_cast<int>(std::min(sw, sh) / 4u)));
-    std::vector<float> filtered(sn, 0.0f);
-    fast_guided_filter_f32(guide.data(), raw_prob.data(), filtered.data(), sw, sh, gf_rad, 0.02f);
-
-    out_prob.resize(static_cast<size_t>(width) * height);
-    resize_f32_bilinear(filtered.data(), sw, sh, out_prob.data(), width, height);
+    out_prob.assign(sn, 0.0f);
+    fast_guided_filter_f32(guide.data(), raw_prob.data(), out_prob.data(), sw, sh, gf_rad, 0.02f);
+    out_pw = sw;
+    out_ph = sh;
 }
 
 } // namespace
@@ -2135,45 +2192,59 @@ bool compute_portrait_matte_alpha(
     out_alpha.clear();
     if (!rgba || width == 0 || height == 0) return false;
 
+    // Run neural / CV probability estimation & morphological/feather post-processing in native matte resolution
+    // (e.g. 512x288 = 14x fewer pixels than 1920x1080), then fused-bilinear-upsample directly to uint8 alpha!
     std::vector<float> prob;
+    uint32_t pw = 0, ph = 0;
     std::string backend = "builtin_portrait_cv";
     const std::string model_path = resolve_active_model_path("matting_onnx");
     if (!model_path.empty() && onnx_runtime_available()) {
-        if (compute_portrait_matte_modnet_onnx(rgba, width, height, model_path, prob)) {
+        if (compute_portrait_matte_modnet_onnx(rgba, width, height, model_path, prob, pw, ph)) {
             backend = "modnet_onnx";
         }
     }
-    if (prob.empty()) {
-        compute_portrait_matte_builtin_cv(rgba, width, height, prob);
+    if (prob.empty() || pw == 0 || ph == 0) {
+        compute_portrait_matte_builtin_cv(rgba, width, height, prob, pw, ph);
         backend = "builtin_portrait_cv";
     }
     if (out_backend) *out_backend = backend;
 
-    const size_t n = static_cast<size_t>(width) * height;
-    const float center = static_cast<float>(std::clamp(threshold / 100.0, 0.05, 0.95));
+    const size_t pn = static_cast<size_t>(pw) * ph;
+    const double res_scale = static_cast<double>(pw) / static_cast<double>(std::max<uint32_t>(1u, width));
+    // Sub-pixel erode/dilate threshold bias when physical radius scales below 1px in native matte space.
+    double eff_thresh = threshold;
+    int morph_r = 0;
+    if (std::abs(erode) > 0.5) {
+        const double raw_r = std::clamp(std::abs(erode) / 12.5, 0.0, 4.0) * res_scale;
+        if (raw_r >= 0.75) {
+            morph_r = std::clamp(static_cast<int>(std::lround(raw_r)), 1, 4);
+        } else {
+            eff_thresh = std::clamp(threshold + erode * 0.22, 5.0, 95.0);
+        }
+    }
+
+    const float center = static_cast<float>(std::clamp(eff_thresh / 100.0, 0.05, 0.95));
     const float band = 0.16f;
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < pn; ++i) {
         prob[i] = smoothstep_f(center - band, center + band, prob[i]);
     }
 
-    if (std::abs(erode) > 0.5) {
-        const int morph_r = std::clamp(static_cast<int>(std::lround(std::abs(erode) / 12.5)), 1, 4);
-        std::vector<float> morphed(n, 0.0f);
-        separable_morph_f32(prob.data(), morphed.data(), width, height, morph_r, erode > 0.0);
+    if (morph_r > 0) {
+        std::vector<float> morphed(pn, 0.0f);
+        separable_morph_f32(prob.data(), morphed.data(), pw, ph, morph_r, erode > 0.0);
         prob.swap(morphed);
     }
 
     if (feather > 0.5) {
-        const int f_rad = std::clamp(static_cast<int>(std::lround(feather / 18.0)), 1, 5);
-        std::vector<float> blurred(n, 0.0f);
-        separable_box_blur_f32(prob.data(), blurred.data(), width, height, f_rad);
+        const double raw_f = std::clamp(feather / 18.0, 0.0, 5.0) * std::max(0.35, res_scale);
+        const int f_rad = std::clamp(static_cast<int>(std::lround(raw_f)), 1, 5);
+        std::vector<float> blurred(pn, 0.0f);
+        separable_box_blur_f32(prob.data(), blurred.data(), pw, ph, f_rad);
         prob.swap(blurred);
     }
 
-    out_alpha.resize(n);
-    for (size_t i = 0; i < n; ++i) {
-        out_alpha[i] = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(prob[i] * 255.0f)), 0, 255));
-    }
+    out_alpha.resize(static_cast<size_t>(width) * height);
+    resize_f32_bilinear_to_u8(prob.data(), pw, ph, out_alpha.data(), width, height);
     return true;
 }
 

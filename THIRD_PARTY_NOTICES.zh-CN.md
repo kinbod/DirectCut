@@ -59,6 +59,9 @@ DirectCut 的**安装包与源码仓库均零捆绑 AI 模型权重，亦零捆�
 | `onnx-aesthetic-v2` | `aesthetic_scorer_mlp.onnx` | 美学评分（ONNX） | https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE | **MIT (Code) / Upstream Model Card** |
 | `silero-vad` | `silero_vad.onnx` | 语音活动检测 VAD（ONNX） | https://huggingface.co/onnx-community/silero-vad | **MIT License** |
 | `onnx-modnet-portrait` | `modnet_photographic_portrait_matting.onnx` | 人像抠图（ONNX） | https://huggingface.co/Xenova/modnet | **Apache-2.0 License** |
+| `sherpa-sensevoice-small-int8` | `sherpa-sensevoice-small-int8/`（`model.int8.onnx` + `tokens.txt`） | 多语种语音识别 ASR（`sherpa-onnx` / SenseVoice） | https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 | **Apache-2.0 / FunASR Model License** |
+| `sherpa-paraformer-zh-int8` | `sherpa-paraformer-zh-int8/`（`model.int8.onnx` + `tokens.txt`） | 中英语音识别 ASR（`sherpa-onnx` / Paraformer） | https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09 | **Apache-2.0 / FunASR Model License** |
 | **ONNX Runtime** *（用户自行提供）* | `onnxruntime.dll` / `libonnxruntime` | 神经网络推理运行时 | https://github.com/microsoft/onnxruntime | **MIT License** |
+| **sherpa-onnx C-API** *（用户自行提供）* | `sherpa-onnx-c-api.dll` / `libsherpa-onnx-c-api` | 离线语音识别推理运行时 | https://github.com/k2-fsa/sherpa-onnx | **Apache-2.0 License** |
 
 > 使用可选本地 AI 模型从事商业生产的用户，须自行负责查阅并遵守对应上游 Model Card 的条款（尤其是基于特定数据集训练衍生的权重，例如 `onnx-aesthetic-v2`）。

@@ -59,6 +59,9 @@ DirectCut の**インストーラーおよびソースリポジトリには、AI
 | `onnx-aesthetic-v2` | `aesthetic_scorer_mlp.onnx` | 審美スコア評価（ONNX） | https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE | **MIT (Code) / Upstream Model Card** |
 | `silero-vad` | `silero_vad.onnx` | 音声区間検出 VAD（ONNX） | https://huggingface.co/onnx-community/silero-vad | **MIT License** |
 | `onnx-modnet-portrait` | `modnet_photographic_portrait_matting.onnx` | ポートレートマッティング（ONNX） | https://huggingface.co/Xenova/modnet | **Apache-2.0 License** |
+| `sherpa-sensevoice-small-int8` | `sherpa-sensevoice-small-int8/`（`model.int8.onnx` + `tokens.txt`） | 多言語音声認識 ASR（`sherpa-onnx` / SenseVoice） | https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 | **Apache-2.0 / FunASR Model License** |
+| `sherpa-paraformer-zh-int8` | `sherpa-paraformer-zh-int8/`（`model.int8.onnx` + `tokens.txt`） | 中英音声認識 ASR（`sherpa-onnx` / Paraformer） | https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09 | **Apache-2.0 / FunASR Model License** |
 | **ONNX Runtime** *（ユーザー提供）* | `onnxruntime.dll` / `libonnxruntime` | ニューラルネットワーク推論ランタイム | https://github.com/microsoft/onnxruntime | **MIT License** |
+| **sherpa-onnx C-API** *（ユーザー提供）* | `sherpa-onnx-c-api.dll` / `libsherpa-onnx-c-api` | オフライン音声認識ランタイム | https://github.com/k2-fsa/sherpa-onnx | **Apache-2.0 License** |
 
 > オプションのローカル AI モデルを用いて商用制作を行うユーザーは、上流の Model Card 条項（特に `onnx-aesthetic-v2` などのデータセット由来ウェイト）を確認する責任を負います。

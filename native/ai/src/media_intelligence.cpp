@@ -688,10 +688,56 @@ std::optional<ContactSheetResult> make_contact_sheet(
 // Transcript Methods & Storage
 // ============================================================================
 
+namespace {
+
+bool transcript_words_need_space(const std::string& a, const std::string& b) {
+    if (a.empty() || b.empty()) return false;
+    const unsigned char la = static_cast<unsigned char>(a.back());
+    const unsigned char fb = static_cast<unsigned char>(b.front());
+    return (la < 0x80u && fb < 0x80u);
+}
+
+bool has_non_ascii_utf8(const std::string& s) {
+    for (unsigned char ch : s) {
+        if (ch >= 0x80u) return true;
+    }
+    return false;
+}
+
+// Strip whitespace and ASCII/CJK punctuation & lowercase ASCII for robust CJK cross-token phrase search.
+std::string normalize_cjk_search_text(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    size_t i = 0;
+    const size_t n = s.size();
+    while (i < n) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b < 0x80u) {
+            if (std::isalnum(b)) out.push_back(static_cast<char>(std::tolower(b)));
+            ++i;
+            continue;
+        }
+        const size_t len = ((b & 0xF8u) == 0xF0u) ? 4u : (((b & 0xF0u) == 0xE0u) ? 3u : 2u);
+        const size_t take = std::min(len, n - i);
+        const std::string ch = s.substr(i, take);
+        i += take;
+        if (ch == "\xEF\xBC\x8C" || ch == "\xE3\x80\x82" || ch == "\xEF\xBC\x81" || ch == "\xEF\xBC\x9F" ||
+            ch == "\xEF\xBC\x9B" || ch == "\xEF\xBC\x9A" || ch == "\xE3\x80\x81" || ch == "\xE2\x80\xA6" ||
+            ch == "\xE2\x80\x9C" || ch == "\xE2\x80\x9D" || ch == "\xE2\x80\x98" || ch == "\xE2\x80\x99" ||
+            ch == "\xEF\xBC\x88" || ch == "\xEF\xBC\x89" || ch == "\xE3\x80\x8A" || ch == "\xE3\x80\x8B") {
+            continue;
+        }
+        out += ch;
+    }
+    return out;
+}
+
+} // namespace
+
 std::string Transcript::full_text() const {
     std::string out;
     for (size_t i = 0; i < words.size(); ++i) {
-        if (i > 0) out.push_back(' ');
+        if (transcript_words_need_space(out, words[i].text)) out.push_back(' ');
         out += words[i].text;
     }
     return out;
@@ -718,6 +764,10 @@ std::vector<TranscriptSentence> Transcript::sentences(double gap) const {
             const auto& last_w = tmp.back().ws.back();
             const char tail = last_w.empty() ? '\0' : last_w.back();
             ended = (tail == '.' || tail == '?' || tail == '!');
+            if (!ended && last_w.size() >= 3) {
+                const std::string t3 = last_w.substr(last_w.size() - 3);
+                if (t3 == "\xE3\x80\x82" || t3 == "\xEF\xBC\x81" || t3 == "\xEF\xBC\x9F") ended = true; // 。！？
+            }
         }
         if (!tmp.empty() && !ended && w.start - tmp.back().end < gap) {
             tmp.back().end = w.end;
@@ -730,7 +780,7 @@ std::vector<TranscriptSentence> Transcript::sentences(double gap) const {
     for (const auto& b : tmp) {
         std::string txt;
         for (size_t i = 0; i < b.ws.size(); ++i) {
-            if (i > 0) txt.push_back(' ');
+            if (transcript_words_need_space(txt, b.ws[i])) txt.push_back(' ');
             txt += b.ws[i];
         }
         out.push_back({b.start, b.end, std::move(txt)});
@@ -739,6 +789,12 @@ std::vector<TranscriptSentence> Transcript::sentences(double gap) const {
 }
 
 bool Transcript::says(const std::string& phrase, bool typing) const {
+    if (has_non_ascii_utf8(phrase)) {
+        const std::string want_norm = normalize_cjk_search_text(phrase);
+        if (want_norm.empty()) return false;
+        const std::string full_norm = normalize_cjk_search_text(full_text());
+        return full_norm.find(want_norm) != std::string::npos;
+    }
     const auto want = tokenize_words(phrase);
     if (want.empty()) return false;
     const auto have = tokenize_words(full_text());
@@ -760,6 +816,34 @@ bool Transcript::says(const std::string& phrase, bool typing) const {
 
 std::vector<TranscriptOccurrence> Transcript::occurrences(const std::string& phrase) const {
     std::vector<TranscriptOccurrence> out;
+    if (has_non_ascii_utf8(phrase)) {
+        const std::string want_norm = normalize_cjk_search_text(phrase);
+        if (want_norm.empty() || words.empty()) return out;
+        std::string flat;
+        std::vector<size_t> byte_to_word;
+        for (size_t wi = 0; wi < words.size(); ++wi) {
+            const std::string wn = normalize_cjk_search_text(words[wi].text);
+            for (char ch : wn) {
+                flat.push_back(ch);
+                byte_to_word.push_back(wi);
+            }
+        }
+        size_t pos = 0;
+        while ((pos = flat.find(want_norm, pos)) != std::string::npos) {
+            const size_t w_start = byte_to_word[pos];
+            const size_t w_end = byte_to_word[pos + want_norm.size() - 1];
+            const size_t from = (w_start > 6) ? (w_start - 6) : 0;
+            const size_t to = std::min(words.size(), w_end + 7);
+            std::string ctx;
+            for (size_t j = from; j < to; ++j) {
+                if (transcript_words_need_space(ctx, words[j].text)) ctx.push_back(' ');
+                ctx += words[j].text;
+            }
+            out.push_back({words[w_start].start, words[w_end].end, std::move(ctx)});
+            pos += want_norm.size();
+        }
+        return out;
+    }
     const auto want = tokenize_words(phrase);
     if (want.empty() || words.size() < want.size()) return out;
     std::vector<std::string> have;
@@ -778,7 +862,7 @@ std::vector<TranscriptOccurrence> Transcript::occurrences(const std::string& phr
         const size_t to = std::min(words.size(), i + want.size() + 5);
         std::string ctx;
         for (size_t j = from; j < to; ++j) {
-            if (j > from) ctx.push_back(' ');
+            if (transcript_words_need_space(ctx, words[j].text)) ctx.push_back(' ');
             ctx += words[j].text;
         }
         out.push_back({words[i].start, words[i + want.size() - 1].end, std::move(ctx)});
@@ -1040,7 +1124,16 @@ AsrTranscribeResult transcribe_media_offline(const std::string& file_path, const
         }
     }
 
-    // 3. Try local whisper.cpp CLI if both binary & model are configured/discovered.
+    // 3. Prefer native in-process sherpa-onnx C-API ASR (SenseVoice / Paraformer + Silero-VAD) when available
+    //    and caller has not explicitly pinned/disabled whisper_bin.
+    if (opts.whisper_bin.empty()) {
+        const auto sherpa_res = transcribe_with_sherpa_onnx(file_path, opts);
+        if (sherpa_res.ok) {
+            return sherpa_res;
+        }
+    }
+
+    // 4. Fallback to local whisper.cpp CLI if both binary & model are configured/discovered.
     const std::string bin = find_whisper_binary(opts.whisper_bin);
     std::string resolved_model_id;
     const std::string model = find_whisper_model(opts.model_path, &resolved_model_id);
@@ -1225,7 +1318,7 @@ AsrTranscribeResult transcribe_media_offline(const std::string& file_path, const
     res.ok = false;
     res.status = "unavailable";
     res.backend = "none";
-    res.note = "No cached transcript, sidecar .srt/.vtt, or whisper.cpp binary+model found. Configure DIRECTCUT_WHISPER_BIN & DIRECTCUT_WHISPER_MODEL or enable vad_fallback.";
+    res.note = "No cached transcript, sidecar .srt/.vtt, sherpa-onnx model, or whisper.cpp binary+model found. Install sherpa-sensevoice-small-int8 via model_manager or enable vad_fallback.";
     return res;
 }
 
@@ -1251,35 +1344,87 @@ int apply_transcript_to_captions(
     bool replace_existing
 ) {
     if (transcript.empty()) return 0;
-    const int max_chars = std::clamp(max_chars_per_line, 12, 96);
+    const bool is_portrait = (project.width > 0 && project.height > 0 && project.width < project.height);
+    // Count display columns (CJK/wide char = 2 cols, ASCII = 1 col) instead of raw UTF-8 bytes,
+    // and cap per-page density so captions never pile up into multi-line walls of text.
+    const int requested_cols = std::clamp(max_chars_per_line, 12, 96);
+    const int max_cols = std::min(requested_cols, is_portrait ? 26 : 36);
 
-    // Group words into concise readable caption cues respecting max_chars & pause gaps.
+    auto utf8_display_cols = [](const std::string& s) -> int {
+        int cols = 0;
+        size_t i = 0;
+        const size_t n = s.size();
+        while (i < n) {
+            const unsigned char b = static_cast<unsigned char>(s[i]);
+            if (b < 0x80u) {
+                cols += 1;
+                ++i;
+            } else {
+                const size_t len = ((b & 0xF8u) == 0xF0u) ? 4u : (((b & 0xF0u) == 0xE0u) ? 3u : 2u);
+                cols += 2;
+                i += std::min(len, n - i);
+            }
+        }
+        return cols;
+    };
+    auto needs_space_between = [](const std::string& a, const std::string& b) -> bool {
+        if (a.empty() || b.empty()) return false;
+        const unsigned char la = static_cast<unsigned char>(a.back());
+        const unsigned char fb = static_cast<unsigned char>(b.front());
+        return (la < 0x80u && fb < 0x80u);
+    };
+    auto ends_sentence = [](const std::string& s) -> bool {
+        if (s.empty()) return false;
+        const char ch = s.back();
+        if (ch == '.' || ch == '!' || ch == '?' || ch == ';') return true;
+        if (s.size() >= 3) {
+            const std::string tail = s.substr(s.size() - 3);
+            if (tail == "\xE3\x80\x82" || tail == "\xEF\xBC\x81" || tail == "\xEF\xBC\x9F" || tail == "\xEF\xBC\x9B") {
+                return true; // 。！？；
+            }
+        }
+        return false;
+    };
+
+    // Group words into concise single-page caption cues respecting display width, punctuation & pause gaps.
     struct Cue { double start; double end; std::string text; };
     std::vector<Cue> cues;
     Cue cur{0.0, 0.0, ""};
+    int cur_cols = 0;
     for (const auto& w : transcript.words) {
         if (w.text.empty()) continue;
-        const bool gap_break = !cur.text.empty() && (w.start - cur.end > 0.65);
-        const bool len_break = !cur.text.empty() && (static_cast<int>(cur.text.size() + 1 + w.text.size()) > max_chars);
-        if (gap_break || len_break) {
+        const int w_cols = utf8_display_cols(w.text);
+        const bool sp_gap = needs_space_between(cur.text, w.text);
+        const bool gap_break = !cur.text.empty() && ((w.start - cur.end) > 0.24);
+        const bool punct_break = !cur.text.empty() && ends_sentence(cur.text);
+        const bool len_break = !cur.text.empty() && (cur_cols + (sp_gap ? 1 : 0) + w_cols > max_cols);
+        if (gap_break || punct_break || len_break) {
             cues.push_back(cur);
             cur = {w.start, w.end, w.text};
+            cur_cols = w_cols;
         } else {
-            if (cur.text.empty()) cur.start = w.start;
-            else cur.text.push_back(' ');
+            if (cur.text.empty()) {
+                cur.start = w.start;
+            } else if (sp_gap) {
+                cur.text.push_back(' ');
+                cur_cols += 1;
+            }
             cur.text += w.text;
+            cur_cols += w_cols;
             cur.end = w.end;
         }
     }
     if (!cur.text.empty()) cues.push_back(cur);
     if (cues.empty()) return 0;
 
-    // Collect clips referencing `asset_id` (dedupe linked A/V pairs by choosing primary video/first clip).
+    // Collect clips referencing `asset_id` (dedupe linked A/V pairs by choosing primary video/first clip)
+    // and mark them captioned so dynamic clip-bound fallback stays aligned.
     std::vector<const Clip*> matching_clips;
     std::set<std::string> seen_links;
-    for (const auto& c : project.clips) {
+    for (auto& c : project.clips) {
         if (!asset_id.empty() && (!c.asset_id.has_value() || *c.asset_id != asset_id)) continue;
         if (c.kind != ClipKind::Video && c.kind != ClipKind::Audio) continue;
+        c.captioned = true;
         if (c.link_id.has_value()) {
             if (seen_links.count(*c.link_id)) continue;
             seen_links.insert(*c.link_id);
@@ -1291,24 +1436,39 @@ int apply_transcript_to_captions(
     ct.hidden = false;
     if (replace_existing) ct.overrides.clear();
 
-    int added = 0;
+    struct PlacedCue { double start; double end; std::string text; };
+    std::vector<PlacedCue> placed;
     if (matching_clips.empty()) {
         for (const auto& q : cues) {
-            ct.overrides.push_back({std::round(q.start * 1000.0) / 1000.0, q.text});
-            ++added;
+            placed.push_back({std::round(q.start * 1000.0) / 1000.0, std::round(q.end * 1000.0) / 1000.0, q.text});
         }
     } else {
         for (const Clip* c : matching_clips) {
-            const double sp = std::max(0.1, c->speed);
             const double src_lo = c->source_start;
-            const double src_hi = c->source_start + c->duration * sp;
+            const double src_hi = c->source_start + c->source_length();
             for (const auto& q : cues) {
                 if (q.end < src_lo + 0.02 || q.start > src_hi - 0.02) continue;
                 const double clamped_s = std::max(src_lo, q.start);
-                const double tl_t = c->start + (clamped_s - src_lo) / sp;
-                ct.overrides.push_back({std::round(tl_t * 1000.0) / 1000.0, q.text});
-                ++added;
+                const double clamped_e = std::min(src_hi, q.end);
+                const double tl_s = c->timeline_time_for_source(clamped_s);
+                const double tl_e = std::min(c->end(), std::max(tl_s + 0.08, c->timeline_time_for_source(clamped_e)));
+                placed.push_back({std::round(tl_s * 1000.0) / 1000.0, std::round(tl_e * 1000.0) / 1000.0, q.text});
             }
+        }
+    }
+    std::sort(placed.begin(), placed.end(), [](const PlacedCue& a, const PlacedCue& b) {
+        return a.start < b.start;
+    });
+
+    int added = 0;
+    for (size_t i = 0; i < placed.size(); ++i) {
+        ct.overrides.push_back({placed[i].start, placed[i].text});
+        ++added;
+        // Insert an explicit silent clear anchor whenever speech pauses > 0.12s before the next cue (or at end)
+        // so captions vanish right when speech stops instead of lingering for 3.0s into silence.
+        const double next_start = (i + 1 < placed.size()) ? placed[i + 1].start : 1e9;
+        if (placed[i].end > placed[i].start + 0.05 && next_start - placed[i].end > 0.12) {
+            ct.overrides.push_back({placed[i].end, " "});
         }
     }
 

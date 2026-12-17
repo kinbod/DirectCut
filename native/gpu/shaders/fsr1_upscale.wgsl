@@ -25,9 +25,13 @@ fn luma_fast(c : vec3<f32>) -> f32 {
     return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
 }
 
-fn fetch_clamped(p : vec2<i32>, dims : vec2<i32>) -> vec3<f32> {
+fn fetch_clamped_rgba(p : vec2<i32>, dims : vec2<i32>) -> vec4<f32> {
     let c = clamp(p, vec2<i32>(0, 0), dims - vec2<i32>(1, 1));
-    return textureLoad(src_tex, c, 0).rgb;
+    return textureLoad(src_tex, c, 0);
+}
+
+fn fetch_clamped(p : vec2<i32>, dims : vec2<i32>) -> vec3<f32> {
+    return fetch_clamped_rgba(p, dims).rgb;
 }
 
 // Fast Lanczos-2 approximation from AMD FidelityFX FSR 1.0 EASU (MIT)
@@ -102,7 +106,8 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         let p = vec2<i32>(gid.xy);
         let b = fetch_clamped(p + vec2<i32>(0, -1), in_dims);
         let d = fetch_clamped(p + vec2<i32>(-1, 0), in_dims);
-        let e = fetch_clamped(p, in_dims);
+        let e_rgba = fetch_clamped_rgba(p, in_dims);
+        let e = e_rgba.rgb;
         let f = fetch_clamped(p + vec2<i32>(1, 0), in_dims);
         let h = fetch_clamped(p + vec2<i32>(0, 1), in_dims);
 
@@ -124,7 +129,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         let w = clamp(lobe, -limit, 0.0) * clamp(u.sharpness, 0.0, 1.0);
 
         let out_c = clamp((w * (b + d + f + h) + e) / max(1.0 + 4.0 * w, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0));
-        textureStore(dst_tex, p, vec4<f32>(out_c, 1.0));
+        textureStore(dst_tex, p, vec4<f32>(out_c, e_rgba.a));
         return;
     }
 
@@ -142,12 +147,16 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     let b = fetch_clamped(base + vec2<i32>(0, -1), in_dims);
     let c = fetch_clamped(base + vec2<i32>(1, -1), in_dims);
     let e = fetch_clamped(base + vec2<i32>(-1, 0), in_dims);
-    let f = fetch_clamped(base + vec2<i32>(0,  0), in_dims);
-    let g = fetch_clamped(base + vec2<i32>(1,  0), in_dims);
+    let f4 = fetch_clamped_rgba(base + vec2<i32>(0,  0), in_dims);
+    let g4 = fetch_clamped_rgba(base + vec2<i32>(1,  0), in_dims);
+    let f = f4.rgb;
+    let g = g4.rgb;
     let h = fetch_clamped(base + vec2<i32>(2,  0), in_dims);
     let i = fetch_clamped(base + vec2<i32>(-1, 1), in_dims);
-    let j = fetch_clamped(base + vec2<i32>(0,  1), in_dims);
-    let k = fetch_clamped(base + vec2<i32>(1,  1), in_dims);
+    let j4 = fetch_clamped_rgba(base + vec2<i32>(0,  1), in_dims);
+    let k4 = fetch_clamped_rgba(base + vec2<i32>(1,  1), in_dims);
+    let j = j4.rgb;
+    let k = k4.rgb;
     let l = fetch_clamped(base + vec2<i32>(2,  1), in_dims);
     let n = fetch_clamped(base + vec2<i32>(0,  2), in_dims);
     let o = fetch_clamped(base + vec2<i32>(1,  2), in_dims);
@@ -192,6 +201,8 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     easu_tap(&acc_c, &acc_w, vec2<f32>( 1.0,  2.0) - pp, dir, len2, lob, clp, o);
 
     // Anti-ringing clamp to the 4 inner bilinear neighbors (f, g, j, k).
+    // Preserve straight alpha smoothly via bilinear interpolation (avoids ringing halos on matte edges).
     let out_c = clamp(acc_c / max(acc_w, 1e-5), min4, max4);
-    textureStore(dst_tex, vec2<i32>(gid.xy), vec4<f32>(out_c, 1.0));
+    let out_a = clamp(mix(mix(f4.a, g4.a, pp.x), mix(j4.a, k4.a, pp.x), pp.y), 0.0, 1.0);
+    textureStore(dst_tex, vec2<i32>(gid.xy), vec4<f32>(out_c, out_a));
 }

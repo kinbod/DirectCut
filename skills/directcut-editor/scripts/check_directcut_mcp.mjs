@@ -144,6 +144,105 @@ export class DirectCutMcpClient {
     }
     return { text, parsed, content };
   }
+
+  /**
+   * Collapse multiple independent editing steps (up to 64 per call) into 1 HTTP round-trip
+   * and 1 atomic undo entry via DirectCut's built-in batch_edit tool.
+   */
+  async batch(steps, { stopOnError = true, draftToken = '' } = {}) {
+    if (!Array.isArray(steps) || steps.length === 0) return { parsed: { results: [] } };
+    return this.callTool(
+      'batch_edit',
+      {
+        stop_on_error: stopOnError,
+        steps: steps.map((s) => ({
+          tool: s.tool,
+          arguments: s.arguments || s.args || {},
+        })),
+      },
+      draftToken
+    );
+  }
+
+  /**
+   * Unified clip ID parser across all three creation tools:
+   * - add_clip  -> { added: [{ id, ... }] }
+   * - add_title -> { clip_id, added: { id, ... }, clips: [...] }
+   * - add_solid -> [{ id, ... }]
+   */
+  static extractClipId(parsed) {
+    if (!parsed) return '';
+    if (Array.isArray(parsed)) return parsed[0]?.id || '';
+    if (Array.isArray(parsed.added)) return parsed.added[0]?.id || '';
+    return parsed.clip_id || parsed.added?.id || parsed.id || '';
+  }
+
+  /**
+   * Unified split_clip parser: split_clip returns { left: [{ id, ... }], right: [{ id, ... }] }.
+   */
+  static extractSplitIds(parsed) {
+    const pick = (v) => (Array.isArray(v) ? (v.find((c) => String(c.track || '').startsWith('V'))?.id || v[0]?.id || '') : (v?.id || ''));
+    return {
+      leftId: pick(parsed?.left),
+      rightId: pick(parsed?.right),
+    };
+  }
+}
+
+/**
+ * Fast connection helper: reuses an already running MCP endpoint if reachable within timeoutMs,
+ * otherwise lazily spawns headless `directcut-cli --mcp-serve --port 0` when `cli` is provided.
+ */
+export async function connectDirectCut({ url = 'http://127.0.0.1:47920/mcp', cli = '', timeoutMs = 600 } = {}) {
+  const tryEndpoint = async (ep) => {
+    const client = new DirectCutMcpClient(ep);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(ep, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            clientInfo: { name: 'directcut-editor-skill', version: '1.2.1' },
+          },
+        }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) return null;
+      const sid = res.headers.get('mcp-session-id');
+      if (sid) client.sessionId = sid;
+      const data = await res.json();
+      if (data?.error) return null;
+      client.nextId = 2;
+      return { client, endpoint: ep, init: data.result, reused: true, stop: async () => {} };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  if (url && !cli) {
+    const client = new DirectCutMcpClient(url);
+    const init = await client.initialize();
+    return { client, endpoint: url, init, reused: true, stop: async () => {} };
+  }
+  if (url) {
+    const existing = await tryEndpoint(url);
+    if (existing) return existing;
+  }
+  if (!cli) {
+    throw new Error(`DirectCut MCP endpoint unreachable (${url}) and no --cli fallback provided.`);
+  }
+  const headless = await startHeadlessCli(cli);
+  const client = new DirectCutMcpClient(headless.endpoint);
+  const init = await client.initialize();
+  return { client, endpoint: headless.endpoint, init, reused: false, stop: headless.stop };
 }
 
 async function main() {

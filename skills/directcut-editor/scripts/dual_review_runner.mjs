@@ -15,7 +15,8 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DirectCutMcpClient, startHeadlessCli } from './check_directcut_mcp.mjs';
+import { fileURLToPath } from 'node:url';
+import { connectDirectCut } from './check_directcut_mcp.mjs';
 
 function parseArgs(argv) {
   const opts = {
@@ -58,17 +59,22 @@ function parseArgs(argv) {
   return opts;
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (!opts.file) {
-    throw new Error('--file <video_path> is required');
+/**
+ * Programmatic Dual-Review runner reusing an existing DirectCutMcpClient session
+ * (zero subprocess cold-start or duplicate MCP handshake overhead).
+ */
+export async function runDualReview(client, opts) {
+  const t0 = performance.now();
+  if (!opts?.file) {
+    throw new Error('runDualReview requires opts.file');
   }
   const absFile = resolve(opts.file);
   if (!existsSync(absFile)) {
     throw new Error(`Input video file not found: ${absFile}`);
   }
-  if (!['review_36', 'review_108', 'custom'].includes(opts.preset)) {
-    throw new Error(`Unsupported --preset "${opts.preset}". Expected review_36 or review_108.`);
+  const preset = opts.preset || 'review_36';
+  if (!['review_36', 'review_108', 'custom'].includes(preset)) {
+    throw new Error(`Unsupported preset "${preset}". Expected review_36 or review_108.`);
   }
 
   const outDir = opts.out
@@ -76,56 +82,68 @@ async function main() {
     : join(dirname(absFile), `dual_review_${basename(absFile).replace(/[^a-zA-Z0-9._-]/g, '_')}`);
   mkdirSync(outDir, { recursive: true });
 
-  let headless = null;
-  let endpoint = opts.url || 'http://127.0.0.1:47920/mcp';
+  const normFile = absFile.replace(/\\/g, '/');
+  const qaArgs = { path: normFile };
+  if (Number.isFinite(opts.width)) qaArgs.expected_width = opts.width;
+  if (Number.isFinite(opts.height)) qaArgs.expected_height = opts.height;
+  if (Number.isFinite(opts.fps)) qaArgs.expected_fps = opts.fps;
+  if (Number.isFinite(opts.lufs)) qaArgs.target_lufs = opts.lufs;
+  if (Number.isFinite(opts.maxStatic)) qaArgs.max_static_shot_sec = opts.maxStatic;
+  if (Number.isFinite(opts.overexposure)) qaArgs.overexposure_luma_pct = opts.overexposure;
+  if (Number.isFinite(opts.subtitleJump)) qaArgs.subtitle_jump_ratio = opts.subtitleJump;
+
+  const tQa0 = performance.now();
+  const qaRes = await client.callTool('verify_export_qa', qaArgs);
+  const qaMs = Math.round(performance.now() - tQa0);
+
+  const tSh0 = performance.now();
+  const sheetRes = await client.callTool('view_contact_sheet', {
+    source: 'file',
+    path: normFile,
+    preset,
+    output_dir: outDir.replace(/\\/g, '/'),
+  });
+  const sheetMs = Math.round(performance.now() - tSh0);
+  const totalMs = Math.round(performance.now() - t0);
+
+  const qa = qaRes.parsed || {};
+  const sheetsMeta = sheetRes.parsed || {};
+  const report = {
+    generatedAt: new Date().toISOString(),
+    file: absFile,
+    preset,
+    outputDir: outDir,
+    timingsMs: { qaMs, sheetMs, totalMs },
+    qa,
+    contactSheet: {
+      sheetCount: sheetsMeta.sheet_count ?? 0,
+      sheets: sheetsMeta.sheets || [],
+      tilesCount: Array.isArray(sheetsMeta.tiles) ? sheetsMeta.tiles.length : 0,
+    },
+  };
+
+  const reportPath = join(outDir, 'qa_report.json');
+  writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  return { report, reportPath };
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  if (!opts.file) {
+    throw new Error('--file <video_path> is required');
+  }
+
+  const conn = await connectDirectCut({
+    url: opts.url || 'http://127.0.0.1:47920/mcp',
+    cli: opts.cli,
+  });
   try {
-    if (opts.cli) {
-      headless = await startHeadlessCli(opts.cli);
-      endpoint = headless.endpoint;
-    }
-
-    const client = new DirectCutMcpClient(endpoint);
-    await client.initialize();
-
-    const qaArgs = { path: absFile.replace(/\\/g, '/') };
-    if (Number.isFinite(opts.width)) qaArgs.expected_width = opts.width;
-    if (Number.isFinite(opts.height)) qaArgs.expected_height = opts.height;
-    if (Number.isFinite(opts.fps)) qaArgs.expected_fps = opts.fps;
-    if (Number.isFinite(opts.lufs)) qaArgs.target_lufs = opts.lufs;
-    if (Number.isFinite(opts.maxStatic)) qaArgs.max_static_shot_sec = opts.maxStatic;
-    if (Number.isFinite(opts.overexposure)) qaArgs.overexposure_luma_pct = opts.overexposure;
-    if (Number.isFinite(opts.subtitleJump)) qaArgs.subtitle_jump_ratio = opts.subtitleJump;
-
-    const qaRes = await client.callTool('verify_export_qa', qaArgs);
-    const sheetRes = await client.callTool('view_contact_sheet', {
-      source: 'file',
-      path: absFile.replace(/\\/g, '/'),
-      preset: opts.preset,
-      output_dir: outDir.replace(/\\/g, '/'),
-    });
-
-    const qa = qaRes.parsed || {};
-    const sheetsMeta = sheetRes.parsed || {};
-    const report = {
-      generatedAt: new Date().toISOString(),
-      file: absFile,
-      preset: opts.preset,
-      outputDir: outDir,
-      qa,
-      contactSheet: {
-        sheetCount: sheetsMeta.sheet_count ?? 0,
-        sheets: sheetsMeta.sheets || [],
-        tilesCount: Array.isArray(sheetsMeta.tiles) ? sheetsMeta.tiles.length : 0,
-      },
-    };
-
-    const reportPath = join(outDir, 'qa_report.json');
-    writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
-
+    const { report, reportPath } = await runDualReview(conn.client, opts);
+    const { qa, timingsMs } = report;
     const issueCount = Array.isArray(qa.issues) ? qa.issues.length : 0;
     const patchCount = Array.isArray(qa.repair_patches) ? qa.repair_patches.length : 0;
     console.log(
-      `[DirectCut Dual-Review] score=${qa.score ?? 'n/a'} passed=${Boolean(qa.passed)} issues=${issueCount} repair_patches=${patchCount} sheets=${report.contactSheet.sheetCount}`
+      `[DirectCut Dual-Review] score=${qa.score ?? 'n/a'} passed=${Boolean(qa.passed)} issues=${issueCount} repair_patches=${patchCount} sheets=${report.contactSheet.sheetCount} (${timingsMs.totalMs}ms: qa=${timingsMs.qaMs}ms sheet=${timingsMs.sheetMs}ms reused=${conn.reused})`
     );
     console.log(`[DirectCut Dual-Review] report=${reportPath}`);
     for (const s of report.contactSheet.sheets) {
@@ -136,11 +154,14 @@ async function main() {
       process.exitCode = 2;
     }
   } finally {
-    if (headless) await headless.stop();
+    await conn.stop();
   }
 }
 
-main().catch((err) => {
-  console.error(`[DirectCut Dual-Review ERROR] ${err.message}`);
-  process.exit(1);
-});
+const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  main().catch((err) => {
+    console.error(`[DirectCut Dual-Review ERROR] ${err.message}`);
+    process.exit(1);
+  });
+}

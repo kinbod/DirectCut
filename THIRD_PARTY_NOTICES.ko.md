@@ -59,6 +59,9 @@ DirectCut의 **설치 프로그램 및 소스 저장소에는 AI 모델 가중�
 | `onnx-aesthetic-v2` | `aesthetic_scorer_mlp.onnx` | 심미성 점수 평가(ONNX) | https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE | **MIT (Code) / Upstream Model Card** |
 | `silero-vad` | `silero_vad.onnx` | 음성 활동 감지 VAD(ONNX) | https://huggingface.co/onnx-community/silero-vad | **MIT License** |
 | `onnx-modnet-portrait` | `modnet_photographic_portrait_matting.onnx` | 인물 매팅(ONNX) | https://huggingface.co/Xenova/modnet | **Apache-2.0 License** |
+| `sherpa-sensevoice-small-int8` | `sherpa-sensevoice-small-int8/`(`model.int8.onnx` + `tokens.txt`) | 다국어 음성 인식 ASR(`sherpa-onnx` / SenseVoice) | https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 | **Apache-2.0 / FunASR Model License** |
+| `sherpa-paraformer-zh-int8` | `sherpa-paraformer-zh-int8/`(`model.int8.onnx` + `tokens.txt`) | 중/영 음성 인식 ASR(`sherpa-onnx` / Paraformer) | https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09 | **Apache-2.0 / FunASR Model License** |
 | **ONNX Runtime** *(사용자 제공)* | `onnxruntime.dll` / `libonnxruntime` | 신경망 추론 런타임 | https://github.com/microsoft/onnxruntime | **MIT License** |
+| **sherpa-onnx C-API** *(사용자 제공)* | `sherpa-onnx-c-api.dll` / `libsherpa-onnx-c-api` | 오프라인 음성 인식 런타임 | https://github.com/k2-fsa/sherpa-onnx | **Apache-2.0 License** |
 
 > 선택적 로컬 AI 모델을 사용하여 상업적 제작을 수행하는 사용자는 상위 Model Card 약관(특히 `onnx-aesthetic-v2`와 같은 데이터셋 파생 가중치)을 검토할 책임이 있습니다.

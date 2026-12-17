@@ -3,7 +3,57 @@
 
 #include "mcp_internal.hpp"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 namespace fs = std::filesystem;
+
+namespace {
+
+std::string resolve_export_default_dir_utf8() {
+    std::error_code ec;
+#ifdef _WIN32
+    if (const char* up = std::getenv("USERPROFILE"); up && *up) {
+        return directcut::path_to_generic_utf8(fs::path(up) / "Videos" / "DirectCut");
+    }
+#elif defined(__APPLE__)
+    if (const char* hm = std::getenv("HOME"); hm && *hm) {
+        return directcut::path_to_generic_utf8(fs::path(hm) / "Movies" / "DirectCut");
+    }
+#else
+    if (const char* hm = std::getenv("HOME"); hm && *hm) {
+        return directcut::path_to_generic_utf8(fs::path(hm) / "Videos" / "DirectCut");
+    }
+#endif
+    return directcut::path_to_generic_utf8(fs::temp_directory_path(ec) / "DirectCutExports");
+}
+
+bool show_export_path_in_os_folder(const fs::path& target, bool is_dir) {
+#ifdef _WIN32
+    if (is_dir) {
+        const std::wstring wdir = target.wstring();
+        const HINSTANCE hi = ShellExecuteW(nullptr, L"open", wdir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return reinterpret_cast<intptr_t>(hi) > 32;
+    }
+    const std::wstring arg = L"/select,\"" + target.wstring() + L"\"";
+    const HINSTANCE hi = ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<intptr_t>(hi) > 32;
+#else
+    (void)target;
+    (void)is_dir;
+    return false;
+#endif
+}
+
+} // namespace
 
 namespace directcut {
 
@@ -123,6 +173,15 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 }
                 if (auto sz = opt_num(args, "size")) q.captions->style.size = std::clamp(*sz, 28.0, 140.0);
                 if (auto pos = opt_num(args, "position")) q.captions->style.y = std::clamp(*pos, 0.1, 0.95);
+                if (args.contains("max_chars_per_line")) {
+                    if (args["max_chars_per_line"].is_null()) {
+                        q.captions->style.max_chars_per_line.reset();
+                    } else if (args["max_chars_per_line"].is_number()) {
+                        const int mc = static_cast<int>(std::lround(args["max_chars_per_line"].get<double>()));
+                        if (mc <= 0) q.captions->style.max_chars_per_line.reset();
+                        else q.captions->style.max_chars_per_line = std::clamp(mc, 12, 80);
+                    }
+                }
                 if (args.contains("highlight") && args["highlight"].is_boolean()) q.captions->style.highlight = args["highlight"].get<bool>();
                 if (args.contains("hidden") && args["hidden"].is_boolean()) q.captions->hidden = args["hidden"].get<bool>();
                 auto parse_cap_color = [](const nlohmann::json& v) -> std::optional<RGBA> {
@@ -184,7 +243,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                         if (pv.empty() || pv == "none") {
                             q.captions->style.preset.reset();
                         } else if (!CaptionStyle::is_known_preset(pv)) {
-                            throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 18 presets.");
+                            throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 19 presets.");
                         } else {
                             q.captions->style.preset = pv;
                         }
@@ -298,6 +357,9 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     std::sort(q.captions->overrides.begin(), q.captions->overrides.end(),
                               [](const CaptionOverride& a, const CaptionOverride& b) { return a.time < b.time; });
                 };
+                if (args.value("clear_overrides", false) || args.value("replace", false)) {
+                    q.captions->overrides.clear();
+                }
                 if (args.contains("edit") && args["edit"].is_array()) apply_edit_arr(args["edit"]);
                 if (args.contains("overrides") && args["overrides"].is_array()) apply_edit_arr(args["overrides"]);
 
@@ -834,11 +896,81 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
     // ---- 33. export_status ----
     if (name == "export_status") {
         const std::string action = to_lower(trim_str(args.value("action", "")));
-        if (!action.empty() && action != "status" && action != "list" && action != "cancel" && action != "clear_finished") {
-            throw ToolError("action is status, list, cancel or clear_finished.");
+        if (!action.empty() && action != "status" && action != "list" && action != "cancel" &&
+            action != "clear_finished" && action != "default_dir" && action != "show_in_folder") {
+            throw ToolError("action is status, list, cancel, clear_finished, default_dir or show_in_folder.");
         }
         const std::string filter_id = args.contains("job_id") && args["job_id"].is_string()
             ? trim_str(args["job_id"].get<std::string>()) : "";
+
+        if (action == "default_dir") {
+            const std::string def_dir = resolve_export_default_dir_utf8();
+            std::error_code ec;
+            const bool exists = fs::exists(utf8_to_path(def_dir), ec);
+            return json_content({
+                {"ok", true},
+                {"action", "default_dir"},
+                {"path", def_dir},
+                {"exists", exists}
+            });
+        }
+
+        if (action == "show_in_folder") {
+            std::string target_path = args.contains("path") && args["path"].is_string()
+                ? trim_str(args["path"].get<std::string>()) : "";
+            if (target_path.empty()) {
+                std::lock_guard<std::mutex> elk(exports_mu_);
+                if (!filter_id.empty()) {
+                    for (const auto& e : exports_) {
+                        if (to_upper(e.job_id) == to_upper(filter_id) && !e.output_path.empty()) {
+                            target_path = e.output_path;
+                            break;
+                        }
+                    }
+                } else {
+                    for (auto it = exports_.rbegin(); it != exports_.rend(); ++it) {
+                        if (!it->output_path.empty() && it->status == "done") {
+                            target_path = it->output_path;
+                            break;
+                        }
+                    }
+                    if (target_path.empty()) {
+                        for (auto it = exports_.rbegin(); it != exports_.rend(); ++it) {
+                            if (!it->output_path.empty()) {
+                                target_path = it->output_path;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (target_path.empty()) {
+                throw ToolError("Provide path or a valid job_id for export_status(action='show_in_folder').");
+            }
+            std::error_code ec;
+            const fs::path fp = utf8_to_path(target_path);
+            if (!fs::exists(fp, ec)) {
+                throw ToolError("Export file or folder not found: " + target_path);
+            }
+            const bool is_dir = fs::is_directory(fp, ec);
+            const fs::path canon = fs::weakly_canonical(fp, ec);
+            const fs::path final_p = ec ? fp : canon;
+            const bool dry_run = args.value("dry_run", false);
+            const bool open_os = args.value("open_os", false) && !dry_run;
+            bool revealed = false;
+            if (open_os) revealed = show_export_path_in_os_folder(final_p, is_dir);
+            return json_content({
+                {"ok", true},
+                {"action", "show_in_folder"},
+                {"path", path_to_generic_utf8(final_p)},
+                {"parent_dir", path_to_generic_utf8(is_dir ? final_p : final_p.parent_path())},
+                {"is_dir", is_dir},
+                {"exists", true},
+                {"revealed", revealed},
+                {"dry_run", dry_run}
+            });
+        }
+
         const bool do_cancel = args.value("cancel", false) || (action == "cancel");
         const bool do_clear = (action == "clear_finished");
         if (do_cancel || do_clear) not_in_draft();
@@ -1162,7 +1294,24 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
 
     // ---- 40. set_title_style ----
     if (name == "set_title_style") {
-        if (to_lower(trim_str(args.value("action", ""))) == "list_animations") {
+        const std::string ts_action = to_lower(trim_str(args.value("action", "")));
+        if (ts_action == "list_fonts") {
+            const std::string query_low = to_lower(trim_str(args.value("query", "")));
+            const auto all_fonts = list_installed_system_fonts();
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& f : all_fonts) {
+                if (!query_low.empty() && to_lower(f).find(query_low) == std::string::npos) continue;
+                arr.push_back(f);
+            }
+            return json_content({
+                {"action", "list_fonts"},
+                {"query", query_low},
+                {"total_installed", all_fonts.size()},
+                {"count", arr.size()},
+                {"fonts", std::move(arr)}
+            });
+        }
+        if (ts_action == "list_animations") {
             nlohmann::json list = nlohmann::json::array();
             for (const auto& preset : list_text_animation_presets()) {
                 list.push_back({

@@ -6,20 +6,20 @@
 
 **Open-source, local-first AI-native video editor — native C++20 & WebGPU at 4K 236 FPS, full-software 83-tool MCP control, zero subscriptions, and 100% lossless `.room` compatibility.**
 
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
-[![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
-[![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#verified-v120-benchmarks--quality-gates)
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#verified-v130-benchmarks--quality-gates)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[Download v1.2.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) ·
+[Download v1.3.0](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) ·
 [Live Demo](#-live-ai-editing-demo) ·
 [30s Agent Setup](#-quick-start-download--connect-your-ai) ·
 [AI Agent Guide](docs/AI_AGENT_GUIDE.md) ·
 [Capabilities](#-capabilities--visual-showcase) ·
-[Benchmarks](#verified-v120-benchmarks--quality-gates) ·
+[Benchmarks](#verified-v130-benchmarks--quality-gates) ·
 [FAQ](#-faq) ·
 [简体中文](README.zh-CN.md) ·
 [日本語](README.ja.md) ·
@@ -27,7 +27,7 @@
 
 <br />
 
-<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.2.0 Desktop Studio — Multi-track timeline, real-time WebGPU preview, waveform scopes, and 83-tool MCP status" width="100%" />
+<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.3.0 Desktop Studio — Multi-track timeline, real-time WebGPU preview, waveform scopes, and 83-tool MCP status" width="100%" />
 
 <sub><em>Multi-track timeline, real-time WebGPU compositor, audio waveforms, and live MCP agent control running 100% locally.</em></sub>
 
@@ -39,17 +39,17 @@
 
 Most AI video tools either lock your footage behind expensive cloud subscriptions or tack on a toy chatbot that can barely cut a clip. **DirectCut flips the model**: it is a hardware-accelerated **C++20 + `wgpu-native` + FFmpeg 9.1 LGPL** non-linear editor engineered from day one so AI agents can drive **every single capability** cleanly and safely.
 
-- 🤖 **100% Full-Software MCP (`83 / 83` Tools)**: Every timeline edit, color grade, WGSL shader stack, keyframe curve, multicam switch, script/transcript cut, and render export is exposed over Streamable HTTP (`/mcp`) and stdio (`directcut-cli --mcp`)—verified by a mandatory `83/83` automated E2E coverage gate.
-- ⚡ **4K 236 FPS WebGPU, NVENC & Instant Cold Start**: Async background native engine init (`609 ms → 11.9 ms` main-thread cost, `-98%`) with lazy optional WGSL pipeline compilation, persistent dual-slot GPU Staging Ring, 24-slot static source texture cache (`4.23 ms` / `236.52 fps` on 4K 3-layer compositing), and 3-slot SPSC dual-thread export (`319.56 fps` static fast-path).
+- 🤖 **100% Full-Software MCP (`83 / 83` Tools + OS GUI Parity)**: Every timeline edit, color grade, WGSL shader stack, keyframe curve, multicam switch, script/transcript cut, native OS open/save dialog, clipboard/Explorer reveal, arbitrary Hex marker color, and render export is exposed over Streamable HTTP (`/mcp`) and stdio (`directcut-cli --mcp`)—verified by a mandatory `83/83` automated E2E coverage gate.
+- ⚡ **4K 236 FPS WebGPU, NVENC & 78× Offline ASR Sync**: In-process **`sherpa-onnx` C-API** (`SenseVoice-Small INT8` + `Silero-VAD v5`, ~`78×` real-time) with PCM onset-snapped anti-pileup dynamic captions (`max_chars_per_line` + speed-ramp sync), async background native engine init (`609 ms → 11.9 ms`, `-98%`), lazy WGSL pipeline compilation, 24-slot texture cache (`4.23 ms` / `236.52 fps` on 4K 3-layer compositing), and 3-slot SPSC export (`319.56 fps` static fast-path).
 - 🛡️ **Sandboxed AI Edits (`?draft=`) & Atomic Rollback**: Agents can stage edits inside an isolated `?draft=` timeline, inspect diffs and contact sheets, let you preview with Spacebar, and commit—or roll back cleanly in one click.
 - 🔄 **100% Lossless `.room` & `.dcut` Interop**: Open, edit, and roundtrip standard `.room` projects (compatible with [robbietilton/Editroom](https://github.com/robbietilton/Editroom)) alongside native `.dcut` projects with zero schema pollution when Wave 2 features are unused.
 
-| Dimension | Cloud AI Video SaaS | Traditional Desktop NLE | **DirectCut `v1.2.0`** |
+| Dimension | Cloud AI Video SaaS | Traditional Desktop NLE | **DirectCut `v1.3.0`** |
 |---|---|---|---|
 | **Cost & Privacy** | Monthly fee · uploads raw footage | Perpetual or subscription · local | **GPLv3 Open Source · 100% Local** |
-| **AI Control Depth** | Black-box prompts, weak fine edits | None or isolated plugins | **83 / 83 Native MCP Tools + `?draft=`** |
+| **AI Control Depth** | Black-box prompts, weak fine edits | None or isolated plugins | **83 / 83 Native MCP Tools + OS GUI + `?draft=`** |
 | **Preview & Render** | Cloud queue wait | Fast GPU, closed plugin SDKs | **C++20 + WebGPU (`236 fps` 4K) + NVENC** |
-| **Text & Script Editing** | Limited to talking-head tools | Paid add-ons or rigid | **Declarative `timeline.md` + A/V Transcript + Silero-VAD** |
+| **Text & Speech Sync** | Limited to talking-head tools | Paid add-ons or rigid | **`sherpa-onnx` (`78×` RT) + Anti-Pileup Dynamic Captions + `timeline.md`** |
 | **Project Portability** | Proprietary lock-in | Proprietary binaries | **Lossless `.room` + `.dcut` + FCPXML 1.10** |
 
 ---
@@ -78,17 +78,17 @@ Watch an external AI agent connect to DirectCut over **Streamable HTTP MCP**, an
 
 ## 🚀 Quick Start: Download & Connect Your AI
 
-### 1. Download DirectCut `v1.2.0` (Windows x64)
+### 1. Download DirectCut `v1.3.0` (Windows x64)
 
 No Python environment, manual FFmpeg install, or compiler needed—FFmpeg 9.1 (LGPL v3.0 shared libraries), `wgpu_native.dll`, WGSL shaders, and `directcut-cli.exe` are bundled cleanly out of the box.
 
 | Package | Best For | Download |
 |---|---|---|
-| **Windows x64 Installer (NSIS Setup)** | Everyday desktop use, Start Menu shortcut & `.room`/`.dcut` file associations | [**`DirectCut-1.2.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
-| **Windows x64 Portable** | Zero-install single executable for USB drives or sandboxed workstations | [**`DirectCut-1.2.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
-| **Checksums & Update Metadata** | Verifying download integrity (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**View Release Assets**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
+| **Windows x64 Installer (NSIS Setup)** | Everyday desktop use, Start Menu shortcut & `.room`/`.dcut` file associations | [**`DirectCut-1.3.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
+| **Windows x64 Portable** | Zero-install single executable for USB drives or sandboxed workstations | [**`DirectCut-1.3.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
+| **Checksums & Update Metadata** | Verifying download integrity (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**View Release Assets**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
 
-> **Note on unsigned Windows builds:** DirectCut `v1.2.0` binaries are currently unsigned (`--unsigned`). If Windows SmartScreen prompts on first launch, verify the SHA-256 hash against `SHA256SUMS.txt`, then select **More info → Run anyway**. macOS (`dmg`/`zip`) and Linux (`AppImage`/`deb`) targets are supported in [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) and can be built from source.
+> **Note on unsigned Windows builds:** DirectCut `v1.3.0` binaries are currently unsigned (`--unsigned`). If Windows SmartScreen prompts on first launch, verify the SHA-256 hash against `SHA256SUMS.txt`, then select **More info → Run anyway**. macOS (`dmg`/`zip`) and Linux (`AppImage`/`deb`) targets are supported in [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) and can be built from source.
 
 ### 2. Connect Your AI Agent in 30 Seconds
 
@@ -219,14 +219,14 @@ flowchart LR
     Core --> GPU["wgpu-native WGSL GPU (Staging Ring + 24-Slot Tex Cache)"]
     Core --> Media["FFmpeg 9.1 LGPL v3.0 (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
     Core --> Audio["miniaudio Master Clock (WASAPI / BS.1770-4 / MMSE-LSA)"]
-    Core --> AI["Dynamic ONNX Runtime (Silero-VAD / YuNet / CLIP / Fast-Paths)"]
+    Core --> AI["Dynamic ONNX & sherpa-onnx C-API (SenseVoice / Silero-VAD / MODNet / YuNet / CLIP)"]
 ```
 
 ---
 
-<a id="verified-v120-benchmarks--quality-gates"></a>
+<a id="verified-v130-benchmarks--quality-gates"></a>
 
-## 📊 Verified `v1.2.0` Benchmarks & Quality Gates
+## 📊 Verified `v1.3.0` Benchmarks & Quality Gates
 
 Measured on Windows 11 x64 (`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D11VA / NVENC]`):
 
@@ -234,13 +234,13 @@ Measured on Windows 11 x64 (`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [
 |---:|---|---|---|---|
 | 1 | **4K 3-Layer GPU Compositing** | `pnpm bench` | **`4.23 ms / 236.52 fps`** (`p50 = 4.13 ms`, 24-slot static tex cache, `2.20×` over ring baseline) | **PASS** |
 | 2 | **1080p SPSC Pipeline Export** | `pnpm bench` | Static fast-path: **`319.56 fps`** (`469.39 ms` / 150f); Dynamic + 32³ LUT: **`108.16 fps`** (`h264_nvenc`) | **PASS** |
-| 3 | **O(log N) Caption Lookup** | `pnpm bench` | 400 cues × 1,000 queries in **`0.23 ms`** (`0.23 μs/lookup`, `5.10×` speedup) | **PASS** |
-| 4 | **C++20 Headless Self-Test** | `pnpm selftest` | **276 / 276 passed, 0 failed** (incl. 10 `PROP.*`, `TEXT_ANIM.*`, `PORTRAIT_MATTE.*` & `DUAL_REVIEW.*`) | **PASS** |
+| 3 | **Offline `sherpa-onnx` ASR Sync** | `pnpm selftest` | `SenseVoice-Small INT8` + `Silero-VAD v5`: **`145 ms` / `11.26s` audio (`RTF 0.013`, `78×` RT)**, onset error `-4..+8 ms` | **PASS** |
+| 4 | **C++20 Headless Self-Test** | `pnpm selftest` | **280 / 280 passed, 0 failed** (incl. `ASR_V1_2.*`, `sherpa-onnx`, Hex markers, OS GUI MCP, `TEXT_ANIM.*`, `PORTRAIT_MATTE.*`, `DUAL_REVIEW.*`) | **PASS** |
 | 5 | **Color Card & HDR10 Matrix** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`; H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
 | 6 | **Desktop Unit & Typecheck** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 passed, 0 failed** (incl. 6 TS property-test suites) · **0 TS errors** · Initial JS `-23.3%` | **PASS** |
-| 7 | **Live HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **88 / 88 passed** (`29.76s`, **`called=83/83 missing=none`**) + NVENC / 9:16 / ProRes / HLG / Dual Review | **PASS** |
-| 8 | **CDP Click-Level Desktop UI** | `pnpm test:ui` | **14 / 14 passed** (`17.98s`); 5-tab Visual Gallery (`text_anim=12`), 9 AI models (`MODNet`), & **0 errors** | **PASS** |
-| 9 | **Cold Start & Packaging** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.2.0)`** · Main-thread init **`-98%`** (`609→11.9 ms`) · Setup (`161.61 MiB`) + Portable (`145.95 MiB`) | **PASS** |
+| 7 | **Live HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **88 / 88 passed** (`27.89s`, **`called=83/83 missing=none`**) + 19/19 red-team parity checks (`0` schema gaps) | **PASS** |
+| 8 | **CDP Click-Level Desktop UI** | `pnpm test:ui` | **14 / 14 passed** (`17.73s`); 5-tab Visual Gallery (`text_anim=12`), 11 AI models (`SenseVoice`/`MODNet`), & **0 errors** | **PASS** |
+| 9 | **Cold Start & Packaging** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.3.0)`** · Main-thread init **`-98%`** (`609→11.9 ms`) · Setup (`162.21 MiB`) + Portable (`146.54 MiB`) | **PASS** |
 
 ---
 
@@ -285,7 +285,7 @@ npx --yes electron-builder --config electron-builder.yml --projectDir apps/deskt
 
 <details>
 <summary><b>1. Are my `.room` projects 100% compatible back and forth?</b></summary>
-Yes. DirectCut reads and writes standard `.room` files without breaking older projects. All `v1.2.0` fields (WGSL FX stacks, Bezier keyframes, FlexCrop, multicam groups, `textAnimation`, `portraitMatte`) are stored sparsely and omitted when unused—tested with dedicated `.room` & `.dcut` roundtrip assertions in both C++ `--selftest` and Node property tests.
+Yes. DirectCut reads and writes standard `.room` files without breaking older projects. All `v1.3.0` fields (WGSL FX stacks, Bezier keyframes, FlexCrop, multicam groups, `textAnimation`, `portraitMatte`, `maxCharsPerLine`, Hex marker tints) are stored sparsely and omitted when unused—tested with dedicated `.room` & `.dcut` roundtrip assertions in both C++ `--selftest` and Node property tests.
 </details>
 
 <details>
@@ -299,8 +299,8 @@ DirectCut supports isolated `?draft=` MCP sessions (with live Ghost Clip preview
 </details>
 
 <details>
-<summary><b>4. Why does Windows show a SmartScreen warning on the `v1.2.0` installer?</b></summary>
-DirectCut `v1.2.0` Windows installers are built cleanly in `--unsigned` mode without an Authenticode EV certificate. Every release ships with `SHA256SUMS.txt`, `latest.yml`, and `appcast.xml` so you can verify exact binary checksums before launching.
+<summary><b>4. Why does Windows show a SmartScreen warning on the `v1.3.0` installer?</b></summary>
+DirectCut `v1.3.0` Windows installers are built cleanly in `--unsigned` mode without an Authenticode EV certificate. Every release ships with `SHA256SUMS.txt`, `latest.yml`, and `appcast.xml` so you can verify exact binary checksums before launching.
 </details>
 
 <details>
@@ -322,7 +322,7 @@ DirectCut is dual-licensed under **GNU GPL v3.0 or later** ([LICENSE](LICENSE)) 
 
 **If DirectCut saves you hours of editing or unlocks local AI video workflows, consider giving the repo a ⭐ Star!**
 
-[![Download v1.2.0](https://img.shields.io/badge/Get%20DirectCut%20v1.2.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
+[![Download v1.3.0](https://img.shields.io/badge/Get%20DirectCut%20v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
 [![简体中文首页](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
 [![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)

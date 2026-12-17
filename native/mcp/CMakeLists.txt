@@ -25,7 +25,7 @@ target_link_libraries(directcut_mcp PUBLIC
 )
 
 if(WIN32)
-    target_link_libraries(directcut_mcp PUBLIC ws2_32)
+    target_link_libraries(directcut_mcp PUBLIC ws2_32 shell32 user32)
 endif()
 
 if(MSVC)

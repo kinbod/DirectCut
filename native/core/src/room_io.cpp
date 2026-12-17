@@ -984,6 +984,9 @@ nlohmann::json to_json_doc(const SavedDocument& doc) {
         if (cap.style.translation_fingerprint.has_value() && !cap.style.translation_fingerprint->empty()) {
             st["translationFingerprint"] = *cap.style.translation_fingerprint;
         }
+        if (cap.style.max_chars_per_line.has_value() && *cap.style.max_chars_per_line > 0) {
+            st["maxCharsPerLine"] = *cap.style.max_chars_per_line;
+        }
         merge_extra(st, cap.style.extra_fields);
         nlohmann::json cj = {{"hidden", cap.hidden}, {"style", st}};
         if (!cap.overrides.empty()) {
@@ -1181,12 +1184,20 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
             } else if (st.contains("translation_fingerprint") && st["translation_fingerprint"].is_string() && !st["translation_fingerprint"].get<std::string>().empty()) {
                 cap.style.translation_fingerprint = st["translation_fingerprint"].get<std::string>();
             }
+            if (st.contains("maxCharsPerLine") && st["maxCharsPerLine"].is_number_integer()) {
+                const int mc = st["maxCharsPerLine"].get<int>();
+                if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
+            } else if (st.contains("max_chars_per_line") && st["max_chars_per_line"].is_number_integer()) {
+                const int mc = st["max_chars_per_line"].get<int>();
+                if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
+            }
             cap.style.extra_fields = extract_unknown(st, {
                 "size", "y", "highlight", "textColor", "highlightColor",
                 "outline", "outlineWidth", "outline_width", "outlineColor",
                 "preset", "motion", "anchor", "pillBg", "pill_bg", "pillColor", "pill_color",
                 "pillRadius", "pill_radius", "bilingualEnabled", "bilingual_enabled",
-                "bilingualLines", "bilingual_lines", "translationFingerprint", "translation_fingerprint"
+                "bilingualLines", "bilingual_lines", "translationFingerprint", "translation_fingerprint",
+                "maxCharsPerLine", "max_chars_per_line"
             });
         }
         if (cj.contains("overrides") && cj["overrides"].is_array()) {

@@ -258,34 +258,49 @@ SilenceCutReport remove_silences_in_project(
                 }
                 const auto vad = run_silero_vad_onnx(mono16, 16000, 0.5, 0.16, report.min_silence_sec);
                 if (vad.ok && vad.executed && vad.backend == "silero_onnx") {
-                    used_silero = true;
-                    report.vad_backend = "silero_onnx";
                     const double slice_dur = static_cast<double>(stereo_frames) / 48000.0;
-                    auto avg_db_span = [&](double s0, double s1) -> double {
-                        const size_t f0 = std::min(stereo_frames, static_cast<size_t>(std::max(0.0, s0 * 48000.0)));
-                        const size_t f1 = std::min(stereo_frames, static_cast<size_t>(std::max(0.0, s1 * 48000.0)));
-                        if (f1 <= f0) return -96.0;
-                        double sq = 0.0;
-                        for (size_t i = f0; i < f1; ++i) {
-                            const double l = slice[i * 2u], r = slice[i * 2u + 1u];
-                            sq += 0.5 * (l * l + r * r);
+                    // Safety guard: if neural speech VAD finds 0 human speech spans on a non-silent music/SFX/tone clip,
+                    // do not wipe out the entire clip; fall back to 20ms RMS threshold silence detection.
+                    bool non_speech_active_audio = false;
+                    if (vad.speech_spans.empty() && slice_dur > 0.2) {
+                        const auto rms_sil = detect_silences_pcm(
+                            slice, report.threshold_db, report.min_silence_sec, report.padding_sec, 48000
+                        );
+                        double rms_sil_total = 0.0;
+                        for (const auto& rs : rms_sil) rms_sil_total += rs.duration;
+                        if (slice_dur - rms_sil_total > slice_dur * 0.15) {
+                            non_speech_active_audio = true;
                         }
-                        return 20.0 * std::log10(std::max(std::sqrt(sq / static_cast<double>(f1 - f0)), 1e-6));
-                    };
-                    // Convert speech intervals into complementary non-speech (silence) spans.
-                    double cursor = 0.0;
-                    auto push_gap = [&](double raw_s, double raw_e) {
-                        if (raw_e - raw_s < report.min_silence_sec) return;
-                        const double cs = raw_s + report.padding_sec;
-                        const double ce = raw_e - report.padding_sec;
-                        if (ce - cs < 0.05) return;
-                        local_silences.push_back({cs, ce, ce - cs, avg_db_span(cs, ce)});
-                    };
-                    for (const auto& sp_span : vad.speech_spans) {
-                        if (sp_span.first > cursor) push_gap(cursor, sp_span.first);
-                        cursor = std::max(cursor, sp_span.second);
                     }
-                    if (slice_dur > cursor) push_gap(cursor, slice_dur);
+                    if (!non_speech_active_audio) {
+                        used_silero = true;
+                        report.vad_backend = "silero_onnx";
+                        auto avg_db_span = [&](double s0, double s1) -> double {
+                            const size_t f0 = std::min(stereo_frames, static_cast<size_t>(std::max(0.0, s0 * 48000.0)));
+                            const size_t f1 = std::min(stereo_frames, static_cast<size_t>(std::max(0.0, s1 * 48000.0)));
+                            if (f1 <= f0) return -96.0;
+                            double sq = 0.0;
+                            for (size_t i = f0; i < f1; ++i) {
+                                const double l = slice[i * 2u], r = slice[i * 2u + 1u];
+                                sq += 0.5 * (l * l + r * r);
+                            }
+                            return 20.0 * std::log10(std::max(std::sqrt(sq / static_cast<double>(f1 - f0)), 1e-6));
+                        };
+                        // Convert speech intervals into complementary non-speech (silence) spans.
+                        double cursor = 0.0;
+                        auto push_gap = [&](double raw_s, double raw_e) {
+                            if (raw_e - raw_s < report.min_silence_sec) return;
+                            const double cs = raw_s + report.padding_sec;
+                            const double ce = raw_e - report.padding_sec;
+                            if (ce - cs < 0.05) return;
+                            local_silences.push_back({cs, ce, ce - cs, avg_db_span(cs, ce)});
+                        };
+                        for (const auto& sp_span : vad.speech_spans) {
+                            if (sp_span.first > cursor) push_gap(cursor, sp_span.first);
+                            cursor = std::max(cursor, sp_span.second);
+                        }
+                        if (slice_dur > cursor) push_gap(cursor, slice_dur);
+                    }
                 }
             }
         }

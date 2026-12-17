@@ -2,9 +2,17 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { randomUUID } from 'crypto'
-import type { BrowserWindow } from 'electron'
-import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from 'fs'
-import { join } from 'path'
+import {
+  app,
+  clipboard,
+  dialog,
+  shell,
+  type BrowserWindow,
+  type OpenDialogOptions,
+  type SaveDialogOptions
+} from 'electron'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'fs'
+import { dirname, join, resolve } from 'path'
 import {
   buildMcpAboutPayload,
   mapMagicEngineToProvider,
@@ -19,6 +27,7 @@ import type { DesktopFolderWatcher } from './folderWatcher'
 import { loadMagicConfig, saveMagicConfig, type MagicProviderKind } from './magicOrchestrator'
 import type { DesktopMcpAugmentResult, DesktopMcpToolDelegate, DesktopMcpToolResult } from './mcpServer'
 import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
+import { resolveModelsDir } from './modelManager'
 import { getEngineStatus, getNativeAddon } from './nativeBridge'
 import type { DesktopUpdater } from './updater'
 
@@ -208,7 +217,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '1.2.0'), eng)
+            data: buildMcpAboutPayload(String(eng.version || '1.3.0'), eng)
           }
         }
         if (!updater) {
@@ -367,6 +376,350 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         return null
       }
 
+      // #33 export_status: default_dir & show_in_folder native desktop parity
+      if (toolName === 'export_status') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+        if (action === 'default_dir') {
+          const defDir = join(app.getPath('videos'), 'DirectCut')
+          const normalized = defDir.replace(/\\/g, '/')
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'default_dir',
+              mode: 'desktop',
+              path: normalized,
+              exists: existsSync(defDir)
+            }
+          }
+        }
+        if (action === 'show_in_folder') {
+          const dryRun = args.dry_run === true
+          if (dryRun) return null
+          const queue = deps.getExportQueue()
+          let targetPath = typeof args.path === 'string' ? args.path.trim() : ''
+          const jobId = typeof args.job_id === 'string' ? args.job_id.trim() : ''
+          if (!targetPath && queue) {
+            const snap = queue.getSnapshot()
+            const matched = jobId
+              ? snap.find((j) => j.jobId.toLowerCase() === jobId.toLowerCase() && j.outputPath)
+              : snap.find((j) => j.status === 'done' && j.outputPath) ?? snap.find((j) => Boolean(j.outputPath))
+            if (matched?.outputPath) targetPath = matched.outputPath
+          }
+          if (!targetPath) return null // fallback to native exports_ history or clean error
+          const resolved = resolve(targetPath)
+          if (!existsSync(resolved)) {
+            return {
+              ok: false,
+              data: { ok: false, action: 'show_in_folder', error: `Export file or folder not found: ${targetPath}` }
+            }
+          }
+          const isDir = statSync(resolved).isDirectory()
+          const openOs = args.open_os !== false
+          let revealed = false
+          if (openOs) {
+            if (isDir) {
+              const openErr = await shell.openPath(resolved)
+              revealed = !openErr
+            } else {
+              revealed = queue ? queue.showInFolder(resolved) : (shell.showItemInFolder(resolved), true)
+            }
+          }
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'show_in_folder',
+              mode: 'desktop',
+              path: resolved.replace(/\\/g, '/'),
+              parent_dir: (isDir ? resolved : dirname(resolved)).replace(/\\/g, '/'),
+              is_dir: isDir,
+              exists: true,
+              revealed,
+              dry_run: false
+            }
+          }
+        }
+      }
+
+      // #66 model_manager: open_folder native desktop parity
+      if (toolName === 'model_manager') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+        if (action === 'open_folder') {
+          const dryRun = args.dry_run === true
+          if (dryRun) return null
+          const dir = resolveModelsDir()
+          mkdirSync(dir, { recursive: true })
+          const openOs = args.open_os !== false
+          const mgr = deps.getModelManager()
+          let opened = false
+          if (openOs) {
+            opened = mgr ? mgr.openModelsFolder() : !(await shell.openPath(dir))
+          }
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'open_folder',
+              mode: 'desktop',
+              models_dir: dir.replace(/\\/g, '/'),
+              exists: existsSync(dir),
+              opened,
+              dry_run: false
+            }
+          }
+        }
+      }
+
+      // #54 set_ui_state: OS GUI parity actions (clipboard_text, reveal_path, 12 native Electron dialogs)
+      if (toolName === 'set_ui_state') {
+        const hasClipboard = typeof args.clipboard_text === 'string'
+        const hasReveal = typeof args.reveal_path === 'string'
+        const hasDialog = typeof args.dialog === 'string'
+        const dryRun = args.dry_run === true
+        if ((hasClipboard || hasReveal || hasDialog) && !dryRun) {
+          const osKeys = new Set([
+            'clipboard_text',
+            'reveal_path',
+            'dialog',
+            'dialog_default_path',
+            'dialog_title',
+            'open_os',
+            'dry_run'
+          ])
+          const uiPatch: Record<string, unknown> = {}
+          for (const [k, v] of Object.entries(args)) {
+            if (!osKeys.has(k)) uiPatch[k] = v
+          }
+          if (Object.keys(uiPatch).length > 0) {
+            deps.onUiStatePatched(uiPatch)
+            try {
+              getNativeAddon()?.syncUiState?.(JSON.stringify(uiPatch))
+            } catch {
+              // ignore optional native sync error
+            }
+          }
+
+          const osActions: Record<string, unknown> = {}
+
+          if (hasClipboard) {
+            const ctext = String(args.clipboard_text)
+            clipboard.writeText(ctext)
+            osActions.clipboard = {
+              ok: true,
+              mode: 'desktop',
+              dry_run: false,
+              written: true,
+              bytes: Buffer.byteLength(ctext, 'utf8')
+            }
+          }
+
+          if (hasReveal) {
+            const rp = String(args.reveal_path).trim()
+            if (!rp) {
+              return { ok: false, data: { ok: false, error: 'reveal_path must be a non-empty local path.' } }
+            }
+            const resolved = resolve(rp)
+            if (!existsSync(resolved)) {
+              return { ok: false, data: { ok: false, error: `Path not found for reveal_path: ${rp}` } }
+            }
+            const isDir = statSync(resolved).isDirectory()
+            const openOs = args.open_os !== false
+            let revealed = false
+            if (openOs) {
+              if (isDir) {
+                const openErr = await shell.openPath(resolved)
+                revealed = !openErr
+              } else {
+                shell.showItemInFolder(resolved)
+                revealed = true
+              }
+            }
+            osActions.reveal = {
+              ok: true,
+              mode: 'desktop',
+              path: resolved.replace(/\\/g, '/'),
+              parent_dir: (isDir ? resolved : dirname(resolved)).replace(/\\/g, '/'),
+              is_dir: isDir,
+              exists: true,
+              revealed,
+              dry_run: false
+            }
+          }
+
+          if (hasDialog) {
+            const dlg = String(args.dialog).trim().toLowerCase()
+            const defaultPath =
+              typeof args.dialog_default_path === 'string' && args.dialog_default_path.trim()
+                ? args.dialog_default_path.trim()
+                : undefined
+            const customTitle =
+              typeof args.dialog_title === 'string' && args.dialog_title.trim()
+                ? args.dialog_title.trim()
+                : undefined
+            const win = deps.getMainWindow()
+            const parentWin = win && !win.isDestroyed() ? win : undefined
+
+            const libExts =
+              process.platform === 'win32' ? ['dll'] : process.platform === 'darwin' ? ['dylib'] : ['so']
+            const exeExts = process.platform === 'win32' ? ['exe', 'cmd', 'bat'] : ['*']
+
+            const showOpen = async (opts: OpenDialogOptions): Promise<{ canceled: boolean; paths: string[] }> => {
+              const res = parentWin ? await dialog.showOpenDialog(parentWin, opts) : await dialog.showOpenDialog(opts)
+              return {
+                canceled: res.canceled,
+                paths: res.canceled ? [] : res.filePaths.map((p) => p.replace(/\\/g, '/'))
+              }
+            }
+            const showSave = async (opts: SaveDialogOptions): Promise<{ canceled: boolean; paths: string[] }> => {
+              const res = parentWin ? await dialog.showSaveDialog(parentWin, opts) : await dialog.showSaveDialog(opts)
+              const fp = !res.canceled && res.filePath ? res.filePath.replace(/\\/g, '/') : ''
+              return { canceled: res.canceled || !fp, paths: fp ? [fp] : [] }
+            }
+
+            let dlgRes: { canceled: boolean; paths: string[] } | null = null
+            switch (dlg) {
+              case 'open_project':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Open DirectCut Project',
+                  defaultPath,
+                  filters: [{ name: 'DirectCut / Room Project', extensions: ['dcut', 'room', 'cutplay'] }],
+                  properties: ['openFile']
+                })
+                break
+              case 'save_project':
+                dlgRes = await showSave({
+                  title: customTitle || 'Save DirectCut Project',
+                  defaultPath: defaultPath || 'Untitled.dcut',
+                  filters: [
+                    { name: 'DirectCut Project (.dcut)', extensions: ['dcut'] },
+                    { name: 'Room Project (.room)', extensions: ['room'] }
+                  ]
+                })
+                break
+              case 'import_media':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Import Media',
+                  defaultPath,
+                  filters: [
+                    {
+                      name: 'Media Files',
+                      extensions: [
+                        'mp4', 'mov', 'mkv', 'webm', 'avi', 'mxf', 'ts', 'mts', 'm2ts',
+                        'wav', 'mp3', 'aac', 'm4a', 'flac', 'ogg', 'opus',
+                        'png', 'jpg', 'jpeg', 'webp'
+                      ]
+                    }
+                  ],
+                  properties: ['openFile', 'multiSelections']
+                })
+                break
+              case 'pick_cube':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Import 3D LUT (.cube)',
+                  defaultPath,
+                  filters: [{ name: '3D LUT', extensions: ['cube'] }],
+                  properties: ['openFile']
+                })
+                break
+              case 'import_captions':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Import Captions (.srt / .vtt)',
+                  defaultPath,
+                  filters: [{ name: 'Subtitles', extensions: ['srt', 'vtt'] }],
+                  properties: ['openFile']
+                })
+                break
+              case 'export_captions':
+                dlgRes = await showSave({
+                  title: customTitle || 'Export Captions',
+                  defaultPath: defaultPath || 'captions.srt',
+                  filters: [
+                    { name: 'SubRip (.srt)', extensions: ['srt'] },
+                    { name: 'WebVTT (.vtt)', extensions: ['vtt'] }
+                  ]
+                })
+                break
+              case 'pick_watch_dir':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Mount Local Media Folder (Watch Folder)',
+                  defaultPath,
+                  properties: ['openDirectory']
+                })
+                break
+              case 'pick_export_dir':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Select Export Folder',
+                  defaultPath: defaultPath || join(app.getPath('videos'), 'DirectCut'),
+                  properties: ['openDirectory', 'createDirectory']
+                })
+                break
+              case 'pick_whisper_bin':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Select whisper.cpp CLI Executable',
+                  defaultPath,
+                  filters: [{ name: 'Executable', extensions: exeExts }],
+                  properties: ['openFile']
+                })
+                break
+              case 'pick_whisper_model':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Select Local AI Model (.bin / .gguf / .onnx)',
+                  defaultPath,
+                  filters: [{ name: 'AI Model', extensions: ['bin', 'gguf', 'onnx'] }],
+                  properties: ['openFile']
+                })
+                break
+              case 'pick_onnx_runtime':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Select ONNX Runtime Shared Library',
+                  defaultPath,
+                  filters: [{ name: 'ONNX Runtime Library', extensions: libExts }],
+                  properties: ['openFile']
+                })
+                break
+              case 'pick_sherpa_runtime':
+                dlgRes = await showOpen({
+                  title: customTitle || 'Select sherpa-onnx C-API Shared Library',
+                  defaultPath,
+                  filters: [{ name: 'sherpa-onnx Library', extensions: libExts }],
+                  properties: ['openFile']
+                })
+                break
+              default:
+                return {
+                  ok: false,
+                  data: {
+                    ok: false,
+                    error:
+                      'dialog is open_project, save_project, import_media, pick_cube, import_captions, export_captions, pick_watch_dir, pick_export_dir, pick_whisper_bin, pick_whisper_model, pick_onnx_runtime or pick_sherpa_runtime.'
+                  }
+                }
+            }
+
+            osActions.dialog = {
+              ok: true,
+              mode: 'desktop',
+              dialog: dlg,
+              dry_run: false,
+              canceled: dlgRes.canceled,
+              paths: dlgRes.paths,
+              path: dlgRes.paths[0] ?? ''
+            }
+          }
+
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              mode: 'desktop',
+              applied: uiPatch,
+              os_actions: osActions
+            }
+          }
+        }
+      }
+
       return null
     },
 
@@ -452,6 +805,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         const queue = deps.getExportQueue()
         if (!queue) return null
         const action = typeof args.action === 'string' ? args.action : args.job_id ? 'status' : 'list'
+        if (action === 'default_dir' || action === 'show_in_folder') return null
         const jobId = typeof args.job_id === 'string' ? args.job_id.trim() : ''
 
         if (action === 'clear_finished') {

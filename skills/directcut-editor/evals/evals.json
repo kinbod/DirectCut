@@ -41,10 +41,10 @@
       "id": 4,
       "type": "positive",
       "prompt": "Connect a headless CI script to directcut-cli --mcp-serve --port 0, remove filler words like 'um' and 'uh' from the A-roll interview using transcript editing, add subtle film grain and halation, and split the clip smoothly with animated scale keyframes.",
-      "expected_output": "Spawns directcut-cli --mcp-serve --port 0 with open stdin pipe (and shuts down via 'quit\\n'), runs transcript_edit(action='remove_fillers'), adds film_grain and halation via set_fx_stack (not set_grade), and configures cubic Bezier scale keyframes via manage_keyframes.",
+      "expected_output": "Spawns directcut-cli --mcp-serve --port 0 with open stdin pipe (and shuts down via 'quit\\n'), runs transcript_edit(action='clean_fillers'), adds film_grain and halation via set_fx_stack (not set_grade), and configures cubic Bezier scale keyframes via manage_keyframes.",
       "assertions": [
         "Keeps stdin open when spawning directcut-cli --mcp-serve --port 0",
-        "Uses transcript_edit(action='remove_fillers') rather than manual timestamps",
+        "Uses transcript_edit(action='clean_fillers') rather than manual timestamps",
         "Uses set_fx_stack (NOT set_grade) for film_grain and halation",
         "Uses manage_keyframes for property='scale'"
       ]

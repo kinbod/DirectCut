@@ -2650,6 +2650,309 @@ ResolvedCaptionCue make_interpolated_cue(
     return cue;
 }
 
+bool is_whitespace_only_str(const std::string& s) {
+    for (unsigned char ch : s) {
+        if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') return false;
+    }
+    return true;
+}
+
+int utf8_caption_display_cols(const std::string& s) {
+    int cols = 0;
+    size_t i = 0;
+    const size_t n = s.size();
+    while (i < n) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b < 0x80u) {
+            cols += 1;
+            ++i;
+        } else {
+            const size_t len = ((b & 0xF8u) == 0xF0u) ? 4u : (((b & 0xF0u) == 0xE0u) ? 3u : 2u);
+            cols += 2;
+            i += std::min(len, n - i);
+        }
+    }
+    return cols;
+}
+
+bool caption_words_need_space(const std::string& a, const std::string& b) {
+    if (a.empty() || b.empty()) return false;
+    return static_cast<unsigned char>(a.back()) < 0x80u && static_cast<unsigned char>(b.front()) < 0x80u;
+}
+
+bool caption_word_ends_sentence(const std::string& s) {
+    if (s.empty()) return false;
+    const char ch = s.back();
+    if (ch == '.' || ch == '!' || ch == '?' || ch == ';') return true;
+    if (s.size() >= 3) {
+        const std::string tail = s.substr(s.size() - 3);
+        if (tail == "\xE3\x80\x82" || tail == "\xEF\xBC\x81" || tail == "\xEF\xBC\x9F" || tail == "\xEF\xBC\x9B") {
+            return true; // 。！？；
+        }
+    }
+    return false;
+}
+
+// Split an oversized single subtitle line (e.g. a 35-char Chinese SRT block) into balanced short pages
+// proportional to character weight so subtitles never stack into 3-4 lines on screen.
+std::vector<SubtitleCue> split_long_cue_into_pages(
+    const std::string& text,
+    double start,
+    double end,
+    int max_cols
+) {
+    if (text.empty() || is_whitespace_only_str(text)) return {};
+    const int limit = std::max(12, max_cols);
+    if (utf8_caption_display_cols(text) <= limit || end <= start + 0.08) {
+        return {{start, end, text}};
+    }
+
+    // Tokenize into UTF-8 codepoints (keeping ASCII words together) and track preferred clause breaks.
+    struct Piece {
+        std::string utf8;
+        int cols = 0;
+        bool clause_end = false;
+        bool is_space = false;
+    };
+    auto is_clause_cp = [](uint32_t cp) -> bool {
+        switch (cp) {
+            case ',': case '.': case '!': case '?': case ';': case ':':
+            case 0xFF0Cu: case 0x3002u: case 0xFF01u: case 0xFF1Fu:
+            case 0xFF1Bu: case 0xFF1Au: case 0x3001u:
+                return true;
+            default:
+                return false;
+        }
+    };
+    std::vector<Piece> pcs;
+    size_t i = 0;
+    const size_t n = text.size();
+    while (i < n) {
+        const unsigned char b = static_cast<unsigned char>(text[i]);
+        if (b == ' ' || b == '\t' || b == '\r' || b == '\n') {
+            pcs.push_back({" ", 1, false, true});
+            ++i;
+            continue;
+        }
+        if (b >= 0x80u) {
+            const size_t len = ((b & 0xF8u) == 0xF0u) ? 4u : (((b & 0xF0u) == 0xE0u) ? 3u : 2u);
+            const size_t take = std::min(len, n - i);
+            uint32_t cp = 0;
+            if (take == 2) cp = ((b & 0x1Fu) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3Fu);
+            else if (take == 3) cp = ((b & 0x0Fu) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3Fu) << 6) | (static_cast<unsigned char>(text[i + 2]) & 0x3Fu);
+            else if (take == 4) cp = ((b & 0x07u) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3Fu) << 12) | ((static_cast<unsigned char>(text[i + 2]) & 0x3Fu) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3Fu);
+            pcs.push_back({text.substr(i, take), 2, is_clause_cp(cp), false});
+            i += take;
+        } else {
+            const size_t st = i;
+            ++i;
+            while (i < n && static_cast<unsigned char>(text[i]) < 0x80u &&
+                   text[i] != ' ' && text[i] != '\t' && text[i] != '\r' && text[i] != '\n' &&
+                   !is_clause_cp(static_cast<uint32_t>(static_cast<unsigned char>(text[i])))) {
+                ++i;
+            }
+            if (i < n && static_cast<unsigned char>(text[i]) < 0x80u &&
+                is_clause_cp(static_cast<uint32_t>(static_cast<unsigned char>(text[i])))) {
+                ++i;
+            }
+            const std::string sub = text.substr(st, i - st);
+            const bool ce = !sub.empty() && is_clause_cp(static_cast<uint32_t>(static_cast<unsigned char>(sub.back())));
+            pcs.push_back({sub, static_cast<int>(sub.size()), ce, false});
+        }
+    }
+
+    // 1) Group tokens into natural punctuation-delimited clauses so short clauses are NEVER torn in half.
+    std::vector<std::vector<Piece>> clauses;
+    std::vector<Piece> cur_cl;
+    for (const auto& p : pcs) {
+        if (cur_cl.empty() && p.is_space) continue;
+        cur_cl.push_back(p);
+        if (p.clause_end) {
+            while (!cur_cl.empty() && cur_cl.back().is_space) cur_cl.pop_back();
+            if (!cur_cl.empty()) clauses.push_back(std::move(cur_cl));
+            cur_cl.clear();
+        }
+    }
+    while (!cur_cl.empty() && cur_cl.back().is_space) cur_cl.pop_back();
+    if (!cur_cl.empty()) clauses.push_back(std::move(cur_cl));
+
+    auto join_pieces = [](const std::vector<Piece>& list, size_t b, size_t e) -> std::string {
+        std::string s;
+        for (size_t k = b; k < e; ++k) s += list[k].utf8;
+        while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+        while (!s.empty() && s.back() == ' ') s.pop_back();
+        return s;
+    };
+
+    // 2) Pack whole clauses per page; if a single clause exceeds `limit`, split it into balanced halves/parts.
+    std::vector<std::string> pages;
+    std::string cur;
+    int cur_cols = 0;
+    for (const auto& cl : clauses) {
+        const std::string cl_str = join_pieces(cl, 0, cl.size());
+        if (cl_str.empty()) continue;
+        const int cl_cols = utf8_caption_display_cols(cl_str);
+        const bool need_sp = !cur.empty() && caption_words_need_space(cur, cl_str);
+        if (!cur.empty() && cur_cols + (need_sp ? 1 : 0) + cl_cols <= limit) {
+            if (need_sp) { cur += ' '; ++cur_cols; }
+            cur += cl_str;
+            cur_cols += cl_cols;
+            continue;
+        }
+        if (!cur.empty()) {
+            pages.push_back(std::move(cur));
+            cur.clear();
+            cur_cols = 0;
+        }
+        if (cl_cols <= limit) {
+            cur = cl_str;
+            cur_cols = cl_cols;
+        } else {
+            const int parts = std::max(2, (cl_cols + limit - 1) / limit);
+            const int target = std::min(limit, (cl_cols + parts - 1) / parts);
+            std::string part;
+            int part_cols = 0;
+            int rem_cols = cl_cols;
+            int rem_parts = parts;
+            for (const auto& p : cl) {
+                if (part.empty() && p.is_space) { rem_cols -= p.cols; continue; }
+                const int dyn_target = std::min(limit, (rem_cols + rem_parts - 1) / std::max(1, rem_parts));
+                const bool over_hard = (!part.empty() && part_cols + p.cols > limit);
+                const bool over_balanced = (!part.empty() && rem_parts > 1 && part_cols >= std::max(6, target - 1) && part_cols + p.cols > dyn_target);
+                if (over_hard || over_balanced) {
+                    while (!part.empty() && part.back() == ' ') part.pop_back();
+                    if (!part.empty()) pages.push_back(std::move(part));
+                    part.clear();
+                    part_cols = 0;
+                    rem_parts = std::max(1, rem_parts - 1);
+                    if (p.is_space) { rem_cols -= p.cols; continue; }
+                }
+                part += p.utf8;
+                part_cols += p.cols;
+                rem_cols -= p.cols;
+            }
+            while (!part.empty() && part.back() == ' ') part.pop_back();
+            if (!part.empty()) pages.push_back(std::move(part));
+        }
+    }
+    if (!cur.empty()) pages.push_back(std::move(cur));
+    if (pages.size() <= 1) return {{start, end, text}};
+
+    double total_w = 0.0;
+    std::vector<double> wts;
+    wts.reserve(pages.size());
+    for (const auto& pg : pages) {
+        const double w = static_cast<double>(std::max(1, utf8_caption_display_cols(pg)));
+        wts.push_back(w);
+        total_w += w;
+    }
+    std::vector<SubtitleCue> out;
+    out.reserve(pages.size());
+    double acc = start;
+    const double span = end - start;
+    for (size_t pi = 0; pi < pages.size(); ++pi) {
+        const double next_t = (pi + 1 == pages.size()) ? end : (acc + span * (wts[pi] / total_w));
+        out.push_back({acc, next_t, std::move(pages[pi])});
+        acc = next_t;
+    }
+    return out;
+}
+
+// Unified word-to-page grouper shared by resolve_caption_cue_at() & collect_project_export_cues()
+// so preview, native export, ASS export, and SRT export produce identical non-crowded pages.
+std::vector<std::pair<size_t, size_t>> paginate_caption_words(
+    const std::vector<CachedTranscriptWord>& words,
+    int max_cols,
+    size_t max_words
+) {
+    std::vector<std::pair<size_t, size_t>> phrases;
+    if (words.empty()) return phrases;
+    const int limit_cols = std::max(12, max_cols);
+    const size_t limit_words = std::max<size_t>(2, max_words);
+
+    auto word_ends_clause_comma = [](const std::string& w) -> bool {
+        if (w.empty()) return false;
+        const char last = w.back();
+        if (last == ',' || last == ':') return true;
+        if (w.size() >= 3) {
+            const std::string tail = w.substr(w.size() - 3);
+            if (tail == "\xEF\xBC\x8C" || tail == "\xEF\xBC\x9A" || tail == "\xE3\x80\x81") return true; // ，：、
+        }
+        return false;
+    };
+    auto is_non_cjk_word = [](const std::string& w) -> bool {
+        for (unsigned char ch : w) {
+            if (ch >= 0x80u) return false;
+        }
+        return !w.empty();
+    };
+
+    size_t ps = 0;
+    int cur_cols = 0;
+    size_t non_cjk_count = 0;
+    size_t last_comma_end = 0; // exclusive word index after most recent comma in current page
+    for (size_t i = 0; i < words.size(); ++i) {
+        const int w_cols = utf8_caption_display_cols(words[i].text);
+        const bool need_sp = (i > ps) && caption_words_need_space(words[i - 1].text, words[i].text);
+        if (i > ps && (cur_cols + (need_sp ? 1 : 0) + w_cols > limit_cols)) {
+            size_t split_at = i;
+            if (last_comma_end > ps && last_comma_end < i) {
+                split_at = last_comma_end;
+            } else if (i - ps >= 5) {
+                // Prefer splitting at the largest internal micro-pause (natural breath boundary) in [35%..95%]
+                // instead of leaving an awkward 1-2 character orphan tail on the next page.
+                const size_t search_lo = ps + (i - ps) * 35u / 100u;
+                double best_gap = 0.03;
+                size_t best_k = i;
+                for (size_t k = std::max(ps + 1, search_lo); k < i; ++k) {
+                    const double g = words[k].start - words[k - 1].end;
+                    if (g > best_gap) {
+                        best_gap = g;
+                        best_k = k;
+                    }
+                }
+                if (best_k < i) split_at = best_k;
+            }
+            phrases.push_back({ps, split_at});
+            ps = split_at;
+            cur_cols = 0;
+            non_cjk_count = 0;
+            last_comma_end = 0;
+            for (size_t k = ps; k <= i; ++k) {
+                const int kc = utf8_caption_display_cols(words[k].text);
+                const bool ksp = (k > ps) && caption_words_need_space(words[k - 1].text, words[k].text);
+                cur_cols += (ksp ? 1 : 0) + kc;
+                if (is_non_cjk_word(words[k].text)) ++non_cjk_count;
+                if (word_ends_clause_comma(words[k].text)) last_comma_end = k + 1;
+            }
+        } else {
+            cur_cols += (need_sp ? 1 : 0) + w_cols;
+            if (is_non_cjk_word(words[i].text)) ++non_cjk_count;
+            if (word_ends_clause_comma(words[i].text)) last_comma_end = i + 1;
+        }
+        const bool gap_break = (i + 1 < words.size()) && ((words[i + 1].start - words[i].end) > 0.18);
+        const bool punct_break = caption_word_ends_sentence(words[i].text);
+        const bool count_break = (non_cjk_count >= limit_words);
+        if (gap_break || punct_break || count_break || i + 1 == words.size()) {
+            phrases.push_back({ps, i + 1});
+            ps = i + 1;
+            cur_cols = 0;
+            non_cjk_count = 0;
+            last_comma_end = 0;
+        }
+    }
+    return phrases;
+}
+
+int caption_page_max_cols_for_project(const Project& project) {
+    if (project.captions.has_value() && project.captions->style.max_chars_per_line.has_value() &&
+        *project.captions->style.max_chars_per_line > 0) {
+        return std::clamp(*project.captions->style.max_chars_per_line, 12, 80);
+    }
+    const bool is_portrait = (project.width > 0 && project.height > 0 && project.width < project.height);
+    return is_portrait ? 26 : 36;
+}
+
 } // namespace
 
 std::shared_ptr<const std::vector<uint8_t>> render_text_layer_rgba_shared(
@@ -2785,6 +3088,13 @@ ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_se
                     : (st + 3.0);
                 if (time_sec >= st && time_sec < en) {
                     const std::string fixed = apply_caption_fixes_text(project, cap.overrides[idx].text);
+                    if (is_whitespace_only_str(fixed)) return {};
+                    const auto pages = split_long_cue_into_pages(fixed, st, en, caption_page_max_cols_for_project(project));
+                    for (const auto& pg : pages) {
+                        if (time_sec >= pg.start && time_sec < pg.end) {
+                            return make_interpolated_cue(pg.text, pg.start, pg.end, time_sec);
+                        }
+                    }
                     return make_interpolated_cue(fixed, st, en, time_sec);
                 }
             }
@@ -2805,6 +3115,13 @@ ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_se
                     : (st + 3.0);
                 if (time_sec >= st && time_sec < en) {
                     const std::string fixed = apply_caption_fixes_text(project, sorted[idx]->text);
+                    if (is_whitespace_only_str(fixed)) return {};
+                    const auto pages = split_long_cue_into_pages(fixed, st, en, caption_page_max_cols_for_project(project));
+                    for (const auto& pg : pages) {
+                        if (time_sec >= pg.start && time_sec < pg.end) {
+                            return make_interpolated_cue(pg.text, pg.start, pg.end, time_sec);
+                        }
+                    }
                     return make_interpolated_cue(fixed, st, en, time_sec);
                 }
             }
@@ -2825,30 +3142,19 @@ ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_se
             if (c.is_reversed() && asset->duration > 0.0) {
                 src_t = std::clamp(asset->duration - src_t, 0.0, asset->duration);
             }
-            const double sp = std::max(0.05, c.speed);
 
-            // 2a. Cached word-level transcript JSON (true per-word karaoke timestamps)
+            // 2a. Cached word-level transcript JSON (paginated to prevent multi-line text walls, with per-token karaoke alignment)
+            const int max_cols = caption_page_max_cols_for_project(project);
+            const size_t max_words = (project.width < project.height) ? 6u : 7u;
             const auto twords = load_cached_transcript_words(asset->path);
             if (!twords.empty()) {
-                // Group transcript words into compact phrase windows (<= 7 words, split on >0.65s pause or sentence punctuation).
-                std::vector<std::pair<size_t, size_t>> phrases;
-                size_t ps = 0;
-                for (size_t i = 0; i < twords.size(); ++i) {
-                    const bool gap_break = (i + 1 < twords.size()) && ((twords[i + 1].start - twords[i].end) > 0.65);
-                    const char last_ch = twords[i].text.empty() ? '\0' : twords[i].text.back();
-                    const bool punct_break = (last_ch == '.' || last_ch == '!' || last_ch == '?');
-                    const bool len_break = (i - ps + 1 >= 7);
-                    if (gap_break || punct_break || len_break || i + 1 == twords.size()) {
-                        phrases.push_back({ps, i + 1});
-                        ps = i + 1;
-                    }
-                }
+                const auto phrases = paginate_caption_words(twords, max_cols, max_words);
                 for (const auto& [b, e] : phrases) {
                     const double win_src_start = twords[b].start;
                     const double win_src_end = twords[e - 1].end;
-                    if (src_t >= win_src_start - 0.02 && src_t < win_src_end + 0.12) {
-                        const double tl_s = c.start + (win_src_start - c.source_start) / sp;
-                        const double tl_e = c.start + (win_src_end - c.source_start) / sp;
+                    if (src_t >= win_src_start - 0.02 && src_t < win_src_end + 0.06) {
+                        const double tl_s = c.timeline_time_for_source(win_src_start);
+                        const double tl_e = c.timeline_time_for_source(win_src_end);
 
                         // Check original Editroom per-asset captionFixes override first
                         if (project.asset_caption_fixes.has_value()) {
@@ -2856,31 +3162,63 @@ ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_se
                             if (fit != project.asset_caption_fixes->end()) {
                                 for (const auto& afx : fit->second) {
                                     if (std::abs(afx.start - win_src_start) < 0.25 && !afx.text.empty()) {
-                                        return make_interpolated_cue(apply_caption_fixes_text(project, afx.text), tl_s, tl_e, time_sec);
+                                        const std::string fixed_afx = apply_caption_fixes_text(project, afx.text);
+                                        const auto pages = split_long_cue_into_pages(fixed_afx, tl_s, tl_e, max_cols);
+                                        for (const auto& pg : pages) {
+                                            if (time_sec >= pg.start - 0.02 && time_sec < pg.end + 0.06) {
+                                                return make_interpolated_cue(pg.text, pg.start, pg.end, time_sec);
+                                            }
+                                        }
+                                        return make_interpolated_cue(fixed_afx, tl_s, tl_e, time_sec);
                                     }
                                 }
                             }
                         }
 
-                        ResolvedCaptionCue cue;
-                        cue.start = tl_s;
-                        cue.end = tl_e;
-                        int active_idx = -1;
                         std::string joined;
                         for (size_t wi = b; wi < e; ++wi) {
                             const std::string wtxt = apply_caption_fixes_text(project, twords[wi].text);
-                            if (!joined.empty()) joined.push_back(' ');
+                            if (caption_words_need_space(joined, wtxt)) joined.push_back(' ');
                             joined += wtxt;
-                            const double w_tl_s = c.start + (twords[wi].start - c.source_start) / sp;
-                            const double w_tl_e = c.start + (twords[wi].end - c.source_start) / sp;
-                            cue.words.push_back({w_tl_s, w_tl_e, wtxt});
-                            if (src_t >= twords[wi].start - 0.02 && src_t <= twords[wi].end + 0.04) {
-                                active_idx = static_cast<int>(wi - b);
-                            } else if (src_t >= twords[wi].start) {
-                                active_idx = static_cast<int>(wi - b);
+                        }
+                        joined = apply_caption_fixes_text(project, joined);
+
+                        // If a single long CJK/phrase token exceeds screen page width, split cleanly into timed sub-pages.
+                        if (utf8_caption_display_cols(joined) > max_cols) {
+                            const auto pages = split_long_cue_into_pages(joined, tl_s, tl_e, max_cols);
+                            for (const auto& pg : pages) {
+                                if (time_sec >= pg.start - 0.02 && time_sec <= pg.end + 0.04) {
+                                    return make_interpolated_cue(pg.text, pg.start, pg.end, time_sec);
+                                }
                             }
                         }
-                        cue.text = apply_caption_fixes_text(project, joined);
+
+                        // Expand each transcript word into display tokens (1:1 with split_utf8_display_tokens)
+                        // so Chinese multi-char words highlight smoothly character-by-character instead of sticking on index 0..5.
+                        ResolvedCaptionCue cue;
+                        cue.start = tl_s;
+                        cue.end = tl_e;
+                        cue.text = joined;
+                        int active_idx = -1;
+                        for (size_t wi = b; wi < e; ++wi) {
+                            const std::string wtxt = apply_caption_fixes_text(project, twords[wi].text);
+                            const auto sub_toks = split_utf8_display_tokens(wtxt);
+                            const double w_tl_s = c.timeline_time_for_source(twords[wi].start);
+                            const double w_tl_e = c.timeline_time_for_source(twords[wi].end);
+                            const double w_span = std::max(0.03, w_tl_e - w_tl_s);
+                            const size_t n_sub = std::max<size_t>(1, sub_toks.size());
+                            for (size_t si = 0; si < sub_toks.size(); ++si) {
+                                const double ts = w_tl_s + w_span * static_cast<double>(si) / static_cast<double>(n_sub);
+                                const double te = w_tl_s + w_span * static_cast<double>(si + 1) / static_cast<double>(n_sub);
+                                const int tok_i = static_cast<int>(cue.words.size());
+                                cue.words.push_back({ts, te, sub_toks[si]});
+                                if (time_sec >= ts - 0.015 && time_sec <= te + 0.02) {
+                                    active_idx = tok_i;
+                                } else if (time_sec >= ts) {
+                                    active_idx = tok_i;
+                                }
+                            }
+                        }
                         cue.active_word_index = (active_idx >= 0) ? active_idx : 0;
                         return cue;
                     }
@@ -2891,9 +3229,16 @@ ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_se
             const auto cues = load_sidecar_srt_cached(asset->path);
             for (const auto& sc : cues) {
                 if (src_t >= sc.start && src_t < sc.end) {
-                    const double tl_s = c.start + (sc.start - c.source_start) / sp;
-                    const double tl_e = c.start + (sc.end - c.source_start) / sp;
-                    return make_interpolated_cue(apply_caption_fixes_text(project, sc.text), tl_s, tl_e, time_sec);
+                    const double tl_s = c.timeline_time_for_source(sc.start);
+                    const double tl_e = c.timeline_time_for_source(sc.end);
+                    const std::string fixed_sc = apply_caption_fixes_text(project, sc.text);
+                    const auto pages = split_long_cue_into_pages(fixed_sc, tl_s, tl_e, max_cols);
+                    for (const auto& pg : pages) {
+                        if (time_sec >= pg.start && time_sec < pg.end) {
+                            return make_interpolated_cue(pg.text, pg.start, pg.end, time_sec);
+                        }
+                    }
+                    return make_interpolated_cue(fixed_sc, tl_s, tl_e, time_sec);
                 }
             }
         }
@@ -3182,7 +3527,7 @@ std::shared_ptr<const std::vector<uint8_t>> render_caption_cue_rgba_shared(
     std::string display_text = cue.text;
     const bool eff_pill = style.pill_bg.value_or(preset.pill_bg);
     const bool clean_single_line = (preset.id == "cinema_clean" || (!eff_pill && out_width >= out_height));
-    const size_t wrap_limit = (out_width < out_height) ? 18u : (clean_single_line ? 44u : 34u);
+    const size_t wrap_limit = (out_width < out_height) ? 26u : (clean_single_line ? 44u : 36u);
     display_text = semantic_wrap_subtitle_text(display_text, wrap_limit);
 
     if (style.bilingual_enabled.value_or(false) && style.bilingual_lines.has_value() && !style.bilingual_lines->empty()) {
@@ -3366,6 +3711,8 @@ std::string format_subtitle_timestamp(double sec, char decimal_sep) {
 
 std::vector<SubtitleCue> collect_project_export_cues(const Project& project, bool apply_fixes) {
     std::vector<SubtitleCue> cues;
+    const int max_cols = caption_page_max_cols_for_project(project);
+    const size_t max_words = (project.width < project.height) ? 6u : 7u;
     if (project.captions.has_value() && !project.captions->overrides.empty()) {
         std::vector<CaptionOverride> sorted = project.captions->overrides;
         std::sort(sorted.begin(), sorted.end(), [](const CaptionOverride& a, const CaptionOverride& b) {
@@ -3375,10 +3722,14 @@ std::vector<SubtitleCue> collect_project_export_cues(const Project& project, boo
             const double st = std::max(0.0, sorted[i].time);
             double en = st + 3.0;
             if (i + 1 < sorted.size()) {
-                en = std::max(st + 0.25, std::min(st + 3.0, sorted[i + 1].time));
+                en = std::max(st + 0.10, std::min(st + 3.0, sorted[i + 1].time));
             }
             std::string body = apply_fixes ? apply_caption_fixes_text(project, sorted[i].text) : sorted[i].text;
-            if (!body.empty()) cues.push_back({st, en, std::move(body)});
+            // Whitespace-only overrides act as explicit silence-clear end markers for the preceding cue.
+            if (is_whitespace_only_str(body)) continue;
+            for (auto& pg : split_long_cue_into_pages(body, st, en, max_cols)) {
+                if (pg.end > pg.start + 0.04) cues.push_back(std::move(pg));
+            }
         }
         return cues;
     }
@@ -3399,7 +3750,6 @@ std::vector<SubtitleCue> collect_project_export_cues(const Project& project, boo
         }
         const auto* asset = project.find_asset(*c.asset_id);
         if (!asset) continue;
-        const double sp = std::max(0.05, c.speed);
         const double src_start = c.source_start;
         const double src_end = c.source_start + c.source_length();
 
@@ -3411,40 +3761,36 @@ std::vector<SubtitleCue> collect_project_export_cues(const Project& project, boo
                 const double mid = 0.5 * (w.start + w.end);
                 if (mid >= src_start && mid < src_end) in_span.push_back(w);
             }
-            size_t ps = 0;
-            for (size_t i = 0; i < in_span.size(); ++i) {
-                const bool gap_break = (i + 1 < in_span.size()) && ((in_span[i + 1].start - in_span[i].end) > 0.65);
-                const char last_ch = in_span[i].text.empty() ? '\0' : in_span[i].text.back();
-                const bool punct_break = (last_ch == '.' || last_ch == '!' || last_ch == '?');
-                const bool len_break = (i - ps + 1 >= 7);
-                if (gap_break || punct_break || len_break || i + 1 == in_span.size()) {
-                    const double s0 = std::max(in_span[ps].start, src_start);
-                    const double s1 = std::min(in_span[i].end, src_end);
-                    const double tl_s = c.start + (s0 - src_start) / sp;
-                    const double tl_e = std::min(c.end(), std::max(tl_s + 0.15, c.start + (s1 - src_start) / sp));
-                    std::string joined;
-                    if (apply_fixes && project.asset_caption_fixes.has_value()) {
-                        auto fit = project.asset_caption_fixes->find(asset->id);
-                        if (fit != project.asset_caption_fixes->end()) {
-                            for (const auto& afx : fit->second) {
-                                if (std::abs(afx.start - in_span[ps].start) < 0.25 && !afx.text.empty()) {
-                                    joined = afx.text;
-                                    break;
-                                }
+            const auto phrases = paginate_caption_words(in_span, max_cols, max_words);
+            for (const auto& [ps, pe] : phrases) {
+                if (ps >= pe) continue;
+                const double s0 = std::max(in_span[ps].start, src_start);
+                const double s1 = std::min(in_span[pe - 1].end, src_end);
+                const double tl_s = c.timeline_time_for_source(s0);
+                const double tl_e = std::min(c.end(), std::max(tl_s + 0.10, c.timeline_time_for_source(s1)));
+                std::string joined;
+                if (apply_fixes && project.asset_caption_fixes.has_value()) {
+                    auto fit = project.asset_caption_fixes->find(asset->id);
+                    if (fit != project.asset_caption_fixes->end()) {
+                        for (const auto& afx : fit->second) {
+                            if (std::abs(afx.start - in_span[ps].start) < 0.25 && !afx.text.empty()) {
+                                joined = afx.text;
+                                break;
                             }
                         }
                     }
-                    if (joined.empty()) {
-                        for (size_t wi = ps; wi <= i; ++wi) {
-                            if (!joined.empty()) joined.push_back(' ');
-                            joined += in_span[wi].text;
-                        }
+                }
+                if (joined.empty()) {
+                    for (size_t wi = ps; wi < pe; ++wi) {
+                        if (caption_words_need_space(joined, in_span[wi].text)) joined.push_back(' ');
+                        joined += in_span[wi].text;
                     }
-                    std::string body = apply_fixes ? apply_caption_fixes_text(project, joined) : joined;
-                    if (!body.empty() && tl_e > tl_s + 0.05) {
-                        cues.push_back({tl_s, tl_e, std::move(body)});
+                }
+                std::string body = apply_fixes ? apply_caption_fixes_text(project, joined) : joined;
+                if (!is_whitespace_only_str(body) && tl_e > tl_s + 0.04) {
+                    for (auto& pg : split_long_cue_into_pages(body, tl_s, tl_e, max_cols)) {
+                        if (pg.end > pg.start + 0.04) cues.push_back(std::move(pg));
                     }
-                    ps = i + 1;
                 }
             }
             continue;
@@ -3455,11 +3801,15 @@ std::vector<SubtitleCue> collect_project_export_cues(const Project& project, boo
             if (sc.end <= src_start || sc.start >= src_end) continue;
             const double s0 = std::max(sc.start, src_start);
             const double s1 = std::min(sc.end, src_end);
-            const double tl_s = c.start + (s0 - src_start) / sp;
-            const double tl_e = c.start + (s1 - src_start) / sp;
-            if (tl_e > tl_s + 0.05) {
+            const double tl_s = c.timeline_time_for_source(s0);
+            const double tl_e = c.timeline_time_for_source(s1);
+            if (tl_e > tl_s + 0.04) {
                 std::string body = apply_fixes ? apply_caption_fixes_text(project, sc.text) : sc.text;
-                if (!body.empty()) cues.push_back({tl_s, tl_e, std::move(body)});
+                if (!is_whitespace_only_str(body)) {
+                    for (auto& pg : split_long_cue_into_pages(body, tl_s, tl_e, max_cols)) {
+                        if (pg.end > pg.start + 0.04) cues.push_back(std::move(pg));
+                    }
+                }
             }
         }
     }

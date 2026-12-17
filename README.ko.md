@@ -6,15 +6,15 @@
 
 **오픈소스 · 로컬 퍼스트 AI 네이티브 영상 편집 스튜디오 —— C++20 & WebGPU 4K 236 FPS 실시간 합성, 전체 기능 83/83 MCP 제어, 월 구독료 없음, `.room` 프로젝트 100% 무손실 양방향 호환.**
 
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
-[![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
+[![MCP Tools 83/83](https://img.shields.io/badge/MCP%20Tools-83%2F83%20(100%25)-10b981?style=for-the-badge)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
 [![4K GPU 236 FPS](https://img.shields.io/badge/4K%20GPU-236.5%20FPS-8b5cf6?style=for-the-badge)](#benchmarks-ko)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v1.2.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) ·
+[v1.3.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) ·
 [AI 편집 데모](#demo-ko) ·
 [30초 빠른 시작](#quickstart-ko) ·
 [AI Agent 가이드](docs/i18n/ko/AI_AGENT_GUIDE.md) ·
@@ -27,7 +27,7 @@
 
 <br />
 
-<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.2.0 데스크톱 스튜디오 —— 멀티트랙 타임라인, 실시간 WebGPU 프리뷰, 오디오 파형 스코프, 83개 MCP 도구 상태" width="100%" />
+<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v1.3.0 데스크톱 스튜디오 —— 멀티트랙 타임라인, 실시간 WebGPU 프리뷰, 오디오 파형 스코프, 83개 MCP 도구 상태" width="100%" />
 
 <sub><em>멀티트랙 타임라인, WebGPU 제로카피 합성 프리뷰, 오디오 파형 스코프, 그리고 83개 도구 MCP 제어 평면이 모두 로컬 머신에서 실행됩니다.</em></sub>
 
@@ -41,17 +41,17 @@
 
 대부분의 AI 영상 도구는 비싼 월 구독료와 함께 원본 영상을 클라우드에 업로드하게 만들거나, 기존 편집기 구석에 컷 편집조차 서툰 작은 채팅창만 붙여 놓았습니다. **DirectCut은 아키텍처부터 완전히 다릅니다.** 하드웨어 가속 기반의 **C++20 + `wgpu-native` + FFmpeg 9.1 LGPL** 논리니어 영상 편집기(NLE)로, 설계 첫날부터 **모든 편집 기능을 AI 에이전트가 안전하고 정밀하게 직접 제어**할 수 있도록 구현되었습니다.
 
-- 🤖 **100% 전체 소프트웨어 MCP 제어 (`83 / 83` 도구)**: 타임라인 컷 편집, 필름 색보정, WGSL 셰이더 스택, 3차 베지어 키프레임, 멀티캠 동기화 전환, 스크립트·자막 연동 편집 및 내보내기까지 Streamable HTTP(`/mcp`)와 stdio(`directcut-cli --mcp`)로 완전 공개되며, 자동화된 `83/83` E2E 게이트로 상시 검증합니다.
-- ⚡ **C++20 + WebGPU 4K 236 FPS & 초고속 콜드 스타트**: 비동기 백그라운드 네이티브 초기화(메인 스레드 점유 **`609 ms → 11.9 ms`**, `-98%`) 및 확장 WGSL 셰이더 지연 컴파일, 24슬롯 정적 텍스처 캐시(4K 3레이어 합성 **`4.23 ms / 236.52 fps`**), 3슬롯 SPSC 내보내기(1080p 정적 **`319.56 fps`**)를 제공합니다.
+- 🤖 **100% 전체 소프트웨어 MCP 제어 (`83 / 83` 도구 + OS GUI 네이티브 대화상자 연동)**: 타임라인 컷 편집, 색보정, WGSL 셰이더 스택, 베지어 키프레임, 멀티캠 전환, 스크립트·자막 연동, 12종 네이티브 OS 열기/저장 대화상자, 클립보드·탐색기 표시, 임의 Hex 마커 색상까지 Streamable HTTP(`/mcp`)와 stdio(`directcut-cli --mcp`)로 완전 공개합니다.
+- ⚡ **C++20 + WebGPU 4K 236 FPS & 78× 오프라인 음성 자막 동기화**: 프로세스 내 **`sherpa-onnx` C-API**(`SenseVoice-Small INT8` + `Silero-VAD v5`, 약 **`78×` 실시간**) 및 PCM 온셋 스냅 기반 줄겹침 방지 동적 자막, 비동기 백그라운드 초기화(메인 스레드 **`609 ms → 11.9 ms`**, `-98%`), 24슬롯 정적 텍스처 캐시(4K 3레이어 **`4.23 ms / 236.52 fps`**), 3슬롯 SPSC 내보내기(1080p 정적 **`319.56 fps`**)를 제공합니다.
 - 🛡️ **샌드박스 가편집(`?draft=`) & 원자적 롤백**: AI가 격리된 `?draft=` 타임라인 위에서 Ghost Clips 애니메이션과 함께 편집안을 구성하면, 사용자가 스페이스바로 미리보기를 확인한 뒤 한 번의 클릭으로 적용하거나 깔끔하게 되돌릴 수 있습니다(200단계 실행 취소 및 버전 스냅샷 지원).
 - 🔄 **`.room` & `.dcut` 100% 무손실 양방향 호환**: 표준 `.room` 프로젝트([robbietilton/Editroom](https://github.com/robbietilton/Editroom) 호환)와 네이티브 `.dcut` 프로젝트를 손실 없이 읽고 저장하며, 확장 기능을 쓰지 않을 때는 불필요한 필드 오염이 전혀 남지 않습니다.
 
-| 비교 항목 | 클라우드 AI 영상 SaaS | 기존 데스크톱 NLE | **DirectCut `v1.2.0`** |
+| 비교 항목 | 클라우드 AI 영상 SaaS | 기존 데스크톱 NLE | **DirectCut `v1.3.0`** |
 |---|---|---|---|
 | **비용 및 개인정보** | 월 구독료 · 원본 영상 클라우드 전송 | 영구 구매 또는 구독 · 로컬 실행 | **GPLv3 오픈소스 · 100% 로컬 완결** |
-| **AI 제어 깊이** | 블랙박스 생성 · 세밀한 수정 어려움 | API 없음 또는 제한적 플러그인 | **83 / 83 네이티브 MCP + `?draft=` 샌드박스** |
+| **AI 제어 깊이** | 블랙박스 생성 · 세밀한 수정 어려움 | API 없음 또는 제한적 플러그인 | **83 / 83 네이티브 MCP + OS GUI + `?draft=`** |
 | **미리보기 및 렌더링** | 클라우드 대기열 지연 | 빠른 GPU · 폐쇄적 플러그인 SDK | **C++20 + WebGPU (`236 fps` 4K) + NVENC** |
-| **텍스트·스크립트 편집** | 토킹헤드 위주 제한 | 유료 애드온 또는 경직된 워크플로 | **선언형 `timeline.md` + A/V 대본 연동 + Silero-VAD** |
+| **음성·대본 편집** | 토킹헤드 위주 제한 | 유료 애드온 또는 경직된 워크플로 | **`sherpa-onnx` (`78×` RT) + 과밀 방지 동적 자막 + `timeline.md`** |
 | **프로젝트 호환성** | 플랫폼 종속 포맷 | 독점 바이너리 포맷 | **무손실 `.room` + `.dcut` + FCPXML 1.10** |
 
 ---
@@ -84,17 +84,17 @@
 
 ## 🚀 빠른 시작: 다운로드 & 30초 만에 AI 연결
 
-### 1. DirectCut `v1.2.0` 다운로드 (Windows x64)
+### 1. DirectCut `v1.3.0` 다운로드 (Windows x64)
 
 별도의 Python 환경, 수동 FFmpeg 설치, 컴파일러 없이 바로 실행할 수 있습니다. 동적 링크된 **FFmpeg 9.1(LGPL v3.0)**, `wgpu_native.dll`, WGSL 셰이더, `directcut-cli.exe`가 모두 깔끔하게 패키징되어 있습니다.
 
 | 패키지 | 추천 대상 | 다운로드 |
 |---|---|---|
-| **Windows x64 설치 버전 (NSIS Setup)** | 일반 데스크톱 사용, 시작 메뉴 등록 및 `.room`/`.dcut` 파일 연결 | [**`DirectCut-1.2.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
-| **Windows x64 포터블 버전 (Portable)** | 설치 없는 단일 실행 파일 (USB 또는 테스트 워크스테이션용) | [**`DirectCut-1.2.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
-| **체크섬 및 업데이트 메타데이터** | 다운로드 무결성 검증 (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**릴리스 에셋 전체 보기**](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0) |
+| **Windows x64 설치 버전 (NSIS Setup)** | 일반 데스크톱 사용, 시작 메뉴 등록 및 `.room`/`.dcut` 파일 연결 | [**`DirectCut-1.3.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
+| **Windows x64 포터블 버전 (Portable)** | 설치 없는 단일 실행 파일 (USB 또는 테스트 워크스테이션용) | [**`DirectCut-1.3.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
+| **체크섬 및 업데이트 메타데이터** | 다운로드 무결성 검증 (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**릴리스 에셋 전체 보기**](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0) |
 
-> **미서명 빌드 안내:** 현재 `v1.2.0` Windows 바이너리는 상용 EV 코드 서명 없이 `--unsigned` 모드로 빌드되었습니다. 최초 실행 시 Windows SmartScreen 경고가 나타나면 `SHA256SUMS.txt`의 SHA-256 해시를 검증한 후 **추가 정보 → 실행**을 눌러 시작하세요. macOS(`dmg`/`zip`) 및 Linux(`AppImage`/`deb`) 빌드 워크플로도 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)에 구성되어 있어 소스에서 직접 빌드할 수 있습니다.
+> **미서명 빌드 안내:** 현재 `v1.3.0` Windows 바이너리는 상용 EV 코드 서명 없이 `--unsigned` 모드로 빌드되었습니다. 최초 실행 시 Windows SmartScreen 경고가 나타나면 `SHA256SUMS.txt`의 SHA-256 해시를 검증한 후 **추가 정보 → 실행**을 눌러 시작하세요. macOS(`dmg`/`zip`) 및 Linux(`AppImage`/`deb`) 빌드 워크플로도 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)에 구성되어 있어 소스에서 직접 빌드할 수 있습니다.
 
 ### 2. 30초 만에 AI 에이전트 연결하기
 
@@ -227,14 +227,14 @@ flowchart LR
     Core --> GPU["wgpu-native WGSL GPU (Staging Ring + 24슬롯 텍스처 캐시)"]
     Core --> Media["FFmpeg 9.1 LGPL v3.0 (D3D11VA / NVENC / ProRes / libavfilter / libass)"]
     Core --> Audio["miniaudio 마스터 클럭 (WASAPI / BS.1770-4 / MMSE-LSA)"]
-    Core --> AI["동적 ONNX Runtime (Silero-VAD / YuNet / CLIP / 로컬 분석)"]
+    Core --> AI["동적 ONNX & sherpa-onnx C-API (SenseVoice / Silero-VAD / MODNet / YuNet / CLIP)"]
 ```
 
 ---
 
 <a id="benchmarks-ko"></a>
 
-## 📊 검증된 `v1.2.0` 성능 벤치마크 및 품질 게이트
+## 📊 검증된 `v1.3.0` 성능 벤치마크 및 품질 게이트
 
 Windows 11 x64 (`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D11VA / NVENC]`) 실측 결과:
 
@@ -242,13 +242,13 @@ Windows 11 x64 (`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D
 |---:|---|---|---|---|
 | 1 | **4K 3레이어 GPU 합성** | `pnpm bench` | **`4.23 ms / 236.52 fps`** (`p50 = 4.13 ms`, 24슬롯 정적 캐시 적용 시 베이스라인 대비 `2.20×` 가속) | **PASS** |
 | 2 | **1080p SPSC 듀얼 스레드 내보내기** | `pnpm bench` | 정적 패스트패스: **`319.56 fps`** (`469.39 ms` / 150f); 동적 + 32³ LUT: **`108.16 fps`** (`h264_nvenc`) | **PASS** |
-| 3 | **O(log N) 자막 이진 탐색** | `pnpm bench` | 400개 자막 × 1,000회 조회 **`0.23 ms`** (`0.23 μs/lookup`, `5.10×` 가속) | **PASS** |
-| 4 | **C++20 헤드리스 셀프테스트** | `pnpm selftest` | **276 / 276 passed, 0 failed** (10종 `PROP.*`, `TEXT_ANIM.*`, `PORTRAIT_MATTE.*`, `DUAL_REVIEW.*` 포함) | **PASS** |
+| 3 | **오프라인 `sherpa-onnx` ASR** | `pnpm selftest` | `SenseVoice-Small INT8` + `Silero-VAD v5`: **`145 ms` / `11.26s` 오디오 (`RTF 0.013`, `78×` RT)**, 시작 오차 `-4..+8 ms` | **PASS** |
+| 4 | **C++20 헤드리스 셀프테스트** | `pnpm selftest` | **280 / 280 passed, 0 failed** (`ASR_V1_2.*`, `sherpa-onnx`, Hex 마커, OS GUI MCP, `TEXT_ANIM.*`, `PORTRAIT_MATTE.*`, `DUAL_REVIEW.*` 포함) | **PASS** |
 | 5 | **컬러 카드 & HDR10 왕복** | `pnpm format-check` | Film print 32³ LUT `MAE = 0.3093`, `max_abs_err = 1/255`; H.264/HEVC 16:9 & 9:16 + 10-bit HLG/PQ | **PASS** |
 | 6 | **데스크톱 단위 테스트 & 타입 체크** | `pnpm test:unit && pnpm typecheck && pnpm build` | **60 / 60 passed, 0 failed** (6개 TS 속성 테스트 포함) · **0 TS errors** · 초기 번들 `-23.3%` | **PASS** |
-| 7 | **실제 HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **88 / 88 passed** (`29.76s`, **`called=83/83 missing=none`**) + NVENC / 9:16 / ProRes / HLG / 듀얼 리뷰 | **PASS** |
-| 8 | **CDP 클릭 수준 데스크톱 UI** | `pnpm test:ui` | **14 / 14 passed** (`17.98s`); 5탭 갤러리(`text_anim=12`), 9종 모델 카드(`MODNet`) (**0 에러**) | **PASS** |
-| 9 | **콜드 스타트 최적화 & 패키징** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.2.0)`** · 메인 스레드 초기화 **`-98%`** (`609→11.9 ms`) · Setup `161.61 MiB` + Portable `145.95 MiB` | **PASS** |
+| 7 | **실제 HTTP MCP E2E (83/83)** | `pnpm test:mcp` / `pnpm test:mcp:full` | **88 / 88 passed** (`27.89s`, **`called=83/83 missing=none`**) + 19/19 레드팀 검증 (스키마 누락 `0`) | **PASS** |
+| 8 | **CDP 클릭 수준 데스크톱 UI** | `pnpm test:ui` | **14 / 14 passed** (`17.73s`); 5탭 갤러리(`text_anim=12`), 11종 모델(`SenseVoice`/`MODNet`) (**0 에러**) | **PASS** |
+| 9 | **콜드 스타트 최적화 & 패키징** | `pnpm release:dry-run` / `pnpm dist:win` | **`DRY-RUN OK (v1.3.0)`** · 메인 스레드 초기화 **`-98%`** (`609→11.9 ms`) · Setup `162.21 MiB` + Portable `146.54 MiB` | **PASS** |
 
 ---
 
@@ -295,7 +295,7 @@ npx --yes electron-builder --config electron-builder.yml --projectDir apps/deskt
 
 <details>
 <summary><b>1. 기존 `.room` 프로젝트 파일과 100% 양방향 호환되나요?</b></summary>
-네. DirectCut은 표준 `.room` 파일을 손상 없이 읽고 쓸 수 있습니다. `v1.2.0`에서 추가된 필드(WGSL 이펙트 스택, 베지어 키프레임, FlexCrop, 멀티캠 그룹, `textAnimation`, `portraitMatte` 등)는 희소 저장(sparse storage) 방식을 사용하여 미사용 시 전혀 출력되지 않으며, C++ `--selftest`와 Node 속성 테스트 양쪽에서 왕복 검증을 통과했습니다.
+네. DirectCut은 표준 `.room` 파일을 손상 없이 읽고 쓸 수 있습니다. `v1.3.0`에서 추가된 필드(WGSL 이펙트 스택, 베지어 키프레임, FlexCrop, 멀티캠 그룹, `textAnimation`, `portraitMatte`, `maxCharsPerLine`, Hex 마커 색상 등)는 희소 저장(sparse storage) 방식을 사용하여 미사용 시 전혀 출력되지 않으며, C++ `--selftest`와 Node 속성 테스트 양쪽에서 왕복 검증을 통과했습니다.
 </details>
 
 <details>
@@ -309,8 +309,8 @@ DirectCut은 3중 안전장치를 제공합니다: 격리된 `?draft=` 샌드박
 </details>
 
 <details>
-<summary><b>4. Windows `v1.2.0` 설치 시 SmartScreen 경고가 뜨는 이유는 무엇인가요?</b></summary>
-초기 `v1.2.0` Windows 설치 파일은 상용 EV 코드 서명 인증서 없이 `--unsigned` 모드로 깔끔하게 빌드되었습니다. 모든 릴리스에는 `SHA256SUMS.txt`, `latest.yml`, `appcast.xml`이 함께 제공되므로, 바이너리 체크섬을 대조한 뒤 **추가 정보 → 실행**을 클릭하시면 됩니다.
+<summary><b>4. Windows `v1.3.0` 설치 시 SmartScreen 경고가 뜨는 이유는 무엇인가요?</b></summary>
+초기 `v1.3.0` Windows 설치 파일은 상용 EV 코드 서명 인증서 없이 `--unsigned` 모드로 깔끔하게 빌드되었습니다. 모든 릴리스에는 `SHA256SUMS.txt`, `latest.yml`, `appcast.xml`이 함께 제공되므로, 바이너리 체크섬을 대조한 뒤 **추가 정보 → 실행**을 클릭하시면 됩니다.
 </details>
 
 <details>
@@ -333,7 +333,7 @@ DirectCut 본체는 **GNU GPL v3.0 or later**([LICENSE](LICENSE) 영문 원본)�
 
 **DirectCut이 영상 편집 시간을 줄여주고 로컬 AI 워크플로를 열어주었다면 저장소에 ⭐ Star를 눌러 응원해 주세요!**
 
-[![Download v1.2.0](https://img.shields.io/badge/Get%20DirectCut%20v1.2.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.2.0)
+[![Download v1.3.0](https://img.shields.io/badge/Get%20DirectCut%20v1.3.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v1.3.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![简体中文 README](https://img.shields.io/badge/阅读-简体中文说明-10b981?style=for-the-badge)](README.zh-CN.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)

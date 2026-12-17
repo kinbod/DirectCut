@@ -130,6 +130,18 @@ const TINT_COLORS: Record<string, string> = {
   red: '#F0503C'
 }
 
+function resolveMarkerTintColor(tint: string | undefined): string {
+  if (!tint) return '#F2B33D'
+  const lower = tint.trim().toLowerCase()
+  if (TINT_COLORS[lower]) return TINT_COLORS[lower]
+  if (/^#[0-9a-f]{6}$/i.test(tint.trim())) return tint.trim().toUpperCase()
+  if (/^#[0-9a-f]{3}$/i.test(tint.trim())) {
+    const h = tint.trim().slice(1).toUpperCase()
+    return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`
+  }
+  return '#F2B33D'
+}
+
 /**
  * 在标尺下半行 (yOffset + 18 .. yOffset + RULER_H) 绘制不重叠、胶囊化、按可用间隔自适应截断的章节 Marker 标签，
  * 彻底隔离上半行时间刻度 (yOffset + 0 .. 17) 与多个相邻 Marker 文本。
@@ -173,7 +185,7 @@ function drawRulerMarkers(
   if (guideBottomY > yOffset + RULER_H) {
     ctx.lineWidth = 1
     for (const { m, mx } of visible) {
-      const col = TINT_COLORS[m.tint] || '#F2B33D'
+      const col = resolveMarkerTintColor(m.tint)
       ctx.strokeStyle = col + '66'
       ctx.beginPath()
       ctx.moveTo(mx, yOffset + RULER_H)
@@ -187,7 +199,7 @@ function drawRulerMarkers(
 
   for (let i = 0; i < visible.length; i++) {
     const { m, mx } = visible[i]
-    const col = TINT_COLORS[m.tint] || '#F2B33D'
+    const col = resolveMarkerTintColor(m.tint)
 
     // Marker 彩色旗标置于下层 18..35px 区间
     ctx.fillStyle = col
@@ -2923,7 +2935,7 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
                       setMarkerPopover({ markerId: mk.id, x: markerPopover.x })
                     }}
                   >
-                    <span className="tl-marker-mini-dot" style={{ background: TINT_COLORS[mk.tint] || '#F2B33D' }} />
+                    <span className="tl-marker-mini-dot" style={{ background: resolveMarkerTintColor(mk.tint) }} />
                     <span className="tl-marker-jump-name">{mk.name || 'Marker'}</span>
                     <span className="mono" style={{ opacity: 0.65 }}>{mk.time.toFixed(1)}s</span>
                   </button>

@@ -3,7 +3,94 @@
 
 #include "mcp_internal.hpp"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 namespace fs = std::filesystem;
+
+namespace {
+
+std::string resolve_default_export_dir_utf8() {
+    std::error_code ec;
+#ifdef _WIN32
+    if (const char* up = std::getenv("USERPROFILE"); up && *up) {
+        return directcut::path_to_generic_utf8(fs::path(up) / "Videos" / "DirectCut");
+    }
+#elif defined(__APPLE__)
+    if (const char* hm = std::getenv("HOME"); hm && *hm) {
+        return directcut::path_to_generic_utf8(fs::path(hm) / "Movies" / "DirectCut");
+    }
+#else
+    if (const char* hm = std::getenv("HOME"); hm && *hm) {
+        return directcut::path_to_generic_utf8(fs::path(hm) / "Videos" / "DirectCut");
+    }
+#endif
+    return directcut::path_to_generic_utf8(fs::temp_directory_path(ec) / "DirectCutExports");
+}
+
+bool write_os_clipboard_utf8(const std::string& text) {
+#ifdef _WIN32
+    const int need = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0);
+    if (need < 0) return false;
+    std::wstring w(static_cast<size_t>(need) + 1u, L'\0');
+    if (need > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), w.data(), need);
+    }
+    if (!OpenClipboard(nullptr)) return false;
+    EmptyClipboard();
+    const size_t bytes = (static_cast<size_t>(need) + 1u) * sizeof(wchar_t);
+    HGLOBAL hg = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!hg) {
+        CloseClipboard();
+        return false;
+    }
+    void* mem = GlobalLock(hg);
+    if (!mem) {
+        GlobalFree(hg);
+        CloseClipboard();
+        return false;
+    }
+    std::memcpy(mem, w.c_str(), bytes);
+    GlobalUnlock(hg);
+    if (!SetClipboardData(CF_UNICODETEXT, hg)) {
+        GlobalFree(hg);
+        CloseClipboard();
+        return false;
+    }
+    CloseClipboard();
+    return true;
+#else
+    (void)text;
+    return false;
+#endif
+}
+
+bool reveal_path_os_shell(const fs::path& target, bool is_dir) {
+#ifdef _WIN32
+    if (is_dir) {
+        const std::wstring wdir = target.wstring();
+        const HINSTANCE hi = ShellExecuteW(nullptr, L"open", wdir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return reinterpret_cast<intptr_t>(hi) > 32;
+    }
+    const std::wstring arg = L"/select,\"" + target.wstring() + L"\"";
+    const HINSTANCE hi = ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
+    return reinterpret_cast<intptr_t>(hi) > 32;
+#else
+    (void)target;
+    (void)is_dir;
+    return false;
+#endif
+}
+
+} // namespace
 
 namespace directcut {
 
@@ -276,7 +363,13 @@ nlohmann::json McpEngine::asset_to_mcp_json_locked(const MediaAsset& a, bool ric
                 d["speech"] = !tr.transcript->empty();
                 if (!tr.transcript->empty()) {
                     std::string txt = tr.transcript->full_text();
-                    if (txt.size() > 120) txt = txt.substr(0, 120) + "...";
+                    if (txt.size() > 120) {
+                        size_t cut = 120;
+                        while (cut > 0 && (static_cast<unsigned char>(txt[cut]) & 0xC0u) == 0x80u) {
+                            --cut;
+                        }
+                        txt = txt.substr(0, cut) + "...";
+                    }
                     d["says"] = txt;
                 }
             }
@@ -1137,7 +1230,82 @@ nlohmann::json McpEngine::execute_tool_locked(
         if (args.contains("toast") && args["toast"].is_string()) {
             patch["toast"] = args["toast"].get<std::string>();
         }
-        if (patch.empty()) throw ToolError("Provide at least one UI field to update.");
+
+        // OS GUI / shell / dialog / clipboard parity actions (handled natively in Desktop bridge, safe non-blocking in headless CLI)
+        const bool dry_run = args.value("dry_run", false);
+        const bool open_os = args.value("open_os", false) && !dry_run;
+        nlohmann::json os_actions = nlohmann::json::object();
+
+        if (args.contains("clipboard_text") && args["clipboard_text"].is_string()) {
+            const std::string ctext = args["clipboard_text"].get<std::string>();
+            bool written = false;
+            if (!dry_run) written = write_os_clipboard_utf8(ctext);
+            os_actions["clipboard"] = {
+                {"ok", dry_run || written},
+                {"dry_run", dry_run},
+                {"written", written},
+                {"bytes", ctext.size()}
+            };
+        }
+
+        if (args.contains("reveal_path") && args["reveal_path"].is_string()) {
+            const std::string rp = trim_str(args["reveal_path"].get<std::string>());
+            if (rp.empty()) throw ToolError("reveal_path must be a non-empty local path.");
+            std::error_code ec;
+            const fs::path fp = utf8_to_path(rp);
+            const bool exists = fs::exists(fp, ec);
+            if (!exists) throw ToolError("Path not found for reveal_path: " + rp);
+            const bool is_dir = fs::is_directory(fp, ec);
+            const fs::path canon = fs::weakly_canonical(fp, ec);
+            const fs::path final_p = ec ? fp : canon;
+            bool revealed = false;
+            if (open_os) revealed = reveal_path_os_shell(final_p, is_dir);
+            os_actions["reveal"] = {
+                {"ok", true},
+                {"path", path_to_generic_utf8(final_p)},
+                {"parent_dir", path_to_generic_utf8(is_dir ? final_p : final_p.parent_path())},
+                {"is_dir", is_dir},
+                {"exists", true},
+                {"revealed", revealed},
+                {"dry_run", dry_run}
+            };
+        }
+
+        if (args.contains("dialog") && args["dialog"].is_string()) {
+            const std::string dlg = to_lower(trim_str(args["dialog"].get<std::string>()));
+            static const std::map<std::string, std::string> kDialogFallbacks = {
+                {"open_project", "open_project(path)"},
+                {"save_project", "save_project(path)"},
+                {"import_media", "import_media(paths)"},
+                {"pick_cube", "set_grade(clip_id, look='<path.cube>')"},
+                {"import_captions", "import_export_captions(action='import', path)"},
+                {"export_captions", "import_export_captions(action='export', path)"},
+                {"pick_watch_dir", "organize_media(action='watch_disk', disk_path)"},
+                {"pick_export_dir", "export(output_path)"},
+                {"pick_whisper_bin", "transcribe_media(whisper_bin)"},
+                {"pick_whisper_model", "model_manager(action='register_local', model_id, path)"},
+                {"pick_onnx_runtime", "model_manager(action='set_onnx_runtime', dll_path)"},
+                {"pick_sherpa_runtime", "model_manager(action='set_sherpa_onnx_runtime', dll_path)"}
+            };
+            auto dit = kDialogFallbacks.find(dlg);
+            if (dit == kDialogFallbacks.end()) {
+                throw ToolError("dialog is open_project, save_project, import_media, pick_cube, import_captions, export_captions, pick_watch_dir, pick_export_dir, pick_whisper_bin, pick_whisper_model, pick_onnx_runtime or pick_sherpa_runtime.");
+            }
+            os_actions["dialog"] = {
+                {"ok", true},
+                {"mode", "headless"},
+                {"dialog", dlg},
+                {"dry_run", dry_run},
+                {"canceled", true},
+                {"paths", nlohmann::json::array()},
+                {"path", ""},
+                {"requires_desktop_ui", true},
+                {"fallback_tool", dit->second},
+                {"hint", "Native OS file/save dialogs open interactively in DirectCut Desktop; in headless CLI pass an explicit path to " + dit->second + "."}
+            };
+        }
+
+        if (patch.empty() && os_actions.empty()) throw ToolError("Provide at least one UI field or OS action (clipboard_text, reveal_path, dialog) to update.");
 
         for (auto it = patch.begin(); it != patch.end(); ++it) {
             if (it.key() != "toast") ui_state_[it.key()] = it.value();
@@ -1145,20 +1313,26 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
         if (patch.contains("magic_engine")) magic_config_["engine_mode"] = patch["magic_engine"];
         if (patch.contains("magic_effort")) magic_config_["effort"] = patch["magic_effort"];
-        meta.ui_changed = true;
-        return json_content({{"applied", patch}, {"ui_state", ui_state_}});
+        if (!patch.empty()) meta.ui_changed = true;
+        nlohmann::json resp = {{"applied", patch}, {"ui_state", ui_state_}};
+        if (!os_actions.empty()) resp["os_actions"] = std::move(os_actions);
+        return json_content(resp);
     }
 
     // ---- 55. get_workspace_state ----
     if (name == "get_workspace_state") {
         const auto& gs = gpu_.summary();
         return json_content({
-            {"version", "1.2.0"},
+            {"version", "1.3.0"},
             {"tool_count", tool_definitions().size()},
             {"engine", {
                 {"gpu_available", gs.available},
                 {"device_name", gs.device_name},
                 {"backend_name", gs.backend_name}
+            }},
+            {"paths", {
+                {"default_export_dir", resolve_default_export_dir_utf8()},
+                {"models_dir", models_cache_dir()}
             }},
             {"project", {
                 {"title", project_title_},
@@ -1901,7 +2075,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             return json_content({
                 {"action", "about"},
                 {"app_name", "DirectCut"},
-                {"version", "1.2.0"},
+                {"version", "1.3.0"},
                 {"license", "GPL-3.0-or-later OR Commercial"},
                 {"commercial_license", "COMMERCIAL_LICENSE.md"},
                 {"third_party_notices", "THIRD_PARTY_NOTICES.md"},
@@ -1917,7 +2091,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"ok", true},
                 {"checked", true},
                 {"packaged", false},
-                {"current_version", "1.2.0"},
+                {"current_version", "1.3.0"},
                 {"update_available", false},
                 {"auto_check", updater_auto_check_},
                 {"note", "Headless/unpackaged mode skips remote update network polling."}
@@ -1936,8 +2110,8 @@ nlohmann::json McpEngine::execute_tool_locked(
         // status
         return json_content({
             {"action", "status"},
-            {"version", "1.2.0"},
-            {"current_version", "1.2.0"},
+            {"version", "1.3.0"},
+            {"current_version", "1.3.0"},
             {"auto_check", updater_auto_check_},
             {"state", "idle"},
             {"update_available", false},

@@ -1,7 +1,7 @@
 {
   "name": "directcut",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Fast, open-source, AI-native cross-platform video editor (Windows-first)",
   "author": "方知微 (@superfang119)",
   "license": "GPL-3.0-or-later",

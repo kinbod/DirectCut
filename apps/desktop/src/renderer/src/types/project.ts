@@ -370,11 +370,13 @@ export interface Clip {
   ffmpegAf?: string
 }
 
+export type MarkerNamedTint = 'white' | 'yellow' | 'green' | 'blue' | 'purple' | 'red'
+
 export interface Marker {
   id: string
   time: number
   name: string
-  tint: 'white' | 'yellow' | 'green' | 'blue' | 'purple' | 'red'
+  tint: MarkerNamedTint | (string & {})
 }
 
 export interface CaptionFixItem {

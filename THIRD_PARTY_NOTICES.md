@@ -57,6 +57,9 @@ Each third-party model weight and optional runtime library remains **strictly go
 | `onnx-aesthetic-v2` | `aesthetic_scorer_mlp.onnx` | Aesthetic Scoring (ONNX) | https://huggingface.co/shunk031/aesthetics-predictor-v2-sac-logos-ava1-l14-linearMSE | **MIT (Code) / Upstream Model Card** |
 | `silero-vad` | `silero_vad.onnx` | Voice Activity Detection (ONNX) | https://huggingface.co/onnx-community/silero-vad | **MIT License** |
 | `onnx-modnet-portrait` | `modnet_photographic_portrait_matting.onnx` | Portrait Matting (ONNX) | https://huggingface.co/Xenova/modnet | **Apache-2.0 License** |
+| `sherpa-sensevoice-small-int8` | `sherpa-sensevoice-small-int8/` (`model.int8.onnx` + `tokens.txt`) | Multilingual Speech ASR (`sherpa-onnx` / FunASR SenseVoice) | https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17 | **Apache-2.0 / FunASR Model License** |
+| `sherpa-paraformer-zh-int8` | `sherpa-paraformer-zh-int8/` (`model.int8.onnx` + `tokens.txt`) | ZH/EN Speech ASR (`sherpa-onnx` / FunASR Paraformer) | https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2024-03-09 | **Apache-2.0 / FunASR Model License** |
 | **ONNX Runtime** *(user-supplied)* | `onnxruntime.dll` / `libonnxruntime` | Neural Network Runtime | https://github.com/microsoft/onnxruntime | **MIT License** |
+| **sherpa-onnx C-API** *(user-supplied)* | `sherpa-onnx-c-api.dll` / `libsherpa-onnx-c-api` | Offline Speech Recognition Runtime | https://github.com/k2-fsa/sherpa-onnx | **Apache-2.0 License** |
 
 > Users engaging in commercial production with optional local AI models are responsible for reviewing the upstream model card terms (particularly dataset-derived weights such as `onnx-aesthetic-v2`).

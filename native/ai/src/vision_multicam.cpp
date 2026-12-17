@@ -422,19 +422,133 @@ std::pair<double, double> estimate_frame_subject_centroid(
     if (out_used_face) *out_used_face = false;
     if (!rgba || width < 16 || height < 9) return {0.5, 0.5};
 
-    // 1. Priority: detected faces weighted by area * score
-    const auto faces = detect_skin_face_boxes_rgba(rgba, width, height);
-    if (!faces.empty()) {
-        double wx = 0.0, wy = 0.0, wsum = 0.0;
-        for (const auto& f : faces) {
-            const double wt = std::max(1e-4, f.w * f.h * std::max(0.2, f.score));
-            wx += (f.x + f.w * 0.5) * wt;
-            wy += (f.y + f.h * 0.5) * wt;
-            wsum += wt;
+    // 1. Priority: high-purity face-skin cluster detection with internal facial-feature luminance contrast
+    //    (disconnects cream clothing & warm wood shelves/desks, and rejects flat low-contrast wood panels).
+    {
+        constexpr int GW = 64;
+        constexpr int GH = 36;
+        std::array<uint8_t, GW * GH> fskin{};
+        for (int gy = 0; gy < GH; ++gy) {
+            const uint32_t y0 = static_cast<uint32_t>((static_cast<uint64_t>(gy) * height) / GH);
+            const uint32_t y1 = std::max(y0 + 1, static_cast<uint32_t>((static_cast<uint64_t>(gy + 1) * height) / GH));
+            for (int gx = 0; gx < GW; ++gx) {
+                const uint32_t x0 = static_cast<uint32_t>((static_cast<uint64_t>(gx) * width) / GW);
+                const uint32_t x1 = std::max(x0 + 1, static_cast<uint32_t>((static_cast<uint64_t>(gx + 1) * width) / GW));
+                int hit = 0, tot = 0;
+                const uint32_t sy = std::max<uint32_t>(1, (y1 - y0) / 3);
+                const uint32_t sx = std::max<uint32_t>(1, (x1 - x0) / 3);
+                for (uint32_t y = y0; y < y1; y += sy) {
+                    for (uint32_t x = x0; x < x1; x += sx) {
+                        const uint8_t* p = rgba + (static_cast<size_t>(y) * width + x) * 4;
+                        const double r = p[0], g = p[1], b = p[2];
+                        const double Y  =  0.299 * r + 0.587 * g + 0.114 * b;
+                        const double Cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+                        const double Cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+                        if (Y > 60.0 && Y < 238.0 && Cb >= 82.0 && Cb <= 124.0 &&
+                            Cr >= 140.0 && Cr <= 175.0 && (r - g) >= 12.0 && (r - b) >= 20.0) {
+                            ++hit;
+                        }
+                        ++tot;
+                    }
+                }
+                if (tot > 0 && hit * 2 >= tot) fskin[static_cast<size_t>(gy * GW + gx)] = 1;
+            }
         }
-        if (wsum > 1e-6) {
-            if (out_used_face) *out_used_face = true;
-            return {std::clamp(wx / wsum, 0.05, 0.95), std::clamp(wy / wsum, 0.05, 0.95)};
+
+        struct ScoredFace { double cx, cy, score; };
+        std::vector<ScoredFace> scored;
+        double best_sc = 0.0;
+        std::array<uint8_t, GW * GH> visited{};
+        for (int gy = 0; gy < GH; ++gy) {
+            for (int gx = 0; gx < GW; ++gx) {
+                const size_t idx = static_cast<size_t>(gy * GW + gx);
+                if (!fskin[idx] || visited[idx]) continue;
+                std::vector<std::pair<int, int>> q;
+                q.push_back({gx, gy});
+                visited[idx] = 1;
+                int minx = gx, maxx = gx, miny = gy, maxy = gy;
+                size_t head = 0;
+                while (head < q.size()) {
+                    auto [cx, cy] = q[head++];
+                    minx = std::min(minx, cx); maxx = std::max(maxx, cx);
+                    miny = std::min(miny, cy); maxy = std::max(maxy, cy);
+                    static constexpr int kDx[4] = {1, -1, 0, 0};
+                    static constexpr int kDy[4] = {0, 0, 1, -1};
+                    for (int d = 0; d < 4; ++d) {
+                        const int nx = cx + kDx[d], ny = cy + kDy[d];
+                        if (nx < 0 || nx >= GW || ny < 0 || ny >= GH) continue;
+                        const size_t ni = static_cast<size_t>(ny * GW + nx);
+                        if (fskin[ni] && !visited[ni]) {
+                            visited[ni] = 1;
+                            q.push_back({nx, ny});
+                        }
+                    }
+                }
+                const int bw = maxx - minx + 1;
+                const int bh = maxy - miny + 1;
+                const double fill = static_cast<double>(q.size()) / std::max(1, bw * bh);
+                const double nw = static_cast<double>(bw) / GW;
+                const double nh = static_cast<double>(bh) / GH;
+                const double aspect = (nw * static_cast<double>(width)) / std::max(1.0, nh * static_cast<double>(height));
+                if (q.size() < 6 || nw < 0.04 || nh < 0.06 || nw > 0.48 || nh > 0.62 ||
+                    fill < 0.38 || aspect < 0.45 || aspect > 1.80) {
+                    continue;
+                }
+
+                // Compute internal luminance std-dev inside candidate box:
+                // real faces contain dark eyes/brows/mouth contrast (std >= 22), flat wood boards do not.
+                const uint32_t px0 = static_cast<uint32_t>((static_cast<uint64_t>(minx) * width) / GW);
+                const uint32_t px1 = std::min(width, std::max(px0 + 2u, static_cast<uint32_t>((static_cast<uint64_t>(maxx + 1) * width) / GW)));
+                const uint32_t py0 = static_cast<uint32_t>((static_cast<uint64_t>(miny) * height) / GH);
+                const uint32_t py1 = std::min(height, std::max(py0 + 2u, static_cast<uint32_t>((static_cast<uint64_t>(maxy + 1) * height) / GH)));
+                double ysum = 0.0, ysum2 = 0.0;
+                int ycnt = 0;
+                const uint32_t step_y = std::max<uint32_t>(1, (py1 - py0) / 16u);
+                const uint32_t step_x = std::max<uint32_t>(1, (px1 - px0) / 16u);
+                for (uint32_t y = py0; y < py1; y += step_y) {
+                    for (uint32_t x = px0; x < px1; x += step_x) {
+                        const uint8_t* p = rgba + (static_cast<size_t>(y) * width + x) * 4;
+                        const double Y = 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+                        ysum += Y;
+                        ysum2 += Y * Y;
+                        ++ycnt;
+                    }
+                }
+                if (ycnt <= 1) continue;
+                const double ymean = ysum / ycnt;
+                const double luma_std = std::sqrt(std::max(0.0, ysum2 / ycnt - ymean * ymean));
+                if (luma_std < 22.0) continue;
+
+                const double fcx = (static_cast<double>(minx) + bw * 0.5) / GW;
+                const double fcy = (static_cast<double>(miny) + bh * 0.5) / GH;
+                const double area = nw * nh;
+                const double vpref = (fcy >= 0.08 && fcy <= 0.64) ? 1.35 : ((fcy > 0.76) ? 0.25 : 0.85);
+                const double cpref = 1.0 - 0.35 * std::abs(fcx - 0.5);
+                const double edge_pen = (minx <= 1 || maxx >= GW - 2) ? 0.15 : 1.0;
+                const double sc = std::sqrt(area) * std::min(1.8, luma_std / 30.0) * vpref * cpref * edge_pen;
+                if (sc > best_sc) best_sc = sc;
+                scored.push_back({fcx, fcy, sc});
+            }
+        }
+        if (best_sc > 1e-6) {
+            // Lock onto the highest-scoring primary subject and only fuse nearby sub-clusters
+            // within half a 9:16 vertical crop window (prevents far-away side lamps/props from pulling the subject off-center).
+            const ScoredFace* best = nullptr;
+            for (const auto& sf : scored) {
+                if (!best || sf.score > best->score) best = &sf;
+            }
+            double wx = 0.0, wy = 0.0, wsum = 0.0;
+            for (const auto& sf : scored) {
+                if (sf.score < best_sc * 0.65) continue;
+                if (best && (std::abs(sf.cx - best->cx) > 0.16 || std::abs(sf.cy - best->cy) > 0.20)) continue;
+                wx += sf.cx * sf.score;
+                wy += sf.cy * sf.score;
+                wsum += sf.score;
+            }
+            if (wsum > 1e-6) {
+                if (out_used_face) *out_used_face = true;
+                return {std::clamp(wx / wsum, 0.05, 0.95), std::clamp(wy / wsum, 0.05, 0.95)};
+            }
         }
     }
 
@@ -504,7 +618,8 @@ AutoReframeResult compute_auto_reframe_keyframes(
     const double src_aspect = (asset->width > 0 && asset->height > 0)
         ? (static_cast<double>(asset->width) / static_cast<double>(asset->height))
         : (static_cast<double>(project.width) / std::max(1, project.height));
-    const double cover_scale = std::max(1.0, std::max(src_aspect / res.target_aspect, res.target_aspect / src_aspect));
+    const double dst_aspect = res.target_aspect;
+    const double cover_scale = std::max(1.0, std::max(src_aspect / dst_aspect, dst_aspect / src_aspect));
     res.recommended_scale = cover_scale;
 
     const double step = std::clamp(sample_step_sec, 0.15, 2.0);
@@ -517,8 +632,23 @@ AutoReframeResult compute_auto_reframe_keyframes(
     double ema_x = 0.5, ema_y = 0.5;
     bool initialized = false;
 
-    const double max_ox = std::max(0.0, 0.5 * (cover_scale - 1.0));
-    const double max_oy = std::max(0.0, 0.5 * (cover_scale - 1.0));
+    // Match WgpuCompositor aspect-fit math exactly:
+    //   16:9 -> 9:16: fit_sx=1.0, fit_sy=dst/src -> eff_sx=cover_scale (pan X), eff_sy=1.0 (max_oy=0, zero black bars!)
+    //   9:16 -> 16:9: fit_sx=src/dst, fit_sy=1.0 -> eff_sx=1.0 (max_ox=0), eff_sy=cover_scale (pan Y)
+    const double fit_sx = (src_aspect >= dst_aspect) ? 1.0 : (src_aspect / dst_aspect);
+    const double fit_sy = (src_aspect >= dst_aspect) ? (dst_aspect / src_aspect) : 1.0;
+    const double eff_sx = fit_sx * cover_scale;
+    const double eff_sy = fit_sy * cover_scale;
+    const double max_ox = std::max(0.0, 0.5 * (eff_sx - 1.0));
+    const double max_oy = std::max(0.0, 0.5 * (eff_sy - 1.0));
+
+    struct RawSample {
+        double local_t = 0.0;
+        double cx = 0.5;
+        double cy = 0.5;
+    };
+    std::vector<RawSample> raw_samples;
+    raw_samples.reserve(static_cast<size_t>(n_samples));
 
     for (int i = 0; i < n_samples; ++i) {
         const double local_t = std::min(clip.duration, i * eff_step);
@@ -532,24 +662,65 @@ AutoReframeResult compute_auto_reframe_keyframes(
         bool used_face = false;
         const auto [cx, cy] = estimate_frame_subject_centroid(frame->rgba.data(), frame->width, frame->height, &used_face);
         if (used_face) any_face = true;
+        raw_samples.push_back({local_t, cx, cy});
+        ++res.samples_analyzed;
+    }
 
-        if (!initialized) {
-            ema_x = cx; ema_y = cy;
-            initialized = true;
+    if (raw_samples.empty()) {
+        res.error = "Unable to decode frames for auto_reframe.";
+        return res;
+    }
+
+    const size_t ns = raw_samples.size();
+    std::vector<double> fx(ns), fy(ns);
+    auto med3 = [](double a, double b, double c) {
+        if (a > b) std::swap(a, b);
+        if (b > c) std::swap(b, c);
+        if (a > b) std::swap(a, b);
+        return b;
+    };
+    // 3-point median despiking (plus single-frame boundary outlier suppression)
+    for (size_t i = 0; i < ns; ++i) {
+        if (ns >= 3 && i > 0 && i + 1 < ns) {
+            fx[i] = med3(raw_samples[i - 1].cx, raw_samples[i].cx, raw_samples[i + 1].cx);
+            fy[i] = med3(raw_samples[i - 1].cy, raw_samples[i].cy, raw_samples[i + 1].cy);
         } else {
-            ema_x = alpha * cx + (1.0 - alpha) * ema_x;
-            ema_y = alpha * cy + (1.0 - alpha) * ema_y;
+            fx[i] = raw_samples[i].cx;
+            fy[i] = raw_samples[i].cy;
         }
+    }
+    if (ns >= 3) {
+        if (std::abs(fx[0] - fx[1]) > 0.12 && std::abs(fx[1] - fx[2]) <= 0.08) fx[0] = fx[1];
+        if (std::abs(fy[0] - fy[1]) > 0.12 && std::abs(fy[1] - fy[2]) <= 0.08) fy[0] = fy[1];
+        if (std::abs(fx[ns - 1] - fx[ns - 2]) > 0.12 && std::abs(fx[ns - 2] - fx[ns - 3]) <= 0.08) fx[ns - 1] = fx[ns - 2];
+        if (std::abs(fy[ns - 1] - fy[ns - 2]) > 0.12 && std::abs(fy[ns - 2] - fy[ns - 3]) <= 0.08) fy[ns - 1] = fy[ns - 2];
+    }
 
-        // Shift frame so subject centroid lands at canvas center (0.5, 0.5)
-        const double ox = std::clamp((0.5 - ema_x) * cover_scale, -max_ox, max_ox);
-        const double oy = std::clamp((0.5 - ema_y) * cover_scale, -max_oy, max_oy);
+    // Zero-phase forward-backward EMA smoothing eliminates startup lag on opening frames.
+    std::vector<double> fwd_x(ns), fwd_y(ns), bwd_x(ns), bwd_y(ns);
+    fwd_x[0] = fx[0]; fwd_y[0] = fy[0];
+    for (size_t i = 1; i < ns; ++i) {
+        fwd_x[i] = alpha * fx[i] + (1.0 - alpha) * fwd_x[i - 1];
+        fwd_y[i] = alpha * fy[i] + (1.0 - alpha) * fwd_y[i - 1];
+    }
+    bwd_x[ns - 1] = fx[ns - 1]; bwd_y[ns - 1] = fy[ns - 1];
+    for (size_t i = ns - 1; i > 0; --i) {
+        bwd_x[i - 1] = alpha * fx[i - 1] + (1.0 - alpha) * bwd_x[i];
+        bwd_y[i - 1] = alpha * fy[i - 1] + (1.0 - alpha) * bwd_y[i];
+    }
+
+    for (size_t i = 0; i < ns; ++i) {
+        const double sx = 0.5 * (fwd_x[i] + bwd_x[i]);
+        const double sy = 0.5 * (fwd_y[i] + bwd_y[i]);
+        // Shift frame so subject centroid lands at canvas center (0.5, 0.5), strictly clamped inside cover bounds.
+        const double ox = std::clamp((0.5 - sx) * eff_sx, -max_ox, max_ox);
+        const double oy = std::clamp((0.5 - sy) * eff_sy, -max_oy, max_oy);
 
         auto push_if_meaningful = [&](std::vector<KeyframePoint>& trk, double val) {
-            const bool is_end = (i == 0 || i == n_samples - 1);
+            const bool is_end = (i == 0 || i + 1 == ns);
             if (is_end || trk.empty() || std::abs(val - trk.back().value) >= 0.008) {
                 KeyframePoint kp;
-                kp.time = std::round(local_t * 1000.0) / 1000.0;
+                kp.time = std::round(raw_samples[i].local_t * 1000.0) / 1000.0;
                 kp.value = std::round(val * 10000.0) / 10000.0;
                 kp.easing = "ease_in_out";
                 trk.push_back(std::move(kp));
@@ -557,13 +728,8 @@ AutoReframeResult compute_auto_reframe_keyframes(
         };
         push_if_meaningful(res.x_keyframes, ox);
         push_if_meaningful(res.y_keyframes, oy);
-        ++res.samples_analyzed;
     }
 
-    if (res.samples_analyzed == 0) {
-        res.error = "Unable to decode frames for auto_reframe.";
-        return res;
-    }
     res.method = any_face ? "face_and_energy_ema" : "energy_centroid_ema";
     res.ok = true;
     return res;

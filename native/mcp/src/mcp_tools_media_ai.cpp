@@ -17,6 +17,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <shellapi.h>
 #else
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -1956,6 +1957,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
         aopts.force = args.value("force", false);
         aopts.vad_fallback = args.value("vad_fallback", true);
         const bool apply_caps = args.value("apply_to_captions", true);
+        const bool dynamic_sync = args.value("dynamic_sync", false);
         const int max_chars = args.value("max_chars_per_line", 36);
         const bool replace_existing = args.value("replace_existing", true);
 
@@ -1963,7 +1965,22 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
         int cues_written = 0;
         if (tres.ok && !tres.transcript.empty() && apply_caps) {
             mutate([&](Project& q) {
-                cues_written = apply_transcript_to_captions(q, target_asset_id, tres.transcript, max_chars, replace_existing);
+                if (dynamic_sync) {
+                    // Bind dynamically to clip(s) without static overrides so move/trim/speed/remove_silences stay 100% synced!
+                    CaptionTrack ct = q.captions.value_or(CaptionTrack{});
+                    ct.hidden = false;
+                    if (replace_existing) ct.overrides.clear();
+                    q.captions = std::move(ct);
+                    for (auto& c : q.clips) {
+                        if (c.asset_id.has_value() && *c.asset_id == target_asset_id &&
+                            (c.kind == ClipKind::Video || c.kind == ClipKind::Audio)) {
+                            c.captioned = true;
+                        }
+                    }
+                    cues_written = static_cast<int>(collect_project_export_cues(q, false).size());
+                } else {
+                    cues_written = apply_transcript_to_captions(q, target_asset_id, tres.transcript, max_chars, replace_existing);
+                }
             });
         }
         nlohmann::json words_j = nlohmann::json::array();
@@ -1984,6 +2001,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             {"language", tres.transcript.language},
             {"word_count", tres.transcript.words.size()},
             {"cues_written", cues_written},
+            {"dynamic_sync", dynamic_sync},
             {"full_text", tres.transcript.full_text()},
             {"words", words_j}
         });
@@ -1993,7 +2011,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
     if (name == "model_manager") {
         const std::string action = to_lower(trim_str(args.value("action", "")));
         if (action.empty()) {
-            throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror or set_onnx_runtime.");
+            throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
         }
 
         auto build_status_json = []() -> nlohmann::json {
@@ -2028,6 +2046,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 models_arr.push_back(std::move(item));
             }
             nlohmann::json active_j = {
+                {"sherpa_asr", ""},
                 {"whisper", ""},
                 {"face_onnx", ""},
                 {"vision_onnx", ""},
@@ -2038,6 +2057,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             for (const auto& [k, v] : snap.active) active_j[k] = v;
 
             const auto vrouting = probe_vision_model_routing();
+            const auto sherpa_st = get_sherpa_onnx_status();
             return {
                 {"version", snap.version},
                 {"mirror", snap.mirror},
@@ -2049,6 +2069,12 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                     {"path", vrouting.onnx_runtime.path},
                     {"apiVersion", vrouting.onnx_runtime.api_version},
                     {"version", vrouting.onnx_runtime.version_string}
+                }},
+                {"sherpa_onnx_available", sherpa_st.available},
+                {"sherpaOnnx", {
+                    {"available", sherpa_st.available},
+                    {"path", sherpa_st.path},
+                    {"version", sherpa_st.version_string}
                 }},
                 {"vision_model_source", vrouting.model_source},
                 {"total_bytes", total_bytes},
@@ -2106,6 +2132,67 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                     set_onnx_runtime_dll_override(prev_ort.available ? prev_ort.path : std::string{});
                     throw ToolError("Failed to load ONNX Runtime library from " + dll_path +
                                     " (invalid shared library or missing OrtGetApiBase symbol).");
+                }
+            }
+            nlohmann::json resp = build_status_json();
+            resp["action"] = action;
+            resp["ok"] = true;
+            resp["dll_path"] = dll_path;
+            return json_content(resp);
+        }
+
+        if (action == "open_folder") {
+            const std::string mdir = models_cache_dir();
+            std::error_code ec;
+            fs::create_directories(utf8_to_path(mdir), ec);
+            bool opened = false;
+            const bool open_os = args.value("open_os", false) && !args.value("dry_run", false);
+#ifdef _WIN32
+            if (open_os) {
+                const std::wstring wdir = utf8_to_path(mdir).wstring();
+                const HINSTANCE hi = ShellExecuteW(nullptr, L"open", wdir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                opened = reinterpret_cast<intptr_t>(hi) > 32;
+            }
+#else
+            (void)open_os;
+#endif
+            nlohmann::json resp = build_status_json();
+            resp["action"] = action;
+            resp["ok"] = true;
+            resp["path"] = mdir;
+            resp["exists"] = fs::exists(utf8_to_path(mdir), ec);
+            resp["opened"] = opened;
+            return json_content(resp);
+        }
+
+        if (action == "set_sherpa_onnx_runtime") {
+            not_in_draft();
+            if (!args.contains("dll_path") || !args["dll_path"].is_string()) {
+                throw ToolError("dll_path string is required for set_sherpa_onnx_runtime (pass empty string to restore auto-probe).");
+            }
+            const std::string dll_path = trim_str(args["dll_path"].get<std::string>());
+            const auto prev_sh = get_sherpa_onnx_status();
+            std::string want_norm;
+            if (!dll_path.empty()) {
+                std::error_code ec;
+                const fs::path p_dll = utf8_to_path(dll_path);
+                if (!fs::exists(p_dll, ec) || !fs::is_regular_file(p_dll, ec)) {
+                    throw ToolError("sherpa-onnx C-API library file not found: " + dll_path);
+                }
+                const fs::path canon = fs::weakly_canonical(p_dll, ec);
+                want_norm = to_lower(path_to_generic_utf8(ec ? p_dll : canon));
+            }
+            set_sherpa_onnx_dll_override(dll_path);
+            if (!dll_path.empty()) {
+                const auto after_sh = get_sherpa_onnx_status();
+                std::error_code ec2;
+                const fs::path loaded_p = utf8_to_path(after_sh.path);
+                const fs::path loaded_canon = after_sh.path.empty() ? fs::path{} : fs::weakly_canonical(loaded_p, ec2);
+                const std::string loaded_norm = after_sh.path.empty() ? std::string{} : to_lower(path_to_generic_utf8(ec2 ? loaded_p : loaded_canon));
+                if (!after_sh.available || loaded_norm != want_norm) {
+                    set_sherpa_onnx_dll_override(prev_sh.available ? prev_sh.path : std::string{});
+                    throw ToolError("Failed to load sherpa-onnx C-API library from " + dll_path +
+                                    " (invalid shared library or missing SherpaOnnxCreateOfflineRecognizer symbol).");
                 }
             }
             nlohmann::json resp = build_status_json();
@@ -2175,7 +2262,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             return json_content(resp);
         }
 
-        throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror or set_onnx_runtime.");
+        throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
     }
 
     return std::nullopt;

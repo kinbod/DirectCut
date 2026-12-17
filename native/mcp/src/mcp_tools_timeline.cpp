@@ -650,9 +650,31 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
         static const std::set<std::string> kTints = {"white", "yellow", "green", "blue", "purple", "red"};
         std::optional<std::string> tint;
         if (args.contains("color") && args["color"].is_string()) {
-            const std::string col = args["color"].get<std::string>();
-            if (!kTints.count(col)) throw ToolError("color is white, yellow, green, blue, purple or red.");
-            tint = col;
+            const std::string raw_col = trim_str(args["color"].get<std::string>());
+            const std::string low_col = to_lower(raw_col);
+            if (kTints.count(low_col)) {
+                tint = low_col;
+            } else if (!raw_col.empty() && raw_col[0] == '#') {
+                const std::string hex = raw_col.substr(1);
+                auto is_hex = [](const std::string& s) {
+                    return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+                };
+                if (hex.size() == 3 && is_hex(hex)) {
+                    std::string norm = "#";
+                    for (char ch : hex) {
+                        const char u = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                        norm.push_back(u);
+                        norm.push_back(u);
+                    }
+                    tint = std::move(norm);
+                } else if (hex.size() == 6 && is_hex(hex)) {
+                    tint = "#" + to_upper(hex);
+                } else {
+                    throw ToolError("color is white, yellow, green, blue, purple, red, or a #RGB / #RRGGBB hex color.");
+                }
+            } else {
+                throw ToolError("color is white, yellow, green, blue, purple, red, or a #RGB / #RRGGBB hex color.");
+            }
         }
         auto t_opt = opt_num(args, "time");
         std::optional<std::string> label;
@@ -700,9 +722,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
 
     // ---- 36. delete_markers ----
     if (name == "delete_markers") {
+        const bool delete_all = args.value("all", false);
         std::set<std::string> ids;
-        if (args.value("all", false)) {
+        if (delete_all) {
             if (p.markers.has_value()) for (const auto& m : *p.markers) ids.insert(m.id);
+            if (ids.empty()) return text_content("0 markers left.");
         } else if (args.contains("marker_ids") && args["marker_ids"].is_array()) {
             for (const auto& x : args["marker_ids"]) if (x.is_string()) ids.insert(to_upper(x.get<std::string>()));
         }

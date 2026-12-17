@@ -1137,7 +1137,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"1.2.0\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"1.3.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1326,7 +1326,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
           ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 83 &&
-          ws_j.value("version", "") == "1.2.0");
+          ws_j.value("version", "") == "1.3.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1983,7 +1983,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.2.0" && ws_j.value("tool_count", 0) == 83 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 83 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -2828,12 +2828,20 @@ void test_v1_2_pro_parity_suite(WgpuCompositor& gpu) {
         const bool wav16_ok = write_pcm_16k_mono_wav(path_to_generic_utf8(speech_wav), path_to_generic_utf8(out_16k)) &&
                               fs::exists(out_16k) && fs::file_size(out_16k) > 100000;
 
-        // Run with nonexistent whisper binary to exercise pure C++ VAD fallback deterministically
+        // Run with nonexistent whisper binary and isolated energy VAD to exercise pure C++ VAD fallback deterministically
+        const auto orig_asr_reg = load_model_registry();
+        {
+            auto iso = orig_asr_reg;
+            iso.active["vad_onnx"] = "";
+            iso.installed.erase("silero-vad");
+            save_model_registry(iso);
+        }
         AsrOptions vad_opts;
         vad_opts.whisper_bin = "__nonexistent_whisper_cli__";
         vad_opts.force = true;
         vad_opts.vad_fallback = true;
         const auto vad_res = transcribe_media_offline(path_to_generic_utf8(speech_wav), vad_opts);
+        save_model_registry(orig_asr_reg);
 
         // Now write a sidecar .srt alongside a second copy to verify sidecar transcription + caption mapping
         const fs::path sidecar_wav = tmp_dir / "asr_sidecar.wav";
@@ -2864,6 +2872,181 @@ void test_v1_2_pro_parity_suite(WgpuCompositor& gpu) {
               cues >= 2 && tp.captions.has_value() && tp.captions->overrides.size() >= 2 &&
               std::abs(tp.captions->overrides[0].time - 1.3) < 0.05,
               "vad_segs=" + std::to_string(vad_res.transcript.words.size()) + " cues=" + std::to_string(cues));
+
+        // 3b. CJK UTF-8 safe truncation + non-crowded pagination + zero silence linger regression
+        {
+            const fs::path cjk_wav = tmp_dir / "cjk_sync_reg.wav";
+            const fs::path cjk_srt = tmp_dir / "cjk_sync_reg.srt";
+            fs::copy_file(speech_wav, cjk_wav, fs::copy_options::overwrite_existing, ec);
+            {
+                std::ofstream so(cjk_srt, std::ios::binary | std::ios::trunc);
+                so << "1\n00:00:00,200 --> 00:00:01,000\n\xE5\xA4\xA7\xE5\xAE\xB6\xE5\xA5\xBD\xEF\xBC\x8C\xE6\x88\x91\xE6\x98\xAF\xE6\x96\xB9\xE7\x9F\xA5\xE5\xBE\xAE\n\n"
+                   << "2\n00:00:01,350 --> 00:00:02,200\n\xE6\xAC\xA2\xE8\xBF\x8E\xE6\x9D\xA5\xE5\x88\xB0\xE6\x9E\x81\xE5\xAE\xA2\xE5\x89\x8D\xE6\xB2\xBF\n\n"
+                   << "3\n00:00:04,500 --> 00:00:06,000\n\xE8\xBF\x99\xE6\x98\xAF\xE4\xB8\x80\xE6\xAE\xB5\xE8\xB6\x85\xE9\x95\xBF\xE4\xB8\xAD\xE6\x96\x87\xE5\xAD\x97\xE5\xB9\x95\xEF\xBC\x8C\xE7\x94\xA8\xE6\x9D\xA5\xE9\xAA\x8C\xE8\xAF\x81\xE8\x87\xAA\xE5\x8A\xA8\xE5\x88\x86\xE9\xA1\xB5\xE4\xB8\x8D\xE5\xA0\x86\xE5\xB1\x8F\xE6\x95\x88\xE6\x9E\x9C\n";
+            }
+            DecoderPool cdec(2);
+            McpEngine cmcp(cdec, gpu);
+            auto imp_r = cmcp.call_tool("import_media", {{"paths", {path_to_generic_utf8(cjk_wav)}}});
+            auto lm_r = cmcp.call_tool("list_media", nlohmann::json::object());
+            const bool lm_utf8_ok = !imp_r.value("isError", true) && !lm_r.value("isError", true);
+
+            Project cp = Project::make_default();
+            cp.width = 1080; cp.height = 1920; cp.fps = 24.0;
+            MediaAsset ca; ca.id = "CJK-A"; ca.name = "cjk_sync_reg.wav"; ca.path = path_to_generic_utf8(cjk_wav);
+            ca.kind = MediaKind::Audio; ca.duration = 6.5; ca.has_audio = true;
+            cp.assets.push_back(ca);
+            Clip cc; cc.id = "CJK-C"; cc.track_id = cp.audio_tracks[0].id; cc.kind = ClipKind::Audio;
+            cc.asset_id = ca.id; cc.start = 0.0; cc.duration = 6.5; cc.captioned = true;
+            cp.clips.push_back(cc);
+            cp.captions = CaptionTrack{};
+
+            const auto dyn_cues = collect_project_export_cues(cp, true);
+            // Cue 1 & 2 separated by 0.35s (> 0.24s) stay separate; Cue 3 (24 CJK chars) splits into >=2 pages!
+            const bool paged_ok = dyn_cues.size() >= 4 && dyn_cues[0].end <= 1.05 && dyn_cues[1].start >= 1.30;
+            // Silence gap at t=3.2s (between 2.2s and 4.5s) must resolve empty (zero linger!)
+            const auto silent_cue = resolve_caption_cue_at(cp, 3.2);
+            const auto cjk_tr = transcribe_media_offline(ca.path, sc_opts);
+            (void)apply_transcript_to_captions(cp, ca.id, cjk_tr.transcript, 36, true);
+            const auto ov_silent = resolve_caption_cue_at(cp, 3.2);
+            const bool zero_linger_ok = silent_cue.text.empty() && ov_silent.text.empty();
+
+            check("ASR_V1_2.cjk_utf8_list_pagination_and_zero_linger",
+                  lm_utf8_ok && paged_ok && zero_linger_ok,
+                  "lm_utf8=" + std::string(lm_utf8_ok ? "1" : "0") +
+                  " cues=" + std::to_string(dyn_cues.size()) +
+                  " zero_linger=" + std::string(zero_linger_ok ? "1" : "0"));
+        }
+
+        // 3c. sherpa-onnx C-API catalog, dynamic runtime probe, and optional local SenseVoice real audio test
+        {
+            const auto* sv_spec = find_builtin_model_spec("sherpa-sensevoice-small-int8");
+            const auto* pf_spec = find_builtin_model_spec("sherpa-paraformer-zh-int8");
+            const bool specs_ok = sv_spec && sv_spec->kind == "sherpa_asr" && sv_spec->recommended &&
+                                  pf_spec && pf_spec->kind == "sherpa_asr";
+            const auto st = get_sherpa_onnx_status();
+            bool live_ok = true;
+            std::string live_detail = "runtime=" + std::string(st.available ? st.version_string : "absent");
+            const fs::path zh_sample = utf8_to_path(models_cache_dir()) / "sherpa-sensevoice-small-int8" / "test_wavs" / "zh.wav";
+            const fs::path sv_model = utf8_to_path(models_cache_dir()) / "sherpa-sensevoice-small-int8" / "model.int8.onnx";
+            if (st.available && fs::exists(zh_sample, ec) && fs::exists(sv_model, ec)) {
+                AsrOptions sh_opts;
+                sh_opts.force = true;
+                sh_opts.language = "zh";
+                sh_opts.model_path = path_to_generic_utf8(sv_model);
+                const auto sh_res = transcribe_with_sherpa_onnx(path_to_generic_utf8(zh_sample), sh_opts);
+                bool mono_ts = !sh_res.transcript.words.empty();
+                for (size_t wi = 1; wi < sh_res.transcript.words.size(); ++wi) {
+                    if (sh_res.transcript.words[wi].start + 1e-4 < sh_res.transcript.words[wi - 1].start) {
+                        mono_ts = false;
+                        break;
+                    }
+                }
+                live_ok = sh_res.ok && sh_res.backend == "sherpa-onnx" && mono_ts && sh_res.transcript.words.size() >= 4;
+                live_detail += " tokens=" + std::to_string(sh_res.transcript.words.size()) + " vad=" + sh_res.vad_backend;
+            }
+            check("ASR_V1_2.sherpa_onnx_runtime_and_sensevoice",
+                  specs_ok && live_ok,
+                  live_detail);
+        }
+
+        // 3d. CJK cross-token transcript search, SpeedRamp caption bijection, max_chars_per_line, list_fonts & set_sherpa_onnx_runtime
+        {
+            Transcript ct;
+            ct.language = "zh";
+            ct.words = {
+                {0.20, 0.35, "\xE6\x9C\xAC", std::nullopt}, // 本
+                {0.35, 0.50, "\xE5\x9C\xB0", std::nullopt}, // 地
+                {0.50, 0.65, "\xE7\xA6\xBB", std::nullopt}, // 离
+                {0.65, 0.85, "\xE7\xBA\xBF\xE3\x80\x82", std::nullopt} // 线。
+            };
+            const std::string q_cjk = "\xE6\x9C\xAC\xE5\x9C\xB0\xE7\xA6\xBB\xE7\xBA\xBF"; // 本地离线
+            const bool cjk_says = ct.says(q_cjk) && ct.full_text().find(' ') == std::string::npos;
+            const auto cjk_occ = ct.occurrences(q_cjk);
+            const bool cjk_occ_ok = (cjk_occ.size() == 1 && std::abs(cjk_occ[0].start - 0.20) < 0.01 && std::abs(cjk_occ[0].end - 0.85) < 0.01);
+
+            // SpeedRamp bijection for timeline_time_for_source()
+            Clip rc;
+            rc.kind = ClipKind::Audio;
+            rc.asset_id = "RAMP-A";
+            rc.start = 1.0;
+            rc.source_start = 0.0;
+            rc.speed = 2.0;
+            rc.ramp = SpeedRamp{0.0, 0.4, 9.6, 10.0, 2.0, 2.0};
+            rc.duration = rc.ramp->span(0.0, 10.0, 2.0);
+            const double mapped_mid = rc.timeline_time_for_source(5.0);
+            const bool ramp_map_ok = std::abs(mapped_mid - 3.5) < 0.02;
+
+            DecoderPool rdec(2);
+            McpEngine rmcp(rdec, gpu);
+            const auto lf_r = rmcp.call_tool("set_title_style", {{"action", "list_fonts"}});
+            const auto dm_r = rmcp.call_tool("delete_markers", {{"all", true}});
+            const auto sh_r = rmcp.call_tool("model_manager", {{"action", "set_sherpa_onnx_runtime"}, {"dll_path", ""}});
+            bool mcp_parity_ok = !lf_r.value("isError", true) && !dm_r.value("isError", true) && !sh_r.value("isError", true);
+
+            check("ASR_V1_2.speed_ramp_cjk_search_fonts_and_sherpa_runtime",
+                  cjk_says && cjk_occ_ok && ramp_map_ok && mcp_parity_ok,
+                  "cjk_search=" + std::string(cjk_occ_ok ? "1" : "0") +
+                  " ramp_mid=" + std::to_string(mapped_mid) +
+                  " mcp_parity=" + std::string(mcp_parity_ok ? "1" : "0"));
+
+            // 3e. Marker arbitrary #RGB/#RRGGBB Hex color + OS GUI/shell/dialog MCP parity (headless-safe)
+            auto parse_mcp_json = [](const nlohmann::json& resp) -> nlohmann::json {
+                if (resp.contains("content") && resp["content"].is_array() && !resp["content"].empty()) {
+                    try { return nlohmann::json::parse(resp["content"][0].value("text", "{}")); } catch (...) {}
+                }
+                return {};
+            };
+            const auto mk_hex6 = rmcp.call_tool("set_marker", {{"time", 1.25}, {"name", "Hex6"}, {"color", "#ff5500"}});
+            const auto mk_hex3 = rmcp.call_tool("set_marker", {{"time", 2.50}, {"name", "Hex3"}, {"color", "#0f8"}});
+            const auto mk_bad  = rmcp.call_tool("set_marker", {{"time", 3.00}, {"name", "Bad"},  {"color", "#zzzzzz"}});
+            const auto mk6_j = parse_mcp_json(mk_hex6);
+            const auto mk3_j = parse_mcp_json(mk_hex3);
+            const bool marker_hex_ok =
+                !mk_hex6.value("isError", true) && mk6_j.value("color", "") == "#FF5500" &&
+                !mk_hex3.value("isError", true) && mk3_j.value("color", "") == "#00FF88" &&
+                mk_bad.value("isError", false);
+
+            const auto ui_os = rmcp.call_tool("set_ui_state", {
+                {"clipboard_text", "directcut_clip_test"},
+                {"reveal_path", path_to_generic_utf8(tmp_dir)},
+                {"dialog", "open_project"},
+                {"dry_run", true}
+            });
+            const auto ui_os_j = parse_mcp_json(ui_os);
+            const bool ui_os_ok =
+                !ui_os.value("isError", true) &&
+                ui_os_j.contains("os_actions") &&
+                ui_os_j["os_actions"]["clipboard"].value("ok", false) &&
+                ui_os_j["os_actions"]["reveal"].value("exists", false) &&
+                ui_os_j["os_actions"]["dialog"].value("mode", "") == "headless" &&
+                ui_os_j["os_actions"]["dialog"].value("requires_desktop_ui", false);
+
+            const auto exp_def = rmcp.call_tool("export_status", {{"action", "default_dir"}});
+            const auto exp_shw = rmcp.call_tool("export_status", {
+                {"action", "show_in_folder"},
+                {"path", path_to_generic_utf8(tmp_dir)},
+                {"dry_run", true}
+            });
+            const auto mod_dir = rmcp.call_tool("model_manager", {{"action", "open_folder"}, {"dry_run", true}});
+            const auto ws_st   = rmcp.call_tool("get_workspace_state", nlohmann::json::object());
+            const auto exp_def_j = parse_mcp_json(exp_def);
+            const auto exp_shw_j = parse_mcp_json(exp_shw);
+            const auto mod_dir_j = parse_mcp_json(mod_dir);
+            const auto ws_st_j   = parse_mcp_json(ws_st);
+            const bool os_paths_ok =
+                !exp_def.value("isError", true) && !exp_def_j.value("path", "").empty() &&
+                !exp_shw.value("isError", true) && exp_shw_j.value("exists", false) &&
+                !mod_dir.value("isError", true) && !mod_dir_j.value("models_dir", "").empty() &&
+                !ws_st.value("isError", true) && ws_st_j.contains("paths") &&
+                !ws_st_j["paths"].value("default_export_dir", "").empty() &&
+                !ws_st_j["paths"].value("models_dir", "").empty();
+
+            check("ASR_V1_2.marker_hex_and_os_gui_mcp_parity",
+                  marker_hex_ok && ui_os_ok && os_paths_ok,
+                  "hex=" + std::string(marker_hex_ok ? "1" : "0") +
+                  " ui_os=" + std::string(ui_os_ok ? "1" : "0") +
+                  " paths=" + std::string(os_paths_ok ? "1" : "0"));
+        }
     }
 
     // ---- 4. ProRes 422 HQ (.mov + pcm_s24le) & HEVC 10-bit HDR HLG (.mp4) Real Export ----
@@ -4870,7 +5053,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "1.2.0") version_131_ok = true;
+                if (wj.value("version", "") == "1.3.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -5897,8 +6080,9 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
 
         const auto [ls_ok, ls_j] = call_j("model_manager", {{"action", "list"}});
         bool has_modnet = false;
+        bool has_sherpa = false;
         bool models_licensed = ls_ok && ls_j.contains("models_license_notice") &&
-                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 9;
+                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 11;
         if (models_licensed) {
             for (const auto& m : ls_j["models"]) {
                 if (m.value("license", "").empty() || m.value("license_url", "").empty()) {
@@ -5909,9 +6093,22 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
                     m.value("license", "") == "Apache-2.0") {
                     has_modnet = true;
                 }
+                if (m.value("id", "") == "sherpa-sensevoice-small-int8" && m.value("kind", "") == "sherpa_asr") {
+                    has_sherpa = true;
+                }
             }
         }
-        const bool list7_ok = models_licensed && has_modnet;
+        const bool list7_ok = models_licensed && has_modnet && has_sherpa;
+
+        // Snapshot & isolate host registry so whisper-base routing test is deterministic even when sherpa_asr is installed.
+        const auto orig_v150_reg = load_model_registry();
+        {
+            auto iso = orig_v150_reg;
+            iso.active["sherpa_asr"] = "";
+            iso.installed.erase("sherpa-sensevoice-small-int8");
+            iso.installed.erase("sherpa-paraformer-zh-int8");
+            save_model_registry(iso);
+        }
 
         const auto [rw_ok, rw_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "whisper-base"}, {"path", path_to_generic_utf8(fake_whisper)}, {"copy", false}, {"activate", true}});
         const auto [rf_ok, rf_j] = call_j("model_manager", {{"action", "register_local"}, {"model_id", "onnx-yunet-face"}, {"path", path_to_generic_utf8(fake_yunet)}, {"copy", false}, {"activate", true}});
@@ -5928,6 +6125,7 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
 
         const auto [dw_ok, dw_j] = call_j("model_manager", {{"action", "delete"}, {"model_id", "whisper-base"}, {"remove_file", false}});
         const auto [df_ok, df_j] = call_j("model_manager", {{"action", "delete"}, {"model_id", "onnx-yunet-face"}, {"remove_file", false}});
+        save_model_registry(orig_v150_reg);
         (void)dw_j; (void)df_j; (void)rw_j; (void)rf_j; (void)ac_j;
 
         // Security guard: plain HTTP non-loopback host spoofs must be rejected before invoking curl.
@@ -6915,7 +7113,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
               names.size() == 83 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.2.0" && inst.find("83 MCP tools") != std::string::npos && has_new6,
+              ver == "1.3.0" && inst.find("83 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7153,9 +7351,9 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "1.2.0" &&
+              u1_j.value("current_version", "") == "1.3.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "1.2.0" &&
+              u6_j.value("version", "") == "1.3.0" &&
               u6_j.value("mcp_tools", 0) == 83 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
@@ -7441,12 +7639,14 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         }
         const bool has_vad_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("vad_onnx");
         const bool has_matting_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("matting_onnx");
+        const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
+                                     mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
               names.size() == 83 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "1.2.0" &&
+              init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
-              mm_ok && mm_j["models"].size() == 9 && has_silero && has_vad_slot && has_modnet && has_matting_slot,
+              mm_ok && mm_j["models"].size() == 11 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
               "tools=" + std::to_string(names.size()) + " models=" + std::to_string(mm_j.contains("models") ? mm_j["models"].size() : 0));
     }
 
@@ -8215,9 +8415,9 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
               names.size() == 83 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "1.2.0" &&
+              init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.2.0" && ws_j.value("tool_count", 0) == 83 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 83 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -8576,12 +8776,50 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
             if (al_ok) ++layouts_ok;
         }
         auto [ar_ok, ar_j] = call_json("apply_layout_and_reframe", {{"action", "auto_reframe"}, {"clip_id", vc1}, {"shape", "vertical"}, {"sample_step_sec", 0.5}});
-        const bool reframe_ok = ar_ok && ar_j.value("applied", false) && ar_j["x_keyframes"].size() >= 2;
+        bool reframe_y_zero_ok = ar_ok && ar_j.contains("y_keyframes") && ar_j["y_keyframes"].is_array() && !ar_j["y_keyframes"].empty();
+        if (reframe_y_zero_ok) {
+            for (const auto& ykp : ar_j["y_keyframes"]) {
+                if (std::abs(ykp.value("value", 99.0)) > 1e-4) {
+                    reframe_y_zero_ok = false;
+                    break;
+                }
+            }
+        }
+        // Verify primary face at center (0.5) is not pulled off-center by a distant warm side lamp/prop at x~0.15
+        bool reframe_no_pull_ok = false;
+        {
+            const uint32_t RW = 256, RH = 144;
+            std::vector<uint8_t> img(static_cast<size_t>(RW) * RH * 4, 255);
+            for (uint32_t y = 0; y < RH; ++y) {
+                for (uint32_t x = 0; x < RW; ++x) {
+                    const size_t o = (static_cast<size_t>(y) * RW + x) * 4;
+                    const bool in_center_face = (x >= 106 && x <= 150 && y >= 22 && y <= 78);
+                    const bool in_side_prop = (x >= 24 && x <= 54 && y >= 52 && y <= 100);
+                    if (in_center_face || in_side_prop) {
+                        const bool eye_stripe = ((y % 12) < 4);
+                        img[o + 0] = eye_stripe ? 115 : 225;
+                        img[o + 1] = eye_stripe ? 82 : 165;
+                        img[o + 2] = eye_stripe ? 64 : 128;
+                    } else {
+                        img[o + 0] = 22; img[o + 1] = 24; img[o + 2] = 30;
+                    }
+                    img[o + 3] = 255;
+                }
+            }
+            bool used_f = false;
+            const auto [cx, cy] = estimate_frame_subject_centroid(img.data(), RW, RH, &used_f);
+            (void)cy;
+            reframe_no_pull_ok = used_f && std::abs(cx - 0.5) <= 0.08;
+        }
+
+        const bool reframe_ok = ar_ok && ar_j.value("applied", false) && ar_j["x_keyframes"].size() >= 2 && reframe_y_zero_ok && reframe_no_pull_ok;
 
         check("V200_WAVE2.transform_rot_flexcrop_bgfill_layout_reframe_slip",
               made_mp4 && slip_synced && slip_undo && tf_ok && fc_ok && bf_ok && border_lit &&
               ll_ok && ll_j.value("count", 0) == 8 && layouts_ok == 8 && reframe_ok,
-              "layouts=" + std::to_string(layouts_ok) + "/8 border_lit=" + std::string(border_lit ? "1" : "0"));
+              "layouts=" + std::to_string(layouts_ok) + "/8 border_lit=" + std::string(border_lit ? "1" : "0") +
+              " reframe_y0=" + std::string(reframe_y_zero_ok ? "1" : "0") +
+              " no_pull=" + std::string(reframe_no_pull_ok ? "1" : "0"));
     }
 
     // 7. #81 Safe Zones (18x32 face avoidance) + Two-Level Pyramid NCC Tracker (< 2px error)
@@ -10507,14 +10745,57 @@ void test_text_animation_12_presets_suite(WgpuCompositor& gpu) {
                             has_yellow_in_rect(f_behind, 225, 308, 70, 120);
             tb_ok = front_covered_center && person_occludes_text && bg_shows_text;
         }
+
+        // (d) 9:16 scaled portrait_matte(text_behind) with per-layer FSR1 enabled (verifies fsr1_upscale.wgsl preserves alpha!)
+        bool fsr1_tb_ok = false;
+        if (gpu.is_ready()) {
+            Project p_vert = p_tb;
+            p_vert.width = 360;
+            p_vert.height = 640;
+            p_vert.clips[0].transform = ClipTransform{3.1605, 0.0, 0.0};
+            p_vert.clips[1].text.size = 110.0;
+            p_vert.clips[1].text.y = 0.27; // aligns with head band (y~173px), where head occupies x~[80..280] and sides are background
+            const fs::path vert_mp4 = fs::temp_directory_path(pm_ec) / "directcut_portrait_matte_9x16_fsr1.mp4";
+            ExportOptions eopt;
+            eopt.output_path = path_to_generic_utf8(vert_mp4);
+            eopt.width = 360;
+            eopt.height = 640;
+            eopt.fps = 24.0;
+            eopt.include_audio = false;
+            eopt.upscale_fsr1 = true;
+            const auto eres = export_project(p_vert, gpu, eopt);
+            if (eres.ok && fs::exists(vert_mp4, pm_ec)) {
+                DecoderPool vdec(2);
+                std::shared_ptr<const VideoFrameRGBA> vfr;
+                if (vdec.decode_frame_shared(eopt.output_path, 0.5, 640, vfr) && vfr &&
+                    vfr->width == 360 && vfr->height == 640) {
+                    int yellow_bg = 0;
+                    int yellow_head = 0;
+                    for (uint32_t y = 130; y < 220; ++y) {
+                        for (uint32_t x = 8; x < 352; ++x) {
+                            const size_t o = (static_cast<size_t>(y) * vfr->width + x) * 4u;
+                            const bool is_y = (vfr->rgba[o] > 165 && vfr->rgba[o + 1] > 145 && vfr->rgba[o + 2] < 105);
+                            if (!is_y) continue;
+                            if (x < 75 || x > 285) ++yellow_bg;
+                            else if (x >= 145 && x <= 215 && y >= 155 && y <= 195) ++yellow_head;
+                        }
+                    }
+                    fsr1_tb_ok = (yellow_bg >= 40 && yellow_head == 0);
+                }
+                fs::remove(vert_mp4, pm_ec);
+            }
+        } else {
+            fsr1_tb_ok = true;
+        }
         fs::remove(portrait_path, pm_ec);
 
         check("PORTRAIT_MATTE.room_roundtrip_cutout_and_text_behind_pixels",
-              pm_sparse_clean && pm_rt_ok && cutout_ok && tb_ok,
+              pm_sparse_clean && pm_rt_ok && cutout_ok && tb_ok && fsr1_tb_ok,
               "sparse=" + std::string(pm_sparse_clean ? "1" : "0") +
               " rt=" + std::string(pm_rt_ok ? "1" : "0") +
               " cutout=" + std::string(cutout_ok ? "1" : "0") +
               " textBehind=" + std::string(tb_ok ? "1" : "0") +
+              " fsr1_9x16_tb=" + std::string(fsr1_tb_ok ? "1" : "0") +
               " front=" + std::string(front_covered_center ? "1" : "0") +
               " occ=" + std::string(person_occludes_text ? "1" : "0") +
               " bg=" + std::string(bg_shows_text ? "1" : "0"));
@@ -10748,7 +11029,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.2.0 (83 MCP Tools, 18 WGSL FX, 16 Cinematic Transitions, 14 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.3.0 (83 MCP Tools, 18 WGSL FX, 16 Cinematic Transitions, 14 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -10842,7 +11123,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v1.2.0) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v1.3.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -10892,7 +11173,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v1.2.0\n"
+    std::cout << "DirectCut Native CLI v1.3.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

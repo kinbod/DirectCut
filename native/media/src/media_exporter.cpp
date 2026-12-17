@@ -315,9 +315,13 @@ std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
 
     auto out_buf = std::make_shared<std::vector<uint8_t>>(rgba, rgba + npix * 4u);
     uint8_t* dst = out_buf->data();
+    const uint8_t* aptr = alpha.data();
     for (size_t i = 0; i < npix; ++i) {
         const uint32_t orig_a = dst[i * 4u + 3u];
-        dst[i * 4u + 3u] = static_cast<uint8_t>((orig_a * static_cast<uint32_t>(alpha[i])) / 255u);
+        const uint32_t ma = aptr[i];
+        dst[i * 4u + 3u] = (orig_a == 255u)
+            ? static_cast<uint8_t>(ma)
+            : static_cast<uint8_t>(((orig_a * ma + 128u) * 257u) >> 16u);
     }
 
     {

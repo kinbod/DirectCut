@@ -168,7 +168,10 @@ nlohmann::json McpEngine::tool_definitions() {
             {"source_start", num_prop("Where in the file to start (default 0).")},
             {"duration", num_prop("How long (default: rest of file; 5 for image).")},
             {"gain_db", num_prop("Optional initial audio gain in dB (-60...24, default 0).")},
-            {"clip_id", str_prop("Optional deterministic UUID for the newly created primary clip (used by DAG choreographers).")}
+            {"clip_id", str_prop("Optional deterministic UUID for the newly created primary clip (used by DAG choreographers).")},
+            {"copy_from_clip_id", str_prop("Optional existing clip id to copy transform/grade attributes from.")},
+            {"copy_transform", bool_prop("Copy transform from copy_from_clip_id onto the new clip (default false).")},
+            {"copy_transform_offset", num_prop("Optional timeline offset shift when copying transform keyframes.")}
         },
         {"asset_id"}));
 
@@ -236,13 +239,14 @@ nlohmann::json McpEngine::tool_definitions() {
         {"clip_id"}));
 
     arr.push_back(make_tool("set_captions", "Set captions",
-        "Adds, styles (18 viral presets, 5 motions, 3x3 anchors, pill background, bilingual subtitles & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.",
+        "Adds, styles (19 viral presets including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.",
         {
-            {"action", enum_prop({"list_presets"}, "Optional query action: pass list_presets to list all 18 viral caption templates.")},
+            {"action", enum_prop({"list_presets"}, "Optional query action: pass list_presets to list all 19 viral caption templates.")},
             {"clip_ids", str_arr_prop("Clips to caption or un-caption.")},
             {"remove", bool_prop("Remove captions instead.")},
             {"size", num_prop("Text size, 28...140 (default 64).")},
             {"position", num_prop("Vertical position 0.1..0.95 (default 0.78).")},
+            {"max_chars_per_line", int_prop("Optional per-page display-column cap (12..80; 0/null restores auto 26 portrait ≈ 13 CJK chars / 36 landscape ≈ 18 CJK chars) to prevent subtitle pile-up.")},
             {"highlight", bool_prop("Highlight active word (default true).")},
             {"text_color", str_prop("Caption base text hex color, e.g. #FFFFFF.")},
             {"highlight_color", str_prop("Karaoke active-word highlight hex color, e.g. #FFDC2E.")},
@@ -261,11 +265,13 @@ nlohmann::json McpEngine::tool_definitions() {
             {"update_fingerprint", bool_prop("Set translation_fingerprint to the current source caption fingerprint automatically.")},
             {"clear_bilingual", bool_prop("Clear all bilingual lines and translation_fingerprint.")},
             {"hidden", bool_prop("Hide or show the caption track.")},
-            {"edit", {{"type", "array"}, {"description", "Caption overrides by timeline time (pass empty text \"\" to delete override at that timestamp)."}, {"items", {
+            {"clear_overrides", bool_prop("Clear all existing caption overrides before applying edit/overrides (atomic replace).")},
+            {"edit", {{"type", "array"}, {"description", "Caption overrides by timeline time (merges by timestamp unless clear_overrides:true; pass empty text \"\" to delete override at that timestamp)."}, {"items", {
                 {"type", "object"},
                 {"properties", {{"at", num_prop("Timeline seconds.")}, {"text", str_prop("Replacement text, or empty string to remove.")}}},
                 {"required", nlohmann::json::array({"at", "text"})}
             }}}},
+            {"overrides", {{"type", "array"}, {"description", "Alias of edit: caption override list [{at/time, text}]."}, {"items", {{"type", "object"}}}}},
             {"fixes", {{"type", "object"}, {"description", "Global caption word replacement map {wrong: right}; set value to \"\" to delete an entry."}}},
             {"clear_fixes", bool_prop("Clear all caption word fixes.")}
         }));
@@ -289,6 +295,7 @@ nlohmann::json McpEngine::tool_definitions() {
     arr.push_back(make_tool("set_grade", "Color",
         "Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels and tonal levels) for video/image clips.",
         {
+            {"clip_id", str_prop("Single clip id shorthand (equivalent to clip_ids:[clip_id]).")},
             {"clip_ids", str_arr_prop("Clip ids to grade, or [\"*\"] for all unlocked video/image clips.")},
             {"look", str_prop("A look from list_looks, a .cube path, or \"none\".")},
             {"look_intensity", num_prop("0...1.")},
@@ -305,8 +312,7 @@ nlohmann::json McpEngine::tool_definitions() {
             {"highlights_level", num_prop("-100...100.")},
             {"enabled", bool_prop("false disables grade without losing settings.")},
             {"reset", bool_prop("true resets all grade parameters to neutral.")}
-        },
-        {"clip_ids"}));
+        }));
 
     arr.push_back(make_tool("list_looks", "List looks",
         "Lists all 14 built-in film & color looks for set_grade (8 original + Classic Chrome, Portra 400, Velvia 50, Ricoh GR, Kodak Gold 200, CineStill 800T).", nlohmann::json::object(), {}, true));
@@ -396,10 +402,13 @@ nlohmann::json McpEngine::tool_definitions() {
         }));
 
     arr.push_back(make_tool("export_status", "Export status & queue",
-        "Lists recent and running export jobs with realtime progress, cancels a running export, or clears finished/cancelled queue items.",
+        "Lists recent and running export jobs with realtime progress, cancels a running export, clears finished items, queries the default export directory, or reveals an exported file in the OS file manager.",
         {
-            {"action", enum_prop({"status", "list", "cancel", "clear_finished"})},
-            {"job_id", str_prop("Optional export job_id to filter or cancel.")},
+            {"action", enum_prop({"status", "list", "cancel", "clear_finished", "default_dir", "show_in_folder"})},
+            {"job_id", str_prop("Optional export job_id to filter, cancel, or reveal in folder.")},
+            {"path", str_prop("Optional exported file path for show_in_folder.")},
+            {"open_os", bool_prop("When true in headless CLI, opens the OS file manager window (Desktop always opens unless dry_run is true).")},
+            {"dry_run", bool_prop("Validate path/action without opening OS windows (default false).")},
             {"cancel", bool_prop("Set true to cancel matching running export job(s).")}
         }));
 
@@ -417,7 +426,7 @@ nlohmann::json McpEngine::tool_definitions() {
             {"marker_id", str_prop("Existing marker id to update.")},
             {"time", num_prop("Timeline seconds (required for new marker).")},
             {"name", str_prop("Marker label.")},
-            {"color", enum_prop({"white", "yellow", "green", "blue", "purple", "red"})}
+            {"color", str_prop("Named tint (white, yellow, green, blue, purple, red) or custom hex color (#RGB / #RRGGBB, e.g. #FF5500).")}
         }));
 
     arr.push_back(make_tool("delete_markers", "Delete markers",
@@ -465,6 +474,7 @@ nlohmann::json McpEngine::tool_definitions() {
             {"zoom_from", num_prop("Start scale for animated zoom.")},
             {"zoom_seconds", num_prop("Duration of zoom move.")},
             {"zoom_start", num_prop("Start offset inside clip.")},
+            {"zoom_end", num_prop("Optional end offset inside clip for animated zoom.")},
             {"zoom_smooth", bool_prop("Smooth eased zoom.")},
             {"x_move", enum_prop({"in", "inOut", "in_out", "out", "off"})},
             {"x_from", num_prop("Starting X offset.")},
@@ -483,10 +493,11 @@ nlohmann::json McpEngine::tool_definitions() {
         {"clip_id"}));
 
     arr.push_back(make_tool("set_title_style", "Title style",
-        "Changes a title clip's text, font, size, color, position, outline, shadow and 12 pro text animations (or call action='list_animations').",
+        "Changes a title clip's text, font, size, color, position, outline, shadow and 12 pro text animations, or queries presets / installed OS fonts (action='list_animations' | 'list_fonts').",
         {
-            {"action", str_prop("Optional action: 'set' (default, requires clip_id) or 'list_animations' to list all 12 built-in pro text animations.")},
-            {"clip_id", str_prop("A title clip's id (required unless action='list_animations').")},
+            {"action", enum_prop({"set", "list_animations", "list_fonts"}, "Optional action: 'set' (default, requires clip_id), 'list_animations' (12 pro text animations), or 'list_fonts' (installed OS fonts).")},
+            {"query", str_prop("Optional case-insensitive substring filter when action='list_fonts' (e.g. 'YaHei', 'HarmonyOS').")},
+            {"clip_id", str_prop("A title clip's id (required unless action is list_animations or list_fonts).")},
             {"text", str_prop("Title words.")},
             {"font", str_prop("Font family name or \"System\".")},
             {"size", num_prop("Font size (12..600).")},
@@ -634,8 +645,8 @@ nlohmann::json McpEngine::tool_definitions() {
         },
         {"action"}));
 
-    arr.push_back(make_tool("set_ui_state", "Control desktop UI state",
-        "Controls the live DirectCut desktop workspace UI: clip selection, active tool, theme, interface language (en/zh-CN/ja/fr/de/ko), strip/snap/sticky modes, media filter, active folder, hidden media visibility, search box, modals and status toast.",
+    arr.push_back(make_tool("set_ui_state", "Control desktop UI state & OS actions",
+        "Controls the live DirectCut desktop workspace UI (clip selection, tool, theme, language, strip/snap/sticky, media filter, folder, modals, toast) and executes OS GUI actions (clipboard write, reveal file/folder in OS explorer, or native open/save picker dialogs in Desktop mode).",
         {
             {"selected_clip_id", str_prop("Clip id to select in timeline & inspector, or \"none\" to clear selection.")},
             {"tool", enum_prop({"select", "blade", "razor", "slip"})},
@@ -661,7 +672,14 @@ nlohmann::json McpEngine::tool_definitions() {
             {"fullscreen", bool_prop("Toggle preview stage fullscreen mode.")},
             {"magic_engine", enum_prop({"local", "cli", "api"})},
             {"magic_effort", enum_prop({"low", "medium", "high"})},
-            {"toast", str_prop("Display a brief notification banner in the desktop UI.")}
+            {"toast", str_prop("Display a brief notification banner in the desktop UI.")},
+            {"clipboard_text", str_prop("Write UTF-8 text to the OS system clipboard.")},
+            {"reveal_path", str_prop("Reveal an existing local file or folder in the OS file manager (Explorer/Finder).")},
+            {"dialog", enum_prop({"open_project", "save_project", "import_media", "pick_cube", "import_captions", "export_captions", "pick_watch_dir", "pick_export_dir", "pick_whisper_bin", "pick_whisper_model", "pick_onnx_runtime", "pick_sherpa_runtime"}, "Open a native OS file/save/directory picker dialog in DirectCut Desktop (returns structured non-blocking guidance in headless CLI).")},
+            {"dialog_default_path", str_prop("Optional default file/directory path for native OS dialog.")},
+            {"dialog_title", str_prop("Optional custom title for native OS dialog.")},
+            {"open_os", bool_prop("In headless CLI, actually launch OS Explorer/Finder for reveal_path (default false to keep CI non-intrusive).")},
+            {"dry_run", bool_prop("Validate OS action without modifying clipboard or opening GUI windows (default false).")}
         }));
 
     arr.push_back(make_tool("get_workspace_state", "Get full workspace & UI state",
@@ -768,8 +786,9 @@ nlohmann::json McpEngine::tool_definitions() {
             {"model_path", str_prop("Optional explicit path to local ggml whisper model (.bin).")},
             {"force", bool_prop("Bypass transcript cache and re-run transcription (default false).")},
             {"vad_fallback", bool_prop("If whisper.cpp is not installed, generate accurate speech-activity caption slots via pure C++ VAD (default true).")},
-            {"apply_to_captions", bool_prop("Write aligned transcript cues directly onto project.captions.overrides (default true).")},
-            {"max_chars_per_line", int_prop("Max characters per generated caption cue (12..96, default 36).")},
+            {"apply_to_captions", bool_prop("Write aligned transcript cues onto the project caption track (default true).")},
+            {"dynamic_sync", bool_prop("When true with apply_to_captions, bind captions dynamically to clip timing (no static overrides) so subsequent move/trim/speed/remove_silences stay 100% synced (default false).")},
+            {"max_chars_per_line", int_prop("Max display columns per generated caption page (12..96, default 36; CJK chars count as 2 columns, portrait capped at 26).")},
             {"replace_existing", bool_prop("Replace existing caption overrides when applying (default true).")}
         }));
 
@@ -784,13 +803,15 @@ nlohmann::json McpEngine::tool_definitions() {
         {"action"}));
 
     // 66: Unified In-App Local AI Model Manager (whisper.cpp GGML + ONNX Vision/Face/Aesthetic)
-    arr.push_back(make_tool("model_manager", "Manage local AI models (whisper.cpp & ONNX)",
-        "Lists, checks status, downloads (with mirror & DIRECTCUT_MODEL_BASE_URL support and SHA-256 verification), registers local files, activates, deletes local AI models, configures HuggingFace mirror, or hot-switches the ONNX Runtime library path.",
+    arr.push_back(make_tool("model_manager", "Manage local AI models (sherpa-onnx, whisper.cpp & ONNX)",
+        "Lists, checks status, downloads (including .tar.bz2 auto-extract, mirror & DIRECTCUT_MODEL_BASE_URL support and SHA-256 verification), registers local files/folders, activates, deletes local AI models, configures mirror, or hot-switches the ONNX Runtime / sherpa-onnx C-API library paths.",
         {
-            {"action", enum_prop({"list", "status", "activate", "register_local", "delete", "download", "set_mirror", "set_onnx_runtime"})},
-            {"model_id", str_prop("Built-in model id: whisper-tiny, whisper-base, whisper-small, whisper-large-v3-turbo-q5, onnx-yunet-face, onnx-clip-vit-b32-visual, onnx-aesthetic-v2, silero-vad.")},
-            {"path", str_prop("Local .bin/.onnx file path (required for register_local).")},
-            {"dll_path", str_prop("Absolute path to onnxruntime.dll / libonnxruntime.dylib / libonnxruntime.so for set_onnx_runtime (empty string restores auto-probing).")},
+            {"action", enum_prop({"list", "status", "activate", "register_local", "delete", "download", "set_mirror", "set_onnx_runtime", "set_sherpa_onnx_runtime", "open_folder"})},
+            {"model_id", str_prop("Built-in 11 model ids: sherpa-sensevoice-small-int8, sherpa-paraformer-zh-int8, silero-vad, onnx-modnet-portrait, onnx-yunet-face, onnx-clip-vit-b32-visual, onnx-aesthetic-v2, whisper-tiny, whisper-base, whisper-small, whisper-large-v3-turbo-q5.")},
+            {"path", str_prop("Local .bin/.onnx file path or sherpa_asr model folder path (required for register_local).")},
+            {"dll_path", str_prop("Absolute path to onnxruntime or sherpa-onnx-c-api shared library for set_onnx_runtime / set_sherpa_onnx_runtime (empty string restores auto-probing).")},
+            {"open_os", bool_prop("When true with open_folder in headless CLI, opens the OS file manager window.")},
+            {"dry_run", bool_prop("Validate open_folder without launching an OS file manager window.")},
             {"copy", bool_prop("When registering a local model file, copy it into the managed Models/ folder (default false).")},
             {"activate", bool_prop("Set this model as active for its kind after register_local or download (default true).")},
             {"remove_file", bool_prop("When deleting a model, also remove its file if stored inside the managed Models/ folder (default true).")},
@@ -832,7 +853,8 @@ nlohmann::json McpEngine::tool_definitions() {
         {
             {"action", enum_prop({"all", "audio_meters", "enhance_progress", "preview_transport", "set_preview_options"})},
             {"asset_id", str_prop("Optional asset_id filter for enhance_progress.")},
-            {"hdr16f_preview", bool_prop("Enable or disable 16-bit floating-point linear HDR preview (for set_preview_options).")}
+            {"hdr16f_preview", bool_prop("Enable or disable 16-bit floating-point linear HDR preview (for set_preview_options).")},
+            {"use_hdr16f_preview", bool_prop("Alias of hdr16f_preview.")}
         },
         {"action"}));
 
@@ -846,6 +868,8 @@ nlohmann::json McpEngine::tool_definitions() {
             {"end", num_prop("Crop range end in seconds for crop_project (defaults to project out_point).")},
             {"clip_id", str_prop("Target clip id (for reverse_copy or slip).")},
             {"slip_delta", num_prop("Source offset delta in seconds for slip (positive moves later into source media, negative earlier; clamped to asset bounds).")},
+            {"delta", num_prop("Alias of slip_delta.")},
+            {"delta_sec", num_prop("Alias of slip_delta.")},
             {"insert_at", num_prop("Optional timeline insertion start in seconds for reverse_copy (defaults to immediately after source clip).")}
         },
         {"action"}));
@@ -1020,6 +1044,10 @@ nlohmann::json McpEngine::tool_definitions() {
             {"init_cy", num_prop("Initial ROI center Y 0..1 for track_object (auto-detected if omitted).")},
             {"box_w", num_prop("ROI normalized width 0.04..0.8 (default 0.18).")},
             {"box_h", num_prop("ROI normalized height 0.04..0.8 (default 0.18).")},
+            {"x", num_prop("Shorthand alias for init_cx.")},
+            {"y", num_prop("Shorthand alias for init_cy.")},
+            {"w", num_prop("Shorthand alias for box_w.")},
+            {"h", num_prop("Shorthand alias for box_h.")},
             {"step_sec", num_prop("Tracking frame step in seconds (default 0.20).")},
             {"start_offset", num_prop("Clip-local start offset in seconds for track_object.")},
             {"duration", num_prop("Max tracking duration in seconds.")},
@@ -1044,6 +1072,7 @@ nlohmann::json McpEngine::tool_definitions() {
             {"start", num_prop("Timeline start for placed multicam clip.")},
             {"duration", num_prop("Optional placed clip duration.")},
             {"angle_index", int_prop("0-based target camera angle index (for switch_cam).")},
+            {"angle", int_prop("Alias of angle_index.")},
             {"time", num_prop("Timeline timestamp at which to switch camera angle (default playhead).")},
             {"keep_master_audio", bool_prop("Keep master angle audio continuous across camera cuts (default true).")}
         },
@@ -1111,7 +1140,7 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         return ok({
             {"protocolVersion", supported ? asked : kVersions[0]},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.2.0"}}},
+            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.3.0"}}},
             {"instructions", instructions()}
         });
     }

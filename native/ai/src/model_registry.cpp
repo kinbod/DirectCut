@@ -307,6 +307,76 @@ int run_curl_download(const std::string& url, const fs::path& dst_part, const fs
     return rc;
 }
 
+int run_tar_bz2_extract(const fs::path& archive_path, const fs::path& dst_dir, int timeout_sec = 180) {
+    std::error_code ec;
+    fs::create_directories(dst_dir, ec);
+    int rc = -1;
+#ifdef _WIN32
+    auto quote_warg = [](const std::wstring& s) -> std::wstring {
+        std::wstring out = L"\"";
+        size_t backslashes = 0;
+        for (wchar_t c : s) {
+            if (c == L'\\') {
+                ++backslashes;
+            } else if (c == L'"') {
+                out.append(backslashes * 2 + 1, L'\\');
+                out.push_back(L'"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) { out.append(backslashes, L'\\'); backslashes = 0; }
+                out.push_back(c);
+            }
+        }
+        if (backslashes > 0) out.append(backslashes * 2, L'\\');
+        out.push_back(L'"');
+        return out;
+    };
+    std::wstring tar_exe = L"tar.exe";
+    wchar_t sys_dir[MAX_PATH]{};
+    if (GetSystemDirectoryW(sys_dir, MAX_PATH) > 0) {
+        const fs::path sys_tar = fs::path(sys_dir) / L"tar.exe";
+        if (fs::exists(sys_tar, ec)) tar_exe = sys_tar.wstring();
+    }
+    const std::vector<std::wstring> wargs = {
+        tar_exe, L"-xjf", archive_path.wstring(), L"-C", dst_dir.wstring(), L"--strip-components=1"
+    };
+    std::wstring cmdline;
+    for (size_t i = 0; i < wargs.size(); ++i) {
+        if (i > 0) cmdline.push_back(L' ');
+        cmdline += quote_warg(wargs[i]);
+    }
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        const DWORD wr = WaitForSingleObject(pi.hProcess, static_cast<DWORD>(std::max(30, timeout_sec) * 1000));
+        if (wr == WAIT_TIMEOUT) {
+            TerminateProcess(pi.hProcess, 1);
+            rc = -2;
+        } else {
+            DWORD exit_code = 1;
+            if (GetExitCodeProcess(pi.hProcess, &exit_code)) rc = static_cast<int>(exit_code);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+#else
+    std::vector<std::string> sargs = {
+        "tar", "-xjf", archive_path.string(), "-C", dst_dir.string(), "--strip-components=1"
+    };
+    std::vector<char*> argv;
+    argv.reserve(sargs.size() + 1);
+    for (auto& a : sargs) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    pid_t pid = 0;
+    if (posix_spawnp(&pid, "tar", nullptr, nullptr, argv.data(), environ) == 0) {
+        int status = 0;
+        if (waitpid(pid, &status, 0) >= 0 && WIFEXITED(status)) rc = WEXITSTATUS(status);
+    }
+#endif
+    return rc;
+}
+
 bool headers_indicate_html_error(const fs::path& hdr_path) {
     std::ifstream ifs(hdr_path, std::ios::binary);
     if (!ifs) return false;
@@ -385,6 +455,7 @@ bool save_registry_unlocked(const ModelRegistrySnapshot& snap) {
     const fs::path reg_p = dir / "registry.json";
 
     nlohmann::json active_j = {
+        {"sherpa_asr", ""},
         {"whisper", ""},
         {"face_onnx", ""},
         {"vision_onnx", ""},
@@ -475,6 +546,20 @@ std::string compute_file_sha256_hex(const std::string& file_path) {
 
 const std::vector<BuiltinModelSpec>& builtin_model_catalog() {
     static const std::vector<BuiltinModelSpec> kCatalog = {
+        {
+            "sherpa-sensevoice-small-int8", "sherpa_asr", "sherpa-sensevoice-small-int8/model.int8.onnx",
+            "SenseVoice Small INT8 (sherpa-onnx, ZH/EN/JA/KO/YUE, Punct + ITN + Token Timestamps)",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+            163002883ULL, true,
+            "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models"
+        },
+        {
+            "sherpa-paraformer-zh-int8", "sherpa_asr", "sherpa-paraformer-zh-int8/model.int8.onnx",
+            "Paraformer ZH INT8 (sherpa-onnx, Mandarin High-Precision Token Timestamps)",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-2023-09-14.tar.bz2",
+            234051698ULL, false,
+            "MIT", "https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models"
+        },
         {
             "whisper-tiny", "whisper", "ggml-tiny.bin",
             "Whisper Tiny (Multilingual, Fast)",
@@ -602,7 +687,11 @@ ModelOperationResult register_local_model(
         return res;
     }
     std::error_code ec;
-    const fs::path src = utf8_to_path(local_file_path);
+    fs::path src = utf8_to_path(local_file_path);
+    if (spec->kind == "sherpa_asr" && fs::exists(src, ec) && fs::is_directory(src, ec)) {
+        if (fs::exists(src / "model.int8.onnx", ec)) src = src / "model.int8.onnx";
+        else if (fs::exists(src / "model.onnx", ec)) src = src / "model.onnx";
+    }
     if (!fs::exists(src, ec) || !fs::is_regular_file(src, ec)) {
         res.error = "Local model file not found: " + local_file_path;
         return res;
@@ -618,10 +707,11 @@ ModelOperationResult register_local_model(
     if (copy_into_models_dir) {
         const fs::path mdir = utf8_to_path(models_cache_dir());
         const fs::path dst = mdir / utf8_to_path(spec->filename);
+        fs::create_directories(dst.parent_path(), ec);
         ec.clear();
         if (final_path != dst) {
             static std::atomic<uint64_t> copy_seq{0};
-            const fs::path tmp_dst = mdir / utf8_to_path(spec->filename + ".part.copy." + std::to_string(copy_seq.fetch_add(1, std::memory_order_relaxed)));
+            const fs::path tmp_dst = dst.parent_path() / utf8_to_path(dst.filename().string() + ".part.copy." + std::to_string(copy_seq.fetch_add(1, std::memory_order_relaxed)));
             fs::copy_file(src, tmp_dst, fs::copy_options::overwrite_existing, ec);
             if (ec) {
                 fs::remove(tmp_dst, ec);
@@ -635,6 +725,14 @@ ModelOperationResult register_local_model(
                 fs::remove(tmp_dst, ec);
                 res.error = "Failed to commit copied model file into Models directory.";
                 return res;
+            }
+            // Also copy companion tokens.txt for sherpa_asr packages when present beside the source model.
+            if (spec->kind == "sherpa_asr") {
+                const fs::path src_tok = src.parent_path() / "tokens.txt";
+                const fs::path dst_tok = dst.parent_path() / "tokens.txt";
+                if (fs::exists(src_tok, ec) && src_tok != dst_tok) {
+                    fs::copy_file(src_tok, dst_tok, fs::copy_options::overwrite_existing, ec);
+                }
             }
         }
         final_path = dst;
@@ -794,18 +892,23 @@ ModelOperationResult download_builtin_model(
         eff_mirror = load_model_registry().mirror;
     }
 
+    const bool is_direct_url = (spec->hf_path.rfind("https://", 0) == 0 || spec->hf_path.rfind("http://", 0) == 0);
     std::vector<std::string> candidate_urls;
     if (const std::string env_base = get_env_directcut("MODEL_BASE_URL"); !env_base.empty()) {
         std::string base = trim_ascii(env_base);
         while (!base.empty() && base.back() == '/') base.pop_back();
         const std::string low_b = to_lower_ascii(base);
         const bool is_hf_host = (low_b.find("huggingface.co") != std::string::npos || low_b.find("hf-mirror.com") != std::string::npos);
-        if (is_hf_host) {
+        if (is_direct_url) {
+            candidate_urls.push_back(spec->hf_path);
+        } else if (is_hf_host) {
             candidate_urls.push_back(base + "/" + spec->hf_path);
         } else {
             candidate_urls.push_back(base + "/" + spec->filename);
             candidate_urls.push_back(base + "/" + spec->hf_path);
         }
+    } else if (is_direct_url) {
+        candidate_urls.push_back(spec->hf_path);
     } else {
         const std::string host = (eff_mirror == "hf-mirror" || eff_mirror == "mirror" || eff_mirror == "china")
             ? "https://hf-mirror.com"
@@ -813,12 +916,15 @@ ModelOperationResult download_builtin_model(
         candidate_urls.push_back(host + "/" + spec->hf_path);
     }
 
+    std::error_code ec;
     const fs::path mdir = utf8_to_path(models_cache_dir());
     const fs::path final_dst = mdir / utf8_to_path(spec->filename);
+    fs::create_directories(final_dst.parent_path(), ec);
     static std::atomic<uint64_t> dl_seq{0};
     const std::string seq_s = std::to_string(dl_seq.fetch_add(1, std::memory_order_relaxed));
-    const fs::path part_dst = mdir / utf8_to_path(spec->filename + ".part." + seq_s);
-    const fs::path hdr_dst = mdir / utf8_to_path(spec->filename + ".hdr." + seq_s);
+    const std::string safe_tag = spec->id;
+    const fs::path part_dst = mdir / utf8_to_path(safe_tag + ".part." + seq_s);
+    const fs::path hdr_dst = mdir / utf8_to_path(safe_tag + ".hdr." + seq_s);
 
     struct PartCleanup {
         fs::path p;
@@ -834,7 +940,6 @@ ModelOperationResult download_builtin_model(
     bool downloaded = false;
     bool had_safe_url = false;
     std::string used_url;
-    std::error_code ec;
     for (const auto& u : candidate_urls) {
         if (!url_is_safe_http(u)) continue;
         had_safe_url = true;
@@ -864,21 +969,45 @@ ModelOperationResult download_builtin_model(
         return res; // PartCleanup removes .part automatically
     }
 
-    const uint64_t fbytes = fs::file_size(part_dst, ec);
-    fs::remove(final_dst, ec);
-    ec.clear();
-    fs::rename(part_dst, final_dst, ec);
-    if (ec) {
-        fs::copy_file(part_dst, final_dst, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            res.error = "Failed to move downloaded model into Models directory.";
+    const bool is_tar_bz2 = (to_lower_ascii(used_url).size() >= 8 &&
+                             to_lower_ascii(used_url).substr(used_url.size() - 8) == ".tar.bz2");
+    fs::path resolved_final_dst = final_dst;
+    uint64_t fbytes = 0;
+    std::string stored_sha = actual_sha;
+    if (is_tar_bz2) {
+        const fs::path extract_dir = final_dst.parent_path();
+        const int trc = run_tar_bz2_extract(part_dst, extract_dir);
+        if (trc != 0) {
+            res.error = "Failed to extract tar.bz2 model archive for " + model_id + " (tar exit " + std::to_string(trc) + ").";
             return res;
         }
-        fs::remove(part_dst, ec);
+        if (!fs::exists(resolved_final_dst, ec)) {
+            if (fs::exists(extract_dir / "model.int8.onnx", ec)) resolved_final_dst = extract_dir / "model.int8.onnx";
+            else if (fs::exists(extract_dir / "model.onnx", ec)) resolved_final_dst = extract_dir / "model.onnx";
+        }
+        if (!fs::exists(resolved_final_dst, ec)) {
+            res.error = "Extracted archive did not contain expected ONNX model file for " + model_id + ".";
+            return res;
+        }
+        fbytes = fs::file_size(resolved_final_dst, ec);
+        stored_sha = compute_file_sha256_hex(path_to_generic_utf8(resolved_final_dst));
+    } else {
+        fbytes = fs::file_size(part_dst, ec);
+        fs::remove(final_dst, ec);
+        ec.clear();
+        fs::rename(part_dst, final_dst, ec);
+        if (ec) {
+            fs::copy_file(part_dst, final_dst, fs::copy_options::overwrite_existing, ec);
+            if (ec) {
+                res.error = "Failed to move downloaded model into Models directory.";
+                return res;
+            }
+            fs::remove(part_dst, ec);
+        }
+        guard.keep = true;
     }
-    guard.keep = true;
 
-    const std::string final_utf8 = path_to_generic_utf8(final_dst);
+    const std::string final_utf8 = path_to_generic_utf8(resolved_final_dst);
     {
         std::lock_guard<std::mutex> lk(registry_mutex());
         auto snap = load_registry_unlocked();
@@ -888,7 +1017,7 @@ ModelOperationResult download_builtin_model(
         entry.filename = spec->filename;
         entry.path = final_utf8;
         entry.bytes = fbytes;
-        entry.sha256 = actual_sha;
+        entry.sha256 = stored_sha;
         entry.installed_at = utc_now_iso8601();
         snap.installed[spec->id] = entry;
         if (activate || snap.active[spec->kind].empty()) {
@@ -905,7 +1034,7 @@ ModelOperationResult download_builtin_model(
     }
     res.ok = true;
     res.path = final_utf8;
-    res.sha256 = actual_sha;
+    res.sha256 = stored_sha;
     res.bytes = fbytes;
     return res;
 }

@@ -785,6 +785,7 @@ struct CaptionStyle {
     std::optional<bool> bilingual_enabled;
     std::optional<std::map<std::string, std::string>> bilingual_lines;
     std::optional<std::string> translation_fingerprint;
+    std::optional<int> max_chars_per_line; // Optional display-column cap per page (12..80; 0/unset = auto 26 portrait / 36 landscape)
 
     nlohmann::json extra_fields = nlohmann::json::object();
 
@@ -991,6 +992,14 @@ struct Clip {
             return ramp->source(source_start, t - start, speed);
         }
         return source_start + (t - start) * speed;
+    }
+
+    double timeline_time_for_source(double src_t) const {
+        if (ramp.has_value() && plays_source()) {
+            if (src_t >= source_start) return start + ramp->span(source_start, src_t, speed);
+            return start - ramp->span(src_t, source_start, speed);
+        }
+        return start + (src_t - source_start) / std::max(0.05, speed);
     }
 
     double source_length() const {

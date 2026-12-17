@@ -690,7 +690,11 @@ ScriptEditPlan plan_timeline_script_edit(
         if (!t.empty() && t[0] != '#' && t[0] != '[' && t[0] != '>') {
             plan.ok = false;
             plan.tampered = true;
-            plan.error = "Transcript tampering detected: unindexed text line \"" + t.substr(0, 48) +
+            size_t cut = std::min<size_t>(t.size(), 48);
+            while (cut > 0 && cut < t.size() && (static_cast<unsigned char>(t[cut]) & 0xC0u) == 0x80u) {
+                --cut;
+            }
+            plan.error = "Transcript tampering detected: unindexed text line \"" + t.substr(0, cut) +
                          "\" — script_edit can only delete or reorder existing [cN]/[sN] items, not invent speech.";
             return plan;
         }

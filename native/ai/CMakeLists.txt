@@ -6,6 +6,7 @@ add_library(directcut_ai STATIC
     src/media_intelligence.cpp
     src/model_registry.cpp
     src/onnx_runtime_runner.cpp
+    src/sherpa_asr.cpp
     src/magic_fastpath.cpp
     src/silence_cutter.cpp
     src/script_transcript_edit.cpp
@@ -14,6 +15,10 @@ add_library(directcut_ai STATIC
 
 target_include_directories(directcut_ai PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_include_directories(directcut_ai PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/sherpa-onnx/include
 )
 
 target_link_libraries(directcut_ai PUBLIC

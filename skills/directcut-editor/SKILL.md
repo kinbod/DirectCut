@@ -4,7 +4,7 @@ description: Control the local-first AI-native video editor DirectCut over its 8
 license: GPL-3.0-or-later OR Commercial
 metadata:
   author: Fang Zhiwei (@superfang119)
-  version: "1.2.0"
+  version: "1.2.1"
   mcp_tools: "83"
   platforms: "Windows, macOS, Linux"
 ---
@@ -97,14 +97,30 @@ node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
 
 ---
 
+## Fast Execution Playbook (Maximize Skill Throughput)
+
+1. **Collapse Round-Trips with `batch_edit`**: After sequential clip placement (where `set_speed` changes clip duration), pack all independent styling/FX/audio/keyframe/caption operations (up to 64 steps per call) into **one `batch_edit`** call (or `client.batch([...])` from `scripts/check_directcut_mcp.mjs`). This cuts 20+ HTTP round-trips down to 1 atomic undo step.
+2. **Broadcast Attributes Instead of Looping**: Apply global looks with `set_grade({ clip_ids: ["*"], ... })` and clone setups across clips with `copy_attributes`.
+3. **Reuse One Persistent MCP Session**: Keep one `DirectCutMcpClient` open across edit → export → Dual-Review by importing `runDualReview(client, opts)` from `scripts/dual_review_runner.mjs` (or `connectDirectCut()` which auto-reuses a live server before spawning headless CLI).
+4. **Scope `portrait_matte` Only to Overlaid Spans**: AI portrait matting runs ONNX inference per frame during export. For `text_behind`, `split_clip` the exact span overlapped by large titles and enable `portrait_matte` **only** on that sub-clip (unoverlapped spans skip inference automatically and cut export time dramatically).
+5. **Tune Analysis & Preview Costs**: Use `sample_step_sec: 0.75..1.0` for `auto_reframe` on steady talking-head shots, `frames: 4..6` on `look_at_media`, and `range_only: true` (with `set_in_out`) when iterating on a short segment before final full export.
+
+---
+
 ## High-Value Tool Pitfalls (Read Full Details in `references/`)
 
-- **`add_clip` / `add_title` / `add_solid` Return Shape**: Response JSON includes `added.id` (also `clip_id`), `added.track`, `added.start`, and `added.end`. Parse `added.id ?? clip_id` cleanly.
+- **`add_clip` / `add_title` / `add_solid` Return Shapes Differ**:
+  - `add_clip` returns `{ added: [{ id, track, start, end, ... }] }` (an **array**!)
+  - `add_title` returns `{ clip_id, added: { id, ... }, clips: [...] }` (an **object**)
+  - `add_solid` returns `[{ id, ... }]` (a top-level **array**)
+  - `split_clip` returns `{ left: [{ id, ... }], right: [{ id, ... }] }` (both are **arrays**; use `DirectCutMcpClient.extractSplitIds(res).rightId`)
+  - Use `DirectCutMcpClient.extractClipId(res)` or `(Array.isArray(res) ? res[0]?.id : Array.isArray(res?.added) ? res.added[0]?.id : (res?.clip_id ?? res?.added?.id ?? res?.id))`.
 - **`draft_session` Actions**: Valid actions are strictly `"open"`, `"diff"`, `"commit"`, `"discard"`, `"list"` (there is **no** `"create"` action). `manage_versions(action: "restore")` is blocked inside active draft sandboxes.
 - **`set_grade.look`**: Only accepts `"none"`, one of the **14 built-in look names** returned by `list_looks`, or an absolute `.cube` file path. Do **not** pass invented preset strings.
 - **`set_fx_stack` vs. `set_effects`**: Use `set_fx_stack` (`action: "list_presets" | "add" | "update" | "remove" | "reorder" | "clear"`) for the 18 WGSL FX (`mosaic`, `gaussian_blur`, `magnifier`, `luma_key`, `handheld_shake`, `tilt_shift`, `glow`, `glitch`, `rgb_split`, `light_leak`, `film_grain`, `vignette`, `duotone`, `fisheye`, `clarity`, `posterize`, `halation`, `sharpen`). Use `set_effects` for `hue_saturation`, `levels`, `mask` (with `erode`), `green_screen`, `portrait_matte` (`"cutout"` | `"text_behind"`), `drop_shadow`, and `voice_isolation`.
 - **Exact-Boundary Transition Guard**: `set_transition` requires the later clip and earlier clip on the **same track** to touch at an exact boundary (`|prev.end - next.start| <= 1e-4` s, and both clips must be long enough for `duration`).
-- **`set_captions` Presets & `libass` Alignment**: Pass `"cinema_clean"` (borderless clean) or any of the 19 `set_captions` `preset` enum values; enable `bilingual_enabled: true` with `translation_fingerprint` staleness guards (`update_fingerprint: true`).
+- **`set_captions` Presets, Atomic Replace & `libass` Alignment**: Pass `"cinema_clean"` (borderless clean) or any of the 19 `set_captions` `preset` enum values; enable `bilingual_enabled: true` with `translation_fingerprint` staleness guards (`update_fingerprint: true`). Note that `edit` merges by timestamp—when rewriting all captions in a second review pass, pass **`clear_overrides: true`** (or call `set_captions({ remove: true })` first) to avoid stale cue overlap.
+- **`manage_keyframes(scale)` After `auto_reframe`**: `auto_reframe` sets `transform.scale` to cover the target aspect (e.g., `3.1605` for 16:9→9:16). Any subsequent `scale` keyframe animation MUST start from that current `transform.scale` (e.g., `3.1605 -> 3.48`), NOT `1.0 -> 1.08`.
 - **Exact Canvas Pixel Slots**: Instead of hand-computing normalized scale/center coordinates for picture-in-picture or circular webcam cutouts, call `apply_layout_and_reframe({ action: "set_pixel_slot", clip_id, x, y, width, height, shape: "rect" | "circle" | "rounded", corner_radius, focus_y })`.
 - **Multi-Instance Automation Isolation**: If automating alongside an active user desktop window, launch a dedicated isolated instance with `DIRECTCUT_ALLOW_MULTI_INSTANCE=1`, `DIRECTCUT_NO_QUIT_PROMPT=1`, `DIRECTCUT_MCP_PORT=<free_port>`, and a temporary `--user-data-dir`, or prefer headless `directcut-cli --mcp-serve --port 0`.
 
