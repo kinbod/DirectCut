@@ -91,7 +91,7 @@ interface InspectorPaneProps {
   onToggleSafeZones?: () => void
   onAvoidFaceSafeZone?: () => Promise<void> | void
   transcriptsByPath?: Record<string, Array<{ start: number; end: number; text: string }>>
-  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes') => void
+  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes' | 'audio') => void
   onApplyNamedLayout?: (layoutId: NamedLayoutId) => void
   onRunAutoReframe?: () => void
   onRunObjectTrack?: () => void

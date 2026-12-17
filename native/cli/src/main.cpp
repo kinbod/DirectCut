@@ -1151,7 +1151,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
         auto j = nlohmann::json::parse(list_resp.body);
         tool_count = static_cast<int>(j["result"]["tools"].size());
     }
-    check("MCP_TOOLS.exact_86", tool_count == 86, "count=" + std::to_string(tool_count));
+    check("MCP_TOOLS.exact_87", tool_count == 87, "count=" + std::to_string(tool_count));
 
     auto rpc_tool = [&](const std::string& name, const nlohmann::json& args, const std::string& draft_tok = "") -> nlohmann::json {
         const std::string p = draft_tok.empty() ? "/mcp" : ("/mcp?draft=" + draft_tok);
@@ -1327,7 +1327,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     check("MCP_TOOLS.ui_and_workspace_state",
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
-          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 86 &&
+          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 87 &&
           ws_j.value("version", "") == "1.3.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
@@ -1985,7 +1985,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 86 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 87 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -7114,8 +7114,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("get_telemetry") && names.count("quick_timeline_ops") &&
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
-              names.size() == 86 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.3.0" && inst.find("86 MCP tools") != std::string::npos && has_new6,
+              names.size() == 87 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
+              ver == "1.3.0" && inst.find("87 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7356,7 +7356,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               u1_j.value("current_version", "") == "1.3.0" &&
               u2_j.value("auto_check", true) == false &&
               u6_j.value("version", "") == "1.3.0" &&
-              u6_j.value("mcp_tools", 0) == 86 &&
+              u6_j.value("mcp_tools", 0) == 87 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
@@ -7644,7 +7644,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() == 86 && has_new5 &&
+              names.size() == 87 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
@@ -8416,10 +8416,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() == 86 && has_new5 &&
+              names.size() == 87 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 86 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 87 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -11337,6 +11337,47 @@ void test_wave3_phase_c_112_effects_suite(WgpuCompositor& gpu) {
           (tr_fail.empty() ? "" : (" fail=" + tr_fail)));
 }
 
+void test_wave3_phase_d_sound_library_suite(WgpuCompositor& gpu) {
+    DecoderPool pool(2);
+    McpEngine eng(pool, gpu);
+    const fs::path samples = find_samples_media_dir(fs::current_path());
+    if (!samples.empty()) eng.set_samples_dir(path_to_generic_utf8(samples));
+
+    auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+        nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 410}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+        const auto resp = eng.dispatch_jsonrpc(req, "WAVE3D").response;
+        if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+        return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+    };
+
+    call_json("new_project", {{"title", "Wave3D_SoundLib"}, {"width", 320}, {"height", 180}, {"fps", 30.0}});
+    auto [ls_ok, ls_j] = call_json("sound_library", {{"action", "list"}});
+    auto [vr_ok, vr_j] = call_json("sound_library", {{"action", "verify"}});
+    auto [in_bgm_ok, in_bgm_j] = call_json("sound_library", {{"action", "insert"}, {"sound_id", "bgm_lofi_chill"}, {"start", 0.0}, {"duration", 2.0}});
+    auto [in_sfx_ok, in_sfx_j] = call_json("sound_library", {{"action", "insert"}, {"sound_id", "whoosh_fast"}, {"start", 0.3}});
+
+    const Project snap = eng.snapshot_project();
+    std::string wav_out = path_to_generic_utf8(fs::temp_directory_path() / "directcut_wave3d_mix_test.wav");
+    auto [exp_ok, exp_j] = call_json("export", {
+        {"format", "audio"},
+        {"loudness", -14.0},
+        {"output_path", wav_out}
+    });
+    std::error_code ec;
+    const uintmax_t wav_bytes = fs::exists(wav_out, ec) ? fs::file_size(wav_out, ec) : 0;
+    const double lufs = exp_j.value("measured_lufs", -99.0);
+    if (fs::exists(wav_out, ec)) fs::remove(wav_out, ec);
+
+    check("WAVE3D.sound_library_30_sha256_and_insert_mix",
+          ls_ok && ls_j.value("count", 0) == 30 &&
+          vr_ok && vr_j.value("ok", false) && vr_j.value("verified", 0) == 30 &&
+          in_bgm_ok && in_sfx_ok && snap.clips.size() == 2 &&
+          exp_ok && wav_bytes > 10000 && lufs > -50.0,
+          "count=" + std::to_string(ls_j.value("count", 0)) +
+          " verified=" + std::to_string(vr_j.value("verified", 0)) +
+          " wav=" + std::to_string(wav_bytes) + "B lufs=" + std::to_string(lufs));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -11386,7 +11427,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.3.0 (86 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.3.0 (87 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 30 Offline AI Audio Assets, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -11522,6 +11563,7 @@ int main(int argc, char** argv) {
         test_wave3_phase_a_motion_and_shapes_suite(gpu);
         test_wave3_phase_b_transition_clips_suite(gpu);
         test_wave3_phase_c_112_effects_suite(gpu);
+        test_wave3_phase_d_sound_library_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

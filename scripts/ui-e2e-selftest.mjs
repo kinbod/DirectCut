@@ -1047,7 +1047,8 @@ async function runUiSuite(cdp) {
     { id: 'transitions', prefix: 'gallery-tr-', expected: 32 },
     { id: 'looks', prefix: 'gallery-look-', expected: 36 },
     { id: 'layouts', prefix: 'gallery-layout-', expected: 8 },
-    { id: 'text_anim', prefix: 'gallery-text-anim-', expected: 12 }
+    { id: 'text_anim', prefix: 'gallery-text-anim-', expected: 12 },
+    { id: 'audio', prefix: 'gallery-audio-', expected: 30 }
   ]
   const galleryCounts = {}
   let galleryTabsOk = true
@@ -1064,6 +1065,7 @@ async function runUiSuite(cdp) {
     galleryCounts[spec.id] = cnt
     if (cnt !== spec.expected) galleryTabsOk = false
   }
+  await clickSelector('[data-testid="gallery-tab-text_anim"]')
   await clickSelector('[data-testid="gallery-text-anim-mask_reveal"]')
   await sleep(160)
   await clickSelector('[data-testid="gallery-tab-fx"]')
@@ -1092,7 +1094,7 @@ async function runUiSuite(cdp) {
   assertCheck(
     'UI.10_gallery_modal_5_tabs_and_multicam_modal',
     Boolean(galleryRect && galleryTabsOk && galleryClosed && multicamRect && multicamClosed),
-    `gallery=${Math.round(galleryRect.width)}x${Math.round(galleryRect.height)} tabs(fx=${galleryCounts.fx},tr=${galleryCounts.transitions},looks=${galleryCounts.looks},layouts=${galleryCounts.layouts},text_anim=${galleryCounts.text_anim}) multicam=${Math.round(multicamRect.width)}x${Math.round(multicamRect.height)}`
+    `gallery=${Math.round(galleryRect.width)}x${Math.round(galleryRect.height)} tabs(fx=${galleryCounts.fx},tr=${galleryCounts.transitions},looks=${galleryCounts.looks},layouts=${galleryCounts.layouts},text_anim=${galleryCounts.text_anim},audio=${galleryCounts.audio}) multicam=${Math.round(multicamRect.width)}x${Math.round(multicamRect.height)}`
   )
 
   // =========================================================================

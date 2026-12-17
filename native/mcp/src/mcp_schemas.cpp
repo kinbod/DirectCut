@@ -74,12 +74,12 @@ nlohmann::json make_tool(
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (86 MCP tools) are agent-controllable. Times are in seconds. "
+        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (87 MCP tools) are agent-controllable. Times are in seconds. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
         "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
         "Start with get_workspace_state, get_project and list_media (or call load_demo_media for built-in MiniMax H3 samples). "
-        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule), set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips, and manage_transition_clip for independent movable/trimmable transition clips across cuts or standalone clips. "
+        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule), set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips, manage_transition_clip for independent movable/trimmable transition clips across cuts or standalone clips, and sound_library for 30 built-in CC0 offline AI BGM & SFX assets. "
         "Use set_fx_stack for 44 real-time WGSL visual FX, set_transition & manage_transition_clip for 32 cinematic transitions, list_looks & set_grade for 36 film looks + .cube LUTs, "
         "set_captions for 19 viral caption templates (including borderless cinema_clean) / 5 motions / 3x3 anchors / pill background / bilingual subtitles, manage_keyframes for 9-property cubic Bezier keyframes (exact de Casteljau split), "
         "apply_layout_and_reframe for FlexCrop / BackgroundFill / 8 named split-PiP-grid layouts / Auto-Reframe / exact pixel-slot PiP & circle placement (set_pixel_slot), ffmpeg_filter for native FFmpeg libavfilter video/audio filters, broadcast alimiter, libass subtitle burn-in and controlled CLI graphs, "
@@ -1162,6 +1162,21 @@ nlohmann::json McpEngine::tool_definitions() {
             {"track", str_prop("Video track placement (e.g. V1 or V2; defaults to target_track or V1).")},
             {"target_track", str_prop("Optional target visual track that the transition blends (e.g. V1; empty for auto).")},
             {"intensity", num_prop("Blend intensity 0..2 (default 1.0).")}
+        },
+        {"action"}));
+
+    // 87: Built-in CC0 AI Audio Assets & SFX Library (30 items + SHA-256 manifest)
+    arr.push_back(make_tool("sound_library", "List, verify or insert built-in AI BGM & SFX audio assets",
+        "Lists all 30 built-in CC0 offline AI BGM tracks & editing SFX (with duration, category & SHA-256), verifies asset integrity, or inserts any sound directly onto an unlocked audio track at start/playhead.",
+        {
+            {"action", enum_prop({"list", "insert", "verify"}, "Operation to perform.")},
+            {"category", enum_prop({"all", "bgm", "transition", "impact", "riser", "ui", "ambience"}, "Optional category filter for list (default 'all').")},
+            {"query", str_prop("Optional search filter matching id, name or tag (for list).")},
+            {"sound_id", str_prop("Audio asset id from manifest (required for insert, e.g. bgm_lofi_chill, whoosh_fast).")},
+            {"start", num_prop("Timeline start in seconds for insert (default playhead).")},
+            {"track", str_prop("Optional audio track like A1 or A2 (auto-picks free track or creates one if omitted).")},
+            {"gain_db", num_prop("Optional gain in dB (default -14 for BGM, -3 for SFX).")},
+            {"duration", num_prop("Optional maximum clip duration in seconds.")}
         },
         {"action"}));
 

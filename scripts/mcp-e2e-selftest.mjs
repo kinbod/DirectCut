@@ -430,12 +430,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'ffmpeg_filter',
       'manage_shape',
       'set_clip_motion',
-      'manage_transition_clip'
+      'manage_transition_clip',
+      'sound_library'
     ]
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_86',
-      toolCount === 86 && missingTools.length === 0,
+      'MCP.tools_list_87',
+      toolCount === 87 && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
 
@@ -808,7 +809,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !uiHealth.isError &&
         !uiMagic.isError &&
         wsSys?.version === '1.3.0' &&
-        wsSys?.tool_count === 86 &&
+        wsSys?.tool_count === 87 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -4871,22 +4872,46 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !cA.isError && !cB.isError && Boolean(cAId) && !fxVhs.isError && !lk2383.isError && !trDiag.isError && fxLookDiffC && diagDiffC,
         `cA=${!cA.isError} cid=${Boolean(cAId)} vhs=${!fxVhs.isError} lk=${!lk2383.isError} tr=${!trDiag.isError} fxLookDiff=${fxLookDiffC} diagDiff=${diagDiffC}`
       )
+
+      // 12g. Wave 3 Phase D: #87 sound_library (30 CC0 offline AI audio assets + SHA-256 verify + insert & WAV mix)
+      await callTool('new_project', { title: 'Wave3PhaseDE2E.dcut', width: 320, height: 180, fps: 30 })
+      const slList = await callTool('sound_library', { action: 'list' })
+      const slVerify = await callTool('sound_library', { action: 'verify' })
+      const slInsertBgm = await callTool('sound_library', { action: 'insert', sound_id: 'bgm_lofi_chill', start: 0.0, duration: 2.0 })
+      const slInsertSfx = await callTool('sound_library', { action: 'insert', sound_id: 'whoosh_fast', start: 0.3 })
+      const slWav = join(outDir, 'wave3d_mix.wav').replace(/\\/g, '/')
+      const slExport = await callTool('export', { format: 'audio', loudness: -14, output_path: slWav })
+      const slWavBytes = existsSync(slWav) ? statSync(slWav).size : 0
+      assertCheck(
+        'WAVE3D.sound_library_30_ai_assets_verify_and_insert',
+        !slList.isError &&
+          slList.parsed?.count === 30 &&
+          !slVerify.isError &&
+          slVerify.parsed?.ok === true &&
+          slVerify.parsed?.verified === 30 &&
+          !slInsertBgm.isError &&
+          !slInsertSfx.isError &&
+          !slExport.isError &&
+          slWavBytes > 10000 &&
+          Number(slExport.parsed?.measured_lufs ?? -99) > -50,
+        `count=${slList.parsed?.count} verified=${slVerify.parsed?.verified} wav=${slWavBytes}B lufs=${slExport.parsed?.measured_lufs}`
+      )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 86 advertised MCP tools MUST be called & verified
+    // 13. Mandatory Hard Gate: 100% of all 87 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all86Covered =
-      listedToolNames.length === 86 &&
-      calledTools.size === 86 &&
+    const all87Covered =
+      listedToolNames.length === 87 &&
+      calledTools.size === 87 &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_86_tools_called_and_passed',
-      all86Covered,
+      'MCP.100pct_all_87_tools_called_and_passed',
+      all87Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all86Covered) {
+    if (!all87Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

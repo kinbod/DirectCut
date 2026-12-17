@@ -314,6 +314,8 @@ const api = {
   listCaseLibrary: () => ipcRenderer.invoke('cases:list'),
   loadCaseTemplate: (caseId: string, mode: 'direct' | 'animated' = 'direct') =>
     ipcRenderer.invoke('cases:load', caseId, mode),
+  listSoundLibrary: () => ipcRenderer.invoke('sound-library:list'),
+  readSoundLibraryPreview: (soundId: string) => ipcRenderer.invoke('sound-library:preview', soundId),
 
   // v1.9.0: Wave 1 native tool bridges (script_edit, transcript_edit, verify_export_qa, view_contact_sheet, manage_versions)
   callMcpTool: (toolName: string, args: Record<string, unknown> = {}) =>

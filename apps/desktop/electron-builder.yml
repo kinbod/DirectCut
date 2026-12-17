@@ -72,6 +72,10 @@ extraResources:
     to: samples/media
     filter:
       - "**/*"
+  - from: ../../samples/audio-library
+    to: samples/audio-library
+    filter:
+      - "**/*"
   - from: ../../samples/cases
     to: samples/cases
     filter:

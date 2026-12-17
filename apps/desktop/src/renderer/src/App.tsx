@@ -70,6 +70,7 @@ import {
   type MediaFolder,
   type Project,
   type ScopeMode,
+  type Track,
   type UndoAmendMeta
 } from './types/project'
 import { WebGL2PreviewPresenter, type PreviewRenderBackend } from './utils/webglPreview'
@@ -3202,6 +3203,120 @@ export function App(): React.ReactElement {
     [language, mutateProject, selectSingleClip, showToast]
   )
 
+  const handleInsertSoundAsset = useCallback(
+    async (item: {
+      id: string
+      name: string
+      absPath: string
+      category: string
+      duration: number
+    }): Promise<void> => {
+      const existingAsset = projectRef.current.assets.find(
+        (a) => a.path.toLowerCase() === item.absPath.toLowerCase()
+      )
+      let resolvedAsset: MediaAsset | undefined = existingAsset
+      if (!resolvedAsset) {
+        const probeRes = await window.directCut?.probeMedia?.(item.absPath)
+        if (!probeRes?.ok) {
+          showToast(
+            probeRes?.error ||
+              (language === 'zh-CN' ? `无法导入音频资产：${item.name}` : `Failed to load audio: ${item.name}`),
+            2600
+          )
+          return
+        }
+        resolvedAsset = {
+          id: probeRes.id || makeUuid(),
+          path: probeRes.path || item.absPath,
+          name: item.name || probeRes.name || item.id,
+          kind: probeRes.kind || 'audio',
+          duration: probeRes.duration && probeRes.duration > 0 ? probeRes.duration : item.duration || 1.0,
+          width: probeRes.width || 0,
+          height: probeRes.height || 0,
+          fps: probeRes.fps || 30,
+          hasAudio: probeRes.hasAudio ?? true,
+          ...(probeRes.sourceColor ? { sourceColor: probeRes.sourceColor } : {})
+        }
+      }
+      const assetToInsert: MediaAsset = resolvedAsset
+
+      const start = Math.max(0, playheadRef.current)
+      const clipDuration = Math.max(0.05, assetToInsert.duration > 0 ? assetToInsert.duration : item.duration || 1.0)
+      const isBed = item.category === 'bgm' || item.category === 'ambience'
+      const gainDB = isBed ? -14 : -3
+      const fadeIn = isBed ? Math.min(0.35, clipDuration * 0.2) : Math.min(0.005, clipDuration * 0.05)
+      const fadeOut = isBed ? Math.min(0.6, clipDuration * 0.3) : Math.min(0.02, clipDuration * 0.15)
+      const newId = makeUuid()
+
+      mutateProject((prev) => {
+        const hasAsset = prev.assets.some((a) => a.id === assetToInsert.id)
+        const nextAssets: MediaAsset[] = hasAsset ? prev.assets : [...prev.assets, assetToInsert]
+        let targetTrackId = ''
+        for (const tr of prev.audioTracks) {
+          if (tr.locked) continue
+          const busy = prev.clips.some(
+            (c) =>
+              c.trackID === tr.id &&
+              c.start < start + clipDuration - 1e-4 &&
+              c.start + c.duration > start + 1e-4
+          )
+          if (!busy) {
+            targetTrackId = tr.id
+            break
+          }
+        }
+        let nextAudioTracks = prev.audioTracks
+        if (!targetTrackId) {
+          const newTrack: Track = {
+            id: makeUuid(),
+            kind: 'audio',
+            hidden: false,
+            muted: false,
+            gainDB: 0,
+            solo: false,
+            locked: false,
+            duckDB: -10
+          }
+          targetTrackId = newTrack.id
+          nextAudioTracks = [...prev.audioTracks, newTrack]
+        }
+
+        return resolveOverlapsInProject(
+          {
+            ...prev,
+            assets: nextAssets,
+            audioTracks: nextAudioTracks,
+            clips: [
+              ...prev.clips,
+              {
+                id: newId,
+                trackID: targetTrackId,
+                kind: 'audio',
+                assetID: assetToInsert.id,
+                start,
+                duration: clipDuration,
+                sourceStart: 0,
+                speed: 1,
+                fadeIn,
+                fadeOut,
+                gainDB,
+                color: { r: 0, g: 0, b: 0, a: 0 },
+                text: defaultTextStyle('')
+              }
+            ]
+          },
+          new Set([newId])
+        )
+      })
+      selectSingleClip(newId)
+      showToast(
+        language === 'zh-CN' ? `已插入音轨：${item.name}` : `Inserted sound: ${item.name}`,
+        2200
+      )
+    },
+    [language, mutateProject, selectSingleClip, showToast]
+  )
+
   const handleApplyNamedLayout = useCallback(
     async (layoutId: NamedLayoutId): Promise<void> => {
       const def = NAMED_LAYOUT_PRESETS.find((l) => l.id === layoutId)
@@ -3999,6 +4114,7 @@ export function App(): React.ReactElement {
             onApplyMotion={(motion) => updateSelectedClip({ motion })}
             onAddShape={(shapeKind) => handleAddShape(shapeKind)}
             onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
+            onInsertSoundAsset={handleInsertSoundAsset}
           />
         )}
 

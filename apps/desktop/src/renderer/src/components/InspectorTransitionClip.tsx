@@ -14,7 +14,7 @@ interface InspectorTransitionClipProps {
   onUpdateClip: (patch: Partial<Clip>) => void
   onUpdateClipLive: (patch: Partial<Clip>) => void
   onCommit: () => void
-  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes') => void
+  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes' | 'audio') => void
   onCenterAtNearestCut?: (clipId: string) => void
 }
 

@@ -940,6 +940,28 @@ export interface DirectCutBridge {
 
   listCaseLibrary: () => Promise<CaseLibraryItem[]>
   loadCaseTemplate: (caseId: string, mode?: 'direct' | 'animated') => Promise<LoadCaseResult>
+  listSoundLibrary?: () => Promise<{
+    ok: boolean
+    libraryDir?: string
+    license?: string
+    error?: string
+    items: Array<{
+      id: string
+      name_en: string
+      name_zh: string
+      category: string
+      duration: number
+      bpm?: number | null
+      tags?: string[]
+      filename: string
+      absPath: string
+      exists: boolean
+      generator?: string
+      sha256?: string
+      bytes?: number
+    }>
+  }>
+  readSoundLibraryPreview?: (soundId: string) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>
 
   callMcpTool?: (
     toolName: string,

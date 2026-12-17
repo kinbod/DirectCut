@@ -2409,6 +2409,62 @@ app.whenReady().then(() => {
     loadCaseTemplate(caseId, mode)
   )
 
+  const resolveAudioLibraryDir = (): string | null => {
+    const candidates = [
+      resolve(app.getAppPath(), '..', '..', 'samples', 'audio-library'),
+      resolve(app.getAppPath(), '..', '..', '..', '..', 'samples', 'audio-library'),
+      resolve(__dirname, '..', '..', '..', '..', 'samples', 'audio-library'),
+      resolve(process.cwd(), 'samples', 'audio-library'),
+      resolve(process.cwd(), '..', '..', 'samples', 'audio-library'),
+      resolve(process.resourcesPath, 'samples', 'audio-library')
+    ]
+    for (const dir of candidates) {
+      if (existsSync(join(dir, 'manifest.json'))) return dir
+    }
+    return null
+  }
+
+  ipcMain.handle('sound-library:list', () => {
+    const dir = resolveAudioLibraryDir()
+    if (!dir) return { ok: false, error: 'audio-library manifest.json not found', items: [] }
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+        license?: string
+        items?: Array<Record<string, unknown>>
+      }
+      const items = (manifest.items ?? []).map((it) => {
+        const fname = String(it.filename ?? '')
+        const absPath = join(dir, fname)
+        return {
+          ...it,
+          absPath: absPath.replace(/\\/g, '/'),
+          exists: existsSync(absPath)
+        }
+      })
+      return { ok: true, libraryDir: dir.replace(/\\/g, '/'), license: manifest.license ?? 'CC0-1.0', items }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err), items: [] }
+    }
+  })
+
+  ipcMain.handle('sound-library:preview', (_ev, soundId: string) => {
+    const dir = resolveAudioLibraryDir()
+    if (!dir) return { ok: false, error: 'audio-library directory not found' }
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+        items?: Array<{ id?: string; filename?: string }>
+      }
+      const hit = (manifest.items ?? []).find((it) => it.id === soundId)
+      if (!hit || !hit.filename) return { ok: false, error: `Unknown sound_id: ${soundId}` }
+      const fp = join(dir, basename(hit.filename))
+      if (!existsSync(fp)) return { ok: false, error: `Missing audio file: ${hit.filename}` }
+      const b64 = readFileSync(fp).toString('base64')
+      return { ok: true, dataUrl: `data:audio/ogg;base64,${b64}` }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
   // v2.0.0: Direct desktop-UI bridge to native MCP tools (Wave 1 #73-#77 + Wave 2 #78-#82 + core edit tools)
   const ALLOWED_DESKTOP_MCP_TOOLS = new Set([
     'script_edit',

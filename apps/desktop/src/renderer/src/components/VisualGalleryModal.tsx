@@ -21,7 +21,21 @@ import type { Clip, Project } from '../types/project'
 import { ShapeSvgIcon } from './InspectorShape'
 import { MotionPickerPanel } from './MotionPickerPanel'
 
-export type GalleryTab = 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes'
+export type GalleryTab = 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes' | 'audio'
+
+export interface SoundLibraryAssetInfo {
+  id: string
+  name_en: string
+  name_zh: string
+  category: string
+  duration: number
+  bpm?: number | null
+  tags?: string[]
+  filename: string
+  absPath: string
+  exists: boolean
+  generator?: string
+}
 
 interface VisualGalleryModalProps {
   open: boolean
@@ -43,6 +57,7 @@ interface VisualGalleryModalProps {
   onApplyMotion?: (motion: ClipMotion | undefined) => void
   onAddShape?: (shapeKind: ShapeKind) => void
   onAddTransitionClip?: (kind: Wave2TransitionKind, duration: number) => void
+  onInsertSoundAsset?: (item: { id: string; name: string; absPath: string; category: string; duration: number }) => Promise<void> | void
 }
 
 function rgbaBufferToDataUrl(rgba: Uint8Array, width: number, height: number): string | null {
@@ -74,7 +89,8 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   onApplyTextAnimation,
   onApplyMotion,
   onAddShape,
-  onAddTransitionClip
+  onAddTransitionClip,
+  onInsertSoundAsset
 }) => {
   const zh = language.toLowerCase().startsWith('zh')
   const dialogRef = useDialogA11y(open, onClose)
@@ -84,6 +100,10 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   const [fxCategory, setFxCategory] = useState<string>('all')
   const [trCategory, setTrCategory] = useState<string>('all')
   const [lookCategory, setLookCategory] = useState<string>('all')
+  const [audioCategory, setAudioCategory] = useState<string>('all')
+  const [soundItems, setSoundItems] = useState<SoundLibraryAssetInfo[]>([])
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
+  const audioElRef = useRef<HTMLAudioElement | null>(null)
   const [textAnimCategory, setTextAnimCategory] = useState<'all' | TextAnimationCategory>('all')
   const [frameDataUrl, setFrameDataUrl] = useState<string | null>(null)
   const [activeHoverId, setActiveHoverId] = useState<string | null>(null)
@@ -168,8 +188,66 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   useEffect(() => {
     return () => {
       if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current)
+      if (audioElRef.current) {
+        audioElRef.current.pause()
+        audioElRef.current = null
+      }
     }
   }, [])
+
+  const stopAudioPreview = (): void => {
+    if (audioElRef.current) {
+      audioElRef.current.pause()
+      audioElRef.current = null
+    }
+    setPlayingAudioId(null)
+  }
+
+  useEffect(() => {
+    if (!open) {
+      stopAudioPreview()
+      return
+    }
+    if (soundItems.length > 0) return
+    let cancelled = false
+    void window.directCut?.listSoundLibrary?.().then((res) => {
+      if (!cancelled && res?.ok && Array.isArray(res.items)) {
+        setSoundItems(res.items)
+      }
+    }).catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open, soundItems.length])
+
+  const handleToggleAudioPreview = async (item: SoundLibraryAssetInfo): Promise<void> => {
+    if (playingAudioId === item.id) {
+      stopAudioPreview()
+      return
+    }
+    stopAudioPreview()
+    try {
+      const res = await window.directCut?.readSoundLibraryPreview?.(item.id)
+      if (!res?.ok || !res.dataUrl) {
+        showFeedback(zh ? '音频加载失败' : 'Failed to load preview')
+        return
+      }
+      const el = new Audio(res.dataUrl)
+      audioElRef.current = el
+      setPlayingAudioId(item.id)
+      el.onended = () => {
+        if (audioElRef.current === el) {
+          audioElRef.current = null
+          setPlayingAudioId(null)
+        }
+      }
+      await el.play().catch(() => {
+        setPlayingAudioId(null)
+      })
+    } catch {
+      setPlayingAudioId(null)
+    }
+  }
 
   const showFeedback = (msg: string): void => {
     setFeedback(msg)
@@ -227,6 +305,20 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
       )
     })
   }, [textAnimCategory, query])
+
+  const filteredAudio = useMemo(() => {
+    return soundItems.filter((it) => {
+      if (audioCategory !== 'all' && it.category !== audioCategory) return false
+      if (!query) return true
+      const tagStr = (it.tags ?? []).join(' ').toLowerCase()
+      return (
+        it.id.toLowerCase().includes(query) ||
+        it.name_en.toLowerCase().includes(query) ||
+        it.name_zh.includes(query) ||
+        tagStr.includes(query)
+      )
+    })
+  }, [soundItems, audioCategory, query])
 
   if (!open) return null
 
@@ -291,7 +383,8 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
               { id: 'layouts', label: zh ? `命名布局 (${NAMED_LAYOUT_PRESETS.length})` : `Layouts (${NAMED_LAYOUT_PRESETS.length})` },
               { id: 'text_anim', label: zh ? `文字动效 (${TEXT_ANIMATION_PRESETS.length})` : `Text Anim (${TEXT_ANIMATION_PRESETS.length})` },
               { id: 'motion', label: zh ? '出入/循环动画 (28)' : 'Motion (28)' },
-              { id: 'shapes', label: zh ? `矢量形状 (${SHAPE_PRESETS.length})` : `Shapes (${SHAPE_PRESETS.length})` }
+              { id: 'shapes', label: zh ? `矢量形状 (${SHAPE_PRESETS.length})` : `Shapes (${SHAPE_PRESETS.length})` },
+              { id: 'audio', label: zh ? `AI 音效库 (${soundItems.length || 30})` : `Sound Library (${soundItems.length || 30})` }
             ] as const
           ).map((tab) => (
             <button
@@ -371,6 +464,30 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
                 key={cat}
                 className={`pill-btn${lookCategory === cat ? ' active' : ''}`}
                 onClick={() => setLookCategory(cat)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activeTab === 'audio' && (
+          <div className="gallery-subfilters">
+            {(
+              [
+                ['all', zh ? '全部 (30)' : 'All (30)'],
+                ['bgm', zh ? 'YuE2 AI 配乐 (5)' : 'YuE2 AI BGM (5)'],
+                ['transition', zh ? '转场 Whoosh (6)' : 'Whoosh (6)'],
+                ['impact', zh ? '冲击重音 (5)' : 'Impact (5)'],
+                ['riser', zh ? '推进 Riser (4)' : 'Riser (4)'],
+                ['ui', zh ? 'UI 提示音 (6)' : 'UI (6)'],
+                ['ambience', zh ? '氛围底噪 (4)' : 'Ambience (4)']
+              ] as const
+            ).map(([cat, label]) => (
+              <button
+                key={cat}
+                className={`pill-btn${audioCategory === cat ? ' active' : ''}`}
+                onClick={() => setAudioCategory(cat)}
               >
                 {label}
               </button>
@@ -753,6 +870,95 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
                       <span className="gallery-card-code mono">{sp.id}</span>
                     </div>
                   </button>
+                )
+              })}
+            </div>
+          )}
+
+          {activeTab === 'audio' && (
+            <div className="gallery-grid">
+              {filteredAudio.map((it) => {
+                const isPlaying = playingAudioId === it.id
+                const accent =
+                  it.category === 'bgm'
+                    ? '#10b981'
+                    : it.category === 'transition'
+                      ? '#38bdf8'
+                      : it.category === 'impact'
+                        ? '#ef4444'
+                        : it.category === 'riser'
+                          ? '#a855f7'
+                          : it.category === 'ui'
+                            ? '#f59e0b'
+                            : '#64748b'
+                return (
+                  <div
+                    key={it.id}
+                    className={`gallery-card${isPlaying ? ' hovered' : ''}`}
+                    data-testid={`gallery-audio-${it.id}`}
+                    style={{ cursor: 'default', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+                  >
+                    <div
+                      className="gallery-thumb"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '8px 10px',
+                        background: `linear-gradient(135deg, ${accent}22, rgba(12,15,22,0.92))`
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="tool-btn"
+                        style={{
+                          height: 26,
+                          padding: '0 10px',
+                          fontSize: 11,
+                          borderColor: isPlaying ? accent : undefined,
+                          color: isPlaying ? accent : undefined
+                        }}
+                        onClick={() => void handleToggleAudioPreview(it)}
+                      >
+                        {isPlaying ? (zh ? '⏹ 停止' : '⏹ Stop') : zh ? '▶ 试听' : '▶ Play'}
+                      </button>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2 }}>
+                        <span className="gallery-badge" style={{ position: 'static' }}>
+                          {it.duration.toFixed(2)}s
+                        </span>
+                        <span style={{ fontSize: 9, color: 'var(--text-faint)' }}>
+                          {it.category === 'bgm' ? 'YuE2 AI · CC0' : 'AI+DSP · CC0'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="gallery-card-meta" style={{ paddingBottom: 4 }}>
+                      <span className="gallery-card-name">{zh ? it.name_zh : it.name_en}</span>
+                      <span className="gallery-card-code mono">{it.id}</span>
+                    </div>
+                    <div style={{ padding: '0 8px 8px' }}>
+                      <button
+                        type="button"
+                        className="tool-btn"
+                        style={{ width: '100%', height: 24, fontSize: 11, justifyContent: 'center' }}
+                        disabled={!it.exists || !onInsertSoundAsset}
+                        onClick={() => {
+                          void Promise.resolve(
+                            onInsertSoundAsset?.({
+                              id: it.id,
+                              name: zh ? it.name_zh : it.name_en,
+                              absPath: it.absPath,
+                              category: it.category,
+                              duration: it.duration
+                            })
+                          ).then(() => {
+                            showFeedback(zh ? `已插入音轨：${it.name_zh}` : `Inserted sound: ${it.name_en}`)
+                          })
+                        }}
+                      >
+                        {zh ? '＋ 插入时间轴音轨' : '＋ Insert to Audio Track'}
+                      </button>
+                    </div>
+                  </div>
                 )
               })}
             </div>

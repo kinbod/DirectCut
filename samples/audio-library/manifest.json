@@ -1,0 +1,619 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "generated_by": "DirectCut Offline AI Audio Pipeline (YuE2 Studio + 48kHz DSP)",
+  "count": 30,
+  "total_bytes": 1617180,
+  "items": [
+    {
+      "id": "bgm_lofi_chill",
+      "name_en": "Lo-Fi Study Chill",
+      "name_zh": "舒缓 Lo-Fi 节拍",
+      "category": "bgm",
+      "duration": 18.006,
+      "bpm": 90,
+      "tags": [
+        "lofi",
+        "chill",
+        "study",
+        "vlog",
+        "warm"
+      ],
+      "filename": "bgm_lofi_chill.ogg",
+      "bytes": 199392,
+      "sha256": "d194ee054bcffb53516babe5da4b2b503a0b2a4809c34e294716b07b9f17d96e",
+      "mean_db": -17.2,
+      "generator": "YuE2 Studio (local AI)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "bgm_tech_pulse",
+      "name_en": "Tech Pulse Grid",
+      "name_zh": "科技脉冲合成器",
+      "category": "bgm",
+      "duration": 18.006,
+      "bpm": 118,
+      "tags": [
+        "tech",
+        "review",
+        "electronic",
+        "clean",
+        "modern"
+      ],
+      "filename": "bgm_tech_pulse.ogg",
+      "bytes": 234788,
+      "sha256": "5d36c70638560cbc0eede3c60d6de8a436b401356e223fbdf81da388dbf8faf9",
+      "mean_db": -15.7,
+      "generator": "YuE2 Studio (local AI)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "bgm_cinematic_rise",
+      "name_en": "Cinematic Horizon",
+      "name_zh": "电影史诗铺陈",
+      "category": "bgm",
+      "duration": 18.006,
+      "bpm": 96,
+      "tags": [
+        "cinematic",
+        "epic",
+        "trailer",
+        "strings",
+        "documentary"
+      ],
+      "filename": "bgm_cinematic_rise.ogg",
+      "bytes": 233403,
+      "sha256": "546dd4628a353481467b11b68280831b0a82cc04ecbab9ff301222bdcde94a47",
+      "mean_db": -16.0,
+      "generator": "YuE2 Studio (local AI)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "bgm_upbeat_vlog",
+      "name_en": "Sunny Acoustic Vlog",
+      "name_zh": "阳光轻快 Vlog",
+      "category": "bgm",
+      "duration": 18.006,
+      "bpm": 124,
+      "tags": [
+        "upbeat",
+        "sunny",
+        "vlog",
+        "acoustic",
+        "happy"
+      ],
+      "filename": "bgm_upbeat_vlog.ogg",
+      "bytes": 227599,
+      "sha256": "259500f2bd4b3493e8ea31d0fb990fb68fe141710bda7f630229bd875daf6915",
+      "mean_db": -16.4,
+      "generator": "YuE2 Studio (local AI)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "bgm_suspense_tension",
+      "name_en": "Deep Investigation Bed",
+      "name_zh": "悬疑调查张力",
+      "category": "bgm",
+      "duration": 18.006,
+      "bpm": 84,
+      "tags": [
+        "suspense",
+        "mystery",
+        "dark",
+        "tension",
+        "doc"
+      ],
+      "filename": "bgm_suspense_tension.ogg",
+      "bytes": 235681,
+      "sha256": "c1fa094d32376b7e39eb01b74b8bac2ba0f59a3b8fdcabe34207b3d5a257a04d",
+      "mean_db": -15.9,
+      "generator": "YuE2 Studio (local AI)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_soft",
+      "name_en": "Soft Air Whoosh",
+      "name_zh": "轻柔空气扫过",
+      "category": "transition",
+      "duration": 0.735,
+      "bpm": null,
+      "tags": [
+        "whoosh",
+        "air",
+        "smooth"
+      ],
+      "filename": "whoosh_soft.ogg",
+      "bytes": 8568,
+      "sha256": "ddcd42bb6c9ed8ad680b569904e1a5dfbe7a87d6feb6a9beeeebe7d6dedd3a56",
+      "mean_db": -13.7,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_fast",
+      "name_en": "Fast Whip Whoosh",
+      "name_zh": "极速甩镜飞掠",
+      "category": "transition",
+      "duration": 0.45,
+      "bpm": null,
+      "tags": [
+        "whoosh",
+        "whip",
+        "fast"
+      ],
+      "filename": "whoosh_fast.ogg",
+      "bytes": 5737,
+      "sha256": "c17981d70c5f693e9f2e3309ad022a29e29e5005e38df8023cdcfb9ae93793fa",
+      "mean_db": -13.2,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_cinematic",
+      "name_en": "Cinematic Deep Whoosh",
+      "name_zh": "电影厚重转场风声",
+      "category": "transition",
+      "duration": 1.128,
+      "bpm": null,
+      "tags": [
+        "whoosh",
+        "deep",
+        "trailer"
+      ],
+      "filename": "whoosh_cinematic.ogg",
+      "bytes": 13290,
+      "sha256": "7131380660b45383b32c4a01a56fa3599f0432adc0a0775ea6198fce0ca014d0",
+      "mean_db": -12.7,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_whip_pan",
+      "name_en": "Stereo Whip Pan",
+      "name_zh": "左右声道甩镜",
+      "category": "transition",
+      "duration": 0.499,
+      "bpm": null,
+      "tags": [
+        "pan",
+        "stereo",
+        "whip"
+      ],
+      "filename": "whoosh_whip_pan.ogg",
+      "bytes": 6168,
+      "sha256": "0c8ccdd93f1a219d9b5dc877334fd394c176df92b97959f68da6c374e37a82b9",
+      "mean_db": -13.7,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_glitch",
+      "name_en": "Digital Glitch Whoosh",
+      "name_zh": "数字故障切音",
+      "category": "transition",
+      "duration": 0.539,
+      "bpm": null,
+      "tags": [
+        "glitch",
+        "cyber",
+        "cut"
+      ],
+      "filename": "whoosh_glitch.ogg",
+      "bytes": 6423,
+      "sha256": "ea5cf2d55b63ed88fdebdc0edb66585350d194795e2ba2ced05c7d0a42720148",
+      "mean_db": -14.3,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "whoosh_reverse",
+      "name_en": "Reverse Suction Cut",
+      "name_zh": "倒放吸气转场",
+      "category": "transition",
+      "duration": 0.789,
+      "bpm": null,
+      "tags": [
+        "reverse",
+        "suction",
+        "transition"
+      ],
+      "filename": "whoosh_reverse.ogg",
+      "bytes": 9306,
+      "sha256": "3efe4f8c9370cb8ef62f0aabf1a54e6eb777ee6a55c245a203cffadc9e6aa193",
+      "mean_db": -12.8,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "impact_sub_drop",
+      "name_en": "Sub Bass Drop",
+      "name_zh": "超重低音下潜",
+      "category": "impact",
+      "duration": 1.357,
+      "bpm": null,
+      "tags": [
+        "bass",
+        "drop",
+        "sub"
+      ],
+      "filename": "impact_sub_drop.ogg",
+      "bytes": 13403,
+      "sha256": "673911f80b8bd493e70fd108bc4c9870b368e0df6cd9a95ec13e2edde939c3d7",
+      "mean_db": -11.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "impact_cinema_boom",
+      "name_en": "Trailer Cinema Boom",
+      "name_zh": "预告片巨响轰鸣",
+      "category": "impact",
+      "duration": 1.806,
+      "bpm": null,
+      "tags": [
+        "boom",
+        "epic",
+        "trailer"
+      ],
+      "filename": "impact_cinema_boom.ogg",
+      "bytes": 18349,
+      "sha256": "bcec20b0e533c5329f41eccc48c28b55275a865202a9f2d4b6d126418cd25ecd",
+      "mean_db": -12.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "impact_punch_hit",
+      "name_en": "Crisp Punch Impact",
+      "name_zh": "清脆重拳冲击",
+      "category": "impact",
+      "duration": 0.457,
+      "bpm": null,
+      "tags": [
+        "hit",
+        "punch",
+        "action"
+      ],
+      "filename": "impact_punch_hit.ogg",
+      "bytes": 4956,
+      "sha256": "9cf57d5d4449cc8af53298a843dbd29c9972aae5e344adb71eb73384c55c4086",
+      "mean_db": -10.8,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "impact_metal_clang",
+      "name_en": "Metallic Industrial Hit",
+      "name_zh": "金属撞击余震",
+      "category": "impact",
+      "duration": 1.107,
+      "bpm": null,
+      "tags": [
+        "metal",
+        "clang",
+        "hit"
+      ],
+      "filename": "impact_metal_clang.ogg",
+      "bytes": 19182,
+      "sha256": "aacdbe66f857ede31c33cc1e8ac6fac3acc3a3aa98722bd40b2246b61ba07f26",
+      "mean_db": -16.0,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "impact_bass_slam",
+      "name_en": "Low End Slam",
+      "name_zh": "重低音锤击",
+      "category": "impact",
+      "duration": 0.906,
+      "bpm": null,
+      "tags": [
+        "slam",
+        "bass",
+        "hit"
+      ],
+      "filename": "impact_bass_slam.ogg",
+      "bytes": 10734,
+      "sha256": "316b699285e345745ba394cc697788a03cb8cbaf52f0bca8299e803083b3469b",
+      "mean_db": -10.5,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "riser_tension",
+      "name_en": "Suspense Tension Riser",
+      "name_zh": "悬疑张力拉升",
+      "category": "riser",
+      "duration": 2.149,
+      "bpm": null,
+      "tags": [
+        "riser",
+        "tension",
+        "build"
+      ],
+      "filename": "riser_tension.ogg",
+      "bytes": 34458,
+      "sha256": "0a22c7738c36166ed35f58b27ea00fff8be5e2a66e69e4aeec3f7180095d0626",
+      "mean_db": -16.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "riser_synth_sweep",
+      "name_en": "Analog Synth Sweep Up",
+      "name_zh": "合成器上行推高",
+      "category": "riser",
+      "duration": 1.791,
+      "bpm": null,
+      "tags": [
+        "synth",
+        "sweep",
+        "up"
+      ],
+      "filename": "riser_synth_sweep.ogg",
+      "bytes": 25533,
+      "sha256": "01d1af476bc442ee8dfe25f570d80a21f085135dd4115050def5764167982ee7",
+      "mean_db": -15.9,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "riser_reverse_cymbal",
+      "name_en": "Reverse Cymbal Swell",
+      "name_zh": "倒放吊镲渐强",
+      "category": "riser",
+      "duration": 1.598,
+      "bpm": null,
+      "tags": [
+        "cymbal",
+        "reverse",
+        "swell"
+      ],
+      "filename": "riser_reverse_cymbal.ogg",
+      "bytes": 18018,
+      "sha256": "f0ce0bc01b38fee30eb8e01cc47552927e625a4ddcb61cb56b02ea14a8870e60",
+      "mean_db": -18.0,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "riser_glitch_build",
+      "name_en": "Cyber Stutter Riser",
+      "name_zh": "赛博碎拍加速爬升",
+      "category": "riser",
+      "duration": 1.465,
+      "bpm": null,
+      "tags": [
+        "glitch",
+        "stutter",
+        "riser"
+      ],
+      "filename": "riser_glitch_build.ogg",
+      "bytes": 27787,
+      "sha256": "80e3693a2e9320a663db9f81dbae78c1bbda20c5f297ee7b0ccd9188296ed3fd",
+      "mean_db": -15.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_pop_bubble",
+      "name_en": "Bubble Pop",
+      "name_zh": "气泡弹出音",
+      "category": "ui",
+      "duration": 0.246,
+      "bpm": null,
+      "tags": [
+        "pop",
+        "bubble",
+        "text"
+      ],
+      "filename": "ui_pop_bubble.ogg",
+      "bytes": 3744,
+      "sha256": "f4176307e18ab4e11495f3719ba65baca3d83494eb827a6e66d96ca442d5f026",
+      "mean_db": -14.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_click_crisp",
+      "name_en": "Crisp UI Click",
+      "name_zh": "清脆按键点击",
+      "category": "ui",
+      "duration": 0.146,
+      "bpm": null,
+      "tags": [
+        "click",
+        "button",
+        "ui"
+      ],
+      "filename": "ui_click_crisp.ogg",
+      "bytes": 2864,
+      "sha256": "7385574ca9ac1841770d3979686644106e80c837711330d089a5188025bf875d",
+      "mean_db": -23.0,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_notification_chime",
+      "name_en": "Glass Two-Tone Chime",
+      "name_zh": "清亮双音提示",
+      "category": "ui",
+      "duration": 0.707,
+      "bpm": null,
+      "tags": [
+        "chime",
+        "alert",
+        "ui"
+      ],
+      "filename": "ui_notification_chime.ogg",
+      "bytes": 12703,
+      "sha256": "482e12f02bba5330685d57bca6862695424edbe62413773ee189c65ced74bf5f",
+      "mean_db": -13.9,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_typewriter_tick",
+      "name_en": "Typewriter Key Tick",
+      "name_zh": "打字机机械敲击",
+      "category": "ui",
+      "duration": 0.127,
+      "bpm": null,
+      "tags": [
+        "typewriter",
+        "tick",
+        "caption"
+      ],
+      "filename": "ui_typewriter_tick.ogg",
+      "bytes": 3131,
+      "sha256": "5b79087fbc9d8360ff40daa9b9ca8f1874b495bc7eadf111d2bae0768f8e036e",
+      "mean_db": -25.2,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_camera_shutter",
+      "name_en": "DSLR Shutter Snap",
+      "name_zh": "单反相机快门",
+      "category": "ui",
+      "duration": 0.286,
+      "bpm": null,
+      "tags": [
+        "camera",
+        "shutter",
+        "photo"
+      ],
+      "filename": "ui_camera_shutter.ogg",
+      "bytes": 5550,
+      "sha256": "3053d1570a412fbac52bf1401f46a488da55aefb980a520810d7859af91e9514",
+      "mean_db": -22.8,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "ui_success_sparkle",
+      "name_en": "Sparkle Arpeggio Chime",
+      "name_zh": "闪耀成功琶音",
+      "category": "ui",
+      "duration": 0.857,
+      "bpm": null,
+      "tags": [
+        "sparkle",
+        "success",
+        "chime"
+      ],
+      "filename": "ui_success_sparkle.ogg",
+      "bytes": 12376,
+      "sha256": "32b054fae787b1c47c62276dc98b186a29b7272b5f25ee8ccbba0d049517e72d",
+      "mean_db": -14.3,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "amb_vinyl_crackle",
+      "name_en": "Vintage Vinyl Crackle",
+      "name_zh": "复古黑胶底噪",
+      "category": "ambience",
+      "duration": 5.001,
+      "bpm": null,
+      "tags": [
+        "vinyl",
+        "retro",
+        "ambience"
+      ],
+      "filename": "amb_vinyl_crackle.ogg",
+      "bytes": 54869,
+      "sha256": "63c11a70cf72c5ab49bdccfdf57ee67f957d32a5cfa273a601a88d778f5b17c7",
+      "mean_db": -17.8,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "amb_rain_soft",
+      "name_en": "Soft Studio Rain",
+      "name_zh": "柔和窗外细雨",
+      "category": "ambience",
+      "duration": 5.003,
+      "bpm": null,
+      "tags": [
+        "rain",
+        "calm",
+        "ambience"
+      ],
+      "filename": "amb_rain_soft.ogg",
+      "bytes": 54372,
+      "sha256": "50ad70c21d8efb8c5caf8fb42b5979730c2c97b553d8b094e7827365dddc47d5",
+      "mean_db": -13.2,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "amb_cyber_hum",
+      "name_en": "Sci-Fi Room Drone",
+      "name_zh": "科幻机房低频嗡鸣",
+      "category": "ambience",
+      "duration": 5.005,
+      "bpm": null,
+      "tags": [
+        "scifi",
+        "drone",
+        "hum"
+      ],
+      "filename": "amb_cyber_hum.ogg",
+      "bytes": 71303,
+      "sha256": "45e6dc6d58d07c41a815de1480f348a03f0a05b26556144b996fd36143d78681",
+      "mean_db": -9.6,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "amb_studio_room_tone",
+      "name_en": "Broadcast Room Tone",
+      "name_zh": "广播级演播室底噪",
+      "category": "ambience",
+      "duration": 4.003,
+      "bpm": null,
+      "tags": [
+        "roomtone",
+        "studio",
+        "clean"
+      ],
+      "filename": "amb_studio_room_tone.ogg",
+      "bytes": 43493,
+      "sha256": "76078eb019f2171998e650997d0ce7faa7ba126c103ef02b00eded6ee6fa8442",
+      "mean_db": -16.2,
+      "generator": "AI Texture + 48kHz DSP",
+      "sample_rate": 48000,
+      "channels": 2
+    }
+  ]
+}
