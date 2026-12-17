@@ -15,10 +15,13 @@ import {
   type Wave2FxKind,
   type Wave2TransitionKind
 } from '../../../shared/wave2Catalog'
+import { SHAPE_PRESETS, type ClipMotion, type ShapeKind } from '../../../shared/clipMotion'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import type { Clip, Project } from '../types/project'
+import { ShapeSvgIcon } from './InspectorShape'
+import { MotionPickerPanel } from './MotionPickerPanel'
 
-export type GalleryTab = 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim'
+export type GalleryTab = 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes'
 
 interface VisualGalleryModalProps {
   open: boolean
@@ -37,6 +40,8 @@ interface VisualGalleryModalProps {
     sampleText: string,
     secondarySample?: string
   ) => void
+  onApplyMotion?: (motion: ClipMotion | undefined) => void
+  onAddShape?: (shapeKind: ShapeKind) => void
 }
 
 function rgbaBufferToDataUrl(rgba: Uint8Array, width: number, height: number): string | null {
@@ -65,7 +70,9 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   onApplyTransition,
   onApplyLook,
   onApplyLayout,
-  onApplyTextAnimation
+  onApplyTextAnimation,
+  onApplyMotion,
+  onAddShape
 }) => {
   const zh = language.toLowerCase().startsWith('zh')
   const dialogRef = useDialogA11y(open, onClose)
@@ -271,7 +278,9 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
               { id: 'transitions', label: zh ? `电影转场 (${TRANSITION_PRESETS.length})` : `Transitions (${TRANSITION_PRESETS.length})` },
               { id: 'looks', label: zh ? `胶片 Look (${FILM_LOOK_PRESETS.length})` : `Film Looks (${FILM_LOOK_PRESETS.length})` },
               { id: 'layouts', label: zh ? `命名布局 (${NAMED_LAYOUT_PRESETS.length})` : `Layouts (${NAMED_LAYOUT_PRESETS.length})` },
-              { id: 'text_anim', label: zh ? `文字动效 (${TEXT_ANIMATION_PRESETS.length})` : `Text Anim (${TEXT_ANIMATION_PRESETS.length})` }
+              { id: 'text_anim', label: zh ? `文字动效 (${TEXT_ANIMATION_PRESETS.length})` : `Text Anim (${TEXT_ANIMATION_PRESETS.length})` },
+              { id: 'motion', label: zh ? '出入/循环动画 (28)' : 'Motion (28)' },
+              { id: 'shapes', label: zh ? `矢量形状 (${SHAPE_PRESETS.length})` : `Shapes (${SHAPE_PRESETS.length})` }
             ] as const
           ).map((tab) => (
             <button
@@ -581,6 +590,75 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
                     <div className="gallery-card-meta">
                       <span className="gallery-card-name">{zh ? ta.nameZh : ta.nameEn}</span>
                       <span className="gallery-card-code mono">{ta.id}</span>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {activeTab === 'motion' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {canApplyToClip
+                  ? zh
+                    ? `悬停卡片即可 30fps 实时预演；点击即应用至当前 ${selectedClip?.kind.toUpperCase()} 片段（支持视频、图片、标题与形状）。`
+                    : `Hover any card for 30fps live playback; click to apply to the selected ${selectedClip?.kind.toUpperCase()} clip (video, image, title, or shape).`
+                  : zh
+                    ? '提示：可在任意卡片上悬停 30fps 实时查看效果；先选中视频/图片/标题/形状片段即可点击应用。'
+                    : 'Tip: hover cards for 30fps live playback; select a video, image, title, or shape clip first to apply.'}
+              </div>
+              <MotionPickerPanel
+                motion={selectedClip?.motion}
+                language={language}
+                thumbUrl={frameDataUrl}
+                searchQuery={query}
+                onChangeMotion={(nextMotion) => {
+                  if (!canApplyToClip) {
+                    showFeedback(zh ? '请先选中非纯音频片段' : 'Select a visual clip first')
+                    return
+                  }
+                  onApplyMotion?.(nextMotion)
+                  showFeedback(zh ? '已实时更新片段动画' : 'Updated clip motion')
+                }}
+              />
+            </div>
+          )}
+
+          {activeTab === 'shapes' && (
+            <div className="gallery-grid">
+              {SHAPE_PRESETS.filter(
+                (sp) => !query || sp.id.includes(query) || sp.nameEn.toLowerCase().includes(query) || sp.nameZh.includes(query)
+              ).map((sp) => {
+                const isHover = activeHoverId === `sh:${sp.id}`
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    className={`gallery-card${isHover ? ' hovered' : ''}`}
+                    data-testid={`gallery-shape-${sp.id}`}
+                    onMouseEnter={() => setActiveHoverId(`sh:${sp.id}`)}
+                    onMouseLeave={() => setActiveHoverId((prev) => (prev === `sh:${sp.id}` ? null : prev))}
+                    onClick={() => {
+                      onAddShape?.(sp.id)
+                      showFeedback(zh ? `已插入形状：${sp.nameZh}` : `Inserted shape: ${sp.nameEn}`)
+                    }}
+                  >
+                    <div
+                      className="gallery-thumb"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: 'radial-gradient(circle at 30% 25%, #1d2738, #0c0f16)'
+                      }}
+                    >
+                      <ShapeSvgIcon kind={sp.id} size={46} color={sp.accent} />
+                      <span className="gallery-badge">SDF</span>
+                    </div>
+                    <div className="gallery-card-meta">
+                      <span className="gallery-card-name">{zh ? sp.nameZh : sp.nameEn}</span>
+                      <span className="gallery-card-code mono">{sp.id}</span>
                     </div>
                   </button>
                 )

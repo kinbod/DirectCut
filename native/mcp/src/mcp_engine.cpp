@@ -384,6 +384,7 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
     else if (c.kind == ClipKind::Image) kind = "image";
     else if (c.kind == ClipKind::Solid) kind = "solid";
     else if (c.kind == ClipKind::Text) kind = "text";
+    else if (c.kind == ClipKind::Shape) kind = "shape";
 
     nlohmann::json d = {
         {"id", c.id},
@@ -453,6 +454,29 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         d["style"] = std::move(st);
     }
     if (c.kind == ClipKind::Solid) d["color"] = rgba_to_hex(c.color);
+    if (c.kind == ClipKind::Shape || c.shape.has_value()) {
+        const ShapeStyle& sh = c.shape.has_value() ? *c.shape : ShapeStyle{};
+        d["shape"] = {
+            {"kind", sh.kind},
+            {"x", round3(sh.x)}, {"y", round3(sh.y)},
+            {"width", round3(sh.width)}, {"height", round3(sh.height)},
+            {"corner_radius", round3(sh.corner_radius)},
+            {"points", sh.points},
+            {"inner_ratio", round3(sh.inner_ratio)},
+            {"fill", rgba_to_hex(sh.fill)},
+            {"gradient", sh.gradient},
+            {"fill_end", rgba_to_hex(sh.fill_end)},
+            {"gradient_angle", round3(sh.gradient_angle)},
+            {"stroke", sh.stroke},
+            {"stroke_color", rgba_to_hex(sh.stroke_color)},
+            {"stroke_width", round3(sh.stroke_width)},
+            {"shadow", sh.shadow},
+            {"shadow_color", rgba_to_hex(sh.shadow_color)},
+            {"shadow_opacity", round3(sh.shadow_opacity)},
+            {"shadow_blur", round3(sh.shadow_blur)},
+            {"shadow_distance", round3(sh.shadow_distance)}
+        };
+    }
     if (c.transform.has_value() && !c.transform->is_identity()) {
         nlohmann::json tj = {
             {"scale", round3(c.transform->scale)},
@@ -600,6 +624,19 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
     }
     if (c.ffmpeg_af.has_value() && !c.ffmpeg_af->empty()) {
         d["ffmpeg_af"] = *c.ffmpeg_af;
+    }
+    if (c.motion.has_value() && c.motion->is_active()) {
+        nlohmann::json mj = nlohmann::json::object();
+        if (c.motion->in.has_value() && c.motion->in->is_active()) {
+            mj["in"] = {{"kind", c.motion->in->kind}, {"duration", round3(c.motion->in->duration)}, {"intensity", round3(c.motion->in->intensity)}};
+        }
+        if (c.motion->out.has_value() && c.motion->out->is_active()) {
+            mj["out"] = {{"kind", c.motion->out->kind}, {"duration", round3(c.motion->out->duration)}, {"intensity", round3(c.motion->out->intensity)}};
+        }
+        if (c.motion->loop.has_value() && c.motion->loop->is_active()) {
+            mj["loop"] = {{"kind", c.motion->loop->kind}, {"speed", round3(c.motion->loop->speed)}, {"intensity", round3(c.motion->loop->intensity)}};
+        }
+        if (!mj.empty()) d["motion"] = std::move(mj);
     }
     return d;
 }

@@ -74,11 +74,12 @@ nlohmann::json make_tool(
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (83 MCP tools) are agent-controllable. Times are in seconds. "
+        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (85 MCP tools) are agent-controllable. Times are in seconds. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
-        "Placing, moving or trimming a clip, title or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
+        "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
         "Start with get_workspace_state, get_project and list_media (or call load_demo_media for built-in MiniMax H3 samples). "
+        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule) and set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips. "
         "Use set_fx_stack for 18 real-time WGSL visual FX, set_transition for 16 cinematic transitions, list_looks & set_grade for 14 film looks + .cube LUTs, "
         "set_captions for 19 viral caption templates (including borderless cinema_clean) / 5 motions / 3x3 anchors / pill background / bilingual subtitles, manage_keyframes for 9-property cubic Bezier keyframes (exact de Casteljau split), "
         "apply_layout_and_reframe for FlexCrop / BackgroundFill / 8 named split-PiP-grid layouts / Auto-Reframe / exact pixel-slot PiP & circle placement (set_pixel_slot), ffmpeg_filter for native FFmpeg libavfilter video/audio filters, broadcast alimiter, libass subtitle burn-in and controlled CLI graphs, "
@@ -1100,6 +1101,53 @@ nlohmann::json McpEngine::tool_definitions() {
             {"timeout_sec", int_prop("Timeout in seconds for run_graph (1..600, default 180).")}
         },
         {"action"}));
+
+    // 84: Parametric Vector Shape Clips (Analytic 2D SDF Rasterizer)
+    arr.push_back(make_tool("manage_shape", "Add or style parametric vector Shape clips",
+        "Lists all 8 built-in vector shapes (rounded_rect, rectangle, circle, ellipse, triangle, star, arrow, capsule), or adds/updates a parametric Shape clip with solid or linear gradient fill, stroke, and drop shadow.",
+        {
+            {"action", enum_prop({"list_shapes", "add", "update"})},
+            {"clip_id", str_prop("Existing Shape clip id (required for update).")},
+            {"shape", enum_prop({"rounded_rect", "rectangle", "circle", "ellipse", "triangle", "star", "arrow", "capsule"})},
+            {"start", num_prop("Timeline start in seconds (for add; default 0).")},
+            {"duration", num_prop("Duration in seconds (for add; default 3.0).")},
+            {"track", str_prop("Optional target video track like V2 (auto-picks free track above V1 if omitted).")},
+            {"x", num_prop("Center X 0..1 (default 0.5).")},
+            {"y", num_prop("Center Y 0..1 (default 0.5).")},
+            {"width", num_prop("Width fraction 0.01..2.0 (default 0.30).")},
+            {"height", num_prop("Height fraction 0.01..2.0 (default 0.24).")},
+            {"corner_radius", num_prop("Corner radius 0..0.5 of min side (for rounded_rect).")},
+            {"points", int_prop("Star points 3..16 (for star; default 5).")},
+            {"inner_ratio", num_prop("Star inner/outer radius ratio 0.15..0.9 (default 0.45).")},
+            {"fill", str_prop("Fill hex color, e.g. #2E8FFF.")},
+            {"gradient", bool_prop("Enable linear gradient fill.")},
+            {"fill_end", str_prop("Gradient end hex color, e.g. #9442FA.")},
+            {"gradient_angle", num_prop("Gradient angle in degrees (default 45).")},
+            {"stroke", bool_prop("Enable anti-aliased outline stroke.")},
+            {"stroke_color", str_prop("Stroke hex color.")},
+            {"stroke_width", num_prop("Stroke thickness in px (1080p baseline, default 6).")},
+            {"shadow", bool_prop("Enable soft drop shadow.")},
+            {"shadow_color", str_prop("Shadow hex color.")},
+            {"shadow_opacity", num_prop("Shadow opacity 0..1.")},
+            {"shadow_blur", num_prop("Shadow blur radius in px.")},
+            {"shadow_distance", num_prop("Shadow offset distance in px.")},
+            {"fade_in", num_prop("Fade in seconds.")},
+            {"fade_out", num_prop("Fade out seconds.")}
+        },
+        {"action"}));
+
+    // 85: Universal In / Out / Loop Clip Animations across Video, Image, Solid, Text & Shape
+    arr.push_back(make_tool("set_clip_motion", "Set universal In, Out and Loop animations on visual clips",
+        "Lists all 16 symmetric In/Out + 12 periodic Loop presets, or applies/clears In, Out, and Loop clip animations on any video, image, solid, title, or shape clip (pass clip_ids=['*'] for all unlocked visual clips).",
+        {
+            {"action", enum_prop({"list_presets", "set", "clear"}, "Optional action (default 'set' when clip_id or clip_ids is provided).")},
+            {"clip_id", str_prop("Target visual clip id.")},
+            {"clip_ids", str_arr_prop("Batch target clip ids, or ['*'] for all unlocked visual clips.")},
+            {"in", {{"type", "object"}, {"description", "Entrance slot: {kind, duration (0.05..10), intensity (0.05..3)} or string preset id ('none' to remove)."}}},
+            {"out", {{"type", "object"}, {"description", "Exit slot: {kind, duration (0.05..10), intensity (0.05..3)} or string preset id ('none' to remove)."}}},
+            {"loop", {{"type", "object"}, {"description", "Loop slot: {kind, speed (0.1..5), intensity (0.05..3)} or string preset id ('none' to remove)."}}},
+            {"clear", bool_prop("When true, clears all In/Out/Loop animations on target clip(s).")}
+        }));
 
     return arr;
 }

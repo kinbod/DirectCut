@@ -233,7 +233,7 @@ std::string generate_fcpxml_1_10(const Project& project, const std::string& titl
     for (const auto& c : project.clips) {
         if (c.transition_in.has_value()) needs_dissolve = true;
         if (c.kind == ClipKind::Text) needs_title = true;
-        if (c.kind == ClipKind::Solid) needs_solid = true;
+        if (c.kind == ClipKind::Solid || c.kind == ClipKind::Shape) needs_solid = true;
     }
     const std::string dissolve_id = needs_dissolve ? alloc_id() : "";
     const std::string title_id = needs_title ? alloc_id() : "";
@@ -377,12 +377,14 @@ std::string generate_fcpxml_1_10(const Project& project, const std::string& titl
             out += indent + "</title>\n";
             return out;
         }
-        if (clip.kind == ClipKind::Solid) {
+        if (clip.kind == ClipKind::Solid || clip.kind == ClipKind::Shape) {
             const std::string ref = solid_id.empty() ? "rSolid" : solid_id;
-            const std::string col = fmt_num(clip.color.r) + " " + fmt_num(clip.color.g) + " " +
-                                    fmt_num(clip.color.b) + " " + fmt_num(clip.color.a);
+            const RGBA base_col = (clip.kind == ClipKind::Shape && clip.shape.has_value()) ? clip.shape->fill : clip.color;
+            const std::string col = fmt_num(base_col.r) + " " + fmt_num(base_col.g) + " " +
+                                    fmt_num(base_col.b) + " " + fmt_num(base_col.a);
+            const std::string label = (clip.kind == ClipKind::Shape) ? "Shape" : "Solid";
             std::string out = indent + "<video ref=\"" + ref + "\"" + lane_attr + " offset=\"" + offset.fcpxml() +
-                              "\" name=\"Solid\" duration=\"" + duration.fcpxml() + "\" start=\"0s\"" + enabled_attr + ">\n";
+                              "\" name=\"" + label + "\" duration=\"" + duration.fcpxml() + "\" start=\"0s\"" + enabled_attr + ">\n";
             out += indent + "    <param name=\"Color\" key=\"9999/999166631/999166633/5/999166635\" value=\"" + col + "\"/>\n";
             out += inner + nested_xml;
             out += indent + "</video>\n";

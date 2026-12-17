@@ -427,12 +427,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'apply_layout_and_reframe',
       'track_and_safe_zones',
       'multicam_edit',
-      'ffmpeg_filter'
+      'ffmpeg_filter',
+      'manage_shape',
+      'set_clip_motion'
     ]
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_83',
-      toolCount === 83 && missingTools.length === 0,
+      'MCP.tools_list_85',
+      toolCount === 85 && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
 
@@ -805,7 +807,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !uiHealth.isError &&
         !uiMagic.isError &&
         wsSys?.version === '1.3.0' &&
-        wsSys?.tool_count === 83 &&
+        wsSys?.tool_count === 85 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -4688,20 +4690,101 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 83 advertised MCP tools MUST be called & verified
+    // 12d. Wave 3 Phase A: #84 manage_shape & #85 set_clip_motion E2E pixel & .room round-trip verification
+    {
+      await callTool('new_project', { title: 'Wave3PhaseAE2E.dcut', width: 1280, height: 720, fps: 30 })
+      const shpList = await callTool('manage_shape', { action: 'list_shapes' })
+      const motList = await callTool('set_clip_motion', { action: 'list_presets' })
+
+      const shpAdd = await callTool('manage_shape', {
+        action: 'add',
+        shape: 'star',
+        start: 0.0,
+        duration: 3.0,
+        width: 0.42,
+        height: 0.42,
+        points: 6,
+        fill: '#1E90FF',
+        gradient: true,
+        fill_end: '#9442FA',
+        stroke: true,
+        shadow: true
+      })
+      const shapeClipId = shpAdd.parsed?.clip_id || ''
+
+      const shpUpd = shapeClipId
+        ? await callTool('manage_shape', { action: 'update', clip_id: shapeClipId, corner_radius: 0.25, fill: '#FF4A1C' })
+        : { isError: true }
+
+      const motSet = shapeClipId
+        ? await callTool('set_clip_motion', {
+            action: 'set',
+            clip_id: shapeClipId,
+            in: { kind: 'slide_left', duration: 0.8, intensity: 1.0 },
+            out: { kind: 'zoom_out', duration: 0.6, intensity: 1.0 },
+            loop: { kind: 'float', speed: 1.2, intensity: 1.0 }
+          })
+        : { isError: true }
+
+      const mfEarly = await callTool('get_frame', { time: 0.04 })
+      const mfMid = await callTool('get_frame', { time: 1.5 })
+      const bEarly = mfEarly.image?.data ? Buffer.from(mfEarly.image.data, 'base64') : Buffer.alloc(0)
+      const bMid = mfMid.image?.data ? Buffer.from(mfMid.image.data, 'base64') : Buffer.alloc(0)
+      const motionRenderedDiff = bEarly.length > 1000 && bMid.length > 1000 && Buffer.compare(bEarly, bMid) !== 0
+
+      // Also verify universal motion works on a Title clip + .room save/open round-trip + clear
+      const motTitle = await callTool('add_title', { text: 'MOTION_OK', start: 0.0, duration: 2.5 })
+      const titleId = motTitle.parsed?.clip_id || ''
+      const motTitleSet = titleId
+        ? await callTool('set_clip_motion', { clip_id: titleId, in: { kind: 'pop', duration: 0.5 }, loop: { kind: 'pulse', speed: 1.5 } })
+        : { isError: true }
+
+      const w3Room = join(outDir, 'wave3_phase_a.dcut').replace(/\\/g, '/')
+      const w3Save = await callTool('save_project', { path: w3Room })
+      await callTool('new_project', { title: 'Empty', width: 1280, height: 720, fps: 30 })
+      const w3Open = await callTool('open_project', { path: w3Room })
+      const w3Proj = await callTool('get_project', {})
+      const reopenedShape = (w3Proj.parsed?.clips || []).find((c) => c.id === shapeClipId)
+
+      const motClear = shapeClipId ? await callTool('set_clip_motion', { action: 'clear', clip_id: shapeClipId }) : { isError: true }
+
+      assertCheck(
+        'WAVE3A.shape_8_and_motion_28_e2e_roundtrip',
+        !shpList.isError &&
+          shpList.parsed?.count === 8 &&
+          !motList.isError &&
+          motList.parsed?.in_out_count === 16 &&
+          motList.parsed?.loop_count === 12 &&
+          Boolean(shapeClipId) &&
+          !shpUpd.isError &&
+          !motSet.isError &&
+          !motTitleSet.isError &&
+          motionRenderedDiff &&
+          !w3Save.isError &&
+          !w3Open.isError &&
+          reopenedShape?.kind === 'shape' &&
+          reopenedShape?.motion?.in?.kind === 'slide_left' &&
+          reopenedShape?.motion?.loop?.kind === 'float' &&
+          !motClear.isError &&
+          motClear.parsed?.clips?.[0]?.motion === null,
+        `shapes=${shpList.parsed?.count} inOut=${motList.parsed?.in_out_count} loop=${motList.parsed?.loop_count} pxDiff=${motionRenderedDiff}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 85 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all83Covered =
-      listedToolNames.length === 83 &&
-      calledTools.size === 83 &&
+    const all85Covered =
+      listedToolNames.length === 85 &&
+      calledTools.size === 85 &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_83_tools_called_and_passed',
-      all83Covered,
+      'MCP.100pct_all_85_tools_called_and_passed',
+      all85Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all83Covered) {
+    if (!all85Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

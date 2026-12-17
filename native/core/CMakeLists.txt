@@ -6,6 +6,7 @@ add_library(directcut_core_lib STATIC
     src/editor_model.cpp
     src/color_grade.cpp
     src/keyframes.cpp
+    src/clip_motion.cpp
     src/fcpxml_exporter.cpp
     src/project_health.cpp
 )

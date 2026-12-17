@@ -384,7 +384,7 @@ export interface MagicGhostClip {
   id: string
   trackID: string
   trackName?: string
-  kind: 'video' | 'audio' | 'image' | 'solid' | 'text'
+  kind: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
   start: number
   duration: number
   linkID?: string
@@ -400,7 +400,7 @@ export interface MagicShowOp {
   assetId?: string
   trackID?: string
   trackName?: string
-  clipKind?: 'video' | 'audio' | 'image' | 'solid' | 'text'
+  clipKind?: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
   name?: string
   linkID?: string
   fromTime?: number

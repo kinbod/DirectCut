@@ -6,7 +6,9 @@
 #include "directcut/ffmpeg_filter.hpp"
 #include "directcut/gpu_compositor.hpp"
 #include "directcut/keyframes.hpp"
+#include "directcut/clip_motion.hpp"
 #include "directcut/room_io.hpp"
+#include "directcut/shape_renderer.hpp"
 #include "directcut/text_renderer.hpp"
 
 #include <algorithm>
@@ -872,6 +874,18 @@ void build_project_layers(
                 layer.rotation = evaluate_clip_keyframe(c, "rotation", local_t, layer.rotation);
                 layer.keyframe_blur = std::clamp(evaluate_clip_keyframe(c, "blur", local_t, 0.0), 0.0, 1.0);
             }
+            // Wave 3 Phase A: Universal In / Out / Loop motion overlay across all visual clip kinds
+            if (c.motion.has_value() && c.motion->is_active()) {
+                const MotionPose mp = evaluate_clip_motion(*c.motion, local_t, c.duration);
+                layer.offset_x += mp.dx;
+                layer.offset_y += mp.dy;
+                layer.scale = std::max(0.001, layer.scale * mp.scale);
+                layer.scale_x = std::max(0.001, layer.scale_x * mp.sx);
+                layer.scale_y = std::max(0.001, layer.scale_y * mp.sy);
+                layer.rotation += mp.rotation;
+                layer.opacity = std::clamp(layer.opacity * mp.opacity, 0.0, 1.0);
+                layer.keyframe_blur = std::clamp(layer.keyframe_blur + mp.blur, 0.0, 1.0);
+            }
             const bool is_media_visual = (c.kind == ClipKind::Video || c.kind == ClipKind::Image);
             // Solid & Text clips strictly bypass color grade / hue-sat / levels (matching Editroom).
             if (is_media_visual) {
@@ -895,6 +909,7 @@ void build_project_layers(
                 if (c.flex_crop.has_value() && !c.flex_crop->is_identity()) return;
                 if (c.background_fill.has_value() && c.background_fill->is_active()) return;
                 if (c.keyframes.has_value() && (c.keyframes->count("x") || c.keyframes->count("y"))) return;
+                if (c.motion.has_value() && c.motion->is_active()) return;
                 const double fit_sx = (src_aspect >= dst_aspect) ? 1.0 : (src_aspect / dst_aspect);
                 const double fit_sy = (src_aspect >= dst_aspect) ? (dst_aspect / src_aspect) : 1.0;
                 const double eff_sx = fit_sx * layer.scale;
@@ -926,6 +941,19 @@ void build_project_layers(
                         layers.push_back(std::move(layer));
                         rendered_text_tracks.push_back(track_idx);
                     }
+                }
+            } else if (c.kind == ClipKind::Shape) {
+                const ShapeStyle sh = c.shape.value_or(ShapeStyle{});
+                auto buf = render_shape_layer_rgba_shared(sh, out_width, out_height);
+                if (buf && !buf->empty()) {
+                    layer.is_solid = false;
+                    layer.has_alpha = true;
+                    layer.src_cache_key = compute_shape_cache_key(sh, out_width, out_height);
+                    layer.src_width = out_width;
+                    layer.src_height = out_height;
+                    layer.src_rgba = buf->data();
+                    pin_storage.text_buffers.push_back(std::move(buf));
+                    layers.push_back(std::move(layer));
                 }
             } else if ((c.kind == ClipKind::Video || c.kind == ClipKind::Image) && c.asset_id.has_value()) {
                 auto ait = ctx.asset_by_id.find(*c.asset_id);

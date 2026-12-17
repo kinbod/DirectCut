@@ -47,11 +47,13 @@
 #include "directcut/gpu_compositor.hpp"
 #include "directcut/keyframes.hpp"
 #include "directcut/magic_fastpath.hpp"
+#include "directcut/clip_motion.hpp"
 #include "directcut/mcp_engine.hpp"
 #include "directcut/media_engine.hpp"
 #include "directcut/project_health.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/script_edit.hpp"
+#include "directcut/shape_renderer.hpp"
 #include "directcut/shared_frame_ring.hpp"
 #include "directcut/text_renderer.hpp"
 #include "directcut/vision_multicam.hpp"
@@ -1149,7 +1151,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
         auto j = nlohmann::json::parse(list_resp.body);
         tool_count = static_cast<int>(j["result"]["tools"].size());
     }
-    check("MCP_TOOLS.exact_83", tool_count == 83, "count=" + std::to_string(tool_count));
+    check("MCP_TOOLS.exact_85", tool_count == 85, "count=" + std::to_string(tool_count));
 
     auto rpc_tool = [&](const std::string& name, const nlohmann::json& args, const std::string& draft_tok = "") -> nlohmann::json {
         const std::string p = draft_tok.empty() ? "/mcp" : ("/mcp?draft=" + draft_tok);
@@ -1325,7 +1327,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     check("MCP_TOOLS.ui_and_workspace_state",
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
-          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 83 &&
+          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 85 &&
           ws_j.value("version", "") == "1.3.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
@@ -1983,7 +1985,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 83 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 85 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -7112,8 +7114,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("get_telemetry") && names.count("quick_timeline_ops") &&
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
-              names.size() == 83 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.3.0" && inst.find("83 MCP tools") != std::string::npos && has_new6,
+              names.size() == 85 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
+              ver == "1.3.0" && inst.find("85 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7354,7 +7356,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               u1_j.value("current_version", "") == "1.3.0" &&
               u2_j.value("auto_check", true) == false &&
               u6_j.value("version", "") == "1.3.0" &&
-              u6_j.value("mcp_tools", 0) == 83 &&
+              u6_j.value("mcp_tools", 0) == 85 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
@@ -7642,7 +7644,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() == 83 && has_new5 &&
+              names.size() == 85 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
@@ -8414,10 +8416,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() == 83 && has_new5 &&
+              names.size() == 85 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.3.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 83 &&
+              ws_j.value("version", "") == "1.3.0" && ws_j.value("tool_count", 0) == 85 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -10980,6 +10982,171 @@ void test_dual_review_v2_suite(WgpuCompositor& gpu) {
     fs::remove_all(tmp_dir, ec);
 }
 
+void test_wave3_phase_a_motion_and_shapes_suite(WgpuCompositor& gpu) {
+    // 1. All 8 SDF shapes render cleanly with opaque center and transparent corner
+    const auto& shape_list = list_shape_presets();
+    bool shapes_ok = (shape_list.size() == 8);
+    for (const auto& sp : shape_list) {
+        ShapeStyle st;
+        st.kind = sp.id;
+        st.x = 0.5;
+        st.y = 0.5;
+        st.width = 0.40;
+        st.height = 0.36;
+        st.gradient = true;
+        st.stroke = true;
+        st.shadow = true;
+        auto buf = render_shape_layer_rgba_shared(st, 320, 180);
+        if (!buf || buf->size() != 320u * 180u * 4u) {
+            shapes_ok = false;
+            break;
+        }
+        const uint8_t corner_a = (*buf)[3];
+        const size_t mid_idx = (90u * 320u + 160u) * 4u;
+        const uint8_t center_a = (*buf)[mid_idx + 3];
+        if (corner_a != 0 || center_a < 200) {
+            shapes_ok = false;
+            break;
+        }
+    }
+    check("WAVE3A.sdf_8_shapes_render_and_aa", shapes_ok);
+
+    // 2. All 16 In/Out + 12 Loop presets math invariants (finite + exact rest at s=0)
+    const auto& motion_list = list_motion_presets();
+    int in_out_cnt = 0;
+    int loop_cnt = 0;
+    bool motion_math_ok = true;
+    for (const auto& mp : motion_list) {
+        if (mp.slot_kind == "in_out") {
+            ++in_out_cnt;
+            const MotionPose rest_p = evaluate_in_out_motion_pose(mp.id, 0.0, 1.0);
+            if (rest_p != MotionPose::rest()) motion_math_ok = false;
+            for (double s : {-1.0, -0.5, 0.5, 1.0}) {
+                const MotionPose ev = evaluate_in_out_motion_pose(mp.id, s, 1.0);
+                if (!std::isfinite(ev.dx) || !std::isfinite(ev.dy) || !std::isfinite(ev.scale) ||
+                    !std::isfinite(ev.sx) || !std::isfinite(ev.sy) || !std::isfinite(ev.rotation) ||
+                    ev.opacity < 0.0 || ev.opacity > 1.0 || ev.blur < 0.0 || ev.blur > 1.0) {
+                    motion_math_ok = false;
+                }
+            }
+        } else if (mp.slot_kind == "loop") {
+            ++loop_cnt;
+            for (double ph : {0.0, 0.25, 0.5, 0.75}) {
+                const MotionPose ev = evaluate_loop_motion_pose(mp.id, ph, 1.0);
+                if (!std::isfinite(ev.dx) || !std::isfinite(ev.dy) || !std::isfinite(ev.scale) ||
+                    !std::isfinite(ev.sx) || !std::isfinite(ev.sy) || !std::isfinite(ev.rotation) ||
+                    ev.opacity < 0.0 || ev.opacity > 1.0) {
+                    motion_math_ok = false;
+                }
+            }
+        }
+    }
+    ClipMotion overlap_cm;
+    overlap_cm.in = MotionSlot{"slide_left", 2.0, 1.0, 1.0};
+    overlap_cm.out = MotionSlot{"fade", 2.0, 1.0, 1.0};
+    const MotionPose mid_pose = evaluate_clip_motion(overlap_cm, 1.0, 2.0);
+    const bool overlap_ok = (std::abs(mid_pose.dx) < 1e-4 && std::abs(mid_pose.opacity - 1.0) < 1e-4);
+    check("WAVE3A.motion_16_inout_12_loop_math",
+          motion_math_ok && in_out_cnt == 16 && loop_cnt == 12 && overlap_ok,
+          "in_out=" + std::to_string(in_out_cnt) + " loop=" + std::to_string(loop_cnt));
+
+    // 3. .room sparse serialization round-trip + zero pollution for legacy solid
+    Project orig;
+    orig.width = 1280;
+    orig.height = 720;
+    orig.fps = 30.0;
+    orig.video_tracks.push_back(Track::make(TrackKind::Video));
+    orig.audio_tracks.push_back(Track::make(TrackKind::Audio));
+    const std::string v1 = orig.video_tracks[0].id;
+    Clip sc;
+    sc.id = "w3-shape-1";
+    sc.track_id = v1;
+    sc.kind = ClipKind::Shape;
+    sc.start = 0.0;
+    sc.duration = 3.0;
+    ShapeStyle sstyle;
+    sstyle.kind = "star";
+    sstyle.points = 6;
+    sstyle.gradient = true;
+    sstyle.stroke = true;
+    sc.shape = sstyle;
+    ClipMotion cm;
+    cm.in = MotionSlot{"pop", 0.5, 1.2, 1.0};
+    cm.out = MotionSlot{"zoom_out", 0.5, 1.0, 1.0};
+    cm.loop = MotionSlot{"pulse", 0.45, 0.8, 1.4};
+    sc.motion = cm;
+    orig.clips.push_back(sc);
+
+    Clip plain;
+    plain.id = "w3-solid-plain";
+    plain.track_id = v1;
+    plain.kind = ClipKind::Solid;
+    plain.start = 3.0;
+    plain.duration = 2.0;
+    orig.clips.push_back(plain);
+
+    SavedDocument sdoc;
+    sdoc.project = orig;
+    const std::string raw_json = serialize_room(sdoc);
+    const Project decoded = parse_room(raw_json).project;
+    const auto* d_sc = decoded.find_clip("w3-shape-1");
+    const auto parsed_doc = nlohmann::json::parse(raw_json);
+    bool plain_unpolluted = false;
+    for (const auto& cj : parsed_doc["project"]["clips"]) {
+        if (cj.value("id", "") == "w3-solid-plain") {
+            plain_unpolluted = !cj.contains("shape") && !cj.contains("motion");
+        }
+    }
+    check("WAVE3A.room_sparse_roundtrip",
+          d_sc && d_sc->kind == ClipKind::Shape && d_sc->shape == sc.shape &&
+          d_sc->motion == sc.motion && plain_unpolluted);
+
+    // 4. End-to-end compositor pixel test via MCP #84 manage_shape & #85 set_clip_motion
+    DecoderPool decoders(2);
+    McpEngine eng(decoders, gpu);
+    auto call_raw = [&](const std::string& tool, const nlohmann::json& args) {
+        nlohmann::json req = {
+            {"jsonrpc", "2.0"}, {"id", 9301}, {"method", "tools/call"},
+            {"params", {{"name", tool}, {"arguments", args}}}
+        };
+        return eng.dispatch_jsonrpc(req, "WAVE3A").response;
+    };
+    auto parse_txt = [](const nlohmann::json& resp) -> nlohmann::json {
+        if (!resp.contains("result") || !resp["result"].contains("content")) return {};
+        for (const auto& c : resp["result"]["content"]) {
+            if (c.value("type", "") == "text") return nlohmann::json::parse(c.value("text", "{}"));
+        }
+        return {};
+    };
+    const auto add_j = parse_txt(call_raw("manage_shape", {
+        {"action", "add"}, {"shape", "circle"}, {"start", 0.0}, {"duration", 3.0},
+        {"width", 0.45}, {"height", 0.45}, {"fill", "#1E90FF"}
+    }));
+    const std::string sid = add_j.value("clip_id", "");
+    const auto mot_j = parse_txt(call_raw("set_clip_motion", {
+        {"action", "set"}, {"clip_id", sid},
+        {"in", {{"kind", "slide_left"}, {"duration", 0.8}, {"intensity", 1.0}}},
+        {"loop", {{"kind", "float"}, {"speed", 1.2}, {"intensity", 1.0}}}
+    }));
+    const Project snap = eng.snapshot_project();
+    const auto f_start = render_project_frame(snap, 0.03, 320, 180, decoders, gpu);
+    const auto f_mid = render_project_frame(snap, 1.50, 320, 180, decoders, gpu);
+    const bool r0 = (f_start.size() == 320u * 180u * 4u);
+    const bool r1 = (f_mid.size() == 320u * 180u * 4u);
+    double diff_sum = 0.0;
+    if (r0 && r1) {
+        for (size_t i = 0; i < f_start.size(); i += 4) {
+            diff_sum += std::abs(static_cast<int>(f_start[i]) - static_cast<int>(f_mid[i])) +
+                        std::abs(static_cast<int>(f_start[i + 1]) - static_cast<int>(f_mid[i + 1])) +
+                        std::abs(static_cast<int>(f_start[i + 2]) - static_cast<int>(f_mid[i + 2]));
+        }
+        diff_sum /= static_cast<double>(f_start.size() / 4);
+    }
+    check("WAVE3A.mcp_render_pixel_diff",
+          !sid.empty() && mot_j.value("updated_count", 0) == 1 && r0 && r1 && diff_sum > 2.0,
+          "diff=" + std::to_string(diff_sum));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -11162,6 +11329,7 @@ int main(int argc, char** argv) {
         test_phase3_hotpath_perf_suite(gpu);
         test_text_animation_12_presets_suite(gpu);
         test_dual_review_v2_suite(gpu);
+        test_wave3_phase_a_motion_and_shapes_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

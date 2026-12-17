@@ -158,7 +158,7 @@ export const ViewerOverlay: React.FC<ViewerOverlayProps> = ({
 
   const clip = selectedClip
   const isText = clip?.kind === 'text'
-  const isVisual = clip ? clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'solid' : false
+  const isVisual = clip ? clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'solid' || clip.kind === 'shape' : false
   const hasMask = Boolean(isVisual && clip?.mask?.on)
   const allowFreeOffsets = Boolean(isVisual && clip && hasClipFreeCropFreedom(clip))
   const activeMode: 'none' | 'text' | 'mask' | 'transform' = !overlayEnabled || !clip

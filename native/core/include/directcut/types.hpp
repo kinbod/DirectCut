@@ -81,7 +81,7 @@ struct Track {
     bool operator==(const Track&) const = default;
 };
 
-enum class ClipKind { Video, Audio, Image, Solid, Text };
+enum class ClipKind { Video, Audio, Image, Solid, Text, Shape };
 
 inline TrackKind clip_track_kind(ClipKind k) {
     return k == ClipKind::Audio ? TrackKind::Audio : TrackKind::Video;
@@ -143,6 +143,61 @@ struct TextStyle {
     }
 
     bool operator==(const TextStyle&) const = default;
+};
+
+/// Wave 3 Phase A: First-class parametric vector Shape clip style.
+struct ShapeStyle {
+    std::string kind = "rounded_rect"; // rectangle | rounded_rect | circle | ellipse | triangle | star | arrow | capsule
+    double x = 0.5;
+    double y = 0.5;
+    double width = 0.30;
+    double height = 0.24;
+    double corner_radius = 0.16;
+    int points = 5;
+    double inner_ratio = 0.45;
+    RGBA fill = RGBA{0.18, 0.56, 1.0, 1.0};
+    bool gradient = false;
+    RGBA fill_end = RGBA{0.58, 0.26, 0.98, 1.0};
+    double gradient_angle = 45.0;
+    bool stroke = false;
+    RGBA stroke_color = RGBA::white();
+    double stroke_width = 6.0;
+    bool shadow = false;
+    RGBA shadow_color = RGBA::black();
+    double shadow_opacity = 0.45;
+    double shadow_blur = 18.0;
+    double shadow_distance = 8.0;
+    nlohmann::json extra_fields = nlohmann::json::object();
+
+    bool operator==(const ShapeStyle&) const = default;
+};
+
+/// Wave 3 Phase A: Universal In / Out / Loop animation slot applied on top of any visual clip.
+struct MotionSlot {
+    std::string kind;
+    double duration = 0.45;
+    double intensity = 1.0;
+    double speed = 1.0;
+
+    bool is_active() const {
+        return !kind.empty() && kind != "none";
+    }
+
+    bool operator==(const MotionSlot&) const = default;
+};
+
+struct ClipMotion {
+    std::optional<MotionSlot> in;
+    std::optional<MotionSlot> out;
+    std::optional<MotionSlot> loop;
+
+    bool is_active() const {
+        return (in.has_value() && in->is_active()) ||
+               (out.has_value() && out->is_active()) ||
+               (loop.has_value() && loop->is_active());
+    }
+
+    bool operator==(const ClipMotion&) const = default;
 };
 
 enum class TransitionKind {
@@ -978,12 +1033,15 @@ struct Clip {
     std::optional<int> multicam_angle_index;
     std::optional<std::string> ffmpeg_vf; // per-clip libavfilter video filtergraph / preset
     std::optional<std::string> ffmpeg_af; // per-clip libavfilter audio filtergraph / preset
+    // Wave 3 Phase A optional extensions (omitted from .room when unset)
+    std::optional<ShapeStyle> shape;
+    std::optional<ClipMotion> motion;
     nlohmann::json extra_fields = nlohmann::json::object();
 
     double end() const { return start + duration; }
     bool is_freeze() const { return freeze.value_or(false); }
     bool is_reversed() const { return reversed.value_or(false); }
-    bool is_transformable() const { return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Solid; }
+    bool is_transformable() const { return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Solid || kind == ClipKind::Shape; }
     bool plays_source() const { return clip_uses_source(kind) && !is_freeze(); }
     bool is_ramped() const { return ramp.has_value() && plays_source(); }
 
@@ -1128,6 +1186,7 @@ struct Project {
         }
         if (c.kind == ClipKind::Text) return c.text.text.empty() ? "Title" : c.text.text;
         if (c.kind == ClipKind::Solid) return "Solid";
+        if (c.kind == ClipKind::Shape) return c.shape.has_value() && !c.shape->kind.empty() ? ("Shape: " + c.shape->kind) : "Shape";
         return "Clip";
     }
 

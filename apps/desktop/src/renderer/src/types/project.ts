@@ -3,6 +3,9 @@
 
 // 100% schema-compatible TypeScript model for DirectCut (.room / .dcut) & Editroom .room v1 JSON.
 import type { TextAnimationId } from '../../../shared/wave2Catalog'
+import type { ClipMotion, MotionSlot, ShapeKind } from '../../../shared/clipMotion'
+
+export type { ClipMotion, MotionSlot, ShapeKind }
 
 export interface RGBA {
   r: number
@@ -327,7 +330,7 @@ export interface MediaAsset {
 export interface Clip {
   id: string
   trackID: string
-  kind: 'video' | 'audio' | 'image' | 'solid' | 'text'
+  kind: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
   assetID?: string
   start: number
   duration: number
@@ -342,6 +345,8 @@ export interface Clip {
   linkID?: string
   color: RGBA
   text: TextStyle
+  shape?: ShapeStyle
+  motion?: ClipMotion
   grade?: ColorGrade
   transform?: ClipTransform
   transitionIn?: Transition
@@ -454,6 +459,66 @@ export function defaultColorGrade(): ColorGrade {
     midtonesLevel: 0,
     highlightsLevel: 0,
     off: false
+  }
+}
+
+export interface ShapeStyle {
+  kind: ShapeKind
+  x: number
+  y: number
+  width: number
+  height: number
+  cornerRadius: number
+  points: number
+  innerRatio: number
+  fill: RGBA
+  gradient: boolean
+  fillEnd: RGBA
+  gradientAngle: number
+  stroke: boolean
+  strokeColor: RGBA
+  strokeWidth: number
+  shadow: boolean
+  shadowColor: RGBA
+  shadowOpacity: number
+  shadowBlur: number
+  shadowDistance: number
+}
+
+const SHAPE_DEFAULTS: Readonly<Record<ShapeKind, { w: number; h: number; r: number; p: number }>> = {
+  rounded_rect: { w: 0.30, h: 0.24, r: 0.18, p: 5 },
+  rectangle: { w: 0.30, h: 0.24, r: 0.0, p: 5 },
+  circle: { w: 0.26, h: 0.26, r: 0.0, p: 5 },
+  ellipse: { w: 0.34, h: 0.22, r: 0.0, p: 5 },
+  triangle: { w: 0.26, h: 0.24, r: 0.0, p: 3 },
+  star: { w: 0.26, h: 0.26, r: 0.0, p: 5 },
+  arrow: { w: 0.32, h: 0.20, r: 0.0, p: 5 },
+  capsule: { w: 0.38, h: 0.12, r: 0.50, p: 5 }
+}
+
+export function defaultShapeStyle(kind: ShapeKind = 'rounded_rect'): ShapeStyle {
+  const def = SHAPE_DEFAULTS[kind] ?? SHAPE_DEFAULTS.rounded_rect
+  return {
+    kind,
+    x: 0.5,
+    y: 0.5,
+    width: def.w,
+    height: def.h,
+    cornerRadius: def.r,
+    points: def.p,
+    innerRatio: 0.45,
+    fill: { r: 0.18, g: 0.56, b: 1, a: 1 },
+    gradient: false,
+    fillEnd: { r: 0.58, g: 0.26, b: 0.98, a: 1 },
+    gradientAngle: 45,
+    stroke: false,
+    strokeColor: { r: 1, g: 1, b: 1, a: 1 },
+    strokeWidth: 6,
+    shadow: false,
+    shadowColor: { r: 0, g: 0, b: 0, a: 1 },
+    shadowOpacity: 0.45,
+    shadowBlur: 18,
+    shadowDistance: 8
   }
 }
 
@@ -1436,7 +1501,27 @@ export function cloneClipDeep(c: Clip): Clip {
         }
       : {}),
     ...(c.ffmpegVf ? { ffmpegVf: c.ffmpegVf } : {}),
-    ...(c.ffmpegAf ? { ffmpegAf: c.ffmpegAf } : {})
+    ...(c.ffmpegAf ? { ffmpegAf: c.ffmpegAf } : {}),
+    ...(c.shape
+      ? {
+          shape: {
+            ...c.shape,
+            fill: { ...c.shape.fill },
+            fillEnd: { ...c.shape.fillEnd },
+            strokeColor: { ...c.shape.strokeColor },
+            shadowColor: { ...c.shape.shadowColor }
+          }
+        }
+      : {}),
+    ...(c.motion
+      ? {
+          motion: {
+            ...(c.motion.in ? { in: { ...c.motion.in } } : {}),
+            ...(c.motion.out ? { out: { ...c.motion.out } } : {}),
+            ...(c.motion.loop ? { loop: { ...c.motion.loop } } : {})
+          }
+        }
+      : {})
   }
 }
 
@@ -2297,8 +2382,15 @@ export function normalizeLoadedProject(raw: Project): Project {
 
     const dropEmptyVf = typeof c.ffmpegVf === 'string' && (c.ffmpegVf.trim() === '' || c.ffmpegVf.trim().toLowerCase() === 'none')
     const dropEmptyAf = typeof c.ffmpegAf === 'string' && (c.ffmpegAf.trim() === '' || c.ffmpegAf.trim().toLowerCase() === 'none')
+    const hasMotionVal = Boolean(
+      c.motion &&
+        ((c.motion.in?.kind && c.motion.in.kind !== 'none') ||
+          (c.motion.out?.kind && c.motion.out.kind !== 'none') ||
+          (c.motion.loop?.kind && c.motion.loop.kind !== 'none'))
+    )
+    const dropEmptyMotion = Boolean(c.motion) && !hasMotionVal
 
-    if (dropEmptyFx || kfChanged || cropChanged || dropZeroCrop || dropNoneBgFill || dropEmptyVf || dropEmptyAf) {
+    if (dropEmptyFx || kfChanged || cropChanged || dropZeroCrop || dropNoneBgFill || dropEmptyVf || dropEmptyAf || dropEmptyMotion) {
       changed = true
     }
     if (!changed) return c
@@ -2319,6 +2411,7 @@ export function normalizeLoadedProject(raw: Project): Project {
     if (dropNoneBgFill) delete outClip.backgroundFill
     if (dropEmptyVf) delete outClip.ffmpegVf
     if (dropEmptyAf) delete outClip.ffmpegAf
+    if (dropEmptyMotion) delete outClip.motion
     return outClip
   })
 
@@ -2929,7 +3022,7 @@ export function applyClipAttributesToProject(
       skippedCount += 1
       return c
     }
-    const isVisual = c.kind === 'video' || c.kind === 'image' || c.kind === 'solid'
+    const isVisual = c.kind === 'video' || c.kind === 'image' || c.kind === 'solid' || c.kind === 'shape'
     const hasAudio = c.kind === 'video' || c.kind === 'audio'
     let changed = false
     const next: Clip = { ...c }

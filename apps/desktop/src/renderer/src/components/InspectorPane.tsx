@@ -23,6 +23,8 @@ import { CollapsibleSection, ParamValueInput } from './InspectorPrimitives'
 export const loadInspectorCaptions = () => import('./InspectorCaptions')
 export const loadInspectorEffects = () => import('./InspectorEffects')
 export const loadInspectorTextSolid = () => import('./InspectorTextSolid')
+export const loadInspectorShape = () => import('./InspectorShape')
+export const loadMotionPickerPanel = () => import('./MotionPickerPanel')
 
 const InspectorCaptions = React.lazy(() =>
   loadInspectorCaptions().then((m) => ({ default: m.InspectorCaptions }))
@@ -35,6 +37,12 @@ const TextInspectorSection = React.lazy(() =>
 )
 const SolidInspectorSection = React.lazy(() =>
   loadInspectorTextSolid().then((m) => ({ default: m.SolidInspectorSection }))
+)
+const InspectorShapeSection = React.lazy(() =>
+  loadInspectorShape().then((m) => ({ default: m.InspectorShapeSection }))
+)
+const MotionPickerPanel = React.lazy(() =>
+  loadMotionPickerPanel().then((m) => ({ default: m.MotionPickerPanel }))
 )
 
 const SEQUENCE_PRESETS = [
@@ -79,7 +87,7 @@ interface InspectorPaneProps {
   onToggleSafeZones?: () => void
   onAvoidFaceSafeZone?: () => Promise<void> | void
   transcriptsByPath?: Record<string, Array<{ start: number; end: number; text: string }>>
-  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts') => void
+  onOpenGallery?: (tab: 'fx' | 'transitions' | 'looks' | 'layouts' | 'text_anim' | 'motion' | 'shapes') => void
   onApplyNamedLayout?: (layoutId: NamedLayoutId) => void
   onRunAutoReframe?: () => void
   onRunObjectTrack?: () => void
@@ -223,7 +231,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
           ? ex.inspTitle
           : selectedClip.kind === 'solid'
             ? ex.inspSolid
-            : project.assets.find((a) => a.id === selectedClip.assetID)?.name ?? ex.inspClip
+            : selectedClip.kind === 'shape'
+              ? `${zh ? '形状' : 'Shape'}: ${selectedClip.shape?.kind ?? 'rounded_rect'}`
+              : project.assets.find((a) => a.id === selectedClip.assetID)?.name ?? ex.inspClip
         : tr.sequence
 
   const headerBadge = selectedClip
@@ -231,7 +241,9 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
       ? ex.inspTitleOverlay
       : selectedClip.kind === 'solid'
         ? ex.inspSolidColor
-        : '32³ WGSL LUT'
+        : selectedClip.kind === 'shape'
+          ? '2D SDF'
+          : '32³ WGSL LUT'
     : `${project.fps} fps`
 
   const captionStateLabel = project.captions
@@ -720,6 +732,55 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   onCommit={onCommit}
                 />
               </Suspense>
+            )}
+
+            {selectedClip.kind === 'shape' && (
+              <Suspense fallback={null}>
+                <InspectorShapeSection
+                  clip={selectedClip}
+                  language={language}
+                  onUpdateClipLive={onUpdateSelectedClipLive}
+                  onCommit={onCommit}
+                />
+              </Suspense>
+            )}
+
+            {selectedClip.kind !== 'audio' && (
+              <CollapsibleSection
+                id="clip-motion"
+                title={zh ? '入场 / 出场 / 循环动画 (实时卡片)' : 'In / Out / Loop Motion (Live Cards)'}
+                language={language}
+                defaultOpen={selectedClip.kind === 'shape' || Boolean(selectedClip.motion)}
+                modified={Boolean(
+                  selectedClip.motion &&
+                    (selectedClip.motion.in?.kind || selectedClip.motion.out?.kind || selectedClip.motion.loop?.kind)
+                )}
+                onResetSection={() => onUpdateSelectedClip({ motion: undefined })}
+                headerRight={
+                  onOpenGallery && (
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      style={{ height: 18, fontSize: 10, padding: '0 6px' }}
+                      onClick={() => onOpenGallery('motion')}
+                    >
+                      {zh ? '大图画廊' : 'Gallery'}
+                    </button>
+                  )
+                }
+              >
+                <Suspense fallback={null}>
+                  <MotionPickerPanel
+                    motion={selectedClip.motion}
+                    language={language}
+                    compact
+                    onChangeMotion={(nextMotion, commit) => {
+                      if (commit) onUpdateSelectedClip({ motion: nextMotion })
+                      else onUpdateSelectedClipLive({ motion: nextMotion })
+                    }}
+                  />
+                </Suspense>
+              </CollapsibleSection>
             )}
 
             {selectedClip.kind !== 'text' && selectedClip.kind !== 'audio' && (

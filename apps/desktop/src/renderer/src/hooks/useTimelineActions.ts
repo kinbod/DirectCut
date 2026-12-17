@@ -18,7 +18,9 @@ import {
   cloneClipDeep,
   closeAllGaps,
   defaultColorGrade,
+  defaultShapeStyle,
   defaultTextStyle,
+  type ShapeKind,
   dropAssetOntoTimeline,
   duplicateClipsInProject,
   ensureUnlockedTrack,
@@ -387,6 +389,42 @@ export function useTimelineActions({
     )
     selectSingleClip(newId)
   }, [mutateProject, playheadRef, selectSingleClip])
+
+  const handleAddShape = useCallback(
+    (shapeKind: ShapeKind = 'rounded_rect') => {
+      const start = Math.max(0, playheadRef.current)
+      const duration = 3.0
+      const newId = makeUuid()
+      mutateProject((prev) =>
+        resolveOverlapsInProject(
+          {
+            ...prev,
+            clips: [
+              ...prev.clips,
+              {
+                id: newId,
+                trackID: findAvailableVideoTrack(prev, start, duration, true),
+                kind: 'shape',
+                start,
+                duration,
+                sourceStart: 0,
+                speed: 1,
+                fadeIn: 0,
+                fadeOut: 0,
+                gainDB: 0,
+                color: { r: 0, g: 0, b: 0, a: 0 },
+                text: defaultTextStyle('Text'),
+                shape: defaultShapeStyle(shapeKind)
+              }
+            ]
+          },
+          new Set([newId])
+        )
+      )
+      selectSingleClip(newId)
+    },
+    [mutateProject, playheadRef, selectSingleClip]
+  )
 
   const handleAddTrack = useCallback((kind: 'video' | 'audio') => {
     const newTrack: Track = {
@@ -1613,6 +1651,7 @@ export function useTimelineActions({
     handleMatchSequenceToAsset,
     handleAddTitle,
     handleAddSolid,
+    handleAddShape,
     handleAddTrack,
     handleDeleteTrack,
     handleCloseGaps,

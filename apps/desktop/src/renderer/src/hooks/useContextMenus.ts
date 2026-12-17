@@ -138,7 +138,7 @@ export function useContextMenus({
       const ph = playheadRef.current
       const minDur = 1 / Math.max(1, projectRef.current.fps)
       const canSplit = !locked && ph > clip.start + minDur && ph < clip.start + clip.duration - minDur
-      const isVisual = clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'solid'
+      const isVisual = clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'solid' || clip.kind === 'shape'
       const hasAudioKind = clip.kind === 'video' || clip.kind === 'audio'
       const isMuted = clip.gainDB <= -59.5
       const hasDissolve = Boolean(clip.transitionIn && clip.transitionIn.duration > 0)

@@ -15,7 +15,9 @@ import {
   InspectorPane,
   loadInspectorCaptions,
   loadInspectorEffects,
-  loadInspectorTextSolid
+  loadInspectorShape,
+  loadInspectorTextSolid,
+  loadMotionPickerPanel
 } from './components/InspectorPane'
 import { MagicNotePopover } from './components/MagicNotePopover'
 import { MediaLibraryPane, type FolderDraftMode } from './components/MediaLibraryPane'
@@ -118,6 +120,8 @@ const loadMagicShowOverlay = () => import('./components/MagicShowOverlay')
 const IDLE_PREFETCH_TASKS = [
   loadInspectorEffects,
   loadInspectorTextSolid,
+  loadInspectorShape,
+  loadMotionPickerPanel,
   loadInspectorCaptions,
   loadMagicBar,
   loadExportModal,
@@ -1968,6 +1972,7 @@ export function App(): React.ReactElement {
     handleMatchSequenceToAsset,
     handleAddTitle,
     handleAddSolid,
+    handleAddShape,
     handleAddTrack,
     handleDeleteTrack,
     handleCloseGaps,
@@ -3988,6 +3993,8 @@ export function App(): React.ReactElement {
             onApplyLook={handleApplyGalleryLook}
             onApplyLayout={(layoutId) => void handleApplyNamedLayout(layoutId)}
             onApplyTextAnimation={handleApplyGalleryTextAnimation}
+            onApplyMotion={(motion) => updateSelectedClip({ motion })}
+            onAddShape={(shapeKind) => handleAddShape(shapeKind)}
           />
         )}
 

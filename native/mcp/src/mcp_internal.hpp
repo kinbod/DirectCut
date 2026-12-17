@@ -5,6 +5,7 @@
 
 #include "directcut/audio_engine.hpp"
 #include "directcut/audio_mastering.hpp"
+#include "directcut/clip_motion.hpp"
 #include "directcut/color_grade.hpp"
 #include "directcut/fcpxml_exporter.hpp"
 #include "directcut/ffmpeg_filter.hpp"

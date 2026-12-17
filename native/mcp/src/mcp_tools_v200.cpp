@@ -1770,6 +1770,311 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         });
     }
 
+    // =========================================================================
+    // 84. manage_shape — Add or Style Parametric Vector Shape Clips
+    // =========================================================================
+    if (name == "manage_shape") {
+        const std::string action = to_lower(trim_str(args.value("action", "")));
+        if (action != "list_shapes" && action != "add" && action != "update") {
+            throw ToolError("action is list_shapes, add or update.");
+        }
+
+        if (action == "list_shapes") {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& sp : list_shape_presets()) {
+                arr.push_back({
+                    {"id", sp.id},
+                    {"name_en", sp.name_en},
+                    {"name_zh", sp.name_zh},
+                    {"default_width", sp.default_width},
+                    {"default_height", sp.default_height},
+                    {"default_corner_radius", sp.default_corner_radius},
+                    {"default_points", sp.default_points}
+                });
+            }
+            return json_content({
+                {"action", "list_shapes"},
+                {"count", arr.size()},
+                {"shapes", arr}
+            });
+        }
+
+        auto apply_shape_args = [&](ShapeStyle& sh, bool is_new) {
+            if (args.contains("shape") && args["shape"].is_string()) {
+                const std::string sk = to_lower(trim_str(args["shape"].get<std::string>()));
+                if (!is_known_shape_kind(sk)) {
+                    throw ToolError("Unknown shape '" + sk + "'. Call manage_shape(action='list_shapes') to inspect the 8 presets.");
+                }
+                sh.kind = sk;
+                if (is_new) {
+                    for (const auto& sp : list_shape_presets()) {
+                        if (sp.id == sk) {
+                            sh.width = sp.default_width;
+                            sh.height = sp.default_height;
+                            sh.corner_radius = sp.default_corner_radius;
+                            sh.points = sp.default_points;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (auto v = opt_num(args, "x")) sh.x = std::clamp(*v, -1.0, 2.0);
+            if (auto v = opt_num(args, "y")) sh.y = std::clamp(*v, -1.0, 2.0);
+            if (auto v = opt_num(args, "width")) sh.width = std::clamp(*v, 0.01, 2.0);
+            if (auto v = opt_num(args, "height")) sh.height = std::clamp(*v, 0.01, 2.0);
+            if (auto v = opt_num(args, "corner_radius")) sh.corner_radius = std::clamp(*v, 0.0, 0.5);
+            if (args.contains("points") && args["points"].is_number_integer()) {
+                sh.points = std::clamp(args["points"].get<int>(), 3, 16);
+            }
+            if (auto v = opt_num(args, "inner_ratio")) sh.inner_ratio = std::clamp(*v, 0.15, 0.9);
+            if (args.contains("fill")) {
+                if (auto col = parse_hex_color(args["fill"])) sh.fill = *col;
+            }
+            if (args.contains("gradient") && args["gradient"].is_boolean()) sh.gradient = args["gradient"].get<bool>();
+            if (args.contains("fill_end")) {
+                if (auto col = parse_hex_color(args["fill_end"])) sh.fill_end = *col;
+            }
+            if (auto v = opt_num(args, "gradient_angle")) sh.gradient_angle = *v;
+            if (args.contains("stroke") && args["stroke"].is_boolean()) sh.stroke = args["stroke"].get<bool>();
+            if (args.contains("stroke_color")) {
+                if (auto col = parse_hex_color(args["stroke_color"])) sh.stroke_color = *col;
+            }
+            if (auto v = opt_num(args, "stroke_width")) sh.stroke_width = std::clamp(*v, 0.0, 80.0);
+            if (args.contains("shadow") && args["shadow"].is_boolean()) sh.shadow = args["shadow"].get<bool>();
+            if (args.contains("shadow_color")) {
+                if (auto col = parse_hex_color(args["shadow_color"])) sh.shadow_color = *col;
+            }
+            if (auto v = opt_num(args, "shadow_opacity")) sh.shadow_opacity = std::clamp(*v, 0.0, 1.0);
+            if (auto v = opt_num(args, "shadow_blur")) sh.shadow_blur = std::clamp(*v, 0.0, 100.0);
+            if (auto v = opt_num(args, "shadow_distance")) sh.shadow_distance = std::clamp(*v, 0.0, 100.0);
+        };
+
+        if (action == "add") {
+            const double start = p.snap_frame(std::max(0.0, opt_num(args, "start").value_or(0.0)));
+            const double dur = p.snap_frame(std::max(0.2, opt_num(args, "duration").value_or(3.0)));
+            std::string explicit_track;
+            if (args.contains("track") && args["track"].is_string()) {
+                explicit_track = resolve_track_id(args["track"].get<std::string>(), p, TrackKind::Video);
+            }
+            ShapeStyle sh;
+            apply_shape_args(sh, true);
+            const std::string new_id = generate_uuid();
+            mutate([&](Project& q) {
+                std::string tid = explicit_track;
+                if (tid.empty()) {
+                    if (auto f = q.free_track(TrackKind::Video, start, dur, true)) {
+                        tid = *f;
+                    } else {
+                        Track nt = Track::make(TrackKind::Video);
+                        tid = nt.id;
+                        q.video_tracks.push_back(std::move(nt));
+                    }
+                }
+                Clip sc;
+                sc.id = new_id;
+                sc.track_id = tid;
+                sc.kind = ClipKind::Shape;
+                sc.start = start;
+                sc.duration = dur;
+                sc.shape = sh;
+                if (auto fi = opt_num(args, "fade_in")) sc.fade_in = std::clamp(*fi, 0.0, dur * 0.5);
+                if (auto fo = opt_num(args, "fade_out")) sc.fade_out = std::clamp(*fo, 0.0, dur * 0.5);
+                if (sc.fade_in > 0.0 || sc.fade_out > 0.0) {
+                    sc.fade_in_curve = FadeCurve::Smooth;
+                    sc.fade_out_curve = FadeCurve::Smooth;
+                    sc.clamp_fades();
+                }
+                q.clips.push_back(std::move(sc));
+                q.resolve_overlaps({new_id});
+            });
+            const auto* c = active.project().find_clip(new_id);
+            const nlohmann::json summary = clip_to_mcp_json_locked(*c, active.project());
+            const nlohmann::json added_obj = {
+                {"id", c->id},
+                {"track", active.project().track_name(c->track_id)},
+                {"start", round3(c->start)},
+                {"end", round3(c->end())},
+                {"shape", summary.value("shape", nlohmann::json::object())}
+            };
+            return json_content({
+                {"action", "add"},
+                {"clip_id", c->id},
+                {"added", added_obj},
+                {"clips", nlohmann::json::array({added_obj})}
+            });
+        }
+
+        // action == "update"
+        const auto& target = find_clip_arg(args, p);
+        if (target.kind != ClipKind::Shape) {
+            throw ToolError("Clip '" + target.id + "' is not a Shape clip.");
+        }
+        const std::string cid = target.id;
+        ShapeStyle next_shape = target.shape.value_or(ShapeStyle{});
+        apply_shape_args(next_shape, false);
+        mutate([&](Project& q) {
+            for (auto& c : q.clips) {
+                if (c.id == cid) {
+                    c.shape = next_shape;
+                    if (auto fi = opt_num(args, "fade_in")) c.fade_in = std::clamp(*fi, 0.0, c.duration * 0.5);
+                    if (auto fo = opt_num(args, "fade_out")) c.fade_out = std::clamp(*fo, 0.0, c.duration * 0.5);
+                    c.clamp_fades();
+                    break;
+                }
+            }
+        });
+        const auto* updated = active.project().find_clip(cid);
+        return json_content({
+            {"action", "update"},
+            {"clip_id", cid},
+            {"clip", updated ? clip_to_mcp_json_locked(*updated, active.project()) : nlohmann::json::object()}
+        });
+    }
+
+    // =========================================================================
+    // 85. set_clip_motion — Universal In / Out / Loop Clip Animations
+    // =========================================================================
+    if (name == "set_clip_motion") {
+        std::string action = to_lower(trim_str(args.value("action", "")));
+        if (action.empty()) action = "set";
+        if (action != "list_presets" && action != "set" && action != "clear") {
+            throw ToolError("action is list_presets, set or clear.");
+        }
+
+        if (action == "list_presets") {
+            nlohmann::json in_out_arr = nlohmann::json::array();
+            nlohmann::json loop_arr = nlohmann::json::array();
+            for (const auto& mp : list_motion_presets()) {
+                nlohmann::json item = {
+                    {"id", mp.id},
+                    {"category", mp.category},
+                    {"name_en", mp.name_en},
+                    {"name_zh", mp.name_zh},
+                    {"default_duration", mp.default_duration},
+                    {"default_speed", mp.default_speed}
+                };
+                if (mp.slot_kind == "loop") loop_arr.push_back(std::move(item));
+                else in_out_arr.push_back(std::move(item));
+            }
+            return json_content({
+                {"action", "list_presets"},
+                {"in_out_count", in_out_arr.size()},
+                {"loop_count", loop_arr.size()},
+                {"in_out_presets", in_out_arr},
+                {"loop_presets", loop_arr}
+            });
+        }
+
+        std::vector<std::string> target_ids;
+        bool wildcard = false;
+        if (args.contains("clip_ids") && args["clip_ids"].is_array()) {
+            for (const auto& v : args["clip_ids"]) {
+                if (v.is_string()) {
+                    const std::string s = trim_str(v.get<std::string>());
+                    if (s == "*") wildcard = true;
+                    else if (!s.empty()) target_ids.push_back(s);
+                }
+            }
+        } else if (args.contains("clip_id") && args["clip_id"].is_string()) {
+            const std::string s = trim_str(args["clip_id"].get<std::string>());
+            if (s == "*") wildcard = true;
+            else if (!s.empty()) target_ids.push_back(s);
+        }
+
+        if (wildcard) {
+            target_ids.clear();
+            for (const auto& c : p.clips) {
+                if (c.kind != ClipKind::Audio && !p.is_track_locked(c.track_id)) {
+                    target_ids.push_back(c.id);
+                }
+            }
+            if (target_ids.empty()) throw ToolError("No unlocked visual clips on the timeline.");
+        } else {
+            if (target_ids.empty()) throw ToolError("clip_id or clip_ids is required.");
+            for (const auto& cid : target_ids) {
+                const auto* fc = p.find_clip(cid);
+                if (!fc) throw ToolError("Clip '" + cid + "' not found.");
+                if (p.is_track_locked(fc->track_id)) throw ToolError("Track is locked.");
+                if (fc->kind == ClipKind::Audio) {
+                    throw ToolError("Clip '" + cid + "' is sound; clip motion only applies to visual clips.");
+                }
+            }
+        }
+
+        const bool clear_all = (action == "clear") || args.value("clear", false);
+        auto parse_slot_patch = [&](const char* key, bool is_loop) -> std::pair<bool, std::optional<MotionSlot>> {
+            if (!args.contains(key)) return {false, std::nullopt};
+            const auto& v = args[key];
+            if (v.is_null()) return {true, std::nullopt};
+            if (v.is_string()) {
+                const std::string k = to_lower(trim_str(v.get<std::string>()));
+                if (k.empty() || k == "none") return {true, std::nullopt};
+                const bool ok = is_loop ? is_known_loop_motion(k) : is_known_in_out_motion(k);
+                if (!ok) {
+                    throw ToolError(std::string("Unknown ") + (is_loop ? "loop" : "in/out") + " motion '" + k +
+                        "'. Call set_clip_motion(action='list_presets') to inspect valid presets.");
+                }
+                MotionSlot sl;
+                sl.kind = k;
+                sl.duration = 0.45;
+                sl.intensity = 1.0;
+                sl.speed = 1.0;
+                return {true, sl};
+            }
+            if (!v.is_object()) throw ToolError(std::string(key) + " must be a preset string or object {kind, duration/speed, intensity}.");
+            const std::string k = to_lower(trim_str(v.value("kind", "")));
+            if (k.empty() || k == "none") return {true, std::nullopt};
+            const bool ok = is_loop ? is_known_loop_motion(k) : is_known_in_out_motion(k);
+            if (!ok) {
+                throw ToolError(std::string("Unknown ") + (is_loop ? "loop" : "in/out") + " motion '" + k +
+                    "'. Call set_clip_motion(action='list_presets') to inspect valid presets.");
+            }
+            MotionSlot sl;
+            sl.kind = k;
+            if (v.contains("duration") && v["duration"].is_number()) sl.duration = std::clamp(v["duration"].get<double>(), 0.05, 10.0);
+            if (v.contains("intensity") && v["intensity"].is_number()) sl.intensity = std::clamp(v["intensity"].get<double>(), 0.05, 3.0);
+            if (v.contains("speed") && v["speed"].is_number()) sl.speed = std::clamp(v["speed"].get<double>(), 0.1, 5.0);
+            return {true, sl};
+        };
+
+        const auto in_patch = parse_slot_patch("in", false);
+        const auto out_patch = parse_slot_patch("out", false);
+        const auto loop_patch = parse_slot_patch("loop", true);
+
+        const std::unordered_set<std::string> id_set(target_ids.begin(), target_ids.end());
+        mutate([&](Project& q) {
+            for (auto& c : q.clips) {
+                if (!id_set.count(c.id)) continue;
+                if (clear_all) {
+                    c.motion.reset();
+                    continue;
+                }
+                ClipMotion cm = c.motion.value_or(ClipMotion{});
+                if (in_patch.first)   cm.in = in_patch.second;
+                if (out_patch.first)  cm.out = out_patch.second;
+                if (loop_patch.first) cm.loop = loop_patch.second;
+                if (cm.is_active()) c.motion = std::move(cm);
+                else c.motion.reset();
+            }
+        });
+
+        nlohmann::json updated_clips = nlohmann::json::array();
+        for (const auto& cid : target_ids) {
+            if (const auto* uc = active.project().find_clip(cid)) {
+                const nlohmann::json uj = clip_to_mcp_json_locked(*uc, active.project());
+                updated_clips.push_back({
+                    {"id", cid},
+                    {"motion", uj.value("motion", nlohmann::json(nullptr))}
+                });
+            }
+        }
+        return json_content({
+            {"action", clear_all ? "clear" : "set"},
+            {"updated_count", updated_clips.size()},
+            {"clips", std::move(updated_clips)}
+        });
+    }
+
     return std::nullopt;
 }
 

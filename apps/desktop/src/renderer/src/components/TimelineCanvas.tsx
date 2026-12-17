@@ -1018,7 +1018,14 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         const y = tracksTop + row * rowHeight + 5
         const ch = rowHeight - 10
         const asset = c.assetID ? assetMap.get(c.assetID) : undefined
-        const label = c.kind === 'text' ? `Text: ${c.text.string}` : c.kind === 'solid' ? 'Solid' : asset?.name ?? 'Clip'
+        const label =
+          c.kind === 'text'
+            ? `Text: ${c.text.string}`
+            : c.kind === 'solid'
+              ? 'Solid'
+              : c.kind === 'shape'
+                ? `Shape: ${c.shape?.kind ?? 'rounded_rect'}`
+                : asset?.name ?? 'Clip'
         const isSel = selectedClipIds.has(c.id)
         const isPrimarySel = c.id === selectedClipId
         const isHovered = c.id === hoverClipId
@@ -1036,9 +1043,14 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
                 ? '#2F6A47'
                 : c.kind === 'text'
                   ? '#664675'
-                  : '#7A6428'
+                  : c.kind === 'shape'
+                    ? '#1E6F78'
+                    : '#7A6428'
         } else if (c.kind === 'solid') {
           ctx.fillStyle = `rgb(${Math.round(c.color.r * 255)}, ${Math.round(c.color.g * 255)}, ${Math.round(c.color.b * 255)})`
+        } else if (c.kind === 'shape') {
+          const fc = c.shape?.fill ?? { r: 0.18, g: 0.56, b: 1, a: 1 }
+          ctx.fillStyle = `rgb(${Math.round(fc.r * 255)}, ${Math.round(fc.g * 255)}, ${Math.round(fc.b * 255)})`
         } else {
           ctx.fillStyle = c.kind === 'video' || c.kind === 'image' ? clipVideo : c.kind === 'audio' ? clipAudio : clipText
         }
@@ -1214,12 +1226,13 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         ctx.font = '500 11px "Segoe UI", sans-serif'
         ctx.fillText(label, x + 7, y + 14)
 
-        // Status badges: reversed / freeze / muted / speed
+        // Status badges: reversed / freeze / muted / speed / motion
         const badges: string[] = []
         if (c.reversed) badges.push('REV')
         if (c.freeze) badges.push('FRZ')
         if (c.gainDB <= -59.5 && (c.kind === 'audio' || c.kind === 'video')) badges.push('MUTE')
         if (Math.abs(c.speed - 1) > 0.02) badges.push(`${c.speed.toFixed(1)}×`)
+        if (c.motion && (c.motion.in?.kind || c.motion.out?.kind || c.motion.loop?.kind)) badges.push('ANIM')
         if (badges.length > 0 && cw > 38) {
           ctx.font = '600 9px "Cascadia Mono", Consolas, monospace'
           let bx = x + 7

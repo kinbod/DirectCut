@@ -47,6 +47,7 @@ std::string clip_kind_str(ClipKind k) {
         case ClipKind::Image: return "image";
         case ClipKind::Solid: return "solid";
         case ClipKind::Text:  return "text";
+        case ClipKind::Shape: return "shape";
     }
     return "video";
 }
@@ -56,6 +57,7 @@ ClipKind parse_clip_kind(const std::string& s) {
     if (s == "image") return ClipKind::Image;
     if (s == "solid") return ClipKind::Solid;
     if (s == "text")  return ClipKind::Text;
+    if (s == "shape") return ClipKind::Shape;
     return ClipKind::Video;
 }
 
@@ -520,6 +522,46 @@ nlohmann::json clip_to_json(const Clip& c) {
     if (c.ffmpeg_af.has_value() && !c.ffmpeg_af->empty()) {
         j["ffmpegAf"] = *c.ffmpeg_af;
     }
+    if (c.kind == ClipKind::Shape || c.shape.has_value()) {
+        const ShapeStyle& sh = c.shape.has_value() ? *c.shape : ShapeStyle{};
+        nlohmann::json sj = {
+            {"kind", sh.kind},
+            {"x", sh.x},
+            {"y", sh.y},
+            {"width", sh.width},
+            {"height", sh.height},
+            {"cornerRadius", sh.corner_radius},
+            {"points", sh.points},
+            {"innerRatio", sh.inner_ratio},
+            {"fill", rgba_to_json(sh.fill)},
+            {"gradient", sh.gradient},
+            {"fillEnd", rgba_to_json(sh.fill_end)},
+            {"gradientAngle", sh.gradient_angle},
+            {"stroke", sh.stroke},
+            {"strokeColor", rgba_to_json(sh.stroke_color)},
+            {"strokeWidth", sh.stroke_width},
+            {"shadow", sh.shadow},
+            {"shadowColor", rgba_to_json(sh.shadow_color)},
+            {"shadowOpacity", sh.shadow_opacity},
+            {"shadowBlur", sh.shadow_blur},
+            {"shadowDistance", sh.shadow_distance}
+        };
+        merge_extra(sj, sh.extra_fields);
+        j["shape"] = std::move(sj);
+    }
+    if (c.motion.has_value() && c.motion->is_active()) {
+        nlohmann::json mj = nlohmann::json::object();
+        if (c.motion->in.has_value() && c.motion->in->is_active()) {
+            mj["in"] = {{"kind", c.motion->in->kind}, {"duration", c.motion->in->duration}, {"intensity", c.motion->in->intensity}};
+        }
+        if (c.motion->out.has_value() && c.motion->out->is_active()) {
+            mj["out"] = {{"kind", c.motion->out->kind}, {"duration", c.motion->out->duration}, {"intensity", c.motion->out->intensity}};
+        }
+        if (c.motion->loop.has_value() && c.motion->loop->is_active()) {
+            mj["loop"] = {{"kind", c.motion->loop->kind}, {"speed", c.motion->loop->speed}, {"intensity", c.motion->loop->intensity}};
+        }
+        if (!mj.empty()) j["motion"] = std::move(mj);
+    }
     merge_extra(j, c.extra_fields);
     return j;
 }
@@ -757,13 +799,81 @@ Clip clip_from_json(const nlohmann::json& j) {
     if (j.contains("ffmpegAf") && j["ffmpegAf"].is_string()) {
         c.ffmpeg_af = j["ffmpegAf"].get<std::string>();
     }
+    if (j.contains("shape") && j["shape"].is_object()) {
+        const auto& sj = j["shape"];
+        ShapeStyle sh;
+        sh.kind = sj.value("kind", "rounded_rect");
+        sh.x = std::clamp(sj.value("x", 0.5), -1.0, 2.0);
+        sh.y = std::clamp(sj.value("y", 0.5), -1.0, 2.0);
+        sh.width = std::clamp(sj.value("width", 0.30), 0.01, 2.0);
+        sh.height = std::clamp(sj.value("height", 0.24), 0.01, 2.0);
+        if (sj.contains("cornerRadius") && sj["cornerRadius"].is_number()) sh.corner_radius = std::clamp(sj["cornerRadius"].get<double>(), 0.0, 0.5);
+        else if (sj.contains("corner_radius") && sj["corner_radius"].is_number()) sh.corner_radius = std::clamp(sj["corner_radius"].get<double>(), 0.0, 0.5);
+        sh.points = std::clamp(sj.value("points", 5), 3, 16);
+        if (sj.contains("innerRatio") && sj["innerRatio"].is_number()) sh.inner_ratio = std::clamp(sj["innerRatio"].get<double>(), 0.15, 0.9);
+        else if (sj.contains("inner_ratio") && sj["inner_ratio"].is_number()) sh.inner_ratio = std::clamp(sj["inner_ratio"].get<double>(), 0.15, 0.9);
+        if (sj.contains("fill")) sh.fill = rgba_from_json(sj["fill"], sh.fill);
+        sh.gradient = sj.value("gradient", false);
+        if (sj.contains("fillEnd")) sh.fill_end = rgba_from_json(sj["fillEnd"], sh.fill_end);
+        else if (sj.contains("fill_end")) sh.fill_end = rgba_from_json(sj["fill_end"], sh.fill_end);
+        if (sj.contains("gradientAngle") && sj["gradientAngle"].is_number()) sh.gradient_angle = sj["gradientAngle"].get<double>();
+        else if (sj.contains("gradient_angle") && sj["gradient_angle"].is_number()) sh.gradient_angle = sj["gradient_angle"].get<double>();
+        sh.stroke = sj.value("stroke", false);
+        if (sj.contains("strokeColor")) sh.stroke_color = rgba_from_json(sj["strokeColor"], sh.stroke_color);
+        else if (sj.contains("stroke_color")) sh.stroke_color = rgba_from_json(sj["stroke_color"], sh.stroke_color);
+        if (sj.contains("strokeWidth") && sj["strokeWidth"].is_number()) sh.stroke_width = std::clamp(sj["strokeWidth"].get<double>(), 0.0, 80.0);
+        else if (sj.contains("stroke_width") && sj["stroke_width"].is_number()) sh.stroke_width = std::clamp(sj["stroke_width"].get<double>(), 0.0, 80.0);
+        sh.shadow = sj.value("shadow", false);
+        if (sj.contains("shadowColor")) sh.shadow_color = rgba_from_json(sj["shadowColor"], sh.shadow_color);
+        else if (sj.contains("shadow_color")) sh.shadow_color = rgba_from_json(sj["shadow_color"], sh.shadow_color);
+        if (sj.contains("shadowOpacity") && sj["shadowOpacity"].is_number()) sh.shadow_opacity = std::clamp(sj["shadowOpacity"].get<double>(), 0.0, 1.0);
+        else if (sj.contains("shadow_opacity") && sj["shadow_opacity"].is_number()) sh.shadow_opacity = std::clamp(sj["shadow_opacity"].get<double>(), 0.0, 1.0);
+        if (sj.contains("shadowBlur") && sj["shadowBlur"].is_number()) sh.shadow_blur = std::clamp(sj["shadowBlur"].get<double>(), 0.0, 100.0);
+        else if (sj.contains("shadow_blur") && sj["shadow_blur"].is_number()) sh.shadow_blur = std::clamp(sj["shadow_blur"].get<double>(), 0.0, 100.0);
+        if (sj.contains("shadowDistance") && sj["shadowDistance"].is_number()) sh.shadow_distance = std::clamp(sj["shadowDistance"].get<double>(), 0.0, 100.0);
+        else if (sj.contains("shadow_distance") && sj["shadow_distance"].is_number()) sh.shadow_distance = std::clamp(sj["shadow_distance"].get<double>(), 0.0, 100.0);
+        sh.extra_fields = extract_unknown(sj, {
+            "kind", "x", "y", "width", "height", "cornerRadius", "corner_radius", "points", "innerRatio", "inner_ratio",
+            "fill", "gradient", "fillEnd", "fill_end", "gradientAngle", "gradient_angle",
+            "stroke", "strokeColor", "stroke_color", "strokeWidth", "stroke_width",
+            "shadow", "shadowColor", "shadow_color", "shadowOpacity", "shadow_opacity",
+            "shadowBlur", "shadow_blur", "shadowDistance", "shadow_distance"
+        });
+        c.shape = std::move(sh);
+    } else if (c.kind == ClipKind::Shape) {
+        c.shape = ShapeStyle{};
+    }
+    if (j.contains("motion") && j["motion"].is_object()) {
+        const auto& mj = j["motion"];
+        ClipMotion cm;
+        auto parse_slot = [](const nlohmann::json& v, bool is_loop) -> std::optional<MotionSlot> {
+            if (v.is_string()) {
+                MotionSlot s;
+                s.kind = v.get<std::string>();
+                if (s.is_active()) return s;
+                return std::nullopt;
+            }
+            if (!v.is_object()) return std::nullopt;
+            MotionSlot s;
+            s.kind = v.value("kind", "");
+            s.duration = std::clamp(v.value("duration", 0.45), 0.05, 10.0);
+            s.intensity = std::clamp(v.value("intensity", 1.0), 0.05, 3.0);
+            s.speed = std::clamp(v.value("speed", is_loop ? 1.0 : 1.0), 0.1, 5.0);
+            if (s.is_active()) return s;
+            return std::nullopt;
+        };
+        if (mj.contains("in"))   cm.in = parse_slot(mj["in"], false);
+        if (mj.contains("out"))  cm.out = parse_slot(mj["out"], false);
+        if (mj.contains("loop")) cm.loop = parse_slot(mj["loop"], true);
+        if (cm.is_active()) c.motion = std::move(cm);
+    }
     c.extra_fields = extract_unknown(j, {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
         "grade", "transform", "transitionIn", "freeze", "reversed", "ramp", "captioned",
         "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
-        "ffmpegVf", "ffmpegAf"
+        "ffmpegVf", "ffmpegAf", "shape", "motion"
     });
     return c;
 }
