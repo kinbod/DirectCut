@@ -24,6 +24,12 @@ import {
   type UpscaleRunRequest,
   type UpscaleRunResult
 } from './UpscaleDrawer'
+import {
+  MissingCapabilityBanner,
+  resolveMissingCapabilityFromMap,
+  type CapabilityStatusMap,
+  type MissingCapabilityInfo
+} from './inspector/ShotRenderFooter'
 
 export type { UpscaleRunRequest, UpscaleRunResult }
 
@@ -36,6 +42,9 @@ export interface UpscaleStudioViewProps {
   previewConfig: PreviewConfig | null
   livePreview: LivePreviewState | null
   lang?: UILanguage
+  missingCapabilityInfo?: MissingCapabilityInfo | null
+  capabilities?: CapabilityStatusMap | null
+  onOpenModelDownload?: (packId?: string) => void
   onUpdatePreviewConfig: (patch: { previewMode?: 'off' | 'auto' | 'on'; previewProto?: 'kitty' | 'auto' | 'off'; previewScale?: number }) => Promise<void>
   onRunUpscale: (req: UpscaleRunRequest) => Promise<UpscaleRunResult | null>
   onInspectKittyPath: (filePath: string, title: string) => Promise<void>
@@ -68,6 +77,9 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
   previewConfig,
   livePreview,
   lang,
+  missingCapabilityInfo,
+  capabilities,
+  onOpenModelDownload,
   onUpdatePreviewConfig,
   onRunUpscale,
   onInspectKittyPath,
@@ -131,6 +143,25 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
   const isSeedvr2 = activeModel.family === 'seedvr2'
   const effectiveScale = isSeedvr2 ? form.scale : activeModel.defaultScale
 
+  const resolvedMissingCap: MissingCapabilityInfo | null = useMemo(() => {
+    if (missingCapabilityInfo) return missingCapabilityInfo
+    if (capabilities) {
+      return resolveMissingCapabilityFromMap(form.engine, capabilities, activeLang)
+    }
+    if (!activeModel.available && onOpenModelDownload) {
+      return {
+        capabilityName: activeModel.label,
+        missingFiles: activeModel.missingFiles || [],
+        packId: activeModel.id
+      }
+    }
+    return null
+  }, [missingCapabilityInfo, capabilities, form.engine, activeLang, activeModel, onOpenModelDownload])
+
+  const canRunSelectedEngine = capabilities
+    ? !resolvedMissingCap
+    : activeModel.available && !missingCapabilityInfo
+
   const selectedAsset =
     mediaAssets.find((a) => a.id === selectedAssetId) || (sourceMode === 'asset' ? mediaAssets[0] || null : null)
   const selectedTake = takeSources.find((tk) => tk.key === selectedTakeKey) || null
@@ -185,7 +216,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
   }
 
   const handleRun = async () => {
-    if (!currentSource.path || !activeModel.available) return
+    if (!currentSource.path || !canRunSelectedEngine) return
     setRunning(true)
     try {
       const res = await onRunUpscale({
@@ -341,12 +372,24 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
         </div>
 
         <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)', background: 'var(--bg-1)' }}>
+          {resolvedMissingCap && (
+            <MissingCapabilityBanner
+              info={resolvedMissingCap}
+              lang={activeLang}
+              onOpenModelDownload={onOpenModelDownload}
+            />
+          )}
           <button
             type="button"
             className="btn btn-accent"
             data-testid="btn-upscale-run"
             style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
-            disabled={busy || running || !currentSource.path || !activeModel.available}
+            title={
+              resolvedMissingCap
+                ? t('capBlockedTooltip', { capability: resolvedMissingCap.capabilityName })
+                : undefined
+            }
+            disabled={busy || running || !currentSource.path || !canRunSelectedEngine}
             onClick={() => void handleRun()}
           >
             {running ? (

@@ -188,8 +188,10 @@ export function useStudioWorkspace({
     if (studioLoaded || loadingRef.current) return
     loadingRef.current = true
     try {
-      await Promise.all([refreshState(), refreshHardware()])
+      const hwPromise = refreshHardware()
+      await refreshState()
       setStudioLoaded(true)
+      await hwPromise
     } finally {
       loadingRef.current = false
     }
@@ -210,6 +212,14 @@ export function useStudioWorkspace({
       void ensureStudioLoaded()
     }
   }, [ensureStudioLoaded, needsAiRuntime, studioLoaded])
+
+  // Keep studio shots/takes fresh when switching across Produce / Edit / Deliver once initialized (zero Tela probing)
+  useEffect(() => {
+    if (!studioLoaded || editOnlyMode) return
+    if (activeStage === 'produce' || activeStage === 'edit' || activeStage === 'deliver') {
+      void refreshState()
+    }
+  }, [activeStage, activeSubMode, editOnlyMode, refreshState, studioLoaded])
 
   // Refresh canvas DAG when entering infinite canvas
   useEffect(() => {
@@ -523,9 +533,32 @@ export function useStudioWorkspace({
 
   const handleRunAudit = useCallback(
     async (tier: QualityTier = 'draft') => {
-      const r = await runAction<ProjectAuditReport>('lint_h3_prompt', { scope: 'project', tier }, undefined, false)
-      if (r) setAuditReport(r)
-      return r
+      if (!window.directStudio?.callTool) return null
+      const r = await window.directStudio.callTool<ProjectAuditReport>('lint_h3_prompt', { scope: 'project', tier })
+      if (r?.ok && r.data) {
+        setAuditReport(r.data)
+        return r.data
+      }
+      return null
+    },
+    []
+  )
+
+  const handleSelectShotById = useCallback(
+    async (shotId: string) => {
+      if (!shotId) return
+      setStudioState((prev) =>
+        prev
+          ? {
+              ...prev,
+              uiState: {
+                ...(prev.uiState || { viewMode: 'storyboard', selectedShotId: '', selectedAssetId: '', leftTakeId: '', rightTakeId: '' }),
+                selectedShotId: shotId
+              }
+            }
+          : prev
+      )
+      await runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
     },
     [runAction]
   )
@@ -553,25 +586,56 @@ export function useStudioWorkspace({
     [onNotify, runAction, zh]
   )
 
-  const handleSendShotsToTimeline = useCallback(async () => {
-    const res = await runAction<{ appendedCount?: number }>(
-      'studio_shots_to_timeline',
-      { scope: 'all' },
-      undefined,
-      false
-    )
-    if (res) {
-      onNotify(
-        zh
-          ? `已将分镜片段同步至剪辑时间线${typeof res.appendedCount === 'number' ? ` (${res.appendedCount} 镜)` : ''}`
-          : `Sent studio shots to timeline${typeof res.appendedCount === 'number' ? ` (${res.appendedCount})` : ''}`,
-        'info'
-      )
-      onNavigateSubMode('mode-edit-timeline')
-    } else {
-      onNavigateSubMode('mode-edit-timeline')
-    }
-  }, [onNavigateSubMode, onNotify, runAction, zh])
+  const handleSendShotsToTimeline = useCallback(
+    async (opts?: {
+      action?: 'append' | 'insert' | 'replace_outdated' | 'sync_status'
+      shotIds?: string[]
+      insertAt?: number
+      videoTrack?: string
+      audioTrack?: string
+      addMarkers?: boolean
+      syncSubtitles?: boolean
+      preserveInOut?: boolean
+    }) => {
+      if (!window.directStudio?.callTool) {
+        onNotify(zh ? 'Studio 桥接未就绪' : 'Studio bridge unavailable', 'error')
+        return null
+      }
+      const action = opts?.action ?? 'append'
+      const args: Record<string, unknown> = {
+        action,
+        add_markers: opts?.addMarkers ?? true
+      }
+      if (opts?.shotIds && opts.shotIds.length > 0) args.shot_ids = opts.shotIds
+      if (typeof opts?.insertAt === 'number' && Number.isFinite(opts.insertAt)) {
+        args.insert_at = Math.max(0, opts.insertAt)
+      }
+      if (opts?.videoTrack) args.video_track = opts.videoTrack
+      if (opts?.audioTrack) args.audio_track = opts.audioTrack
+      if (typeof opts?.syncSubtitles === 'boolean') args.sync_subtitles = opts.syncSubtitles
+      if (opts?.preserveInOut) args.preserve_in_out = true
+
+      const res = await window.directStudio.callTool<{
+        ok?: boolean
+        action?: string
+        placed_shots?: number
+        placed_video_clips?: number
+        placed_audio_clips?: number
+        markers_added?: number
+        replaced_count?: number
+        skipped_count?: number
+        clips?: Array<Record<string, unknown>>
+      }>('studio_shots_to_timeline', args)
+
+      if (!res?.ok) {
+        onNotify(res?.error || (zh ? '推送分镜至时间线失败' : 'Failed to send shots to timeline'), 'error')
+        return null
+      }
+      await refreshState()
+      return res.data ?? {}
+    },
+    [onNotify, refreshState, zh]
+  )
 
   const showTelaFirstRunWizard =
     needsAiRuntime && studioLoaded && Boolean(telaStatus) && !telaStatus?.configured && !wizardDismissed
@@ -633,6 +697,7 @@ export function useStudioWorkspace({
     handleBatchDraft,
     handleExportBundle,
     handleRunAudit,
+    handleSelectShotById,
     handleInspectKitty,
     handleSendShotsToTimeline
   }

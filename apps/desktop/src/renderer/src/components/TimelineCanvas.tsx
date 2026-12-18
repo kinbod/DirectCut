@@ -103,6 +103,8 @@ interface TimelineCanvasProps {
   onCommitEdit: () => void
   onClipContextMenu?: (clip: Clip, clientX: number, clientY: number) => void
   onTrackGapContextMenu?: (trackId: string, timeSec: number, clientX: number, clientY: number) => void
+  outdatedStudioClipIds?: ReadonlySet<string>
+  onDropStudioTakeAt?: (shotId: string, takeId: string, startSec: number, trackId?: string) => void
 }
 
 const BLADE_CURSOR =
@@ -439,7 +441,9 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
   onSlipPreviewChange,
   onCommitEdit,
   onClipContextMenu,
-  onTrackGapContextMenu
+  onTrackGapContextMenu,
+  outdatedStudioClipIds,
+  onDropStudioTakeAt
 }, ref) => {
   const wb = getWaveBTranslations(language)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -1239,34 +1243,113 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
           ctx.stroke()
         }
 
-        // Color-graded indicator mini color-wheel badge on visual clips
-        if ((c.kind === 'video' || c.kind === 'image' || c.kind === 'solid') && cw >= 32 && hasCustomColorGrade(c.grade)) {
-          const wx = x + cw - 12
-          const wy = y + 11
-          const wr = 5
-          ctx.save()
-          ctx.fillStyle = 'rgba(0,0,0,0.68)'
-          ctx.beginPath()
-          ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2)
-          ctx.fill()
-          const wheelArcs: Array<[number, number, string]> = [
-            [0, (Math.PI * 2) / 3, '#ff595e'],
-            [(Math.PI * 2) / 3, (Math.PI * 4) / 3, '#38d37b'],
-            [(Math.PI * 4) / 3, Math.PI * 2, '#5b9bf0']
-          ]
-          for (const [a0, a1, col] of wheelArcs) {
-            ctx.strokeStyle = col
-            ctx.lineWidth = 2.2
-            ctx.beginPath()
-            ctx.arc(wx, wy, wr - 0.8, a0, a1)
-            ctx.stroke()
-          }
-          ctx.restore()
+        const isStudioClip = Boolean(c.studioShotId)
+        const isOutdatedStudio = Boolean(outdatedStudioClipIds?.has(c.id))
+        const hasAudioGainPill = c.kind === 'audio' && cw >= 58
+
+        // Reserve right-side zone for top-right badges (outdated studio pill, audio gain pill, color grade wheel)
+        let rightSafeX = x + cw - 4
+        if (hasAudioGainPill) {
+          rightSafeX = x + cw - 42 - 9
         }
 
-        ctx.fillStyle = '#F2F2F0'
-        ctx.font = '500 11px "Segoe UI", sans-serif'
-        ctx.fillText(label, x + 7, y + 14)
+        // High-contrast orange "新版本" pill at top-right for outdated studio clips
+        if (isOutdatedStudio && cw >= 22) {
+          const pillText =
+            cw >= 78
+              ? language === 'zh-CN'
+                ? '新版本'
+                : 'NEW VER'
+              : cw >= 48
+                ? language === 'zh-CN'
+                  ? '新版'
+                  : 'NEW'
+                : '!'
+          ctx.save()
+          ctx.font = '700 8.5px "Segoe UI", "Microsoft YaHei", sans-serif'
+          const pillH = 14
+          const pillW = Math.max(14, Math.ceil(ctx.measureText(pillText).width) + 10)
+          const pillX = Math.max(x + 4, rightSafeX - pillW)
+          const pillY = y + 3
+          ctx.fillStyle = '#f97316'
+          ctx.strokeStyle = 'rgba(255, 237, 213, 0.9)'
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.roundRect(pillX, pillY, pillW, pillH, 7)
+          ctx.fill()
+          ctx.stroke()
+          ctx.fillStyle = '#ffffff'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(pillText, pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5)
+          ctx.restore()
+          rightSafeX = pillX - 4
+        }
+
+        // Color-graded indicator mini color-wheel badge on visual clips (auto-avoids outdated badge)
+        if ((c.kind === 'video' || c.kind === 'image' || c.kind === 'solid') && cw >= 32 && hasCustomColorGrade(c.grade)) {
+          const wr = 5
+          const wx = rightSafeX - wr - 3
+          const wy = y + 10.5
+          if (wx - wr > x + 22) {
+            ctx.save()
+            ctx.fillStyle = 'rgba(0,0,0,0.68)'
+            ctx.beginPath()
+            ctx.arc(wx, wy, wr + 2, 0, Math.PI * 2)
+            ctx.fill()
+            const wheelArcs: Array<[number, number, string]> = [
+              [0, (Math.PI * 2) / 3, '#ff595e'],
+              [(Math.PI * 2) / 3, (Math.PI * 4) / 3, '#38d37b'],
+              [(Math.PI * 4) / 3, Math.PI * 2, '#5b9bf0']
+            ]
+            for (const [a0, a1, col] of wheelArcs) {
+              ctx.strokeStyle = col
+              ctx.lineWidth = 2.2
+              ctx.beginPath()
+              ctx.arc(wx, wy, wr - 0.8, a0, a1)
+              ctx.stroke()
+            }
+            ctx.restore()
+            rightSafeX = wx - wr - 5
+          }
+        }
+
+        // Lightweight top-left studio clapperboard icon for clips originating from Produce shots
+        let labelStartX = x + 7
+        if (isStudioClip && cw >= 28) {
+          const ix = x + 6
+          const iy = y + 5
+          ctx.save()
+          ctx.fillStyle = 'rgba(12, 14, 20, 0.62)'
+          ctx.beginPath()
+          ctx.roundRect(ix - 1, iy - 1, 12, 11, 2.5)
+          ctx.fill()
+          ctx.strokeStyle = isOutdatedStudio ? '#fdba74' : '#f59e0b'
+          ctx.lineWidth = 1.1
+          ctx.beginPath()
+          ctx.roundRect(ix + 0.5, iy + 3, 9, 5.5, 1)
+          ctx.moveTo(ix + 0.5, iy + 3)
+          ctx.lineTo(ix + 9.2, iy + 1)
+          ctx.moveTo(ix + 3.2, iy + 2.4)
+          ctx.lineTo(ix + 4.4, iy + 1.4)
+          ctx.moveTo(ix + 6.2, iy + 1.7)
+          ctx.lineTo(ix + 7.4, iy + 0.8)
+          ctx.stroke()
+          ctx.restore()
+          labelStartX = x + 20
+        }
+
+        const availLabelW = Math.max(0, rightSafeX - labelStartX)
+        if (availLabelW > 8) {
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(labelStartX, y, availLabelW, 19)
+          ctx.clip()
+          ctx.fillStyle = '#F2F2F0'
+          ctx.font = '500 11px "Segoe UI", sans-serif'
+          ctx.fillText(label, labelStartX, y + 14)
+          ctx.restore()
+        }
 
         // Status badges: reversed / freeze / muted / speed / motion
         const badges: string[] = []
@@ -1442,7 +1525,7 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
     })
     if (wrapRef.current) obs.observe(wrapRef.current)
     return () => obs.disconnect()
-  }, [project, waveforms, selectedClipId, selectedClipIds, selectedCaptionIds, transcriptsByPath, hoverClipId, stripMode, themeKey, pps, rowHeight, scrollX, imgVersion, showCaptionRow, language])
+  }, [project, waveforms, selectedClipId, selectedClipIds, selectedCaptionIds, transcriptsByPath, hoverClipId, stripMode, themeKey, pps, rowHeight, scrollX, imgVersion, showCaptionRow, language, outdatedStudioClipIds])
 
   // Demand-driven dynamic overlay + drag edge autoscroll
   useEffect(() => {
@@ -2745,10 +2828,11 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
     const hasAssetType =
       e.dataTransfer.types.includes('application/x-directcut-asset') ||
       e.dataTransfer.types.includes('application/x-directcut-assets')
+    const hasStudioTake = e.dataTransfer.types.includes('application/x-directcut-studio-take')
     const hasGenerator = e.dataTransfer.types.includes('application/x-directcut-generator')
     const hasExternalFiles = e.dataTransfer.types.includes('Files')
     const dragAsset = draggingAssetRef.current
-    if (!hasAssetType && !hasGenerator && !dragAsset && !hasExternalFiles) return
+    if (!hasAssetType && !hasStudioTake && !hasGenerator && !dragAsset && !hasExternalFiles) return
     e.preventDefault()
     e.stopPropagation()
     e.dataTransfer.dropEffect = 'copy'
@@ -2767,15 +2851,21 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
     const totalBatchDur =
       hasGenerator
         ? 3.0
-        : batch.length > 1
-          ? batch.reduce((s, a) => s + Math.max(0.5, a.duration || (a.kind === 'image' ? 4 : 5)), 0)
-          : Math.max(0.5, dragAsset?.duration || (kind === 'image' ? 4 : 5))
+        : hasStudioTake
+          ? 4.0
+          : batch.length > 1
+            ? batch.reduce((s, a) => s + Math.max(0.5, a.duration || (a.kind === 'image' ? 4 : 5)), 0)
+            : Math.max(0.5, dragAsset?.duration || (kind === 'image' ? 4 : 5))
     dropGhostRef.current = {
       assetName: hasGenerator
         ? 'Title / Solid'
-        : batch.length > 1
-          ? `${batch.length} items`
-          : dragAsset?.name ?? (hasExternalFiles ? 'External Media / LUT' : 'Media'),
+        : hasStudioTake
+          ? language === 'zh-CN'
+            ? '制片生成片段'
+            : 'Studio Take'
+          : batch.length > 1
+            ? `${batch.length} items`
+            : dragAsset?.name ?? (hasExternalFiles ? 'External Media / LUT' : 'Media'),
       start: snapped,
       duration: totalBatchDur,
       trackRow: resolved.row,
@@ -2800,6 +2890,25 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
       const startSec = snapTime(xToTime(x))
       const resolved = resolveDropTrack(y, kind)
       return { startSec, trackId: resolved?.trackId }
+    }
+
+    const studioTakeRaw = e.dataTransfer.getData('application/x-directcut-studio-take')
+    if (studioTakeRaw) {
+      e.preventDefault()
+      e.stopPropagation()
+      const pos = computePos('video')
+      dropGhostRef.current = null
+      snapLineXRef.current = null
+      requestDynamicFrameRef.current()
+      try {
+        const parsed = JSON.parse(studioTakeRaw) as { shotId?: string; takeId?: string }
+        if (parsed.shotId && parsed.takeId) {
+          onDropStudioTakeAt?.(parsed.shotId, parsed.takeId, pos.startSec, pos.trackId)
+        }
+      } catch {
+        // ignore malformed drag payload
+      }
+      return
     }
 
     const genKind = e.dataTransfer.getData('application/x-directcut-generator')

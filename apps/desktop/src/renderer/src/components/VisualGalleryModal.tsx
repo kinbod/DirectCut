@@ -38,13 +38,14 @@ export interface SoundLibraryAssetInfo {
 }
 
 interface VisualGalleryModalProps {
-  open: boolean
+  open?: boolean
+  embedded?: boolean
   language: string
   project: Project
   playhead: number
   selectedClip: Clip | null
   initialTab?: GalleryTab
-  onClose: () => void
+  onClose?: () => void
   onApplyFx: (fxKind: Wave2FxKind) => void
   onApplyTransition: (kind: Wave2TransitionKind, duration: number) => void
   onApplyLook: (lookId: string) => void
@@ -76,6 +77,7 @@ function rgbaBufferToDataUrl(rgba: Uint8Array, width: number, height: number): s
 
 export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   open,
+  embedded = false,
   language,
   project,
   playhead,
@@ -92,8 +94,10 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   onAddTransitionClip,
   onInsertSoundAsset
 }) => {
+  const isOpen = open ?? Boolean(embedded)
+  const safeClose = onClose ?? (() => {})
   const zh = language.toLowerCase().startsWith('zh')
-  const dialogRef = useDialogA11y(open, onClose)
+  const dialogRef = useDialogA11y(isOpen && !embedded, safeClose)
   const [activeTab, setActiveTab] = useState<GalleryTab>(initialTab)
   const [transitionMode, setTransitionMode] = useState<'clip' | 'seam'>(onAddTransitionClip ? 'clip' : 'seam')
   const [search, setSearch] = useState('')
@@ -112,15 +116,15 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   const feedbackTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    if (open) {
+    if (isOpen) {
       setActiveTab(initialTab)
       setActiveHoverId(null)
     }
-  }, [open, initialTab])
+  }, [isOpen, initialTab])
 
   // Capture live playhead frame thumbnail once per open/playhead jump
   useEffect(() => {
-    if (!open) return
+    if (!isOpen) return
     let cancelled = false
     const capture = async (): Promise<void> => {
       try {
@@ -137,12 +141,12 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
     return () => {
       cancelled = true
     }
-  }, [open, playhead])
+  }, [isOpen, playhead])
 
   // Idle serial card unlock queue so opening 18+ visual cards never stalls main thread
   // All timeout/idle handles are tracked and canceled cleanly on tab switch or unmount.
   useEffect(() => {
-    if (!open) return
+    if (!isOpen) return
     setUnlockedCount(8)
     let cancelled = false
     let current = 8
@@ -183,7 +187,7 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
         window.cancelIdleCallback(idleId)
       }
     }
-  }, [open, activeTab])
+  }, [isOpen, activeTab])
 
   useEffect(() => {
     return () => {
@@ -204,7 +208,7 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   }
 
   useEffect(() => {
-    if (!open) {
+    if (!isOpen) {
       stopAudioPreview()
       return
     }
@@ -218,7 +222,7 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
     return () => {
       cancelled = true
     }
-  }, [open, soundItems.length])
+  }, [isOpen, soundItems.length])
 
   const handleToggleAudioPreview = async (item: SoundLibraryAssetInfo): Promise<void> => {
     if (playingAudioId === item.id) {
@@ -320,7 +324,7 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
     })
   }, [soundItems, audioCategory, query])
 
-  if (!open) return null
+  if (!isOpen) return null
 
   const activeFxKinds = new Set((selectedClip?.fxStack ?? []).filter((f) => f.enabled !== false).map((f) => f.kind))
   const currentTransitionKind =
@@ -331,22 +335,8 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
   const currentTextAnim = selectedClip?.kind === 'text' ? selectedClip.text.animation : undefined
   const canApplyToClip = Boolean(selectedClip && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition')
 
-  return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      data-testid="gallery-modal"
-      onClick={onClose}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="modal-sheet gallery-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={zh ? '实时可视化素材与特效画廊' : 'Live Visual Gallery'}
-        onClick={(e) => e.stopPropagation()}
-      >
+  const galleryContent = (
+    <>
         <div className="gallery-header">
           <div>
             <div className="gallery-title">{zh ? '实时可视化素材与特效画廊' : 'Live Visual Gallery'}</div>
@@ -373,9 +363,11 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={zh ? '搜索特效 / 转场 / Look / 布局 / 文字动效...' : 'Search FX, transitions, looks, layouts, text anim...'}
             />
-            <button className="tool-btn" onClick={onClose} title={zh ? '关闭' : 'Close'}>
-              ✕
-            </button>
+            {!embedded && (
+              <button className="tool-btn" onClick={safeClose} title={zh ? '关闭' : 'Close'}>
+                ✕
+              </button>
+            )}
           </div>
         </div>
 
@@ -968,6 +960,39 @@ export const VisualGalleryModal: React.FC<VisualGalleryModalProps> = ({
             </div>
           )}
         </div>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div
+        className="embedded-stage-page gallery-embedded"
+        data-testid="gallery-modal"
+        role="region"
+        aria-label={zh ? '实时可视化素材与特效画廊' : 'Live Visual Gallery'}
+      >
+        {galleryContent}
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      data-shortcut-surface="modal"
+      data-testid="gallery-modal"
+      onClick={safeClose}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="modal-sheet gallery-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={zh ? '实时可视化素材与特效画廊' : 'Live Visual Gallery'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {galleryContent}
       </div>
     </div>
   )

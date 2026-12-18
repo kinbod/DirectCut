@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { StudioIcon } from '../components/Icons'
 import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
 import type { AppLanguage } from '../i18n'
@@ -31,6 +31,9 @@ export interface ProduceStageProps {
   studio: StudioWorkspaceController
   onNavigateSubMode: (mode: ShellSubModeId) => void
   onOpenTelaSettings: () => void
+  onOpenModelDownload?: (packId?: string) => void
+  onOpenHealthCheck: () => void
+  onPushShotsToTimeline: (opts: { scope: 'current' | 'selected' | 'all'; shotIds?: string[] }) => Promise<void>
   onNotify: (msg: string, err?: boolean) => void
 }
 
@@ -60,6 +63,9 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   studio,
   onNavigateSubMode,
   onOpenTelaSettings,
+  onOpenModelDownload,
+  onOpenHealthCheck,
+  onPushShotsToTimeline,
   onNotify
 }) => {
   const zh = language === 'zh-CN'
@@ -70,6 +76,28 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   const [rightCollapsed, setRightCollapsed] = useState(() => readBool('dc.produce.rightCollapsed', false))
   const [storyboardCollapsed, setStoryboardCollapsed] = useState(() => readBool('dc.produce.sbCollapsed', false))
   const [showPresetStrip, setShowPresetStrip] = useState(false)
+  const [pushMenuOpen, setPushMenuOpen] = useState(false)
+  const [pushBusy, setPushBusy] = useState(false)
+  const [checkedShotIds, setCheckedShotIds] = useState<string[]>([])
+  const pushMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!pushMenuOpen) return
+    const onDown = (e: MouseEvent): void => {
+      if (pushMenuRef.current && !pushMenuRef.current.contains(e.target as Node)) {
+        setPushMenuOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setPushMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [pushMenuOpen])
 
   // Quick image card generator modal state
   const [genKind, setGenKind] = useState<'character' | 'prop' | 'scene'>('character')
@@ -109,6 +137,35 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   }
 
   const selectedShot = studio.selectedShot
+  const shotsWithTakes = studio.shots.filter((s) => Array.isArray(s.takes) && s.takes.length > 0)
+  const effectiveSelectedIds = checkedShotIds.length > 0
+    ? checkedShotIds.filter((id) => studio.shots.some((s) => s.id === id))
+    : selectedShot
+      ? [selectedShot.id]
+      : []
+
+  const runPushAction = async (scope: 'current' | 'selected' | 'all'): Promise<void> => {
+    if (pushBusy) return
+    setPushMenuOpen(false)
+    const shotIds =
+      scope === 'current'
+        ? selectedShot
+          ? [selectedShot.id]
+          : []
+        : scope === 'selected'
+          ? effectiveSelectedIds
+          : undefined
+    if (scope !== 'all' && (!shotIds || shotIds.length === 0)) {
+      onNotify(zh ? '请先选中至少一个已渲染 Take 的镜头' : 'Select at least one shot with a rendered take', true)
+      return
+    }
+    setPushBusy(true)
+    try {
+      await onPushShotsToTimeline({ scope, shotIds })
+    } finally {
+      setPushBusy(false)
+    }
+  }
 
   return (
     <div className="dc-stage-page" data-testid="stage-view-produce">
@@ -152,24 +209,113 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
           <button
             type="button"
             className="tool-btn"
-            onClick={() => void studio.handleRunAudit('draft')}
+            data-testid="produce-btn-health-check"
+            onClick={onOpenHealthCheck}
           >
             <StudioIcon name="shield" size={12} />
-            <span>{zh ? '发射前巡检' : 'Preflight Audit'}</span>
+            <span>{zh ? '工程体检' : 'Health Check'}</span>
           </button>
         </div>
 
         <div className="dc-edit-quickbar-right">
-          <button
-            type="button"
-            className="pill-btn"
-            data-testid="produce-send-to-timeline"
-            onClick={() => void studio.handleSendShotsToTimeline()}
-            title={zh ? '将分镜 Take 按故事板顺序追加至剪辑时间线' : 'Append storyboard takes to editing timeline'}
-          >
-            <StudioIcon name="scissors" size={12} />
-            <span>{zh ? '上时间线' : 'To Timeline'}</span>
-          </button>
+          <div ref={pushMenuRef} className="dc-push-menu-wrap">
+            <button
+              type="button"
+              className={`pill-btn prominent ${pushMenuOpen ? 'active' : ''}`}
+              data-testid="btn-push-to-timeline"
+              disabled={pushBusy}
+              aria-haspopup="menu"
+              aria-expanded={pushMenuOpen}
+              onClick={() => setPushMenuOpen((v) => !v)}
+              title={zh ? '将分镜活跃 Take 推送至剪辑时间线（保留镜头/Take 血缘与标记）' : 'Push storyboard takes to editing timeline'}
+            >
+              <StudioIcon name="scissors" size={12} />
+              <span>{zh ? '上时间线 ▾' : 'To Timeline ▾'}</span>
+            </button>
+
+            {pushMenuOpen && (
+              <div className="dc-popover dc-push-menu-popover" role="menu" data-testid="push-to-timeline-menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="btn-push-current-shot"
+                  className="dc-menu-item"
+                  disabled={!selectedShot}
+                  onClick={() => void runPushAction('current')}
+                >
+                  <span className="dc-menu-item-main">
+                    <StudioIcon name="clapper" size={12} />
+                    <span>
+                      {zh
+                        ? `推送当前镜头${selectedShot ? ` (${selectedShot.code})` : ''}`
+                        : `Push Current Shot${selectedShot ? ` (${selectedShot.code})` : ''}`}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="btn-push-selected-shots"
+                  className="dc-menu-item"
+                  disabled={effectiveSelectedIds.length === 0}
+                  onClick={() => void runPushAction('selected')}
+                >
+                  <span className="dc-menu-item-main">
+                    <StudioIcon name="layers" size={12} />
+                    <span>
+                      {zh
+                        ? `推送选中镜头 (${effectiveSelectedIds.length})`
+                        : `Push Selected Shots (${effectiveSelectedIds.length})`}
+                    </span>
+                  </span>
+                </button>
+                <div className="dc-menu-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="btn-push-all-shots"
+                  className="dc-menu-item"
+                  disabled={studio.shots.length === 0}
+                  onClick={() => void runPushAction('all')}
+                >
+                  <span className="dc-menu-item-main">
+                    <StudioIcon name="rocket" size={12} />
+                    <span>
+                      {zh
+                        ? `推送全部镜头 (${shotsWithTakes.length}/${studio.shots.length})`
+                        : `Push All Shots (${shotsWithTakes.length}/${studio.shots.length})`}
+                    </span>
+                  </span>
+                </button>
+                {selectedShot && (
+                  <>
+                    <div className="dc-menu-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="dc-menu-item"
+                      onClick={() => {
+                        setCheckedShotIds((prev) =>
+                          prev.includes(selectedShot.id)
+                            ? prev.filter((id) => id !== selectedShot.id)
+                            : [...prev, selectedShot.id]
+                        )
+                      }}
+                    >
+                      <span className="dc-menu-item-main">
+                        <StudioIcon name="pin" size={12} />
+                        <span>
+                          {checkedShotIds.includes(selectedShot.id)
+                            ? zh ? `移出多选队列 (${selectedShot.code})` : `Remove ${selectedShot.code} from selection`
+                            : zh ? `加入多选队列 (${selectedShot.code})` : `Add ${selectedShot.code} to selection`}
+                        </span>
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -340,6 +486,8 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
                 assets={studio.assets}
                 hwStatus={studio.hwStatus}
                 busy={studio.busy}
+                capabilities={studio.telaStatus?.capabilities ?? null}
+                onOpenModelDownload={onOpenModelDownload}
                 onPatchShot={async (shotId, patch) => {
                   await studio.runAction('update_shot', { shotId, patch }, undefined, false)
                 }}
@@ -392,7 +540,7 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
           order.splice(idx + delta, 0, item)
           await studio.runAction('reorder_shots', { orderedShotIds: order })
         }}
-        onOpenAuditModal={() => void studio.handleRunAudit('draft')}
+        onOpenAuditModal={onOpenHealthCheck}
         onBatchDraft={studio.handleBatchDraft}
         onExportRoughCut={() => onNavigateSubMode('mode-export')}
         onCancelJob={(jid) => void studio.runAction('cancel_job', { jobId: jid }, zh ? '已取消任务' : 'Job cancelled', false)}

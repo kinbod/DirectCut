@@ -558,9 +558,11 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
     return (
       <aside className="panel ab-compact-panel" data-testid={resolvedRegionId}>
-        <div className="panel-header">
-          <span className="panel-title">{title || t('assetsCompactTitle', { count: baseAssets.length })}</span>
-          <div style={{ display: 'flex', gap: 4 }}>
+        <div className="panel-header ab-compact-header">
+          <span className="panel-title ab-compact-title" title={title || t('assetsCompactTitle', { count: baseAssets.length })}>
+            {title || t('assetsCompactTitle', { count: baseAssets.length })}
+          </span>
+          <div className="ab-compact-actions">
             {headerExtraActions}
             {onOpenGenModal && (
               <button className="btn btn-xs btn-accent" data-testid="btn-open-gen" onClick={onOpenGenModal} disabled={busy}>
@@ -579,7 +581,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           </div>
         </div>
 
-        <div style={{ padding: '6px 10px 0' }}>
+        <div className="ab-compact-search-wrap">
           <input
             className="input"
             data-testid={resolvedSearchId}
@@ -590,7 +592,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
         </div>
 
         {!imageOnly && (
-          <div className="tab-row">
+          <div className="tab-row ab-compact-tabs" data-testid={`${resolvedTabPrefix}-bar`}>
             {assetTabs.map((tab) => (
               <button
                 key={tab.key}
@@ -610,7 +612,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           </div>
         )}
 
-        <div className="panel-body">
+        <div className="panel-body ab-compact-body">
           {filtered.length === 0 ? (
             <div style={{ color: 'var(--text-2)', textAlign: 'center', marginTop: 32, lineHeight: 1.7 }}>
               {emptyHint || (
@@ -620,7 +622,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
               )}
             </div>
           ) : (
-            <div className="asset-grid">
+            <div className="asset-grid ab-compact-grid">
               {filtered.map((a) => renderCard(a))}
             </div>
           )}

@@ -22,6 +22,7 @@ import {
   type TransitionHandleRoom
 } from '../types/project'
 import { ColorWheel } from './ColorWheel'
+import { StudioIcon } from './Icons'
 import { CollapsibleSection, ParamValueInput } from './InspectorPrimitives'
 
 export const loadInspectorCaptions = () => import('./InspectorCaptions')
@@ -106,6 +107,9 @@ interface InspectorPaneProps {
   onToggleInteractiveMattePickMode?: (next?: boolean) => void
   onInteractiveMattePositiveChange?: (positive: boolean) => void
   fxPackages?: FxPackageManifest[]
+  outdatedStudioClipIds?: ReadonlySet<string>
+  onBackToProduceShot?: (shotId: string) => void
+  onUpdateStudioTake?: (clipId: string, shotId: string) => void
 }
 
 function isGradeModified(g: ColorGrade): boolean {
@@ -233,7 +237,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   interactiveMattePositive = true,
   onToggleInteractiveMattePickMode,
   onInteractiveMattePositiveChange,
-  fxPackages = []
+  fxPackages = [],
+  outdatedStudioClipIds,
+  onBackToProduceShot,
+  onUpdateStudioTake
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -782,6 +789,77 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {selectedClip && selectedClip.studioShotId && (
+        <div
+          data-testid="inspector-studio-lineage"
+          className={`inspector-studio-lineage${outdatedStudioClipIds?.has(selectedClip.id) ? ' is-outdated' : ''}`}
+        >
+          <div className="inspector-studio-lineage-top">
+            <div className="inspector-studio-lineage-info">
+              <StudioIcon
+                name="clapper"
+                size={12}
+                style={{ color: outdatedStudioClipIds?.has(selectedClip.id) ? '#f97316' : 'var(--accent)' }}
+              />
+              <span className="inspector-studio-lineage-title">
+                {zh ? '制片镜头来源' : 'Studio Shot'}
+              </span>
+              <span className="inspector-studio-lineage-code mono" title={selectedClip.studioShotId}>
+                {selectedClip.studioShotId}
+              </span>
+              {selectedClip.studioTakeId && (
+                <span className="inspector-studio-lineage-take mono" title={selectedClip.studioTakeId}>
+                  {selectedClip.studioTakeId.length > 10
+                    ? `${selectedClip.studioTakeId.slice(0, 8)}…`
+                    : selectedClip.studioTakeId}
+                </span>
+              )}
+            </div>
+            {outdatedStudioClipIds?.has(selectedClip.id) && (
+              <span className="inspector-lineage-badge is-outdated mono">
+                {zh ? '新版本' : 'NEW'}
+              </span>
+            )}
+          </div>
+
+          {outdatedStudioClipIds?.has(selectedClip.id) && (
+            <div className="inspector-studio-lineage-alert">
+              <StudioIcon name="alert" size={11} style={{ flexShrink: 0 }} />
+              <span>
+                {zh
+                  ? '制片台已产出更新的活跃 Take，可一键替换并保留入出点与调色特效。'
+                  : 'Newer active take ready in Produce. Update while keeping in/out points & FX.'}
+              </span>
+            </div>
+          )}
+
+          <div className="inspector-studio-lineage-actions">
+            <button
+              type="button"
+              data-testid="btn-back-to-produce-shot"
+              className="tool-btn inspector-lineage-btn"
+              disabled={!onBackToProduceShot}
+              onClick={() => onBackToProduceShot?.(selectedClip.studioShotId!)}
+            >
+              <StudioIcon name="return" size={11} />
+              <span>{zh ? '返回制片修改此镜头' : 'Edit Shot in Produce'}</span>
+            </button>
+            {outdatedStudioClipIds?.has(selectedClip.id) && (
+              <button
+                type="button"
+                data-testid="btn-update-studio-take"
+                className="pill-btn inspector-lineage-update-btn"
+                disabled={!onUpdateStudioTake}
+                onClick={() => onUpdateStudioTake?.(selectedClip.id, selectedClip.studioShotId!)}
+              >
+                <StudioIcon name="refresh" size={11} />
+                <span>{zh ? '更新为最新 Take（保留入出点）' : 'Update to Latest Take (Keep In/Out)'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {selectedClip && inspectorTabs.length > 0 && (
         <div className="inspector-capcut-tabs" role="tablist" aria-label={zh ? '属性分类' : 'Inspector Tabs'}>

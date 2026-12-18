@@ -309,3 +309,85 @@
   flex-direction: column;
   gap: 5px;
 }
+
+/* ---------- Capability-Driven Missing Model Banner (Plan 12 §5.3) ---------- */
+.studio-missing-cap-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.11);
+  color: var(--text-0);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.studio-missing-cap-banner.is-compact {
+  padding: 5px 7px;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+}
+
+.studio-missing-cap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-missing-cap-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--amber);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-missing-cap-files {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--text-1);
+  word-break: break-all;
+  line-height: 1.35;
+}
+
+.studio-missing-cap-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--amber);
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--text-0);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.studio-missing-cap-btn:hover {
+  background: var(--amber);
+  color: #111317;
+}
+
+[data-density='compact'] .studio-missing-cap-banner {
+  padding: 5px 7px;
+  gap: 3px;
+  font-size: 10.5px;
+}
+
+[data-density='compact'] .studio-missing-cap-btn {
+  padding: 1.5px 6px;
+  font-size: 10px;
+}

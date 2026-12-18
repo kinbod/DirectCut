@@ -20,10 +20,26 @@ import {
   type FxPackageManifest
 } from '../types/project'
 import { ShapeSvgIcon } from './InspectorShape'
+import { StudioIcon } from './Icons'
 import { MediaLibraryPane, type MediaLibraryPaneProps } from './MediaLibraryPane'
 import type { GalleryTab, SoundLibraryAssetInfo } from './VisualGalleryModal'
 
-export type DockTab = 'media' | 'audio' | 'text' | 'fx' | 'transitions' | 'looks' | 'shapes'
+export type DockTab = 'media' | 'audio' | 'text' | 'fx' | 'transitions' | 'looks' | 'shapes' | 'generated'
+
+export interface GeneratedTakeEntry {
+  shotId: string
+  shotCode: string
+  shotTitle: string
+  takeId: string
+  takeLabel: string
+  outputPath: string
+  previewUrl: string
+  durationSec?: number
+  width?: number
+  height?: number
+  isOutdatedOnTimeline?: boolean
+  onTimelineCount?: number
+}
 
 export interface ResourceDockPaneProps extends Omit<MediaLibraryPaneProps, 'embedded'> {
   selectedClip: Clip | null
@@ -58,6 +74,10 @@ export interface ResourceDockPaneProps extends Omit<MediaLibraryPaneProps, 'embe
     duration: number
   }) => Promise<void> | void
   onOpenGallery: (tab: GalleryTab) => void
+  generatedTakes?: GeneratedTakeEntry[]
+  onPushGeneratedTake?: (shotId: string, takeId: string) => void
+  onRefreshGeneratedTakes?: () => void
+  onOpenProduceStage?: () => void
 }
 
 const FX_CAT_COLOR: Readonly<Record<string, string>> = {
@@ -77,7 +97,8 @@ const DOCK_TABS: ReadonlyArray<{ id: DockTab; icon: string; zh: string; en: stri
   { id: 'fx', icon: '✦', zh: '特效', en: 'FX' },
   { id: 'transitions', icon: '⇄', zh: '转场', en: 'Trans' },
   { id: 'looks', icon: '◐', zh: '滤镜', en: 'Looks' },
-  { id: 'shapes', icon: '◇', zh: '形状', en: 'Shapes' }
+  { id: 'shapes', icon: '◇', zh: '形状', en: 'Shapes' },
+  { id: 'generated', icon: 'clapper', zh: '生成片段', en: 'Takes' }
 ]
 
 export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((props) => {
@@ -107,6 +128,10 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
     onAddTitlePreset,
     onInsertSoundAsset,
     onOpenGallery,
+    generatedTakes = [],
+    onPushGeneratedTake,
+    onRefreshGeneratedTakes,
+    onOpenProduceStage,
     ...mediaProps
   } = props
 
@@ -461,6 +486,24 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
     [q]
   )
 
+  const filteredGeneratedTakes = useMemo(
+    () =>
+      generatedTakes.filter(
+        (tk) =>
+          !q ||
+          tk.shotCode.toLowerCase().includes(q) ||
+          tk.shotTitle.toLowerCase().includes(q) ||
+          tk.takeLabel.toLowerCase().includes(q) ||
+          tk.outputPath.toLowerCase().includes(q)
+      ),
+    [generatedTakes, q]
+  )
+
+  const hasOutdatedGeneratedTakes = useMemo(
+    () => generatedTakes.some((tk) => Boolean(tk.isOutdatedOnTimeline)),
+    [generatedTakes]
+  )
+
   const mapDockToGallery = (d: DockTab): GalleryTab => {
     if (d === 'text') return 'text_anim'
     if (d === 'audio') return 'audio'
@@ -494,9 +537,12 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
             title={zh ? t.zh : t.en}
           >
             <span className="resource-dock-tab-ico" aria-hidden="true">
-              {t.icon}
+              {t.id === 'generated' ? <StudioIcon name="clapper" size={13} /> : t.icon}
             </span>
             <span className="resource-dock-tab-lbl">{zh ? t.zh : t.en}</span>
+            {t.id === 'generated' && hasOutdatedGeneratedTakes && (
+              <span className="resource-dock-tab-alert-dot" aria-hidden="true" />
+            )}
           </button>
         ))}
       </nav>
@@ -516,19 +562,42 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
               <input
                 className="search-box"
                 style={{ margin: 0, flex: 1, minWidth: 0, height: 26 }}
-                placeholder={zh ? '搜索资源预设…' : 'Search presets…'}
+                placeholder={
+                  dockTab === 'generated'
+                    ? zh
+                      ? '搜索镜头号 / Take…'
+                      : 'Search shots / takes…'
+                    : zh
+                      ? '搜索资源预设…'
+                      : 'Search presets…'
+                }
                 value={dockSearch}
                 onChange={(e) => setDockSearch(e.target.value)}
               />
-              <button
-                type="button"
-                className="tool-btn"
-                style={{ height: 26, padding: '0 8px', flexShrink: 0 }}
-                onClick={() => onOpenGallery(mapDockToGallery(dockTab))}
-                title={zh ? '在放大画廊中全屏实时预演' : 'Open full preview gallery'}
-              >
-                {zh ? '放大' : 'Expand'}
-              </button>
+              {dockTab === 'generated' ? (
+                onRefreshGeneratedTakes && (
+                  <button
+                    type="button"
+                    data-testid="btn-refresh-generated-takes"
+                    className="tool-btn"
+                    style={{ height: 26, padding: '0 8px', flexShrink: 0 }}
+                    onClick={onRefreshGeneratedTakes}
+                    title={zh ? '刷新制片台最新渲染 Take' : 'Refresh rendered studio takes'}
+                  >
+                    <StudioIcon name="refresh" size={12} />
+                  </button>
+                )
+              ) : (
+                <button
+                  type="button"
+                  className="tool-btn"
+                  style={{ height: 26, padding: '0 8px', flexShrink: 0 }}
+                  onClick={() => onOpenGallery(mapDockToGallery(dockTab))}
+                  title={zh ? '在放大画廊中全屏实时预演' : 'Open full preview gallery'}
+                >
+                  {zh ? '放大' : 'Expand'}
+                </button>
+              )}
             </div>
 
             {dockTab === 'audio' && (
@@ -1323,6 +1392,135 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                       <span className="dock-card-sub mono">{sp.id}</span>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {dockTab === 'generated' && (
+                <div className="dock-generated-wrap" data-testid="dock-generated-panel">
+                  {generatedTakes.length === 0 ? (
+                    <div className="dock-gen-empty" data-testid="dock-generated-empty">
+                      <StudioIcon name="clapper" size={26} style={{ color: 'var(--text-faint)' }} />
+                      <div className="dock-gen-empty-title">
+                        {zh ? '暂无已渲染的制片片段' : 'No rendered studio takes yet'}
+                      </div>
+                      <div className="dock-gen-empty-sub">
+                        {zh
+                          ? '在制片台渲染分镜视频后，活跃 Take 会自动汇聚于此，支持一键或拖曳上时间线。'
+                          : 'Active takes rendered in the Produce stage appear here for one-click or drag-and-drop editing.'}
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="btn-open-produce-stage"
+                        className="pill-btn prominent"
+                        onClick={() => onOpenProduceStage?.()}
+                        disabled={!onOpenProduceStage}
+                      >
+                        <StudioIcon name="rocket" size={12} />
+                        <span>{zh ? '前往制片台渲染' : 'Go to Produce Stage'}</span>
+                      </button>
+                    </div>
+                  ) : filteredGeneratedTakes.length === 0 ? (
+                    <div className="dock-gen-empty">
+                      <div className="dock-gen-empty-sub">
+                        {zh ? '没有匹配当前搜索词的生成片段' : 'No generated takes match your filter'}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="dock-generated-list">
+                      {filteredGeneratedTakes.map((entry) => {
+                        const isVideoPreview = /\.(mp4|mov|webm|mkv)(\?|#|$)/i.test(entry.previewUrl || '')
+                        const resLabel =
+                          entry.width && entry.height ? `${entry.width}×${entry.height}` : undefined
+                        const durLabel =
+                          typeof entry.durationSec === 'number' && Number.isFinite(entry.durationSec)
+                            ? `${entry.durationSec.toFixed(1)}s`
+                            : undefined
+                        return (
+                          <div
+                            key={`${entry.shotId}-${entry.takeId}`}
+                            data-testid={`dock-generated-take-${entry.shotId}-${entry.takeId}`}
+                            className={`dock-gen-card${entry.isOutdatedOnTimeline ? ' is-outdated' : ''}`}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData(
+                                'application/x-directcut-studio-take',
+                                JSON.stringify({
+                                  shotId: entry.shotId,
+                                  shotCode: entry.shotCode,
+                                  shotTitle: entry.shotTitle,
+                                  takeId: entry.takeId,
+                                  takeLabel: entry.takeLabel,
+                                  outputPath: entry.outputPath,
+                                  durationSec: entry.durationSec
+                                })
+                              )
+                              e.dataTransfer.effectAllowed = 'copy'
+                            }}
+                            title={`${entry.shotCode} ${entry.shotTitle} · ${entry.takeLabel}`}
+                          >
+                            <div className="dock-gen-thumb">
+                              {entry.previewUrl ? (
+                                isVideoPreview ? (
+                                  <video
+                                    src={entry.previewUrl}
+                                    muted
+                                    preload="metadata"
+                                    className="dock-gen-thumb-media"
+                                  />
+                                ) : (
+                                  <img
+                                    src={entry.previewUrl}
+                                    alt={entry.shotTitle || entry.shotCode}
+                                    className="dock-gen-thumb-media"
+                                  />
+                                )
+                              ) : (
+                                <div className="dock-gen-thumb-fallback">
+                                  <StudioIcon name="clapper" size={20} />
+                                </div>
+                              )}
+                              <div className="dock-gen-badges-tl mono">
+                                <span className="dock-gen-shot-pill">{entry.shotCode}</span>
+                                <span className="dock-gen-take-pill">{entry.takeLabel}</span>
+                              </div>
+                              {entry.isOutdatedOnTimeline ? (
+                                <span className="dock-gen-status-pill is-outdated mono">
+                                  {zh ? '新版本' : 'NEW'}
+                                </span>
+                              ) : (entry.onTimelineCount ?? 0) > 0 ? (
+                                <span className="dock-gen-status-pill is-on-tl mono">
+                                  {zh ? `在轨×${entry.onTimelineCount}` : `TL×${entry.onTimelineCount}`}
+                                </span>
+                              ) : null}
+                              {(durLabel || resLabel) && (
+                                <div className="dock-gen-badges-br mono">
+                                  {resLabel && <span>{resLabel}</span>}
+                                  {durLabel && <span>{durLabel}</span>}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="dock-gen-meta">
+                              <span className="dock-gen-title" title={entry.shotTitle}>
+                                {entry.shotTitle || entry.shotCode}
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`btn-push-generated-take-${entry.shotId}`}
+                                className="tool-btn active dock-gen-push-btn"
+                                disabled={!onPushGeneratedTake}
+                                onClick={() => onPushGeneratedTake?.(entry.shotId, entry.takeId)}
+                                title={zh ? '将此活跃 Take 添加到当前时间线' : 'Push this active take to timeline'}
+                              >
+                                <StudioIcon name="plus" size={11} />
+                                <span>{zh ? '上时间线' : 'Timeline'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

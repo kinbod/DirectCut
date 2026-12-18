@@ -884,6 +884,102 @@
 }
 
 /* ==========================================================================
+   3b. Compact AssetBrowser (U1 Narrow-Panel Wrap + U5.4 Auto-Fill Grid)
+   ========================================================================== */
+.ab-compact-header {
+  gap: 6px;
+  padding: 7px 9px;
+}
+
+.ab-compact-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ab-compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ab-compact-search-wrap {
+  padding: 6px 8px 0;
+  flex-shrink: 0;
+}
+
+.ab-compact-panel .tab-row.ab-compact-tabs,
+.ab-compact-panel .tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  row-gap: 4px;
+  padding: 6px 8px;
+  overflow-x: visible;
+  flex-shrink: 0;
+}
+
+.ab-compact-panel .tab-row.ab-compact-tabs .tab-chip,
+.ab-compact-panel .tab-row .tab-chip {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-1);
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.ab-compact-panel .tab-row.ab-compact-tabs .tab-chip:hover,
+.ab-compact-panel .tab-row .tab-chip:hover {
+  border-color: var(--border-hi);
+  color: var(--text-0);
+}
+
+.ab-compact-panel .tab-row.ab-compact-tabs .tab-chip.active,
+.ab-compact-panel .tab-row .tab-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ab-compact-body {
+  padding: 8px;
+}
+
+.ab-compact-panel .asset-grid,
+.ab-compact-panel .ab-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+[data-density='compact'] .ab-compact-panel .tab-row.ab-compact-tabs,
+[data-density='compact'] .ab-compact-panel .tab-row {
+  padding: 4px 7px;
+  gap: 3px;
+  row-gap: 3px;
+}
+
+[data-density='compact'] .ab-compact-panel .tab-row.ab-compact-tabs .tab-chip,
+[data-density='compact'] .ab-compact-panel .tab-row .tab-chip {
+  padding: 1.5px 6px;
+  font-size: 10px;
+}
+
+[data-density='compact'] .ab-compact-panel .asset-grid,
+[data-density='compact'] .ab-compact-panel .ab-compact-grid {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+/* ==========================================================================
    4. DramaAdaptView
    ========================================================================== */
 .adapt-stepper {

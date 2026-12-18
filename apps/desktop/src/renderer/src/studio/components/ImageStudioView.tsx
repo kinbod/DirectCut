@@ -32,6 +32,20 @@ import { StudioIcon, type StudioIconName } from '../../components/Icons'
 import { AssetBrowser, isGlbAsset, type UpscaleTarget } from './AssetBrowser'
 import { DirectorPresetDrawer } from './DirectorPresetDrawer'
 import { MediaViewer } from './MediaViewer'
+import {
+  MissingCapabilityBanner,
+  resolveMissingCapabilityFromMap,
+  type CapabilityStatusMap,
+  type MissingCapabilityInfo
+} from './inspector/ShotRenderFooter'
+
+const IMAGE_MODEL_TO_CAPABILITY: Partial<Record<ImageModelId, string>> = {
+  ideogram_4_6: 'ideogram_4_6',
+  h3_image: 'h3_image',
+  fasth3_omniref_still: 'fasth3_omniref',
+  h3_fl2va_still: 'h3_fl2va',
+  h3_ref2va_still: 'h3_ref2va'
+}
 
 export interface ImageStudioViewProps {
   assets: StudioAsset[]
@@ -42,6 +56,9 @@ export interface ImageStudioViewProps {
   previewConfig?: PreviewConfig | null
   livePreview?: LivePreviewState | null
   lang?: UILanguage
+  missingCapabilityInfo?: MissingCapabilityInfo | null
+  capabilities?: CapabilityStatusMap | null
+  onOpenModelDownload?: (packId?: string) => void
   onUpdatePreviewConfig: (patch: { previewMode?: 'off' | 'auto' | 'on'; previewProto?: 'kitty' | 'auto' | 'off'; previewScale?: number }) => Promise<void>
   onInspectKittyPreview: (asset: StudioAsset) => Promise<void>
   onSelectAsset: (assetId: string) => void
@@ -145,6 +162,9 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   previewConfig,
   livePreview,
   lang,
+  missingCapabilityInfo,
+  capabilities,
+  onOpenModelDownload,
   onUpdatePreviewConfig,
   onInspectKittyPreview,
   onSelectAsset,
@@ -494,6 +514,18 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   const taskTagOnPreview = previewAsset?.tags.find((tag) => tag.startsWith('task:'))?.slice(5) || ''
   const isInpaintPainting = taskTab === 'edit' && editSubMode === 'inpaint' && Boolean(editSourceAsset)
   const isIdeogramSelected = modelId === 'ideogram_4_6' || (modelId === 'custom' && customCheckpoint.toLowerCase().includes('ideogram'))
+
+  const resolvedMissingCap: MissingCapabilityInfo | null = useMemo(() => {
+    if (missingCapabilityInfo) return missingCapabilityInfo
+    if (!capabilities) return null
+    const modelCapId = IMAGE_MODEL_TO_CAPABILITY[modelId]
+    const primaryMissing = resolveMissingCapabilityFromMap(modelCapId, capabilities, activeLang)
+    if (primaryMissing) return primaryMissing
+    if (upscaler !== 'none') {
+      return resolveMissingCapabilityFromMap(upscaler, capabilities, activeLang)
+    }
+    return null
+  }, [missingCapabilityInfo, capabilities, modelId, upscaler, activeLang])
 
   return (
     <main className="image-studio-main" data-testid="region-image-studio">
@@ -1118,14 +1150,27 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
         </div>
 
         <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)', background: 'var(--bg-1)' }}>
+          {resolvedMissingCap && (
+            <MissingCapabilityBanner
+              info={resolvedMissingCap}
+              lang={activeLang}
+              onOpenModelDownload={onOpenModelDownload}
+            />
+          )}
           <button
             type="button"
             className="btn btn-accent"
             data-testid="btn-image-studio-generate"
             style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
+            title={
+              resolvedMissingCap
+                ? t('capBlockedTooltip', { capability: resolvedMissingCap.capabilityName })
+                : undefined
+            }
             disabled={
               busy ||
               generating ||
+              Boolean(resolvedMissingCap) ||
               !prompt.trim() ||
               (taskTab === 'edit' && !editSourceAsset) ||
               (modelId === 'custom' && !customCheckpoint.trim())

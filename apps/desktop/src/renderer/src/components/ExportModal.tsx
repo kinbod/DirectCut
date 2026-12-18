@@ -1,20 +1,27 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import { projectDuration, type Project } from '../types/project'
 import { readBrandStorage, writeBrandStorage } from '../../../shared/brand'
+import { StudioIcon, type StudioIconName } from './Icons'
+
+export type ExportPlatformPreset = 'landscape_h264' | 'vertical_916' | 'prores_hdr' | 'fcpxml'
 
 interface ExportModalProps {
   project: Project
   projectName: string
   language: AppLanguage
   initialTimeSec?: number
-  onClose: () => void
+  embedded?: boolean
+  platformPreset?: ExportPlatformPreset
+  onExportRoom?: () => void
+  onExportDcut?: () => void
+  onClose?: () => void
   onExportEnqueued?: (filename: string) => void
 }
 
@@ -84,12 +91,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   projectName,
   language,
   initialTimeSec = 0,
+  embedded = false,
+  platformPreset,
+  onExportRoom,
+  onExportDcut,
   onClose,
   onExportEnqueued
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
   const wb = getWaveBTranslations(language)
+  const zh = language === 'zh-CN'
+  const safeClose = onClose ?? (() => {})
 
   const totalDur = useMemo(() => projectDuration(project), [project])
 
@@ -110,6 +123,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     project.subtitleRenderEngine === 'ffmpeg_ass' ? 'ffmpeg_ass' : 'native'
   )
   const [rangeOnly, setRangeOnly] = useState(false)
+  const [activePreset, setActivePreset] = useState<ExportPlatformPreset | null>(platformPreset ?? 'landscape_h264')
   const [previewTime, setPreviewTime] = useState(() => Math.max(0, Math.min(totalDur, initialTimeSec)))
   const [previewPlaying, setPreviewPlaying] = useState(false)
   const [exportFilename, setExportFilename] = useState(() =>
@@ -130,7 +144,49 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     metrics?: Record<string, unknown>
     contactSheetDataUrl?: string
   } | null>(null)
-  const dialogRef = useDialogA11y(true, onClose, { busy: exporting || qaBusy })
+  const dialogRef = useDialogA11y(!embedded, safeClose, { busy: exporting || qaBusy })
+
+  const applyPlatformPreset = useCallback((preset: ExportPlatformPreset): void => {
+    setActivePreset(preset)
+    if (preset === 'landscape_h264') {
+      setFormat('mp4')
+      setCodec('h264')
+      setShape('original')
+      setHeightIdx(0)
+      setColorSpace('sdr')
+      setQuality('high')
+      setNoAudio(false)
+      setLoudnessIdx(1)
+    } else if (preset === 'vertical_916') {
+      setFormat('mp4')
+      setCodec('h264')
+      setShape('vertical')
+      setHeightIdx(3) // 1080p -> 1080x1920
+      setColorSpace('sdr')
+      setQuality('high')
+      setNoAudio(false)
+      setLoudnessIdx(1)
+      setReframeX(0.5)
+      setReframeY(0.5)
+    } else if (preset === 'prores_hdr') {
+      setFormat('mov')
+      setCodec('prores422hq')
+      setShape('original')
+      setHeightIdx(0)
+      setColorSpace('hlg')
+      setQuality('high')
+      setNoAudio(false)
+      setLoudnessIdx(1)
+    } else if (preset === 'fcpxml') {
+      setFormat('fcpxml')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (platformPreset) {
+      applyPlatformPreset(platformPreset)
+    }
+  }, [platformPreset, applyPlatformPreset])
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const previewBoxRef = useRef<HTMLDivElement>(null)
@@ -232,15 +288,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     [format, codec, quality, noAudio, dims.w, dims.h, exportFps, effectiveDuration]
   )
 
-  // Compute source preview canvas size fitting inside a 320x168 container
+  // Compute source preview canvas size fitting inside a 340x168 modal or 500x280 embedded preview stage
   const previewDims = useMemo(() => {
     const sw = Math.max(1, project.width || 1920)
     const sh = Math.max(1, project.height || 1080)
-    const scale = Math.min(340 / sw, 168 / sh)
+    const maxW = embedded ? 500 : 340
+    const maxH = embedded ? 280 : 168
+    const scale = Math.min(maxW / sw, maxH / sh)
     const w = Math.max(64, Math.floor((sw * scale) / 2) * 2)
     const h = Math.max(64, Math.floor((sh * scale) / 2) * 2)
     return { w, h }
-  }, [project.width, project.height])
+  }, [project.width, project.height, embedded])
 
   const renderInFlightRef = useRef(false)
   const pendingPreviewTimeRef = useRef<number | null>(null)
@@ -421,7 +479,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           const fname = queued.job?.filename || queued.outputPath?.split(/[\\/]/).pop() || `${baseName}.${format}`
           if (queued.outputPath) setLastExportedPath(queued.outputPath)
           onExportEnqueued?.(fname)
-          onClose()
+          if (embedded) {
+            setStatusMsg(zh ? `已加入导出队列：${fname}` : `Queued export: ${fname}`)
+          } else {
+            safeClose()
+          }
           return
         }
         setStatusMsg(`${ex.exportFailed}: ${queued.error || ''}`)
@@ -502,13 +564,729 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }
 
   const transitionCount = project.clips.filter((c) => Boolean(c.transitionIn)).length
+  const captionCueCount = project.captions?.overrides?.length ?? 0
+
+  const platformPresetCards: Array<{
+    id: ExportPlatformPreset
+    icon: StudioIconName
+    title: string
+    sub: string
+  }> = [
+    {
+      id: 'landscape_h264',
+      icon: 'film',
+      title: zh ? '横屏通用 H.264' : 'Landscape H.264',
+      sub: 'MP4 · SDR · -14 LUFS'
+    },
+    {
+      id: 'vertical_916',
+      icon: 'video',
+      title: zh ? '9:16 竖屏避脸' : '9:16 Vertical Reframe',
+      sub: '1080×1920 · Face-Safe'
+    },
+    {
+      id: 'prores_hdr',
+      icon: 'spark',
+      title: zh ? 'ProRes 422 HQ·10-bit HDR' : 'ProRes 422 HQ · 10-bit HDR',
+      sub: 'MOV · HLG · Master'
+    },
+    {
+      id: 'fcpxml',
+      icon: 'layers',
+      title: 'FCPXML 1.10',
+      sub: zh ? 'Final Cut / Resolve 工程' : 'NLE Roundtrip XML'
+    }
+  ]
+
+  const exportActionLabel = exporting
+    ? ex.exporting
+    : format === 'fcpxml'
+      ? 'FCPXML…'
+      : format === 'srt'
+        ? 'SRT…'
+        : format === 'vtt'
+          ? 'VTT…'
+          : ex.exportAction
+
+  const preflightItems = [
+    {
+      ok: project.clips.length > 0 && effectiveDuration > 0,
+      label:
+        project.clips.length > 0
+          ? zh
+            ? `时间线就绪：${project.clips.length} 个片段 · ${effectiveDuration.toFixed(1)}s`
+            : `Timeline ready: ${project.clips.length} clips · ${effectiveDuration.toFixed(1)}s`
+          : zh
+            ? '当前时间线为空，请先放置素材或生成镜头'
+            : 'Timeline is empty — add media or rendered takes first'
+    },
+    {
+      ok: !targetExists,
+      label: targetExists
+        ? zh
+          ? '目标目录存在同名文件，导出将覆写原文件'
+          : 'Destination file exists and will be overwritten'
+        : zh
+          ? '目标输出路径无重名冲突'
+          : 'Output path is clear (no overwrite conflict)'
+    },
+    {
+      ok: noAudio || (loudnessPresets[loudnessIdx]?.lufs !== null && ffmpegLimiter),
+      label: noAudio
+        ? zh
+          ? '已开启仅画面导出（无音轨）'
+          : 'Video-only export enabled (audio muted)'
+        : `${ex.exportLoudness}: ${loudnessPresets[loudnessIdx]?.label ?? '-14 LUFS'}${
+            ffmpegLimiter ? (zh ? ' · 真峰值限幅已开' : ' · True-Peak Limiter ON') : ''
+          }`
+    }
+  ]
+
+  if (embedded) {
+    return (
+      <div
+        className="embedded-stage-page export-embedded"
+        data-testid="export-modal"
+        role="region"
+        aria-label={ex.exportTitle}
+      >
+        <div className="export-embedded-header">
+          <div>
+            <div className="export-embedded-title">
+              <StudioIcon name="rocket" size={16} style={{ color: 'var(--accent)' }} />
+              <span>{ex.exportTitle}</span>
+            </div>
+            <div className="export-embedded-sub mono">
+              {projectName} · {dims.w}×{dims.h} @ {exportFps}fps · {effectiveDuration.toFixed(2)}s
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="export-est-badge mono">
+              {wb.exportEstSize}: {estSize}
+            </span>
+          </div>
+        </div>
+
+        <div className="export-embedded-grid">
+          {/* Left Column: Presets, Output, Codec, Subtitles/Loudness, Exchange */}
+          <div className="export-embedded-left">
+            <div className="export-card">
+              <div className="export-card-head">
+                <StudioIcon name="compass" size={13} style={{ color: 'var(--accent)' }} />
+                <span>{zh ? '平台预设快捷条' : 'Platform Delivery Presets'}</span>
+              </div>
+              <div className="export-preset-strip" data-testid="export-platform-presets">
+                {platformPresetCards.map((card) => (
+                  <button
+                    key={card.id}
+                    type="button"
+                    data-testid={`export-preset-${card.id}`}
+                    className={`export-preset-chip${activePreset === card.id ? ' active' : ''}`}
+                    onClick={() => applyPlatformPreset(card.id)}
+                  >
+                    <div className="export-preset-chip-top">
+                      <StudioIcon name={card.icon} size={13} />
+                      <span className="export-preset-chip-title">{card.title}</span>
+                    </div>
+                    <span className="export-preset-chip-sub mono">{card.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {format !== 'fcpxml' && format !== 'srt' && format !== 'vtt' && (
+              <div className="export-card">
+                <div className="export-card-head">
+                  <StudioIcon name="folder" size={13} />
+                  <span>{zh ? '输出文件与目录' : 'Output File & Destination'}</span>
+                </div>
+                <div className="param-row" style={{ gridTemplateColumns: '98px 1fr auto' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>{zh ? '文件名' : 'Filename'}</span>
+                  <input
+                    type="text"
+                    className="inspector-input mono"
+                    value={exportFilename}
+                    onChange={(e) => setExportFilename(e.target.value)}
+                    placeholder="DirectCut_Export"
+                  />
+                  <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>.{format}</span>
+                </div>
+                <div className="param-row" style={{ gridTemplateColumns: '98px 1fr auto' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>{zh ? '保存位置' : 'Location'}</span>
+                  <span
+                    className="mono"
+                    title={exportDir || (zh ? '导出时选择目录' : 'Choose folder on export')}
+                    style={{
+                      fontSize: 11,
+                      color: exportDir ? 'var(--text)' : 'var(--text-faint)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      padding: '4px 6px',
+                      borderRadius: 5,
+                      background: 'var(--field)',
+                      border: '1px solid var(--stroke)'
+                    }}
+                  >
+                    {exportDir || (zh ? '导出时询问路径…' : 'Ask on export…')}
+                  </span>
+                  <button type="button" className="tool-btn" onClick={() => void handlePickExportDir()}>
+                    {zh ? '更改…' : 'Browse…'}
+                  </button>
+                </div>
+                {targetExists && (
+                  <div className="export-overwrite-banner">
+                    <StudioIcon name="alert" size={13} />
+                    <span>
+                      {zh
+                        ? '目标目录中已存在同名文件，开始导出将直接覆写原文件。'
+                        : 'A file with this name already exists at the destination and will be overwritten.'}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="export-card">
+              <div className="export-card-head">
+                <StudioIcon name="sliders" size={13} />
+                <span>{zh ? '格式与编码规格' : 'Format & Codec Parameters'}</span>
+              </div>
+              <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                <span style={{ color: 'var(--text-dim)' }}>{ex.exportFormat}</span>
+                <select
+                  className="search-box"
+                  style={{ margin: 0 }}
+                  value={format}
+                  onChange={(e) => {
+                    setActivePreset(null)
+                    handleFormatChange(e.target.value as ExportFormatUI)
+                  }}
+                >
+                  <option value="mp4">{ex.exportFmtMp4}</option>
+                  <option value="mov">{ex.exportFmtMov}</option>
+                  <option value="wav">{ex.exportFmtWav}</option>
+                  <option value="fcpxml">{ex.exportFmtFcpxml}</option>
+                  <option value="srt">{ex.exportFmtSrt}</option>
+                  <option value="vtt">{ex.exportFmtVtt}</option>
+                </select>
+              </div>
+
+              {isVideoContainer && (
+                <>
+                  <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.exportShape}</span>
+                    <select
+                      className="search-box"
+                      style={{ margin: 0 }}
+                      value={shape}
+                      onChange={(e) => {
+                        setActivePreset(null)
+                        setShape(e.target.value as ExportShape)
+                      }}
+                    >
+                      <option value="original">
+                        {ex.exportShapeOriginal} ({project.width}×{project.height})
+                      </option>
+                      <option value="vertical">{ex.exportShapeVertical}</option>
+                      <option value="square">{ex.exportShapeSquare}</option>
+                      <option value="portrait">{ex.exportShapePortrait}</option>
+                    </select>
+                  </div>
+
+                  <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.exportResolution}</span>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <select
+                        className="search-box"
+                        style={{ margin: 0, flex: 1 }}
+                        value={heightIdx}
+                        onChange={(e) => {
+                          setActivePreset(null)
+                          setHeightIdx(Number(e.target.value))
+                        }}
+                      >
+                        {heightPresets.map((p, i) => {
+                          const d = computeDimensions(project, shape, p.h)
+                          return (
+                            <option key={p.label} value={i}>
+                              {p.label} ({d.w}×{d.h})
+                            </option>
+                          )
+                        })}
+                      </select>
+                      <button
+                        type="button"
+                        data-testid="export-preset-4k60"
+                        className={`tool-btn${heightIdx === 1 && fpsOverride === 60 ? ' active' : ''}`}
+                        style={{ whiteSpace: 'nowrap', height: 28, fontSize: 10.5 }}
+                        onClick={() => {
+                          const nextActive = !(heightIdx === 1 && fpsOverride === 60)
+                          if (nextActive) {
+                            setHeightIdx(1)
+                            setFpsOverride(60)
+                          } else {
+                            setFpsOverride(undefined)
+                          }
+                        }}
+                      >
+                        4K 60fps
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                    <span style={{ color: 'var(--text-dim)' }}>{ex.exportCodec}</span>
+                    <select
+                      data-testid="export-codec-select"
+                      className="search-box"
+                      style={{ margin: 0 }}
+                      value={codec}
+                      onChange={(e) => {
+                        setActivePreset(null)
+                        setCodec(e.target.value as ExportCodecUI)
+                      }}
+                    >
+                      {format === 'mov' ? (
+                        <>
+                          <option value="prores422hq">{ex.exportCodecProRes422HQ}</option>
+                          <option value="prores4444">{ex.exportCodecProRes4444}</option>
+                          <option value="hevc10">{ex.exportCodecHevc10}</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="h264">{ex.exportCodecH264}</option>
+                          <option value="hevc">{ex.exportCodecHevc}</option>
+                          <option value="hevc10">{ex.exportCodecHevc10}</option>
+                          <option value="av1">AV1 (8-bit)</option>
+                          <option value="av1_10bit">AV1 (10-bit HDR)</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                    <span style={{ color: 'var(--text-dim)' }}>{wb.exportQuality}</span>
+                    <select
+                      className="search-box"
+                      style={{ margin: 0 }}
+                      value={quality}
+                      onChange={(e) => setQuality(e.target.value as ExportQualityUI)}
+                    >
+                      <option value="high">{wb.exportQualityHigh}</option>
+                      <option value="web">{wb.exportQualityWeb}</option>
+                    </select>
+                  </div>
+
+                  {supportsHdrColorSpace && (
+                    <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                      <span style={{ color: 'var(--text-dim)' }}>{ex.exportColorSpace}</span>
+                      <select
+                        className="search-box"
+                        style={{ margin: 0 }}
+                        value={colorSpace}
+                        onChange={(e) => setColorSpace(e.target.value as ExportColorSpaceUI)}
+                      >
+                        <option value="sdr">{ex.exportCsSdr}</option>
+                        <option value="hlg">{ex.exportCsHlg}</option>
+                        <option value="pq">{ex.exportCsPq}</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {isReframed && (
+                    <>
+                      <div className="param-row" style={{ gridTemplateColumns: '98px 1fr 44px' }}>
+                        <span style={{ color: 'var(--text-dim)' }}>{ex.exportReframeX}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={reframeX}
+                          onChange={(e) => setReframeX(Number(e.target.value))}
+                        />
+                        <span className="param-val mono">{Math.round(reframeX * 100)}%</span>
+                      </div>
+                      <div className="param-row" style={{ gridTemplateColumns: '98px 1fr 44px' }}>
+                        <span style={{ color: 'var(--text-dim)' }}>{ex.exportReframeY}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={reframeY}
+                          onChange={(e) => setReframeY(Number(e.target.value))}
+                        />
+                        <span className="param-val mono">{Math.round(reframeY * 100)}%</span>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {format !== 'fcpxml' && format !== 'srt' && format !== 'vtt' && hasRange && (
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-dim)', cursor: 'pointer', fontSize: 12 }}>
+                  <input type="checkbox" checked={rangeOnly} onChange={(e) => setRangeOnly(e.target.checked)} />
+                  <span>{ex.exportRangeOnly}</span>
+                </label>
+              )}
+            </div>
+
+            <div className="export-card">
+              <div className="export-card-head">
+                <StudioIcon name="waves" size={13} />
+                <span>{zh ? '字幕烧录与 -14 LUFS 响度母带' : 'Subtitles & -14 LUFS Loudness Mastering'}</span>
+              </div>
+              {isVideoContainer && (
+                <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>{zh ? '字幕引擎' : 'Subtitle Engine'}</span>
+                  <select
+                    className="search-box"
+                    style={{ margin: 0 }}
+                    value={subtitleEngine}
+                    onChange={(e) => setSubtitleEngine(e.target.value as 'native' | 'ffmpeg_ass')}
+                  >
+                    <option value="native">{zh ? '原生 GPU Canvas 字幕' : 'Native GPU Canvas'}</option>
+                    <option value="ffmpeg_ass">{zh ? 'FFmpeg libass 映画烧录' : 'FFmpeg libass Burn-in'}</option>
+                  </select>
+                </div>
+              )}
+
+              {format !== 'fcpxml' && format !== 'srt' && format !== 'vtt' && !noAudio && (
+                <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>{ex.exportLoudness}</span>
+                  <select
+                    className="search-box"
+                    style={{ margin: 0 }}
+                    value={loudnessIdx}
+                    onChange={(e) => setLoudnessIdx(Number(e.target.value))}
+                  >
+                    {loudnessPresets.map((p, i) => (
+                      <option key={p.label} value={i}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {isVideoContainer && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-dim)', cursor: 'pointer', fontSize: 11.5 }}>
+                    <input type="checkbox" checked={upscaleFsr1} onChange={(e) => setUpscaleFsr1(e.target.checked)} />
+                    <span>{ex.exportFsr1}</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-dim)', cursor: 'pointer', fontSize: 11.5 }}>
+                    <input type="checkbox" checked={ffmpegLimiter} onChange={(e) => setFfmpegLimiter(e.target.checked)} />
+                    <span>{zh ? 'FFmpeg 真峰值限幅 (alimiter)' : 'FFmpeg True-Peak Limiter'}</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--text-dim)', cursor: 'pointer', fontSize: 11.5 }}>
+                    <input type="checkbox" checked={noAudio} onChange={(e) => setNoAudio(e.target.checked)} />
+                    <span>{wb.exportNoAudio}</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {(onExportRoom || onExportDcut) && (
+              <div className="export-card">
+                <div className="export-card-head">
+                  <StudioIcon name="package" size={13} />
+                  <span>{zh ? '工程文件外部交换（.room / .dcut 双格式）' : 'Project Exchange Export (.room / .dcut)'}</span>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45 }}>
+                  {zh
+                    ? '同时保留标准 .room（与 Editroom 100% 双向无损兼容）及 DirectCut 专属 .dcut 工程文件，方便归档与二次精剪。'
+                    : 'Export lossless .room (Editroom-compatible) or native .dcut project bundles for archival and re-editing.'}
+                </div>
+                <div className="export-exchange-actions">
+                  {onExportRoom && (
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      data-testid="btn-export-room"
+                      onClick={onExportRoom}
+                    >
+                      <StudioIcon name="save" size={12} />
+                      <span>{zh ? '导出 .room 工程' : 'Export .room Project'}</span>
+                    </button>
+                  )}
+                  {onExportDcut && (
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      data-testid="btn-export-dcut"
+                      onClick={onExportDcut}
+                    >
+                      <StudioIcon name="package" size={12} />
+                      <span>{zh ? '导出 .dcut 工程' : 'Export .dcut Project'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Large Live Preview, Specs Summary, Preflight & Primary CTA */}
+          <div className="export-embedded-right">
+            <div className="export-card export-preview-card">
+              <div className="export-card-head">
+                <StudioIcon name="eye" size={13} style={{ color: 'var(--accent)' }} />
+                <span>{zh ? '实时输出预览与构图裁切' : 'Live Delivery Preview & Framing'}</span>
+              </div>
+
+              {isVideoContainer ? (
+                <div className="export-preview-stage is-large">
+                  <div
+                    ref={previewBoxRef}
+                    className="export-preview-frame-box"
+                    style={{ width: previewDims.w, height: previewDims.h }}
+                  >
+                    <canvas
+                      ref={previewCanvasRef}
+                      width={previewDims.w}
+                      height={previewDims.h}
+                      style={{ width: previewDims.w, height: previewDims.h, display: 'block' }}
+                    />
+                    {isReframed && (
+                      <>
+                        <div className="export-reframe-scrim" style={{ left: 0, top: 0, width: reframeBox.left, height: previewDims.h }} />
+                        <div
+                          className="export-reframe-scrim"
+                          style={{
+                            left: reframeBox.left + reframeBox.w,
+                            top: 0,
+                            width: Math.max(0, previewDims.w - reframeBox.left - reframeBox.w),
+                            height: previewDims.h
+                          }}
+                        />
+                        <div
+                          className="export-reframe-scrim"
+                          style={{ left: reframeBox.left, top: 0, width: reframeBox.w, height: reframeBox.top }}
+                        />
+                        <div
+                          className="export-reframe-scrim"
+                          style={{
+                            left: reframeBox.left,
+                            top: reframeBox.top + reframeBox.h,
+                            width: reframeBox.w,
+                            height: Math.max(0, previewDims.h - reframeBox.top - reframeBox.h)
+                          }}
+                        />
+                        <div
+                          className="export-reframe-box"
+                          style={{
+                            left: reframeBox.left,
+                            top: reframeBox.top,
+                            width: reframeBox.w,
+                            height: reframeBox.h
+                          }}
+                          onMouseDown={startDragReframe}
+                          title={wb.exportDragReframeHint}
+                        >
+                          <span className="export-reframe-tag mono">
+                            {dims.w}×{dims.h}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <div className="export-preview-scrub">
+                    <button
+                      type="button"
+                      className={`tool-btn mono ${previewPlaying ? 'active' : ''}`}
+                      style={{ height: 24, padding: '0 8px', flexShrink: 0 }}
+                      onClick={() => setPreviewPlaying((v) => !v)}
+                      title={previewPlaying ? (zh ? '暂停预览' : 'Pause preview') : zh ? '播放预览' : 'Play preview'}
+                    >
+                      <StudioIcon name={previewPlaying ? 'pause' : 'play'} size={11} />
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0.1, totalDur)}
+                      step={0.04}
+                      value={previewTime}
+                      onChange={(e) => {
+                        setPreviewPlaying(false)
+                        setPreviewTime(Number(e.target.value))
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)', minWidth: 74, textAlign: 'right' }}>
+                      {previewTime.toFixed(1)}s / {totalDur.toFixed(1)}s
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                    {isReframed ? wb.exportDragReframeHint : wb.exportPreviewHint}
+                  </div>
+                </div>
+              ) : (
+                <div className="export-fcpxml-card mono" style={{ padding: 14 }}>
+                  <div style={{ fontWeight: 600, marginBottom: 6, color: 'var(--text)' }}>
+                    {format === 'fcpxml'
+                      ? wb.exportFcpxmlSummary
+                      : format === 'wav'
+                        ? zh
+                          ? '48kHz 24-bit 广播级母带音频'
+                          : '48kHz 24-bit Broadcast WAV Master'
+                        : `${format.toUpperCase()} ${zh ? '字幕轨道导出' : 'Subtitle Track Export'}`}
+                  </div>
+                  <div>
+                    {project.width}×{project.height} · {project.fps} fps · {effectiveDuration.toFixed(2)}s
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    V: {project.videoTracks.length} · A: {project.audioTracks.length} · Clips: {project.clips.length} · Transitions:{' '}
+                    {transitionCount} · Markers: {project.markers?.length ?? 0}
+                    {captionCueCount > 0 ? ` · Cues: ${captionCueCount}` : ''}
+                  </div>
+                </div>
+              )}
+
+              {/* Specs Summary Grid */}
+              <div className="export-spec-summary mono" data-testid="export-spec-summary">
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '分辨率' : 'Resolution'}</span>
+                  <span className="export-spec-val">
+                    {isVideoContainer ? `${dims.w}×${dims.h}` : format.toUpperCase()}
+                  </span>
+                </div>
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '帧率' : 'Frame Rate'}</span>
+                  <span className="export-spec-val">{exportFps} fps</span>
+                </div>
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '有效时长' : 'Duration'}</span>
+                  <span className="export-spec-val">{effectiveDuration.toFixed(2)}s</span>
+                </div>
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '轨道结构' : 'Tracks'}</span>
+                  <span className="export-spec-val">
+                    V{project.videoTracks.length} / A{noAudio ? 0 : project.audioTracks.length}
+                  </span>
+                </div>
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '色彩 / 编码' : 'Codec / CS'}</span>
+                  <span className="export-spec-val">
+                    {isVideoContainer ? `${codec.toUpperCase()} · ${colorSpace.toUpperCase()}` : format.toUpperCase()}
+                  </span>
+                </div>
+                <div className="export-spec-cell">
+                  <span className="export-spec-lbl">{zh ? '预估体积' : 'Est. Size'}</span>
+                  <span className="export-spec-val">{estSize}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Preflight Self-Check Summary + QA + Primary Export CTA */}
+            <div className="export-card">
+              <div className="export-card-head">
+                <StudioIcon name="shield" size={13} style={{ color: 'var(--green)' }} />
+                <span>{zh ? '交付前自检摘要' : 'Pre-Delivery Check Summary'}</span>
+              </div>
+              <div className="export-preflight-list">
+                {preflightItems.map((item, idx) => (
+                  <div key={idx} className={`export-preflight-item${item.ok ? ' is-ok' : ' is-warn'}`}>
+                    <StudioIcon name={item.ok ? 'shield' : 'alert'} size={12} />
+                    <span>{item.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {statusMsg && (
+                <div
+                  className="mono"
+                  style={{
+                    fontSize: 11,
+                    padding: '8px 10px',
+                    borderRadius: 6,
+                    background: 'var(--field)',
+                    border: '1px solid var(--stroke)',
+                    color: 'var(--text-dim)',
+                    wordBreak: 'break-all'
+                  }}
+                >
+                  {statusMsg}
+                </div>
+              )}
+
+              {qaReport && (
+                <div className={`export-qa-card mono ${qaReport.passed ? 'pass' : 'warn'}`} data-testid="export-qa-report">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <strong>
+                      {zh ? '成片 QA 体检' : 'Export QA Report'}: {qaReport.score}/100
+                    </strong>
+                    <span className={`version-kind-badge ${qaReport.passed ? 'auto' : 'manual'}`}>
+                      {qaReport.passed ? 'PASS' : 'CHECK'}
+                    </span>
+                  </div>
+                  {qaReport.issues.length === 0 ? (
+                    <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>
+                      {zh
+                        ? '零黑帧 / 零静帧 / 零削波 / 参数与响度全部达标。'
+                        : 'Zero black/freeze frames, zero clipping, specs & loudness passed.'}
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}>
+                      {qaReport.issues.slice(0, 6).map((iss, idx) => (
+                        <div key={idx} style={{ color: iss.severity === 'error' ? '#ff6b5b' : '#f59e0b' }}>
+                          [{iss.code || iss.severity}] {iss.message}
+                          {typeof iss.time === 'number' ? ` @ ${iss.time.toFixed(2)}s` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {qaReport.contactSheetDataUrl && (
+                    <img
+                      src={qaReport.contactSheetDataUrl}
+                      alt="Export QA Cut Contact Sheet"
+                      style={{ width: '100%', borderRadius: 4, marginTop: 6, border: '1px solid var(--stroke)' }}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="export-embedded-cta-bar">
+                {(lastExportedPath || targetExists) && isVideoContainer && (
+                  <button
+                    type="button"
+                    className="tool-btn mono"
+                    data-testid="export-run-qa"
+                    disabled={exporting || qaBusy}
+                    onClick={() => void runExportQa()}
+                    title={zh ? '扫描黑帧/静帧/静音/削波与参数偏差' : 'Run FFmpeg + BS.1770-4 export QA scan'}
+                  >
+                    <StudioIcon name="shield" size={12} />
+                    <span>
+                      {qaBusy ? (zh ? 'QA 体检中…' : 'Running QA…') : zh ? '成片 QA 体检' : 'Verify Export QA'}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="btn-export-start"
+                  className="pill-btn prominent export-primary-cta"
+                  onClick={handleExport}
+                  disabled={exporting || qaBusy}
+                >
+                  <StudioIcon name="rocket" size={14} />
+                  <span>{exportActionLabel}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div
       className="modal-backdrop"
       data-shortcut-surface="modal"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !exporting && !qaBusy) onClose()
+        if (e.target === e.currentTarget && !exporting && !qaBusy) safeClose()
       }}
     >
       <div
@@ -527,7 +1305,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               {wb.exportEstSize}: {estSize}
             </span>
           </div>
-          <button className="tool-btn" onClick={onClose} disabled={exporting} title={tr.close}>
+          <button className="tool-btn" onClick={safeClose} disabled={exporting} title={tr.close}>
             ✕
           </button>
         </div>
@@ -963,19 +1741,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             )}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="pill-btn" onClick={onClose} disabled={exporting || qaBusy}>
+            <button className="pill-btn" onClick={safeClose} disabled={exporting || qaBusy}>
               {tr.close}
             </button>
             <button className="pill-btn prominent" onClick={handleExport} disabled={exporting || qaBusy}>
-              {exporting
-                ? ex.exporting
-                : format === 'fcpxml'
-                  ? 'FCPXML…'
-                  : format === 'srt'
-                    ? 'SRT…'
-                    : format === 'vtt'
-                      ? 'VTT…'
-                      : ex.exportAction}
+              {exportActionLabel}
             </button>
           </div>
         </div>

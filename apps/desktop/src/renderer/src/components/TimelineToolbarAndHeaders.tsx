@@ -2,13 +2,14 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { AudioTrackMeter } from '../../../preload/index.d'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import type { Clip, Project, TimelineSequence, Track } from '../types/project'
 import { CAPTION_ROW_H } from '../utils/timelineLayout'
-import { BladeIcon, SelectIcon } from './Icons'
+import { BladeIcon, SelectIcon, StudioIcon } from './Icons'
 
 export { CAPTION_ROW_H }
 
@@ -252,6 +253,12 @@ interface TimelineToolbarProps {
   onClearInOut?: () => void
   voiceoverOpen?: boolean
   onToggleVoiceover?: () => void
+  onOpenMagicAi?: () => void
+  onAutoEdit?: () => void
+  onAutoCaptions?: () => void
+  onToggleProxy?: () => void
+  proxyEnabled?: boolean
+  onOpenHealthCheck?: () => void
 }
 
 export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
@@ -300,11 +307,70 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   onSeekTo,
   onClearInOut,
   voiceoverOpen = false,
-  onToggleVoiceover
+  onToggleVoiceover,
+  onOpenMagicAi,
+  onAutoEdit,
+  onAutoCaptions,
+  onToggleProxy,
+  proxyEnabled = false,
+  onOpenHealthCheck
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
   const wb = getWaveBTranslations(language)
+  const zh = language === 'zh-CN'
+
+  const hasAiTools = Boolean(
+    onOpenMagicAi || onAutoEdit || onAutoCaptions || onToggleProxy || onOpenHealthCheck
+  )
+  const [aiMenuOpen, setAiMenuOpen] = useState(false)
+  const [aiMenuPos, setAiMenuPos] = useState<{ top: number; left: number; openUp: boolean } | null>(null)
+  const aiBtnRef = useRef<HTMLButtonElement>(null)
+  const aiMenuRef = useRef<HTMLDivElement>(null)
+
+  const toggleAiMenu = (): void => {
+    if (aiMenuOpen) {
+      setAiMenuOpen(false)
+      return
+    }
+    const btn = aiBtnRef.current
+    if (btn) {
+      const rect = btn.getBoundingClientRect()
+      const menuW = 212
+      const estMenuH = 216
+      const openUp = window.innerHeight - rect.bottom < estMenuH && rect.top > estMenuH
+      const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW))
+      const top = openUp ? Math.max(8, rect.top - 6) : Math.min(window.innerHeight - 16, rect.bottom + 6)
+      setAiMenuPos({ top, left, openUp })
+    }
+    setAiMenuOpen(true)
+  }
+
+  useEffect(() => {
+    if (!aiMenuOpen) return
+    const onMouseDown = (e: MouseEvent): void => {
+      const target = e.target as Node
+      if (aiMenuRef.current?.contains(target) || aiBtnRef.current?.contains(target)) return
+      setAiMenuOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setAiMenuOpen(false)
+    }
+    const onResize = (): void => setAiMenuOpen(false)
+    window.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [aiMenuOpen])
+
+  const runAiMenuAction = (fn?: () => void): void => {
+    setAiMenuOpen(false)
+    fn?.()
+  }
 
   const hasRange = inPoint !== undefined || outPoint !== undefined
   const rangeIn = inPoint ?? 0
@@ -547,7 +613,110 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
             {language === 'zh-CN' ? '带叠层' : 'Carry'}
           </button>
         )}
+        {hasAiTools && (
+          <>
+            <span className="tool-sep" />
+            <button
+              ref={aiBtnRef}
+              type="button"
+              data-testid="btn-timeline-ai-tools"
+              aria-haspopup="menu"
+              aria-expanded={aiMenuOpen}
+              className={`tool-btn timeline-ai-tools-btn${aiMenuOpen || proxyEnabled ? ' active' : ''}`}
+              onClick={toggleAiMenu}
+              title={zh ? 'AI 工具箱：Magic AI 导演、一键混剪、自动字幕、4K 代理与工程体检' : 'AI Tools: Magic AI, Auto Edit, Auto Captions, 4K Proxy & Health Audit'}
+            >
+              <StudioIcon name="spark" size={12} />
+              <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
+              <span className="timeline-ai-caret" aria-hidden="true">▾</span>
+            </button>
+          </>
+        )}
       </div>
+
+      {aiMenuOpen && aiMenuPos && createPortal(
+        <div
+          ref={aiMenuRef}
+          role="menu"
+          data-testid="timeline-ai-tools-menu"
+          className={`timeline-ai-popover${aiMenuPos.openUp ? ' is-up' : ''}`}
+          style={{
+            top: aiMenuPos.top,
+            left: aiMenuPos.left
+          }}
+        >
+          <div className="timeline-ai-popover-head">
+            <StudioIcon name="spark" size={11} style={{ color: 'var(--accent)' }} />
+            <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
+          </div>
+          {onOpenMagicAi && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="ai-tool-magic"
+              className="timeline-ai-menu-item"
+              onClick={() => runAiMenuAction(onOpenMagicAi)}
+            >
+              <StudioIcon name="spark" size={13} style={{ color: 'var(--accent)' }} />
+              <span className="timeline-ai-menu-label">{zh ? 'Magic AI 导演' : 'Magic AI Director'}</span>
+              <span className="timeline-ai-menu-kbd mono">Ctrl+K</span>
+            </button>
+          )}
+          {onAutoEdit && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="ai-tool-auto-edit"
+              className="timeline-ai-menu-item"
+              onClick={() => runAiMenuAction(onAutoEdit)}
+            >
+              <StudioIcon name="bolt" size={13} style={{ color: 'var(--amber)' }} />
+              <span className="timeline-ai-menu-label">{zh ? '一键混剪' : 'One-Click Auto Edit'}</span>
+            </button>
+          )}
+          {onAutoCaptions && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="ai-tool-auto-captions"
+              className="timeline-ai-menu-item"
+              onClick={() => runAiMenuAction(onAutoCaptions)}
+            >
+              <StudioIcon name="message" size={13} style={{ color: 'var(--green)' }} />
+              <span className="timeline-ai-menu-label">{zh ? '自动字幕' : 'Auto Captions'}</span>
+            </button>
+          )}
+          {onToggleProxy && (
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={proxyEnabled}
+              data-testid="ai-tool-proxy"
+              className={`timeline-ai-menu-item${proxyEnabled ? ' is-active' : ''}`}
+              onClick={() => runAiMenuAction(onToggleProxy)}
+            >
+              <StudioIcon name="layers" size={13} style={{ color: proxyEnabled ? 'var(--green)' : 'var(--text-dim)' }} />
+              <span className="timeline-ai-menu-label">{zh ? '4K 代理开关' : '4K Proxy Mode'}</span>
+              <span className={`timeline-ai-state-pill mono${proxyEnabled ? ' is-on' : ''}`}>
+                {proxyEnabled ? (zh ? '已开' : 'ON') : zh ? '关闭' : 'OFF'}
+              </span>
+            </button>
+          )}
+          {onOpenHealthCheck && (
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="ai-tool-health"
+              className="timeline-ai-menu-item"
+              onClick={() => runAiMenuAction(onOpenHealthCheck)}
+            >
+              <StudioIcon name="shield" size={13} style={{ color: 'var(--purple)' }} />
+              <span className="timeline-ai-menu-label">{zh ? '工程体检' : 'Project Health Audit'}</span>
+            </button>
+          )}
+        </div>,
+        document.body
+      )}
     </div>
   )
 })

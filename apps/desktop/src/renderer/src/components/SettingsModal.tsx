@@ -17,7 +17,7 @@ import type {
 } from '../../../preload/index.d'
 import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
 import type { UiDensity } from '../shell/stages'
-import { TelaEngineSettingsTabs } from './TelaEngineSettingsTabs'
+import { TelaEngineSettingsTabs, type TelaSettingsSubTab } from './TelaEngineSettingsTabs'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { setShortcutRecordingActive } from '../hooks/useEditorShortcuts'
 import {
@@ -58,6 +58,8 @@ interface SettingsModalProps {
   theme: ThemePreference
   resolvedTheme: 'dark' | 'grey' | 'amber' | 'light'
   initialTab?: SettingsTabId
+  initialTelaSubTab?: TelaSettingsSubTab
+  initialPackId?: string
   onActiveTabChange?: (tab: SettingsTabId) => void
   timeStyle?: TimeDisplayStyle
   uiDensity?: UiDensity
@@ -181,6 +183,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   theme,
   resolvedTheme,
   initialTab = 'general',
+  initialTelaSubTab = 'versions',
+  initialPackId,
   onActiveTabChange,
   timeStyle = 'timecode',
   uiDensity = 'comfortable',
@@ -1094,6 +1098,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeTab === 'tela' && (
             <TelaEngineSettingsTabs
               language={language}
+              initialSubTab={initialTelaSubTab}
+              initialPackId={initialPackId}
               onToast={onToast}
               onStatusChange={onTelaStatusChange}
             />

@@ -555,7 +555,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 <span style={{ fontSize: 11, color: 'var(--text-2)' }}>{t('homeShortcut4')}</span>
               </div>
               <div style={{ fontSize: 16, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
-                {project?.name || latestSavedProject?.name || 'Untitled DirectStudio'}
+                {project?.name || latestSavedProject?.name || 'Untitled DirectCut'}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-1)' }}>
                 <span>{t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })}</span>

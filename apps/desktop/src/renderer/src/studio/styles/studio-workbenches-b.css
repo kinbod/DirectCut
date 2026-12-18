@@ -3,6 +3,21 @@
 /* =========================================================================
  * Canvas Studio Upgrades (Ports, Quick Add, Thumbnails, Minimap)
  * ========================================================================= */
+.canvas-toolbar {
+  position: relative;
+  z-index: 32;
+  min-height: 40px;
+  height: auto;
+  padding: 5px 12px;
+  flex-wrap: wrap;
+}
+
+.canvas-toolbar-left,
+.canvas-toolbar-right {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .canvas-add-dropdown-wrap {
   position: relative;
 }
@@ -11,7 +26,7 @@
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 40;
+  z-index: 45;
   min-width: 152px;
   padding: 5px;
   border-radius: 8px;
@@ -423,7 +438,7 @@
 
 .export-preset-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
 }
 
@@ -478,6 +493,19 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
   align-items: start;
+}
+
+.export-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .export-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .export-card {
@@ -599,18 +627,24 @@
 
 /* =========================================================================
  * Canvas QuickEdit / NodeParamDock / QuickSpawnPicker
+ * U5.4 Floating Panel Avoidance: dock QuickEdit at bottom-left so it never
+ * overlaps top-left toolbar dropdowns or upper nodes, while reserving space
+ * for the bottom-right minimap.
  * ========================================================================= */
 .canvas-quick-edit-bar {
   position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: auto;
+  bottom: 14px;
+  left: 14px;
+  transform: none;
   z-index: 26;
+  max-width: calc(100% - 212px);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   padding: 5px 10px;
-  border-radius: 999px;
+  border-radius: 12px;
   border: 1px solid var(--border-hi);
   background: rgba(17, 19, 23, 0.88);
   backdrop-filter: blur(8px);
@@ -632,6 +666,7 @@
   position: absolute;
   z-index: 30;
   width: 292px;
+  max-width: calc(100% - 28px);
   padding: 8px 10px;
   border-radius: 9px;
   border: 1px solid var(--border-hi);

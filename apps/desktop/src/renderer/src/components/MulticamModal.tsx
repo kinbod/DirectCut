@@ -6,12 +6,13 @@ import { useDialogA11y } from '../hooks/useDialogA11y'
 import { makeUuid, splitProjectAt, type MulticamGroup, type Project } from '../types/project'
 
 interface MulticamModalProps {
-  open: boolean
+  open?: boolean
+  embedded?: boolean
   language: string
   project: Project
   playhead: number
   thumbs: Record<string, string>
-  onClose: () => void
+  onClose?: () => void
   onApplyProject: (next: Project) => void
   onMutateProject: (fn: (prev: Project) => Project) => void
   onToast: (msg: string) => void
@@ -19,6 +20,7 @@ interface MulticamModalProps {
 
 export const MulticamModal: React.FC<MulticamModalProps> = ({
   open,
+  embedded = false,
   language,
   project,
   playhead,
@@ -28,6 +30,8 @@ export const MulticamModal: React.FC<MulticamModalProps> = ({
   onMutateProject,
   onToast
 }) => {
+  const isOpen = open ?? Boolean(embedded)
+  const safeClose = onClose ?? (() => {})
   const zh = language.toLowerCase().startsWith('zh')
   const videoAssets = useMemo(
     () => project.assets.filter((a) => a.kind === 'video'),
@@ -40,18 +44,18 @@ export const MulticamModal: React.FC<MulticamModalProps> = ({
   const [syncMethod, setSyncMethod] = useState<'audio' | 'timecode' | 'creation_time'>('audio')
   const [activeGroupId, setActiveGroupId] = useState<string>('')
   const [busy, setBusy] = useState(false)
-  const dialogRef = useDialogA11y(open, onClose, { busy })
+  const dialogRef = useDialogA11y(isOpen && !embedded, safeClose, { busy })
 
   useEffect(() => {
-    if (!open) return
+    if (!isOpen) return
     if (groups.length > 0 && !groups.some((g) => g.id === activeGroupId)) {
       setActiveGroupId(groups[0].id)
     } else if (groups.length === 0) {
       setActiveGroupId('')
     }
-  }, [open, groups, activeGroupId])
+  }, [isOpen, groups, activeGroupId])
 
-  if (!open) return null
+  if (!isOpen) return null
 
   const activeGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0] ?? null
 
@@ -240,46 +244,32 @@ export const MulticamModal: React.FC<MulticamModalProps> = ({
       )
     : undefined
 
-  return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      data-testid="multicam-modal"
-      onClick={() => {
-        if (!busy) onClose()
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="modal-sheet multicam-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={zh ? '多机位同步与实时切机位' : 'Multicam Sync & Live Angle Switcher'}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="gallery-header">
-          <div>
-            <div className="gallery-title">{zh ? '多机位同步与实时切机位' : 'Multicam Sync & Live Angle Switcher'}</div>
-            <div className="gallery-sub mono">
-              {zh
-                ? `当前播放头：${playhead.toFixed(2)}s · 支持时间码 / 拍摄时钟 / 音频波形互相关自动对齐`
-                : `Playhead: ${playhead.toFixed(2)}s · Audio cross-correlation, timecode & clock sync`}
-            </div>
+  const content = (
+    <>
+      <div className="gallery-header">
+        <div>
+          <div className="gallery-title">{zh ? '多机位同步与实时切机位' : 'Multicam Sync & Live Angle Switcher'}</div>
+          <div className="gallery-sub mono">
+            {zh
+              ? `当前播放头：${playhead.toFixed(2)}s · 支持时间码 / 拍摄时钟 / 音频波形互相关自动对齐`
+              : `Playhead: ${playhead.toFixed(2)}s · Audio cross-correlation, timecode & clock sync`}
           </div>
+        </div>
+        {!embedded && (
           <button
             className="tool-btn"
             disabled={busy}
             onClick={() => {
-              if (!busy) onClose()
+              if (!busy) safeClose()
             }}
             title={zh ? '关闭' : 'Close'}
           >
             ✕
           </button>
-        </div>
+        )}
+      </div>
 
-        <div className="multicam-body">
+      <div className="multicam-body">
           {/* Left: Create Group + Group Selector */}
           <div className="multicam-sidebar">
             <div className="section-label" style={{ marginBottom: 6 }}>
@@ -454,6 +444,41 @@ export const MulticamModal: React.FC<MulticamModalProps> = ({
             )}
           </div>
         </div>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div
+        className="embedded-stage-page multicam-embedded"
+        data-testid="multicam-modal"
+        role="region"
+        aria-label={zh ? '多机位同步与实时切机位' : 'Multicam Sync & Live Angle Switcher'}
+      >
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      data-shortcut-surface="modal"
+      data-testid="multicam-modal"
+      onClick={() => {
+        if (!busy) safeClose()
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="modal-sheet multicam-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={zh ? '多机位同步与实时切机位' : 'Multicam Sync & Live Angle Switcher'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {content}
       </div>
     </div>
   )

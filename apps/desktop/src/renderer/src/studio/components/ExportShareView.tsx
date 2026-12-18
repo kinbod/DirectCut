@@ -20,15 +20,13 @@ export type ExportPlatformPresetId =
   | 'reelshort_9x16'
   | 'bilibili_youtube_16x9'
   | 'douyin_tiktok_subtitled'
-  | 'directcut_room_handoff'
+
+export type ExportShareSectionMode = 'all' | 'localization' | 'share'
 
 interface PlatformPresetSpec {
   id: ExportPlatformPresetId
   label: string
   ratioHint: string
-  burnSubtitles: boolean
-  embedSubtitles: boolean
-  normalizeLoudness: boolean
   summary: string
 }
 
@@ -45,9 +43,12 @@ export interface ExportShareViewProps {
   projectFilePath: string
   subtitles: StudioSubtitleCue[]
   busy: boolean
+  /** Optional partition selector for DeliverStage sub-views (default: 'all') */
+  sectionMode?: ExportShareSectionMode
   onRefreshState: () => Promise<void>
   onExportBundle: () => Promise<void>
-  onSendToDirectCut: () => Promise<void>
+  /** @deprecated Cross-process handoff removed in DirectCut v2.0.0; kept optional for call-site compatibility */
+  onSendToDirectCut?: () => Promise<void>
   onRunAudit: () => Promise<void>
   onNotify: (msg: string, err?: boolean) => void
 }
@@ -58,9 +59,9 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
   projectFilePath,
   subtitles,
   busy,
+  sectionMode = 'all',
   onRefreshState,
   onExportBundle,
-  onSendToDirectCut,
   onRunAudit,
   onNotify
 }) => {
@@ -72,37 +73,19 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
         id: 'reelshort_9x16',
         label: tStudio(activeLang, 'exportPresetReelShortLabel'),
         ratioHint: tStudio(activeLang, 'exportPresetReelShortRatio'),
-        burnSubtitles: true,
-        embedSubtitles: true,
-        normalizeLoudness: true,
         summary: tStudio(activeLang, 'exportPresetReelShortSummary')
       },
       {
         id: 'bilibili_youtube_16x9',
         label: tStudio(activeLang, 'exportPresetBiliYtLabel'),
         ratioHint: tStudio(activeLang, 'exportPresetBiliYtRatio'),
-        burnSubtitles: false,
-        embedSubtitles: true,
-        normalizeLoudness: true,
         summary: tStudio(activeLang, 'exportPresetBiliYtSummary')
       },
       {
         id: 'douyin_tiktok_subtitled',
         label: tStudio(activeLang, 'exportPresetDouyinTikTokLabel'),
         ratioHint: tStudio(activeLang, 'exportPresetDouyinTikTokRatio'),
-        burnSubtitles: true,
-        embedSubtitles: false,
-        normalizeLoudness: true,
         summary: tStudio(activeLang, 'exportPresetDouyinTikTokSummary')
-      },
-      {
-        id: 'directcut_room_handoff',
-        label: tStudio(activeLang, 'exportPresetDirectCutLabel'),
-        ratioHint: tStudio(activeLang, 'exportPresetDirectCutRatio'),
-        burnSubtitles: false,
-        embedSubtitles: true,
-        normalizeLoudness: false,
-        summary: tStudio(activeLang, 'exportPresetDirectCutSummary')
       }
     ],
     [activeLang]
@@ -114,14 +97,6 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
   )
 
   const [platformPreset, setPlatformPreset] = useState<ExportPlatformPresetId>('bilibili_youtube_16x9')
-  const [burnSubtitles, setBurnSubtitles] = useState(false)
-  const [embedSubtitles, setEmbedSubtitles] = useState(true)
-  const [normalizeLoudness, setNormalizeLoudness] = useState(true)
-
-  const [exportingCut, setExportingCut] = useState(false)
-  const [lastRoughCutPath, setLastRoughCutPath] = useState('')
-  const [lastRoughCutMeta, setLastRoughCutMeta] = useState<{ durationSec: number; avDriftMs: number; srtPath?: string } | null>(null)
-
   const [generatingManifest, setGeneratingManifest] = useState(false)
   const [manifest, setManifest] = useState<ShareExportManifest | null>(null)
 
@@ -133,11 +108,18 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
   const [savingTemplate, setSavingTemplate] = useState(false)
 
   const [inlineAudit, setInlineAudit] = useState<ProjectAuditReport | null>(null)
-  const [activeTab, setActiveTab] = useState<'delivery' | 'localization'>('delivery')
+  const [activeTab, setActiveTab] = useState<'share' | 'localization'>('share')
   const [localization, setLocalization] = useState<LocalizationState | null>(() => project?.localization || null)
   const [selectedLocale, setSelectedLocale] = useState<string>('en-US')
   const [locBusy, setLocBusy] = useState(false)
   const [exportedSrts, setExportedSrts] = useState<Array<{ locale: string; srtPath: string }>>([])
+
+  const effectiveView: 'share' | 'localization' =
+    sectionMode === 'localization'
+      ? 'localization'
+      : sectionMode === 'share'
+        ? 'share'
+        : activeTab
 
   useEffect(() => {
     if (project?.localization) {
@@ -146,7 +128,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
   }, [project?.localization])
 
   useEffect(() => {
-    if (activeTab !== 'localization') return
+    if (effectiveView !== 'localization') return
     void window.directStudio
       .callTool<{ localization?: LocalizationState }>('manage_localization', { action: 'get' })
       .then((res) => {
@@ -157,7 +139,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
           }
         }
       })
-  }, [activeTab])
+  }, [effectiveView])
 
   const activeLocaleEntry: LocaleEntry | null = useMemo(
     () => localization?.locales?.find((l) => l.locale === selectedLocale) || localization?.locales?.[0] || null,
@@ -296,52 +278,22 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
     }
   }, [project?.targetFps, shots, subtitles.length])
 
-  const activePresetMeta = platformPresets.find((p) => p.id === platformPreset) || platformPresets[0]
-
-  const handleSelectPreset = (id: ExportPlatformPresetId) => {
-    setPlatformPreset(id)
-    const p = platformPresets.find((x) => x.id === id)
-    if (p) {
-      setBurnSubtitles(p.burnSubtitles)
-      setEmbedSubtitles(p.embedSubtitles)
-      setNormalizeLoudness(p.normalizeLoudness)
-    }
-  }
-
-  const handleExportRoughCut = async () => {
-    setExportingCut(true)
-    try {
-      const res = await window.directStudio.callTool<{
-        outputPath: string
-        durationSec: number
-        avDriftMs: number
-        srtPath?: string
-      }>('export_rough_cut', {
-        burnSubtitles,
-        embedSubtitles,
-        normalizeLoudness
-      })
-      if (!res.ok || !res.data?.outputPath) {
-        onNotify(res.error || t('exportNotifyRoughCutFail'), true)
-        return
+  const latestRenderedPreview = useMemo(() => {
+    for (let i = shots.length - 1; i >= 0; i -= 1) {
+      const s = shots[i]
+      const activeTake = s.takes.find((tk) => tk.id === s.activeTakeId) || s.takes[s.takes.length - 1]
+      if (activeTake?.outputPath) {
+        return {
+          code: s.code,
+          title: s.title,
+          outputPath: activeTake.outputPath
+        }
       }
-      setLastRoughCutPath(res.data.outputPath)
-      setLastRoughCutMeta({
-        durationSec: Number(res.data.durationSec || 0),
-        avDriftMs: Number(res.data.avDriftMs || 0),
-        srtPath: res.data.srtPath
-      })
-      await onRefreshState()
-      onNotify(
-        t('exportNotifyRoughCutOk', {
-          sec: res.data.durationSec.toFixed(2),
-          drift: res.data.avDriftMs
-        })
-      )
-    } finally {
-      setExportingCut(false)
     }
-  }
+    return null
+  }, [shots])
+
+  const activePresetMeta = platformPresets.find((p) => p.id === platformPreset) || platformPresets[0]
 
   const handleExportShareManifest = async () => {
     setGeneratingManifest(true)
@@ -349,10 +301,10 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
       const res = await window.directStudio.callTool<ShareExportManifest>('list_recent_projects', {
         action: 'export_share_manifest',
         projectPath: projectFilePath || undefined,
-        name: project?.name || 'DirectStudio Project',
+        name: project?.name || 'DirectCut Project',
         shotCount: shots.length,
         aspectRatio: `${project?.targetWidth || 960}x${project?.targetHeight || 544}`,
-        outputPath: lastRoughCutPath || undefined,
+        outputPath: latestRenderedPreview?.outputPath || undefined,
         platformPreset
       })
       if (!res.ok || !res.data) {
@@ -369,7 +321,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
   }
 
   const handleSaveAsTemplate = async () => {
-    const name = templateName.trim() || t('exportDefaultTplName', { name: project?.name || 'DirectStudio' })
+    const name = templateName.trim() || t('exportDefaultTplName', { name: project?.name || 'DirectCut' })
     setSavingTemplate(true)
     try {
       const res = await window.directStudio.callTool('manage_templates', {
@@ -378,7 +330,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
         category: templateCategory,
         description:
           templateDesc.trim() ||
-          t('exportDefaultTplDesc', { name: project?.name || 'Untitled', count: shots.length }),
+          t('exportDefaultTplDesc', { name: project?.name || 'Untitled DirectCut', count: shots.length }),
         badge: t('exportTplBadgeDefault'),
         tags: [t('exportTplTagDefault'), activePresetMeta.ratioHint.split('·')[0].trim()]
       })
@@ -411,37 +363,47 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
     }
   }
 
+  const headerIcon = sectionMode === 'localization' ? 'globe' : sectionMode === 'share' ? 'package' : 'rocket'
+  const headerTitle =
+    sectionMode === 'localization'
+      ? t('exportTitleLocalization')
+      : sectionMode === 'share'
+        ? t('exportTitleShare')
+        : t('exportTitle')
+
   return (
-    <div className="export-share-shell" data-testid="view-export-share">
+    <div className="export-share-shell" data-testid="view-export-share" data-section-mode={sectionMode}>
       <div className="export-share-header">
         <div>
-          <h2 className="export-share-title">
-            <StudioIcon name="rocket" size={15} /> {t('exportTitle')}
+          <h2 className="export-share-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <StudioIcon name={headerIcon} size={15} /> {headerTitle}
           </h2>
           <p className="export-share-subtitle">
             {t('exportSubtitlePrefix')}
-            <b>{project?.name || 'Untitled DirectStudio'}</b> · {project?.targetWidth || 960}×{project?.targetHeight || 544} @ {project?.targetFps || 24}fps · {t('exportSubtitleCounts', { shots: shots.length, assets: assets.length })}
+            <b>{project?.name || 'Untitled DirectCut'}</b> · {project?.targetWidth || 960}×{project?.targetHeight || 544} @ {project?.targetFps || 24}fps · {t('exportSubtitleCounts', { shots: shots.length, assets: assets.length })}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <div className="export-subtab-switch">
-            <button
-              type="button"
-              className={`btn btn-xs ${activeTab === 'delivery' ? 'btn-accent' : ''}`}
-              data-testid="export-tab-delivery"
-              onClick={() => setActiveTab('delivery')}
-            >
-              <StudioIcon name="rocket" size={12} /> {t('exportTabDelivery')}
-            </button>
-            <button
-              type="button"
-              className={`btn btn-xs ${activeTab === 'localization' ? 'btn-accent' : ''}`}
-              data-testid="export-tab-localization"
-              onClick={() => setActiveTab('localization')}
-            >
-              <StudioIcon name="globe" size={12} /> {t('exportTabLocalization', { count: localization?.locales?.length || 0 })}
-            </button>
-          </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {sectionMode === 'all' && (
+            <div className="export-subtab-switch">
+              <button
+                type="button"
+                className={`btn btn-xs ${effectiveView === 'share' ? 'btn-accent' : ''}`}
+                data-testid="export-tab-delivery"
+                onClick={() => setActiveTab('share')}
+              >
+                <StudioIcon name="package" size={12} /> {t('exportTabDelivery')}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${effectiveView === 'localization' ? 'btn-accent' : ''}`}
+                data-testid="export-tab-localization"
+                onClick={() => setActiveTab('localization')}
+              >
+                <StudioIcon name="globe" size={12} /> {t('exportTabLocalization', { count: localization?.locales?.length || 0 })}
+              </button>
+            </div>
+          )}
           <button
             className="btn btn-xs"
             data-testid="btn-export-run-audit"
@@ -450,17 +412,10 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
           >
             <StudioIcon name="shield" size={12} /> {t('exportBtnRunAudit')}
           </button>
-          <button
-            className="btn btn-xs btn-white"
-            disabled={busy}
-            onClick={() => void onSendToDirectCut()}
-          >
-            {t('exportBtnSendDirectCut')}
-          </button>
         </div>
       </div>
 
-      {activeTab === 'localization' ? (
+      {effectiveView === 'localization' ? (
         <div className="export-localization-panel" data-testid="export-localization-panel">
           <div className="export-card">
             <div className="export-card-head">
@@ -591,7 +546,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Platform Preset Bar */}
+          {/* Platform Distribution Preset Reference Bar (feeds Share Manifest metadata) */}
           <div className="export-preset-strip" data-testid="export-platform-preset">
             {platformPresets.map((p) => {
               const active = platformPreset === p.id
@@ -601,7 +556,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                   type="button"
                   className={`export-preset-card ${active ? 'active' : ''}`}
                   data-testid={`export-preset-${p.id}`}
-                  onClick={() => handleSelectPreset(p.id)}
+                  onClick={() => setPlatformPreset(p.id)}
                 >
                   <div className="export-preset-top">
                     <b>{p.label}</b>
@@ -613,114 +568,14 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
             })}
           </div>
 
-          <div className="export-grid-3">
-            {/* Section 1: Render & Master Export */}
-            <section className="export-card">
-              <div className="export-card-head">
-                <span className="panel-title">
-                  <StudioIcon name="clapper" size={13} /> {t('exportSec1Title')}
-                </span>
-                <span className="status-pill" style={{ fontSize: 10 }}>{activePresetMeta.ratioHint}</span>
-              </div>
-              <div className="export-card-body">
-                <div className="export-toggle-list">
-                  <label className="export-toggle-item">
-                    <input
-                      type="checkbox"
-                      checked={burnSubtitles}
-                      onChange={(e) => setBurnSubtitles(e.target.checked)}
-                    />
-                    <div>
-                      <b>{t('exportOptBurnTitle')}</b>
-                      <span>{t('exportOptBurnDesc')}</span>
-                    </div>
-                  </label>
-
-                  <label className="export-toggle-item">
-                    <input
-                      type="checkbox"
-                      checked={embedSubtitles}
-                      onChange={(e) => setEmbedSubtitles(e.target.checked)}
-                    />
-                    <div>
-                      <b>{t('exportOptEmbedTitle')}</b>
-                      <span>{t('exportOptEmbedDesc')}</span>
-                    </div>
-                  </label>
-
-                  <label className="export-toggle-item">
-                    <input
-                      type="checkbox"
-                      checked={normalizeLoudness}
-                      onChange={(e) => setNormalizeLoudness(e.target.checked)}
-                    />
-                    <div>
-                      <b>{t('exportOptLoudnessTitle')}</b>
-                      <span>{t('exportOptLoudnessDesc')}</span>
-                    </div>
-                  </label>
-                </div>
-
-                <div className="export-action-stack">
-                  <button
-                    className="btn btn-accent"
-                    data-testid="btn-export-roughcut"
-                    disabled={busy || exportingCut}
-                    onClick={() => void handleExportRoughCut()}
-                  >
-                    {exportingCut ? (
-                      <>
-                        <StudioIcon name="hourglass" size={13} /> {t('exportBtnRoughCutBusy')}
-                      </>
-                    ) : (
-                      <>
-                        <StudioIcon name="clapper" size={13} /> {t('exportBtnRoughCut')}
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    className="btn btn-white"
-                    data-testid="btn-export-directcut"
-                    disabled={busy}
-                    onClick={() => void onSendToDirectCut()}
-                  >
-                    <StudioIcon name="scissors" size={13} /> {t('exportBtnDirectCutFull')}
-                  </button>
-                </div>
-
-                {lastRoughCutPath && (
-                  <div className="export-result-box">
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--green)' }}>
-                      {t('exportResultGenerated', { file: lastRoughCutPath.split(/[\\/]/).pop() || '' })}
-                    </div>
-                    {lastRoughCutMeta && (
-                      <div style={{ fontSize: 10.5, color: 'var(--text-1)', marginTop: 2 }}>
-                        {t('exportResultMeta', {
-                          sec: lastRoughCutMeta.durationSec.toFixed(2),
-                          drift: lastRoughCutMeta.avDriftMs
-                        })}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                      <button
-                        className="btn btn-xs"
-                        onClick={() => void window.directStudio.openPath(lastRoughCutPath)}
-                      >
-                        <StudioIcon name="folder" size={12} /> {t('exportBtnRevealFile')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* Section 2: Portable Bundle, Share Manifest & Reusable Template */}
+          <div className="export-grid-2" data-testid="export-share-panel">
+            {/* Section 1: Portable Bundle, Share Manifest & Reusable Template */}
             <section className="export-card">
               <div className="export-card-head">
                 <span className="panel-title">
                   <StudioIcon name="package" size={13} /> {t('exportSec2Title')}
                 </span>
+                <span className="status-pill" style={{ fontSize: 10 }}>{activePresetMeta.ratioHint}</span>
               </div>
               <div className="export-card-body">
                 <div className="export-action-stack">
@@ -828,7 +683,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
               </div>
             </section>
 
-            {/* Section 3: Delivery QA Checklist & Rough Cut Preview */}
+            {/* Section 2: Delivery QA Checklist & Latest Shot Take Preview */}
             <section className="export-card">
               <div className="export-card-head">
                 <span className="panel-title">
@@ -876,19 +731,29 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                 )}
 
                 <div className="export-preview-stage">
-                  {lastRoughCutPath ? (
-                    <video
-                      src={buildMediaUrl(lastRoughCutPath)}
-                      controls
-                      style={{ width: '100%', maxHeight: 210, borderRadius: 8, background: '#000' }}
-                    />
+                  {latestRenderedPreview ? (
+                    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-1)', fontWeight: 600 }}>
+                        {t('exportLatestTakePreview', {
+                          code: latestRenderedPreview.code,
+                          title: latestRenderedPreview.title
+                        })}
+                      </div>
+                      <video
+                        src={buildMediaUrl(latestRenderedPreview.outputPath)}
+                        controls
+                        style={{ width: '100%', maxHeight: 200, borderRadius: 8, background: '#000' }}
+                      />
+                    </div>
                   ) : (
                     <div className="export-preview-empty">
                       <div style={{ marginBottom: 6 }}>
                         <StudioIcon name="film" size={22} />
                       </div>
-                      <div>{t('exportPreviewEmptyLine1')}</div>
-                      <div>{t('exportPreviewEmptyLine2')}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--text-1)', marginBottom: 3 }}>
+                        {t('exportDeliverHintTitle')}
+                      </div>
+                      <div>{t('exportDeliverHintDesc')}</div>
                     </div>
                   )}
                 </div>

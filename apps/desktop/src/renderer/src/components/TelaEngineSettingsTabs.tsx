@@ -36,6 +36,7 @@ export type TelaSettingsSubTab = 'versions' | 'models' | 'storage'
 export interface TelaEngineSettingsTabsProps {
   language: AppLanguage
   initialSubTab?: TelaSettingsSubTab
+  initialPackId?: string
   onToast?: (msg: string, ms?: number) => void
   onStatusChange?: (status: EngineStatusSnapshot) => void
 }
@@ -221,11 +222,13 @@ function buildNetworkFormFromStatus(st: EngineStatusSnapshot): NetworkFormState 
 export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
   language,
   initialSubTab = 'versions',
+  initialPackId,
   onToast,
   onStatusChange
 }) => {
   const isZh = language === 'zh-CN'
-  const [subTab, setSubTab] = useState<TelaSettingsSubTab>(initialSubTab)
+  const [subTab, setSubTab] = useState<TelaSettingsSubTab>(initialPackId ? 'models' : initialSubTab)
+  const [highlightedPackId, setHighlightedPackId] = useState<string | null>(initialPackId || null)
 
   const [status, setStatus] = useState<EngineStatusSnapshot | null>(null)
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null)
@@ -283,8 +286,32 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
   onStatusChangeRef.current = onStatusChange
 
   useEffect(() => {
-    setSubTab(initialSubTab)
-  }, [initialSubTab])
+    setSubTab(initialPackId ? 'models' : initialSubTab)
+  }, [initialSubTab, initialPackId])
+
+  useEffect(() => {
+    if (!initialPackId) {
+      setHighlightedPackId(null)
+      return
+    }
+    setSubTab('models')
+    setCategoryFilter('all')
+    setCapabilityFilter(null)
+    setPackSearch('')
+    setHighlightedPackId(initialPackId)
+    setExpandedPacks((prev) => ({ ...prev, [initialPackId]: true }))
+  }, [initialPackId])
+
+  useEffect(() => {
+    if (!highlightedPackId || subTab !== 'models' || !status?.packs?.length) return
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="tela-pack-card-${highlightedPackId}"]`)
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [highlightedPackId, subTab, status?.packs?.length])
 
   const applyStatusSnapshot = useCallback((next: EngineStatusSnapshot, syncNetworkForm = false) => {
     setStatus(next)
@@ -2169,21 +2196,26 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
                   packBusyKey === `import:${pack.id}` ||
                   packBusyKey === `inspect:${pack.id}`
 
+                const isHighlighted = Boolean(highlightedPackId && highlightedPackId === pack.id)
                 return (
                   <div
                     key={pack.id}
                     data-testid={`tela-pack-card-${pack.id}`}
+                    data-highlighted={isHighlighted ? 'true' : 'false'}
                     style={{
                       padding: '10px 12px',
                       borderRadius: 8,
-                      background: 'var(--field)',
+                      background: isHighlighted ? 'var(--accent-soft)' : 'var(--field)',
                       border: `1px solid ${
-                        pack.status === 'installed'
-                          ? 'var(--green)'
-                          : pack.status === 'verify_failed'
-                            ? 'var(--red)'
-                            : 'var(--stroke)'
+                        isHighlighted
+                          ? 'var(--accent)'
+                          : pack.status === 'installed'
+                            ? 'var(--green)'
+                            : pack.status === 'verify_failed'
+                              ? 'var(--red)'
+                              : 'var(--stroke)'
                       }`,
+                      boxShadow: isHighlighted ? '0 0 0 1px var(--accent)' : undefined,
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 7

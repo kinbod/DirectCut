@@ -635,15 +635,34 @@ async function runUiSuite(cdp) {
   }
 
   // =========================================================================
-  // 1. Boot & 6 Core Workspace Regions Mounted with Non-Zero Dimensions
+  // 1. Boot (6-Stage Shell Home Landing) -> Edit Stage & 6 Core Regions
   // =========================================================================
+  const homeLanding = await waitFor(async () => {
+    return evalJson(`(() => {
+      const home = document.querySelector('[data-testid="stage-view-home"]');
+      const editNav = document.querySelector('[data-testid="stage-edit"]');
+      const telaBadge = document.querySelector('[data-testid="statusbar-tela"]');
+      if (!home || !editNav || !telaBadge) return null;
+      const hr = home.getBoundingClientRect();
+      if (hr.width <= 0 || hr.height <= 0) return null;
+      return {
+        homeW: Math.round(hr.width),
+        homeH: Math.round(hr.height),
+        telaText: (telaBadge.textContent || '').replace(/\\s+/g, ' ').trim()
+      };
+    })()`)
+  }, 'start stage home landing mounted', 20000)
+
+  // Enter Edit stage for the core NLE suite
+  await clickSelector('[data-testid="stage-edit"]')
+
   const coreSelectors = [
     'media-library-pane',
     'preview-canvas',
     'timeline-canvas',
     'inspector-pane',
     'top-bar-settings',
-    'top-bar-magic'
+    'btn-command-palette'
   ]
   const coreLayout = await waitFor(async () => {
     const rects = await evalJson(`(() => {
@@ -663,14 +682,15 @@ async function runUiSuite(cdp) {
 
   const brandInfo = await evalJson(`({
     title: document.title || '',
-    hasDirectCut: typeof window.directCut === 'object' && window.directCut !== null
+    hasDirectCut: typeof window.directCut === 'object' && window.directCut !== null,
+    noLegacyEditQuickbar: !document.querySelector('[data-testid="edit-stage-quickbar"]')
   })`)
   const allPositive = coreSelectors.every((id) => coreLayout?.[id]?.w > 0 && coreLayout?.[id]?.h > 0)
-  const brandOk = Boolean(brandInfo?.title?.includes('DirectCut') && brandInfo?.hasDirectCut)
+  const brandOk = Boolean(brandInfo?.title?.includes('DirectCut') && brandInfo?.hasDirectCut && brandInfo?.noLegacyEditQuickbar)
   assertCheck(
     'UI.01_boot_and_core_layout',
-    allPositive && brandOk,
-    `title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut} ` +
+    Boolean(homeLanding) && allPositive && brandOk,
+    `home=${homeLanding.homeW}x${homeLanding.homeH} tela="${homeLanding.telaText}" title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut} noQuickbar=${brandInfo?.noLegacyEditQuickbar} ` +
       coreSelectors.map((id) => `${id}=${coreLayout[id].w}x${coreLayout[id].h}`).join(', ')
   )
 
@@ -683,7 +703,7 @@ async function runUiSuite(cdp) {
     'settings modal open'
   )
 
-  const settingsTabs = ['general', 'shortcuts', 'ai', 'models', 'updates']
+  const settingsTabs = ['general', 'tela', 'shortcuts', 'ai', 'models', 'updates']
   let tabsAllActive = true
   const visitedTabs = []
   for (const tab of settingsTabs) {
@@ -914,10 +934,28 @@ async function runUiSuite(cdp) {
     `normal=${Math.round(normalRect?.width || 0)}x${Math.round(normalRect?.height || 0)} fullscreen=${Math.round(fsRect?.width || 0)}x${Math.round(fsRect?.height || 0)}`
   )
 
+  async function openTimelineAiToolsMenu() {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await clickSelector('[data-testid="btn-timeline-ai-tools"]')
+      try {
+        await waitFor(
+          () => getRect('[data-testid="timeline-ai-tools-menu"]'),
+          'timeline-ai-tools-menu open',
+          1800
+        )
+        return
+      } catch {
+        await sleep(160)
+      }
+    }
+    throw new Error('Failed to open timeline-ai-tools-menu after 3 attempts')
+  }
+
   // =========================================================================
-  // 7. Magic Bar: Open, Type Text, Toggle Effort (low/high/med) & Engine Modes
+  // 7. Magic Bar (via Timeline AI Tools -> CommandPalette > Magic AI)
   // =========================================================================
-  await clickSelector('[data-testid="top-bar-magic"]')
+  await openTimelineAiToolsMenu()
+  await clickSelector('[data-testid="ai-tool-magic"]')
   const magicInputRect = await waitFor(async () => {
     const r = await getRect('[data-testid="magic-bar-input"]')
     return r && r.width > 0 && r.height > 0 ? r : null
@@ -979,9 +1017,9 @@ async function runUiSuite(cdp) {
   )
 
   // =========================================================================
-  // 8. Export Modal Open + Inline Preview Canvas Verification + Esc Close
+  // 8. Embedded Export Delivery Page + Inline Preview Canvas Verification
   // =========================================================================
-  await clickSelector('[data-testid="top-bar-export"]')
+  await clickSelector('[data-testid="stage-deliver"]')
   const exportUi = await waitFor(async () => {
     return evalJson(`(() => {
       const modal = document.querySelector('[data-testid="export-modal"]');
@@ -991,75 +1029,99 @@ async function runUiSuite(cdp) {
       if (!canvas || !scrubber) return null;
       const r = canvas.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return null;
-      return { w: Math.round(r.width), h: Math.round(r.height), hasScrubber: true };
+      return {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        hasScrubber: true,
+        noBackdrop: !modal.closest('.modal-backdrop')
+      };
     })()`)
-  }, 'export modal and inline preview visible', 10000)
+  }, 'embedded export delivery page and inline preview visible', 10000)
 
-  // Wait for export modal inline preview frame to render non-black pixels
+  // Wait for export page inline preview frame to render non-black pixels
   const exportPreviewCap = await waitFor(async () => {
     const cap = await captureElementPixels('[data-testid="export-modal"] .export-preview-stage canvas')
     if (cap.stats.nonBlackRatio > 0.05 && cap.stats.stdLuma > 3) return cap
     return null
-  }, 'export modal inline preview rendered pixels', 12000, 250)
+  }, 'export page inline preview rendered pixels', 12000, 250)
 
   await saveWindowScreenshot('ui_04_export_modal.png')
 
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await clickSelector('[data-testid="stage-edit"]')
   const exportClosed = await waitFor(
     () => evalJson(`!document.querySelector('[data-testid="export-modal"]')`),
-    'export modal closed via Escape',
-    5000
+    'returned from deliver export page to edit stage',
+    6000
   )
 
   assertCheck(
     'UI.08_export_modal_and_inline_preview',
-    Boolean(exportUi?.hasScrubber && exportPreviewCap && exportClosed),
-    `previewCanvas=${exportUi.w}x${exportUi.h} nonBlk=${(exportPreviewCap.stats.nonBlackRatio * 100).toFixed(1)}% std=${exportPreviewCap.stats.stdLuma.toFixed(1)}`
+    Boolean(exportUi?.hasScrubber && exportUi?.noBackdrop && exportPreviewCap && exportClosed),
+    `embedded=${exportUi?.noBackdrop} previewCanvas=${exportUi.w}x${exportUi.h} nonBlk=${(exportPreviewCap.stats.nonBlackRatio * 100).toFixed(1)}% std=${exportPreviewCap.stats.stdLuma.toFixed(1)}`
   )
 
   // =========================================================================
-  // 9. v1.9.0 Version History Modal & Transcript / timeline.md Script Panel
+  // 9. Embedded Version History Page (Deliver > Versions) & Script View (Edit > Script)
   // =========================================================================
-  await clickSelector('[data-testid="top-bar-versions"]')
-  const versionsRect = await waitFor(async () => {
-    const r = await getRect('[data-testid="versions-modal"]')
-    return r && r.width > 100 && r.height > 80 ? r : null
-  }, 'versions modal visible', 8000)
+  await clickSelector('[data-testid="stage-deliver"]')
+  await clickSelector('[data-testid="mode-versions"]')
+  const versionsInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="versions-modal"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 100 || r.height <= 80) return null;
+      return { width: r.width, height: r.height, noBackdrop: !el.closest('.modal-backdrop') };
+    })()`)
+  }, 'embedded versions page visible', 8000)
   await saveWindowScreenshot('ui_07_versions_modal.png')
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await clickSelector('[data-testid="stage-edit"]')
   const versionsClosed = await waitFor(
     () => evalJson(`!document.querySelector('[data-testid="versions-modal"]')`),
-    'versions modal closed via Escape',
-    5000
+    'versions page unmounted on return to edit stage',
+    6000
   )
 
-  await clickSelector('[data-testid="top-bar-transcript"]')
-  const transcriptRect = await waitFor(async () => {
-    const r = await getRect('[data-testid="transcript-panel"]')
-    return r && r.width > 100 && r.height > 80 ? r : null
-  }, 'transcript panel visible', 8000)
+  await clickSelector('[data-testid="mode-edit-script"]')
+  const transcriptInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="transcript-panel"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 100 || r.height <= 80) return null;
+      const bd = el.closest('.modal-backdrop');
+      const bdStyle = bd ? getComputedStyle(bd) : null;
+      const noDimBackdrop = !bd || (bdStyle.position === 'static' && (bdStyle.backgroundColor === 'rgba(0, 0, 0, 0)' || bdStyle.backgroundColor === 'transparent'));
+      return { width: r.width, height: r.height, noDimBackdrop };
+    })()`)
+  }, 'embedded transcript subview visible without dark backdrop', 8000)
   await saveWindowScreenshot('ui_08_transcript_panel.png')
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await clickSelector('[data-testid="mode-edit-timeline"]')
   const transcriptClosed = await waitFor(
     () => evalJson(`!document.querySelector('[data-testid="transcript-panel"]')`),
-    'transcript panel closed via Escape',
+    'returned to timeline from transcript subview',
     5000
   )
 
   assertCheck(
     'UI.09_versions_modal_and_transcript_panel',
-    Boolean(versionsRect && versionsClosed && transcriptRect && transcriptClosed),
-    `versions=${Math.round(versionsRect.width)}x${Math.round(versionsRect.height)} transcript=${Math.round(transcriptRect.width)}x${Math.round(transcriptRect.height)}`
+    Boolean(versionsInfo?.noBackdrop && versionsClosed && transcriptInfo?.noDimBackdrop && transcriptClosed),
+    `versions=${Math.round(versionsInfo.width)}x${Math.round(versionsInfo.height)}(embedded=${versionsInfo.noBackdrop}) transcript=${Math.round(transcriptInfo.width)}x${Math.round(transcriptInfo.height)}(noDim=${transcriptInfo.noDimBackdrop})`
   )
 
   // =========================================================================
-  // 10. v2.0.0 Visual Gallery Modal (4 Tabs: 18 FX / 16 Trans / 14 Looks / 8 Layouts) & Multicam Modal
+  // 10. Embedded Visual Gallery Subview (6 Tabs) & Embedded Multicam Subview
   // =========================================================================
-  await clickSelector('[data-testid="top-bar-gallery"]')
-  const galleryRect = await waitFor(async () => {
-    const r = await getRect('[data-testid="gallery-modal"]')
-    return r && r.width > 100 && r.height > 80 ? r : null
-  }, 'gallery modal visible', 8000)
+  await clickSelector('[data-testid="mode-edit-gallery"]')
+  const galleryInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="gallery-modal"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 100 || r.height <= 80) return null;
+      return { width: r.width, height: r.height, noBackdrop: !el.closest('.modal-backdrop') };
+    })()`)
+  }, 'embedded gallery subview visible', 8000)
 
   const galleryTabSpecs = [
     { id: 'fx', prefix: 'gallery-fx-', expected: 44 },
@@ -1090,30 +1152,34 @@ async function runUiSuite(cdp) {
   await clickSelector('[data-testid="gallery-tab-fx"]')
   await sleep(180)
   await saveWindowScreenshot('ui_09_gallery_modal.png')
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+
+  await clickSelector('[data-testid="mode-edit-multicam"]')
   const galleryClosed = await waitFor(
     () => evalJson(`!document.querySelector('[data-testid="gallery-modal"]')`),
-    'gallery modal closed via Escape',
+    'gallery subview switched to multicam',
     5000
   )
-
-  await clickSelector('[data-testid="top-bar-multicam"]')
-  const multicamRect = await waitFor(async () => {
-    const r = await getRect('[data-testid="multicam-modal"]')
-    return r && r.width > 100 && r.height > 80 ? r : null
-  }, 'multicam modal visible', 8000)
+  const multicamInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="multicam-modal"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 100 || r.height <= 80) return null;
+      return { width: r.width, height: r.height, noBackdrop: !el.closest('.modal-backdrop') };
+    })()`)
+  }, 'embedded multicam subview visible', 8000)
   await saveWindowScreenshot('ui_10_multicam_modal.png')
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await clickSelector('[data-testid="mode-edit-timeline"]')
   const multicamClosed = await waitFor(
     () => evalJson(`!document.querySelector('[data-testid="multicam-modal"]')`),
-    'multicam modal closed via Escape',
+    'returned to timeline from multicam subview',
     5000
   )
 
   assertCheck(
     'UI.10_gallery_modal_5_tabs_and_multicam_modal',
-    Boolean(galleryRect && galleryTabsOk && galleryClosed && multicamRect && multicamClosed),
-    `gallery=${Math.round(galleryRect.width)}x${Math.round(galleryRect.height)} tabs(fx=${galleryCounts.fx},tr=${galleryCounts.transitions},looks=${galleryCounts.looks},layouts=${galleryCounts.layouts},text_anim=${galleryCounts.text_anim},audio=${galleryCounts.audio}) multicam=${Math.round(multicamRect.width)}x${Math.round(multicamRect.height)}`
+    Boolean(galleryInfo?.noBackdrop && galleryTabsOk && galleryClosed && multicamInfo?.noBackdrop && multicamClosed),
+    `gallery=${Math.round(galleryInfo.width)}x${Math.round(galleryInfo.height)}(embedded=${galleryInfo.noBackdrop}) tabs(fx=${galleryCounts.fx},tr=${galleryCounts.transitions},looks=${galleryCounts.looks},layouts=${galleryCounts.layouts},text_anim=${galleryCounts.text_anim},audio=${galleryCounts.audio}) multicam=${Math.round(multicamInfo.width)}x${Math.round(multicamInfo.height)}(embedded=${multicamInfo.noBackdrop})`
   )
 
   // =========================================================================
@@ -1123,13 +1189,13 @@ async function runUiSuite(cdp) {
     evalJson(`(() => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const tb = document.querySelector('header.titlebar');
+      const tb = document.querySelector('header.dc-titlebar');
       const tlBar = document.querySelector('.timeline-toolbar');
       const lib = document.querySelector('[data-testid="media-library-pane"]');
       const prv = document.querySelector('main.preview-pane');
       const insp = document.querySelector('[data-testid="inspector-pane"]');
-      const tbBtns = Array.from(document.querySelectorAll('[data-testid^="top-bar-"]'))
-        .map(el => ({ id: el.getAttribute('data-testid'), r: el.getBoundingClientRect() }))
+      const tbBtns = Array.from(document.querySelectorAll('header.dc-titlebar button'))
+        .map(el => ({ id: el.getAttribute('data-testid') || el.className, r: el.getBoundingClientRect() }))
         .filter(x => x.r.width > 0 && x.r.height > 0);
       const maxTopBtnRight = tbBtns.reduce((m, x) => Math.max(m, x.r.right), 0);
       const lr = lib ? lib.getBoundingClientRect() : null;
@@ -1248,14 +1314,15 @@ async function runUiSuite(cdp) {
       : `ov=${phase1ToolbarAudit?.overflow} overlap=${phase1ToolbarAudit?.overlapCount} maxH=${phase1ToolbarAudit?.maxBtnH} toggles=${JSON.stringify(phase1ToggleResults)}`
   )
 
-  // Inspect MagicBar button geometry (no wrapped tall buttons, no horizontal overflow)
-  await clickSelector('[data-testid="top-bar-magic"]')
+  // Inspect unified CommandPalette > Magic AI button geometry (no wrapped tall buttons, no horizontal overflow)
+  await openTimelineAiToolsMenu()
+  await clickSelector('[data-testid="ai-tool-magic"]')
   await waitFor(() => getRect('[data-testid="magic-bar-input"]'), 'magic bar open for layout audit', 5000)
   const magicAudit = await evalJson(`(() => {
-    const shell = document.querySelector('.magic-bar-shell');
+    const shell = document.querySelector('.dc-cmdk-card');
     if (!shell) return null;
     const sr = shell.getBoundingClientRect();
-    const btns = Array.from(shell.querySelectorAll('.magic-bar-header button, .magic-bar-controls-row button'));
+    const btns = Array.from(shell.querySelectorAll('.dc-cmdk-topbar button, .dc-cmdk-magic-controls button'));
     const maxBtnH = btns.reduce((m, b) => Math.max(m, b.getBoundingClientRect().height), 0);
     const maxBtnRight = btns.reduce((m, b) => Math.max(m, b.getBoundingClientRect().right), 0);
     return {
@@ -1268,7 +1335,7 @@ async function runUiSuite(cdp) {
   await waitFor(() => evalJson(`!document.querySelector('[data-testid="magic-bar-input"]')`), 'magic bar closed after layout audit', 5000)
 
   // Inspect TranscriptEditorPanel dark select background (never bright white in dark theme)
-  await clickSelector('[data-testid="top-bar-transcript"]')
+  await clickSelector('[data-testid="mode-edit-script"]')
   await waitFor(() => getRect('[data-testid="transcript-panel"]'), 'transcript open for select audit', 5000)
   const selectBg = await evalJson(`(() => {
     const sel = document.querySelector('[data-testid="transcript-panel"] select.inspector-select');
@@ -1279,7 +1346,7 @@ async function runUiSuite(cdp) {
     const [r, g, b] = m.map(Number);
     return { bg, luma: Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b) };
   })()`)
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await clickSelector('[data-testid="mode-edit-timeline"]')
   await waitFor(() => evalJson(`!document.querySelector('[data-testid="transcript-panel"]')`), 'transcript closed after audit', 5000)
 
   // Click a clip on timeline V1 to verify selected clip inspector layout
@@ -1307,14 +1374,14 @@ async function runUiSuite(cdp) {
     narrowLayout.inspOverflow <= 2 &&
     narrowLayout.topBtnsFitOverlay &&
     narrowLayout.panesNoOverlap &&
-    Boolean(magicAudit && magicAudit.overflow <= 2 && magicAudit.maxBtnH <= 32 && magicAudit.rightOk) &&
+    Boolean(magicAudit && magicAudit.overflow <= 2 && magicAudit.maxBtnH <= 34 && magicAudit.rightOk) &&
     Boolean(selectBg && selectBg.luma < 100) &&
     inspClipOverflow <= 2
 
   assertCheck(
     'UI.12_layout_audit_zero_overlap_and_overflow',
     layoutAuditOk,
-    `1280x720(tb=${narrowLayout.tbOverflow},tl=${narrowLayout.tlBarOverflow},margin=${narrowLayout.winOverlayMargin}px) magic(h=${magicAudit?.maxBtnH},rightOk=${magicAudit?.rightOk}) selectLuma=${selectBg?.luma} inspClipOv=${inspClipOverflow}`
+    `def(${defaultLayout.vw}x${defaultLayout.vh}:tb=${defaultLayout.tbOverflow},tl=${defaultLayout.tlBarOverflow},lib=${defaultLayout.libOverflow},insp=${defaultLayout.inspOverflow},margin=${defaultLayout.winOverlayMargin}px,noOv=${defaultLayout.panesNoOverlap}) 1280x720(tb=${narrowLayout.tbOverflow},tl=${narrowLayout.tlBarOverflow},lib=${narrowLayout.libOverflow},insp=${narrowLayout.inspOverflow},margin=${narrowLayout.winOverlayMargin}px,noOv=${narrowLayout.panesNoOverlap}) magic(ov=${magicAudit?.overflow},h=${magicAudit?.maxBtnH},rightOk=${magicAudit?.rightOk}) selectLuma=${selectBg?.luma} inspClipOv=${inspClipOverflow}`
   )
 
   // =========================================================================
@@ -1695,7 +1762,7 @@ async function runUiSuite(cdp) {
   await sleep(240)
   const final1280Overflow = await evalJson(`(() => {
     const insp = document.querySelector('[data-testid="inspector-pane"]');
-    const tb = document.querySelector('header.titlebar');
+    const tb = document.querySelector('header.dc-titlebar');
     const tl = document.querySelector('.timeline-toolbar');
     const tabs = document.querySelector('[data-testid="timeline-tabs-bar"]');
     return {
@@ -1744,7 +1811,7 @@ async function runUiSuite(cdp) {
     'C:\\Users\\admin\\.gemini\\antigravity\\brain\\e302eccd-8e65-4a68-b4a5-e7bbda87ff75'
   mkdirSync(wave5ShotsDir, { recursive: true })
   const saveWave5Shot = async (filename) => {
-    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true }, 30000)
     const buf = Buffer.from(shot.data || '', 'base64')
     const outPath = join(wave5ShotsDir, filename)
     writeFileSync(outPath, buf)
@@ -1822,14 +1889,30 @@ async function runUiSuite(cdp) {
     }
   }
 
-  // Top-bar Proxy toggle
-  const proxyBefore = await evalJson(`Boolean(document.querySelector('[data-testid="top-bar-proxy"]')?.classList.contains('active'))`)
-  await clickSelector('[data-testid="top-bar-proxy"]')
-  const proxyToggled = await waitFor(
-    () => evalJson(`Boolean(document.querySelector('[data-testid="top-bar-proxy"]')?.classList.contains('active')) !== ${JSON.stringify(proxyBefore)}`),
-    'top-bar-proxy toggled',
+  // Timeline AI Tools -> 4K Proxy toggle
+  await openTimelineAiToolsMenu()
+  const proxyBefore = await waitFor(
+    () => evalJson(`(() => {
+      const el = document.querySelector('[data-testid="ai-tool-proxy"]');
+      return el ? el.getAttribute('aria-checked') : null;
+    })()`),
+    'ai-tool-proxy menuitem visible',
     4000
   )
+  await clickSelector('[data-testid="ai-tool-proxy"]')
+  await sleep(160)
+  await openTimelineAiToolsMenu()
+  const proxyToggled = await waitFor(
+    () => evalJson(`(() => {
+      const el = document.querySelector('[data-testid="ai-tool-proxy"]');
+      if (!el) return null;
+      return el.getAttribute('aria-checked') !== ${JSON.stringify(proxyBefore)} ? true : null;
+    })()`),
+    'ai-tool-proxy toggled',
+    4000
+  )
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="timeline-ai-tools-menu"]')`), 'ai tools menu closed', 4000)
 
   // Inspector Video Tab: Keyframe Wide Modal, Multi-Masks, Chroma V2, Object Matte, Enhance, Stabilize
   await clickSelector('[data-testid="inspector-tab-video"]')
@@ -1908,9 +1991,11 @@ async function runUiSuite(cdp) {
   await sleep(200)
   const w5Shot2 = await saveWave5Shot('wave5_ui_02_masks_tts_voiceover.png')
 
-  // Toggle voiceover bar off & restore proxy
+  // Toggle voiceover bar off & restore proxy via AI tools menu
   await clickSelector('[data-testid="btn-toggle-voiceover"]')
-  await clickSelector('[data-testid="top-bar-proxy"]')
+  await openTimelineAiToolsMenu()
+  await clickSelector('[data-testid="ai-tool-proxy"]')
+  await sleep(140)
 
   // Inspector Speed Tab: presets + hand-drawn speed curve editor & smooth toggle
   await clickSelector('[data-testid="inspector-tab-speed"]')
@@ -1947,8 +2032,9 @@ async function runUiSuite(cdp) {
     4000
   )
 
-  // Export Modal: AV1 / AV1 10-bit codec options & 4K 60fps preset
-  await clickSelector('[data-testid="top-bar-export"]')
+  // Embedded Export Page: AV1 / AV1 10-bit codec options & 4K 60fps preset
+  await clickSelector('[data-testid="stage-deliver"]')
+  await clickSelector('[data-testid="mode-export"]')
   await waitFor(() => getRect('[data-testid="export-codec-select"]'), 'export-codec-select visible', 6000)
   const av1OptsInfo = await evalJson(`(() => {
     const sel = document.querySelector('[data-testid="export-codec-select"]');
@@ -1967,8 +2053,8 @@ async function runUiSuite(cdp) {
     4000
   )
   const w5Shot3 = await saveWave5Shot('wave5_ui_03_export_av1_4k60.png')
-  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
-  await waitFor(() => evalJson(`!document.querySelector('[data-testid="export-modal"]')`), 'export modal closed', 5000)
+  await clickSelector('[data-testid="stage-edit"]')
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="export-modal"]')`), 'returned from deliver export page', 6000)
 
   const wave5UiOk = Boolean(
     hasVideoSpeedTabs &&
@@ -2410,7 +2496,385 @@ async function runUiSuite(cdp) {
   )
 
   // =========================================================================
-  // 13. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
+  // 18. U2: Clean Edit Stage (Zero Redundant Quickbar) + Timeline AI Tools Menu
+  // =========================================================================
+  const u234ArtifactDir =
+    process.env.DIRECTCUT_U234_SHOTS_DIR ||
+    'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544'
+  mkdirSync(u234ArtifactDir, { recursive: true })
+  const saveU234Shot = async (filename) => {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true }, 30000)
+    const buf = Buffer.from(shot.data || '', 'base64')
+    const outPath = join(u234ArtifactDir, filename)
+    writeFileSync(outPath, buf)
+    return { outPath, bytes: buf.length }
+  }
+
+  await clickSelector('[data-testid="stage-edit"]')
+  await clickSelector('[data-testid="mode-edit-timeline"]')
+  await openTimelineAiToolsMenu()
+  const u2AiMenuAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const menu = document.querySelector('[data-testid="timeline-ai-tools-menu"]');
+      if (!menu) return null;
+      const mr = menu.getBoundingClientRect();
+      const ids = ['ai-tool-magic', 'ai-tool-auto-edit', 'ai-tool-auto-captions', 'ai-tool-proxy', 'ai-tool-health'];
+      const present = ids.every((id) => {
+        const el = document.querySelector('[data-testid="' + id + '"]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      const noQuickbar = !document.querySelector('[data-testid="edit-stage-quickbar"]');
+      const inViewport = mr.left >= 0 && mr.top >= 0 && mr.right <= window.innerWidth + 1 && mr.bottom <= window.innerHeight + 1;
+      return { present, noQuickbar, inViewport, w: Math.round(mr.width), h: Math.round(mr.height) };
+    })()`)
+  }, 'timeline AI tools dropdown with all 5 items in viewport', 6000)
+
+  const u234Shot1 = await saveU234Shot('u234_edit_clean.png')
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="timeline-ai-tools-menu"]')`),
+    'timeline AI tools menu closed via Escape',
+    4000
+  )
+
+  assertCheck(
+    'UI.21_u2_edit_clean_embedded_subviews_and_ai_menu',
+    Boolean(u2AiMenuAudit?.present && u2AiMenuAudit?.noQuickbar && u2AiMenuAudit?.inViewport && u234Shot1.bytes > 10000),
+    `noQuickbar=${u2AiMenuAudit?.noQuickbar} menu=${u2AiMenuAudit?.w}x${u2AiMenuAudit?.h} inViewport=${u2AiMenuAudit?.inViewport} shot=${u234Shot1.bytes}B`
+  )
+
+  // =========================================================================
+  // 19. U3: Full Studio <-> Timeline Data Bridge, Lineage & Outdated Take Cycle
+  // =========================================================================
+  // Collect real local sample video asset paths already loaded in the active case project via unified MCP list_media
+  const u3MediaPrep = await evalJson(`(async () => {
+    const res = await window.directStudio.callTool('list_media', {});
+    const assets = Array.isArray(res?.data) ? res.data : [];
+    const videos = assets.filter((a) => a && a.kind === 'video' && typeof a.path === 'string' && a.path.length > 0);
+    if (videos.length === 0) return { ok: false, reason: 'no_video_assets', err: res?.error || '', count: assets.length };
+    const v1 = videos[0];
+    const v2 = videos[1] || videos[0];
+    return {
+      ok: true,
+      mp4A: v1.path,
+      durA: Number(v1.duration) > 1.2 ? Number(v1.duration) : 3.0,
+      mp4B: v2.path,
+      durB: Number(v2.duration) > 1.2 ? Number(v2.duration) : 3.0
+    };
+  })()`)
+
+  // Prepare 2 shots with real rendered takes inside the unified in-process Studio engine
+  await clickSelector('[data-testid="stage-produce"]')
+  await waitFor(() => getRect('[data-testid="stage-view-produce"]'), 'produce stage mounted', 8000)
+
+  const u3ShotsPrep = await evalJson(`(async () => {
+    const prep = ${JSON.stringify(u3MediaPrep)};
+    if (!prep?.ok) return { ok: false, reason: prep?.reason || 'prep_failed', err: prep?.err || '' };
+    const np = await window.directStudio.callTool('new_project', { mode: 'studio', title: 'U3LineageDemo' });
+    const r1 = await window.directStudio.callTool('add_shot', { title: 'Opening', code: 'S01', dialogue: 'Hello DirectCut v2' });
+    const r2 = await window.directStudio.callTool('add_shot', { title: 'Reaction', code: 'S02', dialogue: 'Cut cleanly' });
+    const s1 = r1?.data?.shotId || '';
+    const s2 = r2?.data?.shotId || '';
+    if (!s1 || !s2) return { ok: false, reason: 'add_shot_failed', np, r1, r2 };
+    const t1 = await window.directStudio.callTool('manage_takes', {
+      shotId: s1,
+      action: 'add',
+      take: { id: 'TK-A1', outputPath: prep.mp4A, durationSec: prep.durA, hasAudio: true }
+    });
+    const t2 = await window.directStudio.callTool('manage_takes', {
+      shotId: s2,
+      action: 'add',
+      take: { id: 'TK-B1', outputPath: prep.mp4B, durationSec: prep.durB, hasAudio: true }
+    });
+    return { ok: Boolean(t1?.ok && t2?.ok), s1, s2, t1Err: t1?.error || '', t2Err: t2?.error || '' };
+  })()`)
+  if (!u3ShotsPrep?.ok) {
+    throw new Error(`U3 prep failed: media=${JSON.stringify(u3MediaPrep)} shots=${JSON.stringify(u3ShotsPrep)}`)
+  }
+
+  // Trigger lightweight studio state sync on Produce stage so push dropdown sees both shots with takes
+  await clickSelector('[data-testid="stage-edit"]')
+  await clickSelector('[data-testid="stage-produce"]')
+  await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="btn-push-to-timeline"]'))`),
+    'btn-push-to-timeline visible on ProduceStage',
+    8000
+  )
+
+  // Real click: Push to Timeline -> Push All Shots
+  await clickSelector('[data-testid="btn-push-to-timeline"]')
+  await waitFor(() => getRect('[data-testid="push-to-timeline-menu"]'), 'push-to-timeline-menu open', 5000)
+  await clickSelector('[data-testid="btn-push-all-shots"]')
+
+  // Click "Go to Edit" action button on the confirmation toast
+  await waitFor(() => getRect('[data-testid="btn-toast-go-edit"]'), 'btn-toast-go-edit toast visible', 10000)
+  await clickSelector('[data-testid="btn-toast-go-edit"]')
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'navigated to edit stage via toast', 8000)
+
+  // Verify V1/A1 clips carry studio_shot_id/studio_take_id & corresponding Markers
+  const u3AfterPush = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const s1 = ${JSON.stringify(u3ShotsPrep?.s1 || '')};
+      const s2 = ${JSON.stringify(u3ShotsPrep?.s2 || '')};
+      const syncRes = await window.directStudio.callTool('studio_shots_to_timeline', {
+        action: 'sync_status',
+        shot_ids: [s1, s2]
+      });
+      const projRes = await window.directStudio.callTool('get_project', {});
+      const proj = projRes?.data || {};
+      const clips = Array.isArray(proj.clips) ? proj.clips : [];
+      const markers = Array.isArray(proj.markers) ? proj.markers : [];
+      const vClip1 = clips.find((c) => c.kind !== 'audio' && (c.studio_shot_id === s1 || c.studioShotId === s1));
+      const vClip2 = clips.find((c) => c.kind !== 'audio' && (c.studio_shot_id === s2 || c.studioShotId === s2));
+      if (!vClip1 || !vClip2) return null;
+      const m1 = markers.some((m) => String(m.name || '').includes('S01'));
+      const m2 = markers.some((m) => String(m.name || '').includes('S02'));
+      return {
+        syncedCount: syncRes?.data?.synced_count ?? 0,
+        clip1Id: vClip1.id,
+        clip1Start: Number(vClip1.start || 0),
+        clip1Dur: Number(vClip1.duration || 0),
+        clip1TakeId: vClip1.studio_take_id || vClip1.studioTakeId || '',
+        clip2TakeId: vClip2.studio_take_id || vClip2.studioTakeId || '',
+        markersOk: m1 && m2
+      };
+    })()`)
+  }, 'timeline populated with lineage clips and markers', 10000)
+
+  // Verify Resource Dock 8th tab "Generated Takes" displays both studio takes
+  await clickSelector('[data-testid="dock-tab-generated"]')
+  const u3DockGenerated = await waitFor(async () => {
+    return evalJson(`(() => {
+      const panel = document.querySelector('[data-testid="dock-generated-panel"]');
+      if (!panel) return null;
+      const c1 = document.querySelector('[data-testid="dock-generated-take-${u3ShotsPrep?.s1 || ''}-TK-A1"]');
+      const c2 = document.querySelector('[data-testid="dock-generated-take-${u3ShotsPrep?.s2 || ''}-TK-B1"]');
+      if (!c1 || !c2) return null;
+      return { count: panel.querySelectorAll('[data-testid^="dock-generated-take-"]').length, hasBoth: true };
+    })()`)
+  }, 'dock generated takes panel lists both shots', 8000)
+
+  // Trim shot 1 clip in-point/out-point and select it in Inspector
+  const trimTargetStart = Number((u3AfterPush.clip1Start + 0.35).toFixed(3))
+  const trimTargetDur = Number(Math.max(0.8, Math.min(1.5, u3AfterPush.clip1Dur - 0.65)).toFixed(3))
+  const trimTargetEnd = Number((trimTargetStart + trimTargetDur).toFixed(3))
+
+  const u3Trimmed = await evalJson(`(async () => {
+    const cid = ${JSON.stringify(u3AfterPush.clip1Id)};
+    await window.directStudio.callTool('trim_clip', {
+      clip_id: cid,
+      start: ${trimTargetStart},
+      end: ${trimTargetEnd}
+    });
+    await window.directStudio.callTool('set_ui_state', { selected_clip_id: cid, playhead: ${trimTargetStart + 0.15} });
+    const projRes = await window.directStudio.callTool('get_project', {});
+    const proj = projRes?.data || {};
+    const c = (proj.clips || []).find((x) => x.id === cid);
+    return c ? { start: Number(c.start || 0), duration: Number(c.duration || 0) } : null;
+  })()`)
+
+  await waitFor(
+    () => getRect('[data-testid="inspector-studio-lineage"]'),
+    'inspector studio lineage bar visible for selected studio clip',
+    8000
+  )
+
+  // Add a newer active take TK-A2 to shot 1 in Studio -> should trigger outdated badge + Update Take button
+  await evalJson(`(async () => {
+    const prep = ${JSON.stringify(u3MediaPrep)};
+    await window.directStudio.callTool('manage_takes', {
+      shotId: ${JSON.stringify(u3ShotsPrep.s1)},
+      action: 'add',
+      take: { id: 'TK-A2', outputPath: prep.mp4B, durationSec: prep.durB, hasAudio: true }
+    });
+  })()`)
+
+  // Refresh studio workspace state on Edit stage and re-assert selection
+  await clickSelector('[data-testid="btn-refresh-generated-takes"]')
+  await sleep(250)
+  await evalJson(`window.directStudio.callTool('set_ui_state', { selected_clip_id: ${JSON.stringify(u3AfterPush.clip1Id)}, playhead: ${trimTargetStart + 0.15} })`)
+
+  const updateBtnRect = await waitFor(
+    () => getRect('[data-testid="btn-update-studio-take"]'),
+    'btn-update-studio-take appears for outdated studio clip',
+    10000
+  )
+  await sleep(220)
+  const u234Shot2 = await saveU234Shot('u234_u3_lineage_badge.png')
+
+  // Click "Update to Latest Take (Preserve In/Out)"
+  await clickSelector('[data-testid="btn-update-studio-take"]')
+  const updateCleared = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="btn-update-studio-take"]')`),
+    'outdated badge and update button cleared after take replacement',
+    10000
+  )
+
+  const u3AfterReplace = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const cid = ${JSON.stringify(u3AfterPush.clip1Id)};
+      const projRes = await window.directStudio.callTool('get_project', {});
+      const proj = projRes?.data || {};
+      const c = (proj.clips || []).find((x) => x.id === cid);
+      const tid = c ? (c.studio_take_id || c.studioTakeId || '') : '';
+      if (!c || tid !== 'TK-A2') return null;
+      return {
+        takeId: tid,
+        start: Number(c.start || 0),
+        duration: Number(c.duration || 0)
+      };
+    })()`)
+  }, 'clip updated to TK-A2 in project', 8000)
+
+  const inOutPreserved =
+    Boolean(u3Trimmed && u3AfterReplace) &&
+    Math.abs(u3AfterReplace.start - u3Trimmed.start) < 0.08 &&
+    Math.abs(u3AfterReplace.duration - u3Trimmed.duration) < 0.08
+
+  // Click "Back to Produce Shot" -> verify jump to stage-produce with shot 1 selected
+  await clickSelector('[data-testid="btn-back-to-produce-shot"]')
+  const u3JumpBack = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const prod = document.querySelector('[data-testid="stage-view-produce"]');
+      if (!prod) return null;
+      const pr = prod.getBoundingClientRect();
+      if (pr.width <= 0 || pr.height <= 0) return null;
+      const stRes = await window.directStudio.callTool('get_studio_state', {});
+      const selId = stRes?.data?.uiState?.selectedShotId || '';
+      return selId === ${JSON.stringify(u3ShotsPrep.s1)} ? { ok: true, selectedShotId: selId } : null;
+    })()`)
+  }, 'returned to Produce stage with shot 1 selected', 8000)
+
+  const u3Ok = Boolean(
+    u3MediaPrep?.ok &&
+      u3ShotsPrep?.ok &&
+      u3AfterPush?.syncedCount === 2 &&
+      u3AfterPush?.clip1TakeId === 'TK-A1' &&
+      u3AfterPush?.clip2TakeId === 'TK-B1' &&
+      u3AfterPush?.markersOk &&
+      u3DockGenerated?.hasBoth &&
+      updateBtnRect &&
+      updateCleared &&
+      u3AfterReplace?.takeId === 'TK-A2' &&
+      inOutPreserved &&
+      u3JumpBack?.ok &&
+      u234Shot2.bytes > 10000
+  )
+  assertCheck(
+    'UI.22_u3_studio_to_timeline_full_lineage_cycle',
+    u3Ok,
+    `pushed=${u3AfterPush?.syncedCount} markers=${u3AfterPush?.markersOk} dockTakes=${u3DockGenerated?.count} trim=${u3Trimmed?.start?.toFixed(2)}+${u3Trimmed?.duration?.toFixed(2)}s -> replaced=${u3AfterReplace?.takeId}(${u3AfterReplace?.start?.toFixed(2)}+${u3AfterReplace?.duration?.toFixed(2)}s, preserved=${inOutPreserved}) backToShot=${u3JumpBack?.selectedShotId} shot=${u234Shot2.bytes}B`
+  )
+
+  // =========================================================================
+  // 20. U4: Embedded Deliver Stage (4 Subviews), Unified Health & TaskCenter
+  // =========================================================================
+  await evalJson(`window.directStudio.callTool('playback', { action: 'seek', time: 1.0 })`)
+  await sleep(160)
+  await clickSelector('[data-testid="stage-deliver"]')
+  await clickSelector('[data-testid="mode-export"]')
+  const u4ExportAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const modal = document.querySelector('[data-testid="export-modal"]');
+      if (!modal) return null;
+      const presets = document.querySelector('[data-testid="export-platform-presets"]');
+      const summary = document.querySelector('[data-testid="export-spec-summary"]');
+      const btnRoom = document.querySelector('[data-testid="btn-export-room"]');
+      const btnDcut = document.querySelector('[data-testid="btn-export-dcut"]');
+      const btnStart = document.querySelector('[data-testid="btn-export-start"]');
+      const legacyPill = document.querySelector('.export-progress-pill');
+      if (!presets || !summary || !btnRoom || !btnDcut || !btnStart) return null;
+      return {
+        noBackdrop: !modal.closest('.modal-backdrop'),
+        noLegacyPill: !legacyPill,
+        hasDualColControls: true
+      };
+    })()`)
+  }, 'deliver embedded dual-column export page ready', 8000)
+
+  await waitFor(async () => {
+    const cap = await captureElementPixels('[data-testid="export-modal"] .export-preview-stage canvas')
+    return cap.stats.nonBlackRatio > 0.05 && cap.stats.stdLuma > 3 ? cap : null
+  }, 'deliver embedded export preview rendered pixels', 12000, 250)
+  const u234Shot3 = await saveU234Shot('u234_deliver_embedded.png')
+
+  // Verify Localization, Share & Versions subviews inside Deliver stage
+  await clickSelector('[data-testid="mode-localization"]')
+  const u4LocRect = await waitFor(() => getRect('[data-testid="stage-view-localization"]'), 'deliver localization view visible', 6000)
+
+  await clickSelector('[data-testid="mode-share"]')
+  const u4ShareRect = await waitFor(() => getRect('[data-testid="stage-view-share"]'), 'deliver share view visible', 6000)
+
+  await clickSelector('[data-testid="mode-versions"]')
+  const u4VerInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="versions-modal"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 100 && r.height > 80 ? { noBackdrop: !el.closest('.modal-backdrop') } : null;
+    })()`)
+  }, 'deliver embedded versions page visible', 6000)
+
+  // Return to Export subview and verify unified DC 7-dim + DS 5-dim Health Check modal
+  await clickSelector('[data-testid="mode-export"]')
+  await clickSelector('[data-testid="deliver-btn-health-check"]')
+  const u4HealthAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const modal = document.querySelector('[data-testid="health-check-modal"]');
+      const summary = document.querySelector('[data-testid="health-unified-summary"]');
+      const dcSec = document.querySelector('[data-testid="health-section-dc"]');
+      const dsSec = document.querySelector('[data-testid="health-section-ds"]');
+      if (!modal || !summary || !dcSec || !dsSec) return null;
+      return {
+        hasUnifiedSummary: true,
+        hasDcSection: true,
+        hasDsSection: true
+      };
+    })()`)
+  }, 'unified DC + DS health check modal visible', 10000)
+
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const u4HealthClosed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="health-check-modal"]')`),
+    'unified health check modal closed via Escape',
+    5000
+  )
+
+  // Verify single TaskCenter in bottom StatusBar opens and closes cleanly
+  await clickSelector('[data-testid="statusbar-task-center"]')
+  const u4TaskCenterRect = await waitFor(() => getRect('[data-testid="task-center-panel"]'), 'statusbar task-center-panel open', 5000)
+  await clickSelector('[data-testid="statusbar-task-center"]')
+  const u4TaskCenterClosed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="task-center-panel"]')`),
+    'statusbar task-center-panel closed',
+    5000
+  )
+
+  const u4Ok = Boolean(
+    u4ExportAudit?.noBackdrop &&
+      u4ExportAudit?.noLegacyPill &&
+      u4ExportAudit?.hasDualColControls &&
+      u4LocRect &&
+      u4ShareRect &&
+      u4VerInfo?.noBackdrop &&
+      u4HealthAudit?.hasUnifiedSummary &&
+      u4HealthAudit?.hasDcSection &&
+      u4HealthAudit?.hasDsSection &&
+      u4HealthClosed &&
+      u4TaskCenterRect &&
+      u4TaskCenterClosed &&
+      u234Shot3.bytes > 10000
+  )
+  assertCheck(
+    'UI.23_u4_deliver_embedded_pages_unified_health_and_task_center',
+    u4Ok,
+    `exportEmbedded=${u4ExportAudit?.noBackdrop} noLegacyPill=${u4ExportAudit?.noLegacyPill} subviews(loc=${Boolean(u4LocRect)},share=${Boolean(u4ShareRect)},ver=${u4VerInfo?.noBackdrop}) unifiedHealth(dc=${u4HealthAudit?.hasDcSection},ds=${u4HealthAudit?.hasDsSection}) taskCenter=${Boolean(u4TaskCenterRect && u4TaskCenterClosed)} shot=${u234Shot3.bytes}B`
+  )
+
+  // =========================================================================
+  // 21. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
   // =========================================================================
   const zeroErrors = uncaughtExceptions.length === 0 && consoleErrors.length === 0
   if (!zeroErrors) {

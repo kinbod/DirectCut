@@ -2,16 +2,27 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React from 'react'
+import { StudioIcon } from '../components/Icons'
 import { NotificationCenter, type NotificationCenterProps } from './NotificationCenter'
 import { StageRail, type StageRailProps } from './StageRail'
 import { StatusBar, type StatusBarProps } from './StatusBar'
 import { TitleBar, type TitleBarProps } from './TitleBar'
+
+export interface ShellActionToast {
+  id: string
+  message: string
+  actionLabel: string
+  actionTestId?: string
+  onAction: () => void
+  onDismiss: () => void
+}
 
 export interface AppShellProps {
   titleBar: TitleBarProps
   stageRail: StageRailProps
   statusBar: StatusBarProps
   notificationCenter: NotificationCenterProps
+  actionToast?: ShellActionToast | null
   onDragOver?: React.DragEventHandler<HTMLDivElement>
   onDragLeave?: React.DragEventHandler<HTMLDivElement>
   onDrop?: React.DragEventHandler<HTMLDivElement>
@@ -23,6 +34,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   stageRail,
   statusBar,
   notificationCenter,
+  actionToast,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -45,6 +57,40 @@ export const AppShell: React.FC<AppShellProps> = ({
       </div>
       <StatusBar {...statusBar} />
       <NotificationCenter {...notificationCenter} />
+      {actionToast && (
+        <div
+          className="dc-shell-action-toast"
+          role="status"
+          aria-live="polite"
+          data-testid="shell-action-toast"
+        >
+          <span className="dc-shell-toast-icon" aria-hidden="true">
+            <StudioIcon name="scissors" size={12} />
+          </span>
+          <span className="dc-shell-toast-msg" title={actionToast.message}>
+            {actionToast.message}
+          </span>
+          <button
+            type="button"
+            className="pill-btn prominent dc-shell-action-toast-btn"
+            data-testid={actionToast.actionTestId || 'btn-toast-action'}
+            onClick={() => {
+              actionToast.onAction()
+              actionToast.onDismiss()
+            }}
+          >
+            {actionToast.actionLabel}
+          </button>
+          <button
+            type="button"
+            className="dc-shell-toast-close"
+            onClick={actionToast.onDismiss}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -21,6 +21,7 @@ export interface AssetsStageProps {
   onAppendEditAssetToTimeline: (asset: MediaAsset) => void
   onNavigateSubMode: (mode: ShellSubModeId) => void
   onOpenTelaSettings: () => void
+  onOpenModelDownload?: (packId?: string) => void
   onNotify: (msg: string, err?: boolean) => void
 }
 
@@ -36,6 +37,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
   onAppendEditAssetToTimeline,
   onNavigateSubMode,
   onOpenTelaSettings,
+  onOpenModelDownload,
   onNotify
 }) => {
   const zh = language === 'zh-CN'
@@ -101,6 +103,8 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           hasSelectedShot={Boolean(studio.selectedShot)}
           busy={studio.busy}
           hwStatus={studio.hwStatus}
+          capabilities={studio.telaStatus?.capabilities ?? null}
+          onOpenModelDownload={onOpenModelDownload}
           previewConfig={studio.studioState?.previewConfig || null}
           livePreview={studio.livePreview}
           onUpdatePreviewConfig={async (patch) => {
@@ -184,6 +188,8 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           preselectedAssetId={studio.upscalePreselectAssetId}
           busy={studio.busy}
           hwStatus={studio.hwStatus}
+          capabilities={studio.telaStatus?.capabilities ?? null}
+          onOpenModelDownload={onOpenModelDownload}
           previewConfig={studio.studioState?.previewConfig || null}
           livePreview={studio.livePreview}
           onUpdatePreviewConfig={async (patch) => {

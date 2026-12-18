@@ -13,7 +13,11 @@ import {
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
 import { ShotInspectorHeader } from './inspector/ShotInspectorHeader'
-import { ShotRenderFooter } from './inspector/ShotRenderFooter'
+import {
+  ShotRenderFooter,
+  type CapabilityStatusMap,
+  type MissingCapabilityInfo
+} from './inspector/ShotRenderFooter'
 import { VisualTab } from './inspector/VisualTab'
 import { SpecTab } from './inspector/SpecTab'
 import { EngineTab } from './inspector/EngineTab'
@@ -28,6 +32,9 @@ export interface ShotInspectorProps {
   hwStatus?: TelaHardwareStatus | null
   busy: boolean
   lang?: UILanguage
+  missingCapabilityInfo?: MissingCapabilityInfo | null
+  capabilities?: CapabilityStatusMap | null
+  onOpenModelDownload?: (packId?: string) => void
   onPatchShot: (shotId: string, patch: Record<string, unknown>) => Promise<void>
   onBindRefs: (shotId: string, refs: Array<{ assetId: string; role: string; sizeMode: string; strength: number }>) => Promise<void>
   onClearRef: (shotId: string, role: 'first_frame' | 'last_frame' | 'motion' | 'ref_index', index?: number) => Promise<void>
@@ -44,6 +51,9 @@ export const ShotInspector: React.FC<ShotInspectorProps> = ({
   hwStatus,
   busy,
   lang,
+  missingCapabilityInfo,
+  capabilities,
+  onOpenModelDownload,
   onPatchShot,
   onBindRefs,
   onClearRef,
@@ -214,6 +224,9 @@ export const ShotInspector: React.FC<ShotInspectorProps> = ({
         busy={busy}
         disabledReason={blockingWarning}
         lang={activeLang}
+        missingCapabilityInfo={missingCapabilityInfo}
+        capabilities={capabilities}
+        onOpenModelDownload={onOpenModelDownload}
         onBeforeRender={commitPromptIfChanged}
         onRenderDraft={onRenderDraft}
         onRefineShot={onRefineShot}

@@ -12,7 +12,6 @@ import type {
 } from '../../preload/index.d'
 import { ContextMenu } from './components/ContextMenu'
 import {
-  InspectorPane,
   loadInspectorCaptions,
   loadInspectorEffects,
   loadInspectorShape,
@@ -20,25 +19,22 @@ import {
   loadMotionPickerPanel
 } from './components/InspectorPane'
 import { MagicNotePopover } from './components/MagicNotePopover'
-import { MagicAuditLogPopover } from './components/MagicAuditLogPopover'
 import { AgentDownloadConfirmModal } from './components/AgentDownloadConfirmModal'
-import { StudioIcon } from './components/Icons'
 import type { FolderDraftMode } from './components/MediaLibraryPane'
-import { ResourceDockPane } from './components/ResourceDockPane'
+import type { GeneratedTakeEntry } from './components/ResourceDockPane'
 import {
   drawLedAudioMeter,
   linearToDbfs,
-  PreviewStagePane,
   type AudioMeterReadings,
   type SourcePreviewBadge
 } from './components/PreviewStagePane'
+import type { StudioAuditReport } from './components/HealthCheckModal'
 import type { SettingsTabId, TimeDisplayStyle } from './components/SettingsModal'
-import { TimelineCanvas } from './components/TimelineCanvas'
-import { RowScaleBar, ZoomScrollBar } from './components/TimelineScrollBars'
-import { TimelineToolbar, TrackHeaders, TimelineTabsBar, paintPerTrackLedMeters } from './components/TimelineToolbarAndHeaders'
+import type { TelaSettingsSubTab } from './components/TelaEngineSettingsTabs'
+import { paintPerTrackLedMeters } from './components/TimelineToolbarAndHeaders'
 import { type ResolvedTheme, type ThemeMode } from './components/TopTitleBar'
 import { StudioI18nProvider } from './i18nStudio'
-import { AppShell } from './shell/AppShell'
+import { AppShell, type ShellActionToast } from './shell/AppShell'
 import { CommandPalette, type CommandPaletteAction } from './shell/CommandPalette'
 import type { NotificationLevel, ShellNotificationItem } from './shell/NotificationCenter'
 import {
@@ -68,11 +64,12 @@ import { useGlobalShortcuts } from './shell/useGlobalShortcuts'
 import { AssetsStage } from './stages/AssetsStage'
 import { ComposeStage } from './stages/ComposeStage'
 import { DeliverStage } from './stages/DeliverStage'
+import { EditStage } from './stages/EditStage'
 import { ProduceStage } from './stages/ProduceStage'
 import { StartStage } from './stages/StartStage'
 import { useStudioWorkspace } from './stages/useStudioWorkspace'
 import { ByoaDirectorDrawer, UpscaleDrawer } from './studio'
-import { VoiceoverBar } from './components/VoiceoverBar'
+import { buildMediaUrl, type ProjectAuditReport } from './studio/studioTypes'
 import type { GalleryTab } from './components/VisualGalleryModal'
 import type { ActiveCanvasCaption, SafeZoneRect, SlipPreviewState } from './components/ViewerOverlay'
 import { videoScopeBus } from './components/VideoScopesPanel'
@@ -307,6 +304,98 @@ function formatTimecode(sec: number, fps = 30, style: TimeDisplayStyle = 'timeco
   return [h, m, s, f].map((v) => String(v).padStart(2, '0')).join(':')
 }
 
+function convertProjectAuditToStudioHealthReport(
+  audit: ProjectAuditReport | null,
+  language: AppLanguage
+): StudioAuditReport | null {
+  if (!audit) return null
+  const zh = language === 'zh-CN'
+  const errors: string[] = []
+  const warnings: string[] = []
+
+  for (const iss of audit.projectIssues ?? []) {
+    const line = `[${iss.code}] ${iss.message}`
+    if (iss.severity === 'error') errors.push(line)
+    else warnings.push(line)
+  }
+  for (const row of audit.shots ?? []) {
+    for (const iss of row.issues ?? []) {
+      const line = `${row.shotCode} [${iss.code}] ${iss.message}`
+      if (iss.severity === 'error') errors.push(line)
+      else warnings.push(line)
+    }
+  }
+
+  const totalShots = audit.totalShots ?? 0
+  const reusableShots = audit.reusableShots ?? 0
+  const blockedShots = audit.blockedShots ?? 0
+  const warningShots = audit.warningShots ?? 0
+  const aspectRatios = Array.isArray(audit.aspectRatios) ? audit.aspectRatios : []
+
+  const checks: NonNullable<StudioAuditReport['checks']> = [
+    {
+      name: zh ? '1. 分镜与剧本结构完整性' : '1. Storyboard Structure',
+      pass: totalShots > 0,
+      severity: totalShots > 0 ? 'info' : 'warning',
+      detail: zh
+        ? `当前共 ${totalShots} 个分镜镜头，总时长 ${(audit.totalDurationSec ?? 0).toFixed(1)}s`
+        : `${totalShots} shot(s), total ${(audit.totalDurationSec ?? 0).toFixed(1)}s`
+    },
+    {
+      name: zh ? '2. 提示词与静态门禁（发射前阻塞项）' : '2. Prompt & Preflight Blockers',
+      pass: blockedShots === 0,
+      severity: blockedShots === 0 ? 'info' : 'error',
+      detail: zh
+        ? blockedShots === 0
+          ? '0 个阻塞分镜，可直接发起渲染'
+          : `${blockedShots} 个分镜存在阻塞问题，需修复后再渲染`
+        : blockedShots === 0
+          ? 'Zero blocked shots'
+          : `${blockedShots} shot(s) blocked before render`
+    },
+    {
+      name: zh ? '3. 活跃 Take 就绪与增量复用率' : '3. Active Takes & Reuse Rate',
+      pass: totalShots === 0 || reusableShots > 0,
+      severity: totalShots === 0 || reusableShots > 0 ? 'info' : 'warning',
+      detail: zh
+        ? `已可复用 ${reusableShots}/${totalShots} 镜，就绪待渲 ${audit.readyShots ?? 0} 镜`
+        : `${reusableShots}/${totalShots} reusable takes, ${audit.readyShots ?? 0} ready`
+    },
+    {
+      name: zh ? '4. 画幅比例与输出规格一致性' : '4. Aspect Ratio Consistency',
+      pass: aspectRatios.length <= 1,
+      severity: aspectRatios.length <= 1 ? 'info' : 'warning',
+      detail:
+        aspectRatios.length <= 1
+          ? zh
+            ? `画幅统一 (${aspectRatios[0] || '默认'})`
+            : `Uniform aspect (${aspectRatios[0] || 'default'})`
+          : zh
+            ? `存在多种画幅混用：${aspectRatios.join(', ')}`
+            : `Mixed aspect ratios: ${aspectRatios.join(', ')}`
+    },
+    {
+      name: zh ? '5. 镜头连戏与警告项巡检' : '5. Continuity & Warnings',
+      pass: warningShots === 0 && warnings.length === 0,
+      severity: warningShots === 0 && warnings.length === 0 ? 'info' : 'warning',
+      detail: zh
+        ? `${warningShots} 个分镜有建议优化项（共 ${warnings.length} 条警告）`
+        : `${warningShots} shot(s) with warnings (${warnings.length} total)`
+    }
+  ]
+
+  const penalty = errors.length * 18 + warnings.length * 6 + blockedShots * 12
+  const score = Math.max(0, Math.min(100, 100 - penalty))
+
+  return {
+    ok: audit.ok && errors.length === 0 && blockedShots === 0,
+    score,
+    checks,
+    warnings,
+    errors
+  }
+}
+
 export function App(): React.ReactElement {
   const [theme, setTheme] = useState<ThemeMode>('dark')
   const [systemLight, setSystemLight] = useState<boolean>(() =>
@@ -354,6 +443,10 @@ export function App(): React.ReactElement {
   const [showHealthModal, setShowHealthModal] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>('general')
+  const [settingsInitialTelaSubTab, setSettingsInitialTelaSubTab] = useState<TelaSettingsSubTab>('versions')
+  const [settingsInitialPackId, setSettingsInitialPackId] = useState<string | undefined>(undefined)
+  const [actionToast, setActionToast] = useState<ShellActionToast | null>(null)
+  const actionToastTimerRef = useRef<number | null>(null)
   const [showCases, setShowCases] = useState(false)
   const [showTranscriptPanel, setShowTranscriptPanel] = useState(false)
   const [showVersionsModal, setShowVersionsModal] = useState(false)
@@ -810,16 +903,10 @@ export function App(): React.ReactElement {
       saveStageSubModeMemory(stageSubModeMemRef.current)
       setActiveSubMode(nextMode)
 
-      // Keep Edit stage modal sub-views synchronized cleanly
-      if (nextStage === 'edit') {
-        setShowMulticamModal(nextMode === 'mode-edit-multicam')
-        setShowTranscriptPanel(nextMode === 'mode-edit-script')
-        setShowGalleryModal(nextMode === 'mode-edit-gallery')
-      } else {
-        setShowMulticamModal(false)
-        setShowTranscriptPanel(false)
-        setShowGalleryModal(false)
-      }
+      // Embedded edit & deliver sub-views replace legacy modal popups cleanly
+      setShowMulticamModal(false)
+      setShowTranscriptPanel(false)
+      setShowGalleryModal(false)
 
       const memKey = projectPathRef.current || projectTitleRef.current
       if (memKey && nextStage !== 'start') {
@@ -2961,9 +3048,9 @@ export function App(): React.ReactElement {
     return () => off?.()
   }, [])
 
-  // Re-measure canvases when entering Edit stage & pause playback when leaving Edit stage
+  // Re-measure canvases when entering Edit timeline & pause playback when leaving Edit timeline
   useEffect(() => {
-    if (activeStage === 'edit') {
+    if (activeStage === 'edit' && activeSubMode === 'mode-edit-timeline') {
       const raf = window.requestAnimationFrame(() => {
         window.dispatchEvent(new Event('resize'))
         void paintPreviewAt(playheadRef.current)
@@ -2974,10 +3061,218 @@ export function App(): React.ReactElement {
       void stopPlayback()
     }
     return undefined
-  }, [activeStage, isPlaying, paintPreviewAt, stopPlayback])
+  }, [activeStage, activeSubMode, isPlaying, paintPreviewAt, stopPlayback])
+
+  // If current timeline already has Studio-linked clips, silently pull Studio shots (zero Tela probing)
+  const hasStudioLinkedClips = useMemo(
+    () => project.clips.some((c) => Boolean(c.studioShotId)),
+    [project.clips]
+  )
+  useEffect(() => {
+    if (hasStudioLinkedClips && !editOnlyMode && studio.shots.length === 0) {
+      void studio.refreshState()
+    }
+  }, [editOnlyMode, hasStudioLinkedClips, studio])
+
+  // U3: Track outdated studio takes on timeline & build ResourceDock 8th tab entries
+  const outdatedStudioClipIds = useMemo<ReadonlySet<string>>(() => {
+    const out = new Set<string>()
+    if (studio.shots.length === 0) return out
+    const activeTakeByShot = new Map<string, string>()
+    for (const s of studio.shots) {
+      const tk = s.takes.find((t) => t.id === s.activeTakeId) || s.takes[s.takes.length - 1]
+      if (tk?.id) activeTakeByShot.set(s.id, tk.id)
+    }
+    for (const clip of project.clips) {
+      if (!clip.studioShotId) continue
+      const latestTakeId = activeTakeByShot.get(clip.studioShotId)
+      if (latestTakeId && clip.studioTakeId && clip.studioTakeId !== latestTakeId) {
+        out.add(clip.id)
+      }
+    }
+    return out
+  }, [project.clips, studio.shots])
+
+  const generatedTakes = useMemo<GeneratedTakeEntry[]>(() => {
+    const out: GeneratedTakeEntry[] = []
+    for (const shot of studio.shots) {
+      if (!shot.takes || shot.takes.length === 0) continue
+      const activeTake =
+        shot.takes.find((t) => t.id === shot.activeTakeId) || shot.takes[shot.takes.length - 1]
+      if (!activeTake || !activeTake.outputPath) continue
+      const linkedClips = project.clips.filter(
+        (c) => c.studioShotId === shot.id && c.kind !== 'audio'
+      )
+      const isOutdated = linkedClips.some(
+        (c) => Boolean(c.studioTakeId) && c.studioTakeId !== activeTake.id
+      )
+      const takeIdx = shot.takes.findIndex((t) => t.id === activeTake.id)
+      const takeLabel = `T${takeIdx >= 0 ? takeIdx + 1 : shot.takes.length}${activeTake.tier ? ` · ${activeTake.tier}` : ''}`
+      const previewUrl = window.directStudio?.mediaUrl
+        ? window.directStudio.mediaUrl(activeTake.outputPath)
+        : buildMediaUrl(activeTake.outputPath)
+      const fallbackDur =
+        shot.frames > 0 && shot.fps > 0 ? shot.frames / shot.fps : undefined
+      out.push({
+        shotId: shot.id,
+        shotCode: shot.code || shot.id,
+        shotTitle: shot.title || shot.code || shot.id,
+        takeId: activeTake.id,
+        takeLabel,
+        outputPath: activeTake.outputPath,
+        previewUrl,
+        durationSec: activeTake.durationSec > 0 ? activeTake.durationSec : fallbackDur,
+        width: activeTake.width || shot.width,
+        height: activeTake.height || shot.height,
+        isOutdatedOnTimeline: isOutdated,
+        onTimelineCount: linkedClips.length
+      })
+    }
+    return out
+  }, [project.clips, studio.shots])
+
+  const showActionToast = useCallback(
+    (message: string, actionLabel: string, onAction: () => void, actionTestId = 'btn-toast-go-edit', ms = 6000) => {
+      if (actionToastTimerRef.current !== null) {
+        window.clearTimeout(actionToastTimerRef.current)
+        actionToastTimerRef.current = null
+      }
+      const id = `at_${Date.now()}`
+      setActionToast({
+        id,
+        message,
+        actionLabel,
+        actionTestId,
+        onAction,
+        onDismiss: () => setActionToast((cur) => (cur?.id === id ? null : cur))
+      })
+      actionToastTimerRef.current = window.setTimeout(() => {
+        setActionToast((cur) => (cur?.id === id ? null : cur))
+        actionToastTimerRef.current = null
+      }, ms)
+    },
+    []
+  )
+
+  const handlePushStudioShotsToTimeline = useCallback(
+    async (opts: {
+      action?: 'append' | 'insert'
+      shotIds?: string[]
+      insertAt?: number
+      videoTrack?: string
+      silentGoEditToast?: boolean
+    }) => {
+      await flushSyncProjectToNative()
+      const data = await studio.handleSendShotsToTimeline({
+        action: opts.action ?? 'append',
+        shotIds: opts.shotIds,
+        insertAt: opts.insertAt,
+        videoTrack: opts.videoTrack,
+        addMarkers: true
+      })
+      if (!data) return
+      const count = typeof data.placed_shots === 'number' ? data.placed_shots : (opts.shotIds?.length ?? 1)
+      const msg =
+        language === 'zh-CN'
+          ? `已将 ${count} 个制片镜头推送到剪辑时间线（已关联镜头/Take 血缘与标记）`
+          : `Sent ${count} studio shot(s) to editing timeline with lineage & markers`
+      pushNotification(msg, 'info', 2600)
+      if (!opts.silentGoEditToast) {
+        showActionToast(
+          msg,
+          language === 'zh-CN' ? '前往剪辑 →' : 'Go to Edit →',
+          () => selectSubMode('mode-edit-timeline'),
+          'btn-toast-go-edit'
+        )
+      }
+    },
+    [flushSyncProjectToNative, language, pushNotification, selectSubMode, showActionToast, studio]
+  )
+
+  const handleDropStudioTakeAt = useCallback(
+    (shotId: string, _takeId: string, startSec: number, trackId?: string) => {
+      const vIdx = trackId ? projectRef.current.videoTracks.findIndex((t) => t.id === trackId) : -1
+      const videoTrack = vIdx >= 0 ? `V${vIdx + 1}` : 'V1'
+      void handlePushStudioShotsToTimeline({
+        action: 'insert',
+        shotIds: [shotId],
+        insertAt: Math.max(0, startSec),
+        videoTrack,
+        silentGoEditToast: true
+      })
+    },
+    [handlePushStudioShotsToTimeline]
+  )
+
+  const handleUpdateStudioTake = useCallback(
+    async (_clipId: string, shotId: string) => {
+      await flushSyncProjectToNative()
+      const data = await studio.handleSendShotsToTimeline({
+        action: 'replace_outdated',
+        shotIds: [shotId],
+        preserveInOut: true
+      })
+      if (!data) return
+      const replaced = typeof data.replaced_count === 'number' ? data.replaced_count : 1
+      showToast(
+        language === 'zh-CN'
+          ? `已更新 ${replaced} 个片段为最新 Take（已保留入出点与调色特效）`
+          : `Updated ${replaced} clip(s) to latest Take (in/out & FX preserved)`,
+        3000
+      )
+    },
+    [flushSyncProjectToNative, language, showToast, studio]
+  )
+
+  const handleBackToProduceShot = useCallback(
+    async (shotId: string) => {
+      selectSubMode('mode-video')
+      await studio.ensureStudioLoaded()
+      await studio.handleSelectShotById(shotId)
+    },
+    [selectSubMode, studio]
+  )
+
+  const openUnifiedHealthCheck = useCallback(() => {
+    setShowHealthModal(true)
+    if (!editOnlyMode) {
+      void studio.ensureStudioLoaded().then(() => studio.handleRunAudit('draft'))
+    }
+  }, [editOnlyMode, studio])
+
+  const studioHealthReport = useMemo(
+    () => convertProjectAuditToStudioHealthReport(studio.auditReport, language),
+    [studio.auditReport, language]
+  )
+
+  const handleExportProjectVariant = useCallback(
+    async (ext: 'room' | 'dcut') => {
+      if (!window.directCut?.saveRoomDialog) return
+      const base = projectTitleRef.current.replace(/\.(room|dcut|cutplay)$/i, '').trim() || 'Untitled'
+      const suggested = `${base}.${ext}`
+      const json = serializeRoomDocument(projectRef.current, true)
+      const saved = await window.directCut.saveRoomDialog(json, suggested)
+      if (saved) {
+        showToast(
+          language === 'zh-CN' ? `已导出 ${ext.toUpperCase()} 工程：${saved}` : `Exported .${ext} project: ${saved}`,
+          2800
+        )
+      }
+    },
+    [language, projectTitleRef, showToast]
+  )
 
   const openTelaSettings = useCallback(() => {
     setSettingsInitialTab('tela')
+    setSettingsInitialTelaSubTab('versions')
+    setSettingsInitialPackId(undefined)
+    setShowSettings(true)
+  }, [])
+
+  const openModelDownload = useCallback((packId?: string) => {
+    setSettingsInitialTab('tela')
+    setSettingsInitialTelaSubTab('models')
+    setSettingsInitialPackId(packId || undefined)
     setShowSettings(true)
   }, [])
 
@@ -3000,7 +3295,12 @@ export function App(): React.ReactElement {
       } else if (stage === 'edit') {
         selectSubMode('mode-export')
       } else if (stage === 'deliver') {
-        setShowExport(true)
+        if (activeSubMode !== 'mode-export') {
+          selectSubMode('mode-export')
+        } else {
+          const btn = document.querySelector<HTMLButtonElement>('[data-testid="btn-export-start"]')
+          if (btn && !btn.disabled) btn.click()
+        }
       }
     },
     [activeSubMode, createNewTab, importFiles, selectSubMode, studio]
@@ -3018,7 +3318,6 @@ export function App(): React.ReactElement {
     showVersionsModal ||
     Boolean(pendingCloseTab) ||
     Boolean(pendingDeleteMedia) ||
-    Boolean(studio.auditReport) ||
     studio.showGenModal
 
   // Global & Produce-stage scoped shortcuts (Decision D6)
@@ -3149,7 +3448,6 @@ export function App(): React.ReactElement {
     onToggleAudioScrubbing: editOnlyGuard(toggleAudioScrubbing),
     onOpenExport: () => {
       selectSubMode('mode-export')
-      setShowExport(true)
     },
     onToggleMagicBar: () => openCommandPalette(false),
     onToggleSettings: () => {
@@ -4206,7 +4504,7 @@ export function App(): React.ReactElement {
             icon: 'scissors',
             run: async () => {
               await studio.ensureStudioLoaded()
-              await studio.handleSendShotsToTimeline()
+              await handlePushStudioShotsToTimeline({ action: 'append' })
             }
           },
           {
@@ -4294,13 +4592,12 @@ export function App(): React.ReactElement {
       {
         id: 'deliver-export',
         category: zh ? '交付' : 'Deliver',
-        label: zh ? '打开成片导出设置' : 'Open Export Dialog',
+        label: zh ? '打开成片导出交付页' : 'Open Delivery Export Workbench',
         shortcut: 'Ctrl+E',
         keywords: 'export mp4 mov prores 导出',
         icon: 'rocket',
         run: () => {
           selectSubMode('mode-export')
-          setShowExport(true)
         }
       },
       {
@@ -4309,7 +4606,7 @@ export function App(): React.ReactElement {
         label: zh ? '运行统一工程体检' : 'Run Project Health Check',
         keywords: 'health audit check 体检 巡检',
         icon: 'shield',
-        run: () => setShowHealthModal(true)
+        run: openUnifiedHealthCheck
       },
       {
         id: 'deliver-versions',
@@ -4395,10 +4692,12 @@ export function App(): React.ReactElement {
     handleOneClickAutoCaptions,
     handleOpenImport,
     handleOpenRoom,
+    handlePushStudioShotsToTimeline,
     handleSaveRoom,
     handleToggleProxy,
     language,
     openTelaSettings,
+    openUnifiedHealthCheck,
     project.proxyEnabled,
     resolvedTheme,
     selectStage,
@@ -4407,43 +4706,28 @@ export function App(): React.ReactElement {
     uiDensity
   ])
 
-  const handleRollbackMagicSession = useCallback(
-    (entry: MagicHistoryEntry) => {
-      if (!entry.beforeRoomJson) return
-      try {
-        const parsed = JSON.parse(entry.beforeRoomJson) as { project?: Project }
-        const raw = (parsed.project ?? parsed) as Project
-        if (raw && Array.isArray(raw.clips)) {
-          const restored = normalizeLoadedProject(raw)
-          mutateProject((prev) => ({
-            ...restored,
-            magicHistory: prev.magicHistory
-          }))
-          showToast(
-            language === 'zh-CN'
-              ? `已整会话回滚「${entry.prompt.slice(0, 28)}」前的工程状态`
-              : `Rolled back session "${entry.prompt.slice(0, 28)}"`,
-            3200
-          )
-        }
-      } catch {
-        showToast(language === 'zh-CN' ? '会话快照解析失败' : 'Failed to parse session snapshot', 2600)
-      }
-    },
-    [language, mutateProject, showToast]
-  )
-
   return (
     <StudioI18nProvider lang={language}>
       <AppShell
+        actionToast={actionToast}
         onDragOver={(e) => {
-          if (draggingAssetRef.current || e.dataTransfer.types.includes('application/x-directcut-asset')) return
+          if (
+            draggingAssetRef.current ||
+            e.dataTransfer.types.includes('application/x-directcut-asset') ||
+            e.dataTransfer.types.includes('application/x-directcut-studio-take')
+          ) {
+            return
+          }
           e.preventDefault()
           setDragHover(true)
         }}
         onDragLeave={() => setDragHover(false)}
         onDrop={(e) => {
-          if (draggingAssetRef.current || e.dataTransfer.types.includes('application/x-directcut-asset')) {
+          if (
+            draggingAssetRef.current ||
+            e.dataTransfer.types.includes('application/x-directcut-asset') ||
+            e.dataTransfer.types.includes('application/x-directcut-studio-take')
+          ) {
             draggingAssetRef.current = null
             setDragHover(false)
             return
@@ -4632,6 +4916,7 @@ export function App(): React.ReactElement {
             onAppendEditAssetToTimeline={appendAssetToTimeline}
             onNavigateSubMode={selectSubMode}
             onOpenTelaSettings={openTelaSettings}
+            onOpenModelDownload={openModelDownload}
             onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
           />
         )}
@@ -4655,6 +4940,11 @@ export function App(): React.ReactElement {
             studio={studio}
             onNavigateSubMode={selectSubMode}
             onOpenTelaSettings={openTelaSettings}
+            onOpenModelDownload={openModelDownload}
+            onOpenHealthCheck={openUnifiedHealthCheck}
+            onPushShotsToTimeline={async ({ shotIds }) => {
+              await handlePushStudioShotsToTimeline({ action: 'append', shotIds })
+            }}
             onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
           />
         )}
@@ -4668,11 +4958,12 @@ export function App(): React.ReactElement {
             project={project}
             projectPath={projectPath}
             projectTitle={projectTitle}
-            exportJobs={exportJobs}
+            playheadSec={playheadRef.current}
             studio={studio}
-            onOpenExportModal={() => setShowExport(true)}
-            onOpenHealthCheck={() => setShowHealthModal(true)}
-            onSaveProject={(forceAs) => void handleSaveRoom(Boolean(forceAs))}
+            onOpenHealthCheck={openUnifiedHealthCheck}
+            onExportRoom={() => void handleExportProjectVariant('room')}
+            onExportDcut={() => void handleExportProjectVariant('dcut')}
+            onExportEnqueued={(filename) => showToast(`${ex.exportEnqueuedToast}: ${filename}`, 2800)}
             onRestoreRoomJson={(roomJson, label) => {
               try {
                 const parsed = JSON.parse(roomJson) as { project?: Project }
@@ -4685,521 +4976,439 @@ export function App(): React.ReactElement {
                 showToast(language === 'zh-CN' ? '恢复快照失败' : 'Failed to parse snapshot', 2600)
               }
             }}
-            onShowExportInFolder={(fp) => void window.directCut?.showExportInFolder?.(fp)}
             onNavigateSubMode={selectSubMode}
             onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
           />
         )}
 
-        {/* Stage 5: Edit (DirectCut NLE 4-Pane Workspace preserved intact; hidden cleanly when outside Edit) */}
-        <div
-          className={`dc-edit-host${activeStage !== 'edit' ? ' is-hidden' : ''}`}
-          data-testid="stage-view-edit"
-        >
-          {/* Compact Edit AI & Utility Strip (migrated former TopTitleBar tools per 10-plan §3.1) */}
-          <div className="dc-edit-quickbar" data-testid="edit-stage-quickbar">
-            <div className="dc-edit-quickbar-left">
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={() => void handleOpenRoom()}
-                title={`${getTranslations(language).open} (Ctrl+O)`}
-              >
-                <StudioIcon name="folder" size={12} />
-                <span>{getTranslations(language).open}</span>
-              </button>
-              <button
-                type="button"
-                className="tool-btn"
-                onClick={() => void handleSaveRoom(false)}
-                title={`${getTranslations(language).save} (Ctrl+S)`}
-              >
-                <StudioIcon name="save" size={12} />
-                <span>{getTranslations(language).save}</span>
-              </button>
-              {projectPath && (
-                <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }} title={projectPath}>
-                  {activeDirty
-                    ? autoSaveEnabled
-                      ? getTranslations(language).autoSaving
-                      : ex.toastUnsaved
-                    : getTranslations(language).synced}
-                </span>
-              )}
-            </div>
-
-            <div className="dc-edit-quickbar-right">
-              {!hideMagic && project.magicHistory && project.magicHistory.length > 0 && (
-                <MagicAuditLogPopover
-                  language={language}
-                  history={project.magicHistory}
-                  onRollbackSession={handleRollbackMagicSession}
-                />
-              )}
-              {!hideMagic && (
-                <button
-                  type="button"
-                  data-testid="top-bar-magic"
-                  className="tool-btn"
-                  onClick={() => openCommandPalette(true)}
-                  title={`${ex.magicTitle} (Ctrl+K › >)`}
-                >
-                  <StudioIcon name="spark" size={12} />
-                  <span>{getTranslations(language).magicAi}</span>
-                </button>
-              )}
-              {!hideMagic && (
-                <button
-                  type="button"
-                  className="tool-btn"
-                  disabled={autoEditBusy}
-                  onClick={() => void handleAutoEdit()}
-                >
-                  <StudioIcon name="bolt" size={12} />
-                  <span>{autoEditBusy ? getTranslations(language).cutting : getTranslations(language).autoEdit}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                data-testid="top-bar-auto-captions"
-                className="tool-btn"
-                onClick={() => void handleOneClickAutoCaptions()}
-              >
-                <StudioIcon name="message" size={12} />
-                <span>{language === 'zh-CN' ? '自动字幕' : 'Auto Sub'}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="top-bar-proxy"
-                className={`tool-btn ${project.proxyEnabled ? 'active' : ''}`}
-                onClick={() => void handleToggleProxy()}
-              >
-                <StudioIcon name="film" size={12} />
-                <span>{language === 'zh-CN' ? '代理' : 'Proxy'}</span>
-              </button>
-              <button
-                type="button"
-                className={`tool-btn ${showHealthModal ? 'active' : ''}`}
-                onClick={() => setShowHealthModal(true)}
-              >
-                <StudioIcon name="shield" size={12} />
-                <span>{language === 'zh-CN' ? '体检' : getTranslations(language).health}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className={`workspace-top${magicEditingLock ? ' magic-editing-lock' : ''}`}>
-        <ResourceDockPane
-          language={language}
+        {/* Stage 5: Edit (Extracted into EditStage.tsx — zero legacy top quickbar, embedded sub-views) */}
+        <EditStage
+          visible={activeStage === 'edit'}
+          activeSubMode={activeSubMode}
+          magicEditingLock={magicEditingLock}
           libWidth={libWidth}
-          dragHover={dragHover}
-          selectedClip={selectedClip}
-          activeLookId={grade.look}
-          playheadSec={playheadRef.current}
-          onApplyRoomJson={applyReturnedRoomJson}
-          onOneClickAutoCaptions={() => void handleOneClickAutoCaptions()}
-          onToast={showToast}
-          onApplyFx={handleApplyGalleryFx}
-          fxPackages={fxPackages}
-          fxPackagesLoading={fxPackagesLoading}
-          onReloadFxPackages={() => loadFxPackages(true)}
-          onApplyFxPackage={handleApplyFxPackage}
-          onApplyTransitionPackage={handleApplyTransitionPackage}
-          onOpenModelManager={() => {
-            setSettingsInitialTab('models')
-            setShowSettings(true)
-          }}
-          onApplyTransition={handleApplyGalleryTransition}
-          onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
-          onApplyLook={handleApplyGalleryLook}
-          onApplyTextAnimation={handleApplyGalleryTextAnimation}
-          onAddShape={(shapeKind) => handleAddShape(shapeKind)}
-          onAddPlainTitle={handleAddTitle}
-          onAddTitlePreset={handleAddTitlePreset}
-          onInsertSoundAsset={handleInsertSoundAsset}
-          onOpenGallery={(tab) => {
-            setGalleryInitialTab(tab)
-            setShowGalleryModal(true)
-          }}
-          totalAssetsCount={project.assets.length}
-          allAssets={project.assets}
-          filteredAssets={filteredAssets}
-          folders={folders}
-          hiddenSet={hiddenSet}
-          offlinePaths={offlinePaths}
-          thumbs={thumbs}
-          filmstrips={filmstrips}
-          assetBpm={assetBpm}
-          aiSearchSnippets={aiSearchSnippets}
-          searchQuery={searchQuery}
-          mediaFilter={mediaFilter}
-          activeFolderId={activeFolderId}
-          activeDiskDir={activeDiskDir}
-          showHiddenMedia={showHiddenMedia}
-          showCases={showCases}
-          folderDraftMode={folderDraftMode}
-          folderDraftName={folderDraftName}
-          revealTarget={revealTarget}
-          draggingAssetRef={draggingAssetRef}
-          draggingAssetsRef={draggingAssetsRef}
-          onSearchQueryChange={setSearchQuery}
-          onMediaFilterChange={setMediaFilter}
-          onActiveFolderChange={setActiveFolderId}
-          onActiveDiskDirChange={setActiveDiskDir}
-          onMountWatchFolder={() => void handleMountWatchFolder()}
-          onSyncDiskFolders={() => void handleSyncDiskFolders()}
-          diskSyncBusy={diskSyncBusy}
-          onPruneFolders={handlePruneFolders}
-          onToggleShowHidden={() => setShowHiddenMedia((v) => !v)}
-          onFolderDraftModeChange={setFolderDraftMode}
-          onFolderDraftNameChange={setFolderDraftName}
-          onCommitFolderDraft={handleCommitFolderDraft}
-          onOpenCases={() => setShowCases(true)}
-          onLoadSamples={() => void handleLoadSamples()}
-          onOpenImport={handleOpenImport}
-          onAppendAsset={appendAssetToTimeline}
-          onAppendAssets={appendAssetsToTimeline}
-          onEnsureFilmstrip={(asset) => void loadFilmstripForAsset(asset, 8)}
-          onHoverSourcePreview={(asset, t) => void paintSourcePreviewFrame(asset, t, 'source')}
-          onOpenMediaContextMenu={openMediaContextMenu}
-          onOpenFolderContextMenu={openFolderContextMenu}
-        />
-
-        <div
-          className="splitter-v"
-          onMouseDown={(e) => {
-            const startX = e.clientX
-            const startW = libWidth
-            const onMove = (ev: MouseEvent): void => setLibWidth(clampLibWidth(startW + (ev.clientX - startX), window.innerWidth))
-            const onUp = (): void => {
-              window.removeEventListener('mousemove', onMove)
-              window.removeEventListener('mouseup', onUp)
-            }
-            window.addEventListener('mousemove', onMove)
-            window.addEventListener('mouseup', onUp)
-          }}
-        />
-
-        <PreviewStagePane
-          language={language}
-          projectWidth={project.width}
-          projectHeight={project.height}
-          projectFps={project.fps}
-          totalDurationFormatted={totalDurationFormatted}
-          renderWidth={previewRenderDims.w}
-          renderHeight={previewRenderDims.h}
-          viewerCssSize={viewerCssSize}
-          selectedClip={selectedClip}
-          showGuides={showGuides}
-          showSafeZones={showSafeZones}
-          safeZones={safeZones}
-          slipPreview={slipPreview}
-          activeCaption={activeCanvasCaption}
-          interactiveMattePickMode={interactiveMattePickMode}
-          interactiveMattePositive={interactiveMattePositive}
-          playheadRef={playheadRef}
-          playheadSec={uiPlayhead}
-          onInteractiveMattePositiveChange={setInteractiveMattePositive}
-          onExitInteractiveMattePickMode={() => setInteractiveMattePickMode(false)}
-          overlayEnabled={overlayEnabled}
-          isPlaying={isPlaying}
-          isLooping={isLooping}
-          fullscreenViewer={fullscreenViewer}
-          isTimelineEmpty={project.clips.length === 0 && !activeShowPlan && magicStage !== 'editing'}
-          sourcePreviewBadge={sourcePreviewBadge}
-          shuttleRate={shuttleRate}
-          renderBackend={previewBackend}
-          preloadHit={lastPreloadHit}
-          transportMode={lastTransportMode}
-          composeMs={lastComposeMs}
-          viewerStageRef={viewerStageRef}
-          previewCanvasRef={previewCanvasRef}
-          tcDomRef={tcDomRef}
-          meterCanvasRef={meterCanvasRef}
-          meterDbRef={meterDbRef}
-          meterClipRef={meterClipRef}
-          onResetMeterClip={resetMeterClip}
-          onToggleGuides={() => setShowGuides((v) => !v)}
-          onToggleSafeZones={handleToggleSafeZones}
-          onPlaceTextInSafeZone={() => void handlePlaceTextInSafeZone()}
-          onQuickUpdateCaptionText={handleQuickUpdateCaptionText}
-          onQuickSelectCaptionPreset={handleQuickSelectCaptionPreset}
-          onAvoidFaceSafeZone={() => void handleAvoidFaceSafeZone()}
-          onToggleOverlay={() => setOverlayEnabled((v) => !v)}
-          onToggleFullscreen={toggleFullscreenViewer}
-          onToggleLoop={toggleLoop}
-          onTogglePlayback={() => void togglePlayback()}
-          onPrevEdit={() => jumpToAdjacentEdit('prev')}
-          onNextEdit={() => jumpToAdjacentEdit('next')}
-          onStepFrame={(deltaFrames) => {
-            void stopPlayback()
-            const ef = effectiveFps(project.fps)
-            const nextT = Math.max(0, playheadRef.current + deltaFrames / ef)
-            seekTo(isFrameQuantizeEnabled(project) ? snapToFrame(nextT, project.fps) : nextT)
-          }}
-          onSeek={(sec) => {
-            void stopPlayback()
-            seekTo(sec)
-          }}
-          onOpenImport={handleOpenImport}
-          onOpenCases={() => setShowCases(true)}
-          onUpdateClipLive={updateSelectedClipLive}
-          onCommit={handleCommitInspectorEdit}
-        />
-
-        <InspectorPane
-          project={project}
-          projectTitle={projectTitle}
-          language={language}
-          totalDur={totalDur}
-          selectedClip={selectedClip}
-          selectedClipCount={selectedClipIds.size}
-          grade={grade}
-          scopeMode={scopeMode}
-          showInspectorCaptions={showInspectorCaptions}
-          playheadRef={playheadRef}
-          onToggleInspectorCaptions={() => setShowInspectorCaptions((v) => !v)}
-          onScopeModeChange={setScopeMode}
-          onUpdateSelectedGrade={updateSelectedGrade}
-          onUpdateSelectedClip={updateSelectedClip}
-          onUpdateSelectedClipLive={updateSelectedClipLive}
-          onRetimeClips={retimeSelectedClips}
-          onMutateProject={mutateProject}
-          onLiveProject={liveProject}
-          onApplyRoomJson={applyReturnedRoomJson}
-          onCommit={handleCommitInspectorEdit}
-          onSeek={(t) => seekTo(t)}
-          onToast={(msg) => showToast(msg, 2600)}
-          onCopyClipAttrs={handleCopyAttributes}
-          onPasteClipAttrs={handlePasteAttributes}
-          onReverseClip={handleReverseSelected}
-          onRevealClipAsset={handleRevealSelectedInMedia}
-          showSafeZones={showSafeZones}
-          onToggleSafeZones={handleToggleSafeZones}
-          onAvoidFaceSafeZone={handleAvoidFaceSafeZone}
-          transcriptsByPath={transcriptsByPath}
-          onOpenGallery={(tab) => {
-            setGalleryInitialTab(tab)
-            setShowGalleryModal(true)
-          }}
-          onApplyNamedLayout={(layoutId) => void handleApplyNamedLayout(layoutId)}
-          onRunAutoReframe={() => void handleRunAutoReframe()}
-          onRunObjectTrack={() => void handleRunObjectTrack()}
-          onCenterTransitionClipAtNearestCut={handleCenterTransitionClipAtNearestCut}
-          interactiveMattePickMode={interactiveMattePickMode}
-          interactiveMattePositive={interactiveMattePositive}
-          onToggleInteractiveMattePickMode={(next) =>
-            setInteractiveMattePickMode((cur) => (typeof next === 'boolean' ? next : !cur))
-          }
-          onInteractiveMattePositiveChange={setInteractiveMattePositive}
-          fxPackages={fxPackages}
-        />
-      </div>
-
-      <div
-        className={`splitter-h${magicEditingLock ? ' magic-editing-lock' : ''}`}
-        onMouseDown={(e) => {
-          const startY = e.clientY
-          const startH = timelineHeight
-          const onMove = (ev: MouseEvent): void => {
-            setTimelineHeight(clampTimelineHeight(startH - (ev.clientY - startY), window.innerHeight))
-          }
-          const onUp = (): void => {
-            window.removeEventListener('mousemove', onMove)
-            window.removeEventListener('mouseup', onUp)
-          }
-          window.addEventListener('mousemove', onMove)
-          window.addEventListener('mouseup', onUp)
-        }}
-      />
-
-      <section
-        className={`timeline-pane${magicEditingLock ? ' magic-editing-lock' : ''}`}
-        data-swarm-zone="timeline"
-        data-shortcut-surface="timeline"
-        style={{ height: timelineHeight }}
-      >
-        <TimelineTabsBar
-          language={language}
-          timelines={projectTimelines}
-          activeTimelineId={activeTimelineId}
-          onSwitchTimeline={handleSwitchTimeline}
-          onCreateTimeline={handleCreateTimeline}
-          onDuplicateTimeline={handleDuplicateTimeline}
-          onRenameTimeline={handleRenameTimeline}
-          onDeleteTimeline={handleDeleteTimeline}
-        />
-
-        <TimelineToolbar
-          language={language}
-          tool={tool}
-          hasSelection={selectedClipIds.size > 0 || Boolean(selectedClipId)}
-          canMergeClips={canMergeClips}
-          silenceCutBusy={silenceCutBusy}
-          timelinePps={timelinePps}
-          stripMode={stripMode}
-          snapOn={snapOn}
-          stickyOn={stickyOn}
-          carryOverlays={carryOverlays}
-          frameQuantizeOn={frameQuantizeOn}
-          magneticTimelineOn={magneticTimelineOn}
-          linkageOn={linkageOn}
-          skimOn={skimOn}
-          audioScrubOn={audioScrubOn}
-          showSafeZones={showSafeZones}
-          inPoint={project.inPoint}
-          outPoint={project.outPoint}
-          totalDuration={totalDur}
-          onSelectTool={setTool}
-          onSplit={handleTimelineSplit}
-          onMergeClips={() => handleMergeClips()}
-          onDelete={handleTimelineDelete}
-          onUndo={doUndo}
-          onRedo={doRedo}
-          onAddTitle={handleAddTitle}
-          onAddSolid={handleAddSolid}
-          onAddTrack={handleAddTrack}
-          onCloseGaps={handleCloseGaps}
-          onCutSilences={() => void handleRemoveSilences(selectedClipId ?? undefined)}
-          onPpsChange={setTimelinePps}
-          onZoomFit={() => setFitSignal((v) => v + 1)}
-          onToggleStrip={() => setStripMode((v) => !v)}
-          onToggleSnap={() => setSnapOn((v) => !v)}
-          onToggleSticky={() => setStickyOn((v) => !v)}
-          onToggleCarryOverlays={() => setCarryOverlays((v) => !v)}
-          onToggleFrameQuantize={handleToggleFrameQuantize}
-          onToggleMagneticTimeline={handleToggleMagneticTimeline}
-          onToggleLinkage={handleToggleLinkage}
-          onToggleSkim={() => setSkimOn((v) => !v)}
-          onToggleAudioScrub={toggleAudioScrubbing}
-          onToggleSafeZones={handleToggleSafeZones}
-          onSeekTo={(sec) => seekTo(sec)}
+          timelineHeight={timelineHeight}
+          clampLibWidth={clampLibWidth}
+          clampTimelineHeight={clampTimelineHeight}
+          onLibWidthChange={setLibWidth}
+          onTimelineHeightChange={setTimelineHeight}
+          timelineRef={timelineRef}
+          timelineBodyRef={timelineBodyRef}
+          timelineAutoScrolledRef={timelineAutoScrolledRef}
           voiceoverOpen={voiceoverOpen}
-          onToggleVoiceover={() => setVoiceoverOpen((v) => !v)}
-          onClearInOut={() => {
-            mutateProject((prev) => ({ ...prev, inPoint: undefined, outPoint: undefined }))
-            showToast(ex.scInOutClear, 1600)
+          resourceDockProps={{
+            language,
+            libWidth,
+            dragHover,
+            selectedClip,
+            activeLookId: grade.look,
+            playheadSec: playheadRef.current,
+            onApplyRoomJson: applyReturnedRoomJson,
+            onOneClickAutoCaptions: () => void handleOneClickAutoCaptions(),
+            onToast: showToast,
+            onApplyFx: handleApplyGalleryFx,
+            fxPackages,
+            fxPackagesLoading,
+            onReloadFxPackages: () => loadFxPackages(true),
+            onApplyFxPackage: handleApplyFxPackage,
+            onApplyTransitionPackage: handleApplyTransitionPackage,
+            onOpenModelManager: () => {
+              setSettingsInitialTab('models')
+              setShowSettings(true)
+            },
+            onApplyTransition: handleApplyGalleryTransition,
+            onAddTransitionClip: (kind, dur) => handleAddTransitionClip(kind, dur),
+            onApplyLook: handleApplyGalleryLook,
+            onApplyTextAnimation: handleApplyGalleryTextAnimation,
+            onAddShape: (shapeKind) => handleAddShape(shapeKind),
+            onAddPlainTitle: handleAddTitle,
+            onAddTitlePreset: handleAddTitlePreset,
+            onInsertSoundAsset: handleInsertSoundAsset,
+            onOpenGallery: (tab) => {
+              setGalleryInitialTab(tab)
+              selectSubMode('mode-edit-gallery')
+            },
+            generatedTakes,
+            onPushGeneratedTake: (shotId) =>
+              void handlePushStudioShotsToTimeline({
+                action: 'append',
+                shotIds: [shotId],
+                silentGoEditToast: true
+              }),
+            onRefreshGeneratedTakes: () => void studio.refreshState(),
+            onOpenProduceStage: () => selectSubMode('mode-video'),
+            totalAssetsCount: project.assets.length,
+            allAssets: project.assets,
+            filteredAssets,
+            folders,
+            hiddenSet,
+            offlinePaths,
+            thumbs,
+            filmstrips,
+            assetBpm,
+            aiSearchSnippets,
+            searchQuery,
+            mediaFilter,
+            activeFolderId,
+            activeDiskDir,
+            showHiddenMedia,
+            showCases,
+            folderDraftMode,
+            folderDraftName,
+            revealTarget,
+            draggingAssetRef,
+            draggingAssetsRef,
+            onSearchQueryChange: setSearchQuery,
+            onMediaFilterChange: setMediaFilter,
+            onActiveFolderChange: setActiveFolderId,
+            onActiveDiskDirChange: setActiveDiskDir,
+            onMountWatchFolder: () => void handleMountWatchFolder(),
+            onSyncDiskFolders: () => void handleSyncDiskFolders(),
+            diskSyncBusy,
+            onPruneFolders: handlePruneFolders,
+            onToggleShowHidden: () => setShowHiddenMedia((v) => !v),
+            onFolderDraftModeChange: setFolderDraftMode,
+            onFolderDraftNameChange: setFolderDraftName,
+            onCommitFolderDraft: handleCommitFolderDraft,
+            onOpenCases: () => setShowCases(true),
+            onLoadSamples: () => void handleLoadSamples(),
+            onOpenImport: handleOpenImport,
+            onAppendAsset: appendAssetToTimeline,
+            onAppendAssets: appendAssetsToTimeline,
+            onEnsureFilmstrip: (asset) => void loadFilmstripForAsset(asset, 8),
+            onHoverSourcePreview: (asset, t) => void paintSourcePreviewFrame(asset, t, 'source'),
+            onOpenMediaContextMenu: openMediaContextMenu,
+            onOpenFolderContextMenu: openFolderContextMenu
           }}
-        />
-
-        {voiceoverOpen && (
-          <VoiceoverBar
-            language={language}
-            playheadSec={playheadRef.current}
-            onApplyRoomJson={applyReturnedRoomJson}
-            onToast={showToast}
-            onClose={() => setVoiceoverOpen(false)}
-          />
-        )}
-
-        <div
-          ref={timelineBodyRef}
-          className="timeline-body"
-          onWheel={() => {
-            timelineAutoScrolledRef.current = true
+          previewStageProps={{
+            language,
+            projectWidth: project.width,
+            projectHeight: project.height,
+            projectFps: project.fps,
+            totalDurationFormatted,
+            renderWidth: previewRenderDims.w,
+            renderHeight: previewRenderDims.h,
+            viewerCssSize,
+            selectedClip,
+            showGuides,
+            showSafeZones,
+            safeZones,
+            slipPreview,
+            activeCaption: activeCanvasCaption,
+            interactiveMattePickMode,
+            interactiveMattePositive,
+            playheadRef,
+            playheadSec: uiPlayhead,
+            onInteractiveMattePositiveChange: setInteractiveMattePositive,
+            onExitInteractiveMattePickMode: () => setInteractiveMattePickMode(false),
+            overlayEnabled,
+            isPlaying,
+            isLooping,
+            fullscreenViewer,
+            isTimelineEmpty: project.clips.length === 0 && !activeShowPlan && magicStage !== 'editing',
+            sourcePreviewBadge,
+            shuttleRate,
+            renderBackend: previewBackend,
+            preloadHit: lastPreloadHit,
+            transportMode: lastTransportMode,
+            composeMs: lastComposeMs,
+            viewerStageRef,
+            previewCanvasRef,
+            tcDomRef,
+            meterCanvasRef,
+            meterDbRef,
+            meterClipRef,
+            onResetMeterClip: resetMeterClip,
+            onToggleGuides: () => setShowGuides((v) => !v),
+            onToggleSafeZones: handleToggleSafeZones,
+            onPlaceTextInSafeZone: () => void handlePlaceTextInSafeZone(),
+            onQuickUpdateCaptionText: handleQuickUpdateCaptionText,
+            onQuickSelectCaptionPreset: handleQuickSelectCaptionPreset,
+            onAvoidFaceSafeZone: () => void handleAvoidFaceSafeZone(),
+            onToggleOverlay: () => setOverlayEnabled((v) => !v),
+            onToggleFullscreen: toggleFullscreenViewer,
+            onToggleLoop: toggleLoop,
+            onTogglePlayback: () => void togglePlayback(),
+            onPrevEdit: () => jumpToAdjacentEdit('prev'),
+            onNextEdit: () => jumpToAdjacentEdit('next'),
+            onStepFrame: (deltaFrames) => {
+              void stopPlayback()
+              const ef = effectiveFps(project.fps)
+              const nextT = Math.max(0, playheadRef.current + deltaFrames / ef)
+              seekTo(isFrameQuantizeEnabled(project) ? snapToFrame(nextT, project.fps) : nextT)
+            },
+            onSeek: (sec) => {
+              void stopPlayback()
+              seekTo(sec)
+            },
+            onOpenImport: handleOpenImport,
+            onOpenCases: () => setShowCases(true),
+            onUpdateClipLive: updateSelectedClipLive,
+            onCommit: handleCommitInspectorEdit
           }}
-        >
-          <TrackHeaders
-            language={language}
-            orderedTrackLabels={orderedTrackLabels}
-            clips={project.clips}
-            rowHeight={timelineRowHeight}
-            showCaptionRow={showCaptionRow}
-            onOpenCaptionInspector={() => setShowInspectorCaptions(true)}
-            onToggleCaptionHidden={() =>
+          inspectorProps={{
+            project,
+            projectTitle,
+            language,
+            totalDur,
+            selectedClip,
+            selectedClipCount: selectedClipIds.size,
+            grade,
+            scopeMode,
+            showInspectorCaptions,
+            playheadRef,
+            onToggleInspectorCaptions: () => setShowInspectorCaptions((v) => !v),
+            onScopeModeChange: setScopeMode,
+            onUpdateSelectedGrade: updateSelectedGrade,
+            onUpdateSelectedClip: updateSelectedClip,
+            onUpdateSelectedClipLive: updateSelectedClipLive,
+            onRetimeClips: retimeSelectedClips,
+            onMutateProject: mutateProject,
+            onLiveProject: liveProject,
+            onApplyRoomJson: applyReturnedRoomJson,
+            onCommit: handleCommitInspectorEdit,
+            onSeek: (t) => seekTo(t),
+            onToast: (msg) => showToast(msg, 2600),
+            onCopyClipAttrs: handleCopyAttributes,
+            onPasteClipAttrs: handlePasteAttributes,
+            onReverseClip: handleReverseSelected,
+            onRevealClipAsset: handleRevealSelectedInMedia,
+            showSafeZones,
+            onToggleSafeZones: handleToggleSafeZones,
+            onAvoidFaceSafeZone: handleAvoidFaceSafeZone,
+            transcriptsByPath,
+            onOpenGallery: (tab) => {
+              setGalleryInitialTab(tab)
+              selectSubMode('mode-edit-gallery')
+            },
+            onApplyNamedLayout: (layoutId) => void handleApplyNamedLayout(layoutId),
+            onRunAutoReframe: () => void handleRunAutoReframe(),
+            onRunObjectTrack: () => void handleRunObjectTrack(),
+            onCenterTransitionClipAtNearestCut: handleCenterTransitionClipAtNearestCut,
+            interactiveMattePickMode,
+            interactiveMattePositive,
+            onToggleInteractiveMattePickMode: (next) =>
+              setInteractiveMattePickMode((cur) => (typeof next === 'boolean' ? next : !cur)),
+            onInteractiveMattePositiveChange: setInteractiveMattePositive,
+            fxPackages,
+            outdatedStudioClipIds,
+            onBackToProduceShot: (shotId) => void handleBackToProduceShot(shotId),
+            onUpdateStudioTake: (clipId, shotId) => void handleUpdateStudioTake(clipId, shotId)
+          }}
+          timelineTabsProps={{
+            language,
+            timelines: projectTimelines,
+            activeTimelineId,
+            onSwitchTimeline: handleSwitchTimeline,
+            onCreateTimeline: handleCreateTimeline,
+            onDuplicateTimeline: handleDuplicateTimeline,
+            onRenameTimeline: handleRenameTimeline,
+            onDeleteTimeline: handleDeleteTimeline
+          }}
+          timelineToolbarProps={{
+            language,
+            tool,
+            hasSelection: selectedClipIds.size > 0 || Boolean(selectedClipId),
+            canMergeClips,
+            silenceCutBusy,
+            timelinePps,
+            stripMode,
+            snapOn,
+            stickyOn,
+            carryOverlays,
+            frameQuantizeOn,
+            magneticTimelineOn,
+            linkageOn,
+            skimOn,
+            audioScrubOn,
+            showSafeZones,
+            inPoint: project.inPoint,
+            outPoint: project.outPoint,
+            totalDuration: totalDur,
+            onSelectTool: setTool,
+            onSplit: handleTimelineSplit,
+            onMergeClips: () => handleMergeClips(),
+            onDelete: handleTimelineDelete,
+            onUndo: doUndo,
+            onRedo: doRedo,
+            onAddTitle: handleAddTitle,
+            onAddSolid: handleAddSolid,
+            onAddTrack: handleAddTrack,
+            onCloseGaps: handleCloseGaps,
+            onCutSilences: () => void handleRemoveSilences(selectedClipId ?? undefined),
+            onPpsChange: setTimelinePps,
+            onZoomFit: () => setFitSignal((v) => v + 1),
+            onToggleStrip: () => setStripMode((v) => !v),
+            onToggleSnap: () => setSnapOn((v) => !v),
+            onToggleSticky: () => setStickyOn((v) => !v),
+            onToggleCarryOverlays: () => setCarryOverlays((v) => !v),
+            onToggleFrameQuantize: handleToggleFrameQuantize,
+            onToggleMagneticTimeline: handleToggleMagneticTimeline,
+            onToggleLinkage: handleToggleLinkage,
+            onToggleSkim: () => setSkimOn((v) => !v),
+            onToggleAudioScrub: toggleAudioScrubbing,
+            onToggleSafeZones: handleToggleSafeZones,
+            onSeekTo: (sec) => seekTo(sec),
+            voiceoverOpen,
+            onToggleVoiceover: () => setVoiceoverOpen((v) => !v),
+            onClearInOut: () => {
+              mutateProject((prev) => ({ ...prev, inPoint: undefined, outPoint: undefined }))
+              showToast(ex.scInOutClear, 1600)
+            },
+            onOpenMagicAi: hideMagic ? undefined : () => openCommandPalette(true),
+            onAutoEdit: hideMagic ? undefined : () => void handleAutoEdit(),
+            onAutoCaptions: () => void handleOneClickAutoCaptions(),
+            onToggleProxy: () => void handleToggleProxy(),
+            proxyEnabled: Boolean(project.proxyEnabled),
+            onOpenHealthCheck: openUnifiedHealthCheck
+          }}
+          voiceoverProps={{
+            language,
+            playheadSec: playheadRef.current,
+            onApplyRoomJson: applyReturnedRoomJson,
+            onToast: showToast,
+            onClose: () => setVoiceoverOpen(false)
+          }}
+          trackHeadersProps={{
+            language,
+            orderedTrackLabels,
+            clips: project.clips,
+            rowHeight: timelineRowHeight,
+            showCaptionRow,
+            onOpenCaptionInspector: () => setShowInspectorCaptions(true),
+            onToggleCaptionHidden: () =>
               mutateProject((prev) =>
                 prev.captions ? { ...prev, captions: { ...prev.captions, hidden: !prev.captions.hidden } } : prev
-              )
-            }
-            onMutateProject={mutateProject}
-            onLiveProject={liveProject}
-            onCommitLive={commitLive}
-            onDeleteTrack={handleDeleteTrack}
-            onDropToTrackHeader={handleDropToTrackHeader}
-          />
-
-          <TimelineCanvas
-            ref={timelineRef}
-            language={language}
-            project={project}
-            thumbs={thumbs}
-            filmstrips={filmstrips}
-            gradedFilmstrips={gradedFilmstrips}
-            waveforms={waveforms}
-            selectedClipId={selectedClipId}
-            selectedClipIds={selectedClipIds}
-            tool={tool}
-            stripMode={stripMode}
-            snapOn={snapOn}
-            stickyOn={stickyOn}
-            carryOverlays={carryOverlays}
-            skimOn={skimOn}
-            audioScrubOn={audioScrubOn}
-            isPlaying={isPlaying}
-            themeKey={resolvedTheme}
-            pps={timelinePps}
-            rowHeight={timelineRowHeight}
-            scrollX={timelineScrollX}
-            transcriptsByPath={transcriptsByPath}
-            onScrollXChange={setTimelineScrollX}
-            onViewportWidthChange={setTimelineViewportW}
-            onPpsChange={setTimelinePps}
-            fitSignal={fitSignal}
-            draggingAssetRef={draggingAssetRef}
-            draggingAssetsRef={draggingAssetsRef}
-            playheadRef={playheadRef}
-            magicMarksRef={magicMarksRef}
-            onSeek={(t, scrubAudio) => seekTo(t, Boolean(scrubAudio))}
-            onSelectionChange={updateSelection}
-            onSplitAt={(t, clipId) =>
+              ),
+            onMutateProject: mutateProject,
+            onLiveProject: liveProject,
+            onCommitLive: commitLive,
+            onDeleteTrack: handleDeleteTrack,
+            onDropToTrackHeader: handleDropToTrackHeader
+          }}
+          timelineCanvasProps={{
+            language,
+            project,
+            thumbs,
+            filmstrips,
+            gradedFilmstrips,
+            waveforms,
+            selectedClipId,
+            selectedClipIds,
+            tool,
+            stripMode,
+            snapOn,
+            stickyOn,
+            carryOverlays,
+            skimOn,
+            audioScrubOn,
+            isPlaying,
+            themeKey: resolvedTheme,
+            pps: timelinePps,
+            rowHeight: timelineRowHeight,
+            scrollX: timelineScrollX,
+            transcriptsByPath,
+            onScrollXChange: setTimelineScrollX,
+            onViewportWidthChange: setTimelineViewportW,
+            onPpsChange: setTimelinePps,
+            fitSignal,
+            draggingAssetRef,
+            draggingAssetsRef,
+            playheadRef,
+            magicMarksRef,
+            onSeek: (t, scrubAudio) => seekTo(t, Boolean(scrubAudio)),
+            onSelectionChange: updateSelection,
+            onSplitAt: (t, clipId) =>
               mutateProject((prev) =>
                 splitProjectAt(
                   prev,
                   isFrameQuantizeEnabled(prev) ? snapToFrame(t, prev.fps) : t,
                   clipId ? new Set([clipId]) : undefined
                 )
-              )
-            }
-            onMoveOrTrimClip={handleTimelineMoveOrTrim}
-            onTrimClips={handleTimelineTrimClips}
-            onMoveClips={handleTimelineMoveClips}
-            onFadeClip={handleTimelineFadeClip}
-            onSetClipGainLive={handleSetClipGainLive}
-            onSetClipTransitionDurationLive={handleSetClipTransitionDurationLive}
-            onAltCloneMove={handleAltCloneMove}
-            onMutateProject={mutateProject}
-            onLiveProject={liveProject}
-            onDropAssetAt={handleDropAssetAt}
-            onDropAssetsAt={handleDropAssetsAt}
-            onDropGeneratorAt={handleDropGeneratorAt}
-            onDropCubeOnClip={handleDropCubeOnClip}
-            onDropExternalFilesAt={(paths, startSec, trackId) => void handleDropExternalFilesAt(paths, startSec, trackId)}
-            onOpenExternalRoomFile={(path) => void openExternalRoomFile(path, false)}
-            onSkimPreview={handleSkimPreview}
-            onTrimSourcePreview={(asset, srcSec, label) => void paintSourcePreviewFrame(asset, srcSec, 'trim', label)}
-            onSlipPreviewChange={setSlipPreview}
-            onCommitEdit={handleCommitTimelineEdit}
-            onClipContextMenu={openClipContextMenu}
-            onTrackGapContextMenu={openTrackGapContextMenu}
-          />
-
-          <RowScaleBar
-            rowHeight={timelineRowHeight}
-            title={wb.rowHeightHint}
-            onChange={setTimelineRowHeight}
-          />
-        </div>
-
-        <ZoomScrollBar
-          totalDuration={totalDur}
-          pps={timelinePps}
-          scrollX={timelineScrollX}
-          viewportWidth={timelineViewportW}
-          onPpsChange={setTimelinePps}
-          onScrollXChange={setTimelineScrollX}
+              ),
+            onMoveOrTrimClip: handleTimelineMoveOrTrim,
+            onTrimClips: handleTimelineTrimClips,
+            onMoveClips: handleTimelineMoveClips,
+            onFadeClip: handleTimelineFadeClip,
+            onSetClipGainLive: handleSetClipGainLive,
+            onSetClipTransitionDurationLive: handleSetClipTransitionDurationLive,
+            onAltCloneMove: handleAltCloneMove,
+            onMutateProject: mutateProject,
+            onLiveProject: liveProject,
+            onDropAssetAt: handleDropAssetAt,
+            onDropAssetsAt: handleDropAssetsAt,
+            onDropGeneratorAt: handleDropGeneratorAt,
+            onDropCubeOnClip: handleDropCubeOnClip,
+            onDropExternalFilesAt: (paths, startSec, trackId) => void handleDropExternalFilesAt(paths, startSec, trackId),
+            onOpenExternalRoomFile: (path) => void openExternalRoomFile(path, false),
+            onSkimPreview: handleSkimPreview,
+            onTrimSourcePreview: (asset, srcSec, label) => void paintSourcePreviewFrame(asset, srcSec, 'trim', label),
+            onSlipPreviewChange: setSlipPreview,
+            onCommitEdit: handleCommitTimelineEdit,
+            onClipContextMenu: openClipContextMenu,
+            onTrackGapContextMenu: openTrackGapContextMenu,
+            outdatedStudioClipIds,
+            onDropStudioTakeAt: handleDropStudioTakeAt
+          }}
+          rowScaleProps={{
+            rowHeight: timelineRowHeight,
+            title: wb.rowHeightHint,
+            onChange: setTimelineRowHeight
+          }}
+          zoomScrollProps={{
+            totalDuration: totalDur,
+            pps: timelinePps,
+            scrollX: timelineScrollX,
+            viewportWidth: timelineViewportW,
+            onPpsChange: setTimelinePps,
+            onScrollXChange: setTimelineScrollX
+          }}
+          multicamProps={{
+            language,
+            project,
+            playhead: uiPlayhead,
+            thumbs,
+            onApplyProject: (nextProj) => mutateProject(() => normalizeLoadedProject(nextProj)),
+            onMutateProject: mutateProject,
+            onToast: (msg) => showToast(msg, 2600)
+          }}
+          transcriptProps={{
+            language,
+            project,
+            playhead: playheadRef.current,
+            onSeek: (t) => seekTo(t),
+            onApplyRoomJson: (roomJson, toastMsg) => {
+              try {
+                const parsed = JSON.parse(roomJson) as { project?: Project }
+                const raw = (parsed.project ?? parsed) as Project
+                if (raw && Array.isArray(raw.clips)) {
+                  mutateProject(() => normalizeLoadedProject(raw))
+                  if (toastMsg) showToast(toastMsg, 2600)
+                }
+              } catch {
+                showToast(language === 'zh-CN' ? '应用脚本变更失败' : 'Failed to apply transcript edit', 2600)
+              }
+            },
+            onToast: (msg, ms) => showToast(msg, ms ?? 2600),
+            onClose: () => selectSubMode('mode-edit-timeline')
+          }}
+          galleryProps={{
+            language,
+            project,
+            playhead: uiPlayhead,
+            selectedClip,
+            initialTab: galleryInitialTab,
+            onApplyFx: handleApplyGalleryFx,
+            onApplyTransition: handleApplyGalleryTransition,
+            onApplyLook: handleApplyGalleryLook,
+            onApplyLayout: (layoutId) => void handleApplyNamedLayout(layoutId),
+            onApplyTextAnimation: handleApplyGalleryTextAnimation,
+            onApplyMotion: (motion) => updateSelectedClip({ motion }),
+            onAddShape: (shapeKind) => handleAddShape(shapeKind),
+            onAddTransitionClip: (kind, dur) => handleAddTransitionClip(kind, dur),
+            onInsertSoundAsset: handleInsertSoundAsset
+          }}
         />
-      </section>
-      </div>
       </AppShell>
 
       <CommandPalette
@@ -5269,57 +5478,6 @@ export function App(): React.ReactElement {
         }}
       />
 
-      {studio.auditReport && (
-        <div className="modal-backdrop" onClick={() => studio.setAuditReport(null)}>
-          <div className="modal-sheet" style={{ width: 720, maxWidth: '94vw', padding: 16 }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <span style={{ fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <StudioIcon name="shield" size={14} />
-                <span>{language === 'zh-CN' ? '发射前 5 维巡检报告' : 'Preflight 5D Audit Report'}</span>
-              </span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="tool-btn" onClick={() => void studio.handleRunAudit('draft')}>
-                  {language === 'zh-CN' ? '重新巡检' : 'Re-run'}
-                </button>
-                <button type="button" className="tool-btn" onClick={() => studio.setAuditReport(null)}>
-                  ×
-                </button>
-              </div>
-            </div>
-            <div className="mono" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10, fontSize: 11 }}>
-              <span>{language === 'zh-CN' ? '总镜头' : 'Shots'}: {studio.auditReport.totalShots}</span>
-              <span style={{ color: 'var(--green)' }}>{language === 'zh-CN' ? '可复用' : 'Reusable'}: {studio.auditReport.reusableShots}</span>
-              <span style={{ color: 'var(--amber)' }}>{language === 'zh-CN' ? '警告' : 'Warnings'}: {studio.auditReport.warningShots}</span>
-              <span style={{ color: studio.auditReport.blockedShots > 0 ? 'var(--red)' : 'var(--green)' }}>
-                {language === 'zh-CN' ? '阻塞' : 'Blocked'}: {studio.auditReport.blockedShots}
-              </span>
-            </div>
-            <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
-              {studio.auditReport.shots.map((row) => (
-                <div key={row.shotId} style={{ padding: '6px 8px', borderRadius: 6, border: '1px solid var(--stroke)', background: 'var(--panel)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                    <strong>{row.shotCode} · {row.title}</strong>
-                    <span className="mono" style={{ color: row.status === 'blocked' ? 'var(--red)' : row.status === 'warning' ? 'var(--amber)' : 'var(--green)' }}>
-                      {row.status}
-                    </span>
-                  </div>
-                  {row.issues.map((iss, idx) => (
-                    <div key={idx} style={{ fontSize: 10.5, color: iss.severity === 'error' ? 'var(--red)' : 'var(--amber)', marginTop: 2 }}>
-                      [{iss.code}] {iss.message}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="pill-btn" onClick={() => studio.setAuditReport(null)}>
-                {getTranslations(language).close}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}
@@ -5344,6 +5502,8 @@ export function App(): React.ReactElement {
             theme={theme}
             resolvedTheme={resolvedTheme}
             initialTab={settingsInitialTab}
+            initialTelaSubTab={settingsInitialTelaSubTab}
+            initialPackId={settingsInitialPackId}
             onActiveTabChange={setSettingsInitialTab}
             timeStyle={timeStyle}
             uiDensity={uiDensity}
@@ -5391,6 +5551,14 @@ export function App(): React.ReactElement {
           <HealthCheckModal
             project={project}
             language={language}
+            studioAuditReport={studioHealthReport}
+            onRefreshStudioAudit={
+              editOnlyMode
+                ? undefined
+                : () => {
+                    void studio.ensureStudioLoaded().then(() => studio.handleRunAudit('draft'))
+                  }
+            }
             onApplyFixedProject={(nextProj, summaryMsg) => {
               mutateProject(() => nextProj)
               showToast(summaryMsg, 3200)
