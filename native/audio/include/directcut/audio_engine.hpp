@@ -143,10 +143,12 @@ private:
         MixClip mc;
         std::shared_ptr<const std::vector<float>> pcm;
         std::shared_ptr<const VoiceIsolationStems> vi_stems;
+        std::shared_ptr<const std::vector<float>> fx_pcm;
         std::shared_ptr<const std::vector<float>> wsola_pcm;
         std::shared_ptr<const std::vector<ActivitySpan>> duck_spans;
         double base_gain = 1.0;
         double clip_speed = 1.0;
+        float vi_voice_gain = 1.0f;
         float vi_bg_gain = 1.0f;
         bool vi_on = false;
         int track_meter_slot = -1;
@@ -223,6 +225,7 @@ private:
 
     mutable std::unordered_map<std::string, LruEntry<std::vector<float>>> pcm_cache_;
     mutable std::unordered_map<std::string, LruEntry<VoiceIsolationStems>> voice_stems_cache_;
+    mutable std::unordered_map<std::string, LruEntry<std::vector<float>>> voice_fx_cache_;
     mutable std::unordered_map<std::string, LruEntry<std::vector<float>>> stretched_cache_;
     mutable std::unordered_map<std::string, std::shared_ptr<const std::vector<ActivitySpan>>> activity_cache_;
 

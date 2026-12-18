@@ -390,6 +390,20 @@ function runMain() {
       repoSlug: flags.repoSlug,
       items: sampleItems
     })
+    const codegenScript = join(DEFAULT_ROOT, 'scripts', 'codegen-mcp-schema.mjs')
+    try {
+      const parityOut = execFileSync(process.execPath, [codegenScript, '--check'], {
+        cwd: DEFAULT_ROOT,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'pipe']
+      }).trim()
+      console.log(`      MCP SSOT schema parity: PASS (${parityOut})`)
+    } catch (err) {
+      console.error('      MCP SSOT schema parity (scripts/codegen-mcp-schema.mjs --check): FAIL')
+      if (err && err.stderr) console.error(String(err.stderr).trim())
+      process.exitCode = 1
+      return
+    }
     console.log(
       `[4/4] Metadata preview (in-memory, zero repo writes): ` +
         `SHA256SUMS=${sampleItems.length} entries (${sums.length}B), latest.yml=${yml.length}B, appcast.xml=${xml.length}B`

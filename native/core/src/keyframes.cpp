@@ -125,6 +125,34 @@ double evaluate_keyframe_track(
     return pts.back().value;
 }
 
+namespace {
+
+double mask_item_field_value(const ClipMaskItem& m, const std::string& field) {
+    if (field == "x") return m.x;
+    if (field == "y") return m.y;
+    if (field == "width") return m.width;
+    if (field == "height") return m.height;
+    if (field == "rotation") return m.rotation;
+    if (field == "feather") return m.feather;
+    if (field == "corners") return m.corners;
+    if (field == "erode") return m.erode;
+    return 0.0;
+}
+
+double single_mask_field_value(const ClipMask& m, const std::string& field) {
+    if (field == "x") return m.x;
+    if (field == "y") return m.y;
+    if (field == "width") return m.width;
+    if (field == "height") return m.height;
+    if (field == "rotation") return m.rotation;
+    if (field == "feather") return m.feather;
+    if (field == "corners") return m.corners;
+    if (field == "erode") return m.erode;
+    return 0.0;
+}
+
+} // namespace
+
 double default_clip_property_value(const Clip& clip, const std::string& prop) {
     if (prop == "x") return clip.transform.has_value() ? clip.transform->x : 0.0;
     if (prop == "y") return clip.transform.has_value() ? clip.transform->y : 0.0;
@@ -135,6 +163,33 @@ double default_clip_property_value(const Clip& clip, const std::string& prop) {
     if (prop == "opacity") return 1.0;
     if (prop == "volume") return clip.gain_db;
     if (prop == "blur") return 0.0;
+
+    std::string id, key;
+    if (KeyframePoint::parse_fx_property(prop, id, key)) {
+        if (clip.fx_stack.has_value()) {
+            for (const auto& fx : *clip.fx_stack) {
+                if (fx.id == id) {
+                    if (key == "intensity") return fx.intensity;
+                    auto it = fx.params.find(key);
+                    return (it != fx.params.end()) ? it->second : 0.0;
+                }
+            }
+        }
+        return (key == "intensity") ? 0.5 : 0.0;
+    }
+
+    if (KeyframePoint::parse_mask_property(prop, id, key)) {
+        if (clip.masks.has_value()) {
+            for (const auto& m : *clip.masks) {
+                if (m.id == id) return mask_item_field_value(m, key);
+            }
+        }
+        if (clip.mask.has_value() && (id == "legacy" || id == "default" || id == "0")) {
+            return single_mask_field_value(*clip.mask, key);
+        }
+        return mask_item_field_value(ClipMaskItem{}, key);
+    }
+
     return 0.0;
 }
 
@@ -148,6 +203,72 @@ double evaluate_clip_keyframe(
     auto it = clip.keyframes->find(prop);
     if (it == clip.keyframes->end() || it->second.empty()) return fallback;
     return evaluate_keyframe_track(it->second, local_time, fallback);
+}
+
+double evaluate_fx_param(
+    const Clip& clip,
+    const std::string& fx_id,
+    const std::string& param_key,
+    double local_time,
+    double fallback
+) {
+    if (fx_id.empty() || param_key.empty()) return fallback;
+    return evaluate_clip_keyframe(clip, fx_keyframe_property(fx_id, param_key), local_time, fallback);
+}
+
+double evaluate_mask_param(
+    const Clip& clip,
+    const std::string& mask_id,
+    const std::string& field,
+    double local_time,
+    double fallback
+) {
+    if (mask_id.empty() || field.empty()) return fallback;
+    return evaluate_clip_keyframe(clip, mask_keyframe_property(mask_id, field), local_time, fallback);
+}
+
+ClipFxItem evaluate_fx_item_at(
+    const Clip& clip,
+    const ClipFxItem& fx,
+    double local_time
+) {
+    ClipFxItem out = fx;
+    if (!clip.keyframes.has_value() || fx.id.empty()) return out;
+
+    const std::string prefix = "fx:" + fx.id + ".";
+    for (const auto& [prop, track] : *clip.keyframes) {
+        if (track.empty() || prop.rfind(prefix, 0) != 0) continue;
+        const std::string key = prop.substr(prefix.size());
+        if (key == "intensity") {
+            const double val = evaluate_keyframe_track(track, local_time, out.intensity);
+            out.intensity = std::isfinite(val) ? std::clamp(val, 0.0, 1.0) : out.intensity;
+        } else if (!key.empty()) {
+            const auto pit = out.params.find(key);
+            const double base_val = (pit != out.params.end()) ? pit->second : 0.0;
+            const double val = evaluate_keyframe_track(track, local_time, base_val);
+            if (std::isfinite(val)) out.params[key] = val;
+        }
+    }
+    return out;
+}
+
+ClipMaskItem evaluate_mask_item_at(
+    const Clip& clip,
+    const ClipMaskItem& mask,
+    double local_time
+) {
+    ClipMaskItem out = mask;
+    if (!clip.keyframes.has_value() || mask.id.empty()) return out;
+
+    out.x = evaluate_mask_param(clip, mask.id, "x", local_time, out.x);
+    out.y = evaluate_mask_param(clip, mask.id, "y", local_time, out.y);
+    out.width = std::max(0.0, evaluate_mask_param(clip, mask.id, "width", local_time, out.width));
+    out.height = std::max(0.0, evaluate_mask_param(clip, mask.id, "height", local_time, out.height));
+    out.rotation = evaluate_mask_param(clip, mask.id, "rotation", local_time, out.rotation);
+    out.feather = std::max(0.0, evaluate_mask_param(clip, mask.id, "feather", local_time, out.feather));
+    out.corners = std::max(0.0, evaluate_mask_param(clip, mask.id, "corners", local_time, out.corners));
+    out.erode = std::clamp(evaluate_mask_param(clip, mask.id, "erode", local_time, out.erode), 0.0, 100.0);
+    return out;
 }
 
 SplitKeyframesResult split_keyframe_track_de_casteljau(

@@ -153,6 +153,9 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 }
             }
         }
+        const bool one_click_styled = args.value("one_click_styled", false);
+        int cues_written = 0;
+        std::string one_click_preset_used;
         if (args.value("remove", false)) {
             mutate([&](Project& q) {
                 if (given.empty()) {
@@ -164,12 +167,47 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 if (args.value("clear_fixes", false)) q.caption_fixes.reset();
             });
         } else {
+            AsrTranscribeResult pre_tres;
+            std::string pre_asset_id;
+            if (one_click_styled) {
+                const bool has_any_cues = p.captions.has_value() && !p.captions->overrides.empty();
+                if (!has_any_cues) {
+                    std::string target_file;
+                    for (const auto& c : p.clips) {
+                        if (!given.empty() && !given.count(c.id)) continue;
+                        if ((c.kind == ClipKind::Audio || c.kind == ClipKind::Video) && c.asset_id.has_value()) {
+                            if (const auto* a = p.find_asset(*c.asset_id); a && (a->has_audio || a->kind == MediaKind::Audio)) {
+                                pre_asset_id = a->id;
+                                target_file = a->playable_path.value_or(a->path);
+                                break;
+                            }
+                        }
+                    }
+                    if (!target_file.empty()) {
+                        AsrOptions aopts;
+                        aopts.language = args.value("language", "auto");
+                        aopts.vad_fallback = true;
+                        pre_tres = transcribe_media_offline(target_file, aopts);
+                    }
+                }
+            }
             mutate([&](Project& q) {
                 if (!q.captions.has_value()) q.captions = CaptionTrack{};
+                if (one_click_styled && pre_tres.ok && !pre_tres.transcript.empty() && !pre_asset_id.empty()) {
+                    cues_written = apply_transcript_to_captions(q, pre_asset_id, pre_tres.transcript, args.value("max_chars_per_line", 36), true);
+                    q.captions->hidden = false;
+                }
                 if (given.empty()) {
                     for (auto& c : q.clips) if (c.kind == ClipKind::Audio) c.captioned = true;
                 } else {
                     for (auto& c : q.clips) if (given.count(c.id)) c.captioned = true;
+                }
+                if (one_click_styled) {
+                    const std::string requested_preset = (args.contains("preset") && args["preset"].is_string() && !trim_str(args["preset"].get<std::string>()).empty())
+                        ? trim_str(args["preset"].get<std::string>())
+                        : "tiktok_pop";
+                    apply_caption_preset_style_defaults(q.captions->style, requested_preset);
+                    one_click_preset_used = q.captions->style.preset.value_or(requested_preset);
                 }
                 if (auto sz = opt_num(args, "size")) q.captions->style.size = std::clamp(*sz, 28.0, 140.0);
                 if (auto pos = opt_num(args, "position")) q.captions->style.y = std::clamp(*pos, 0.1, 0.95);
@@ -432,6 +470,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         const bool stale = is_bilingual_translation_stale(cur);
         cap_resp["source_fingerprint"] = src_fp;
         cap_resp["translation_stale"] = stale;
+        if (one_click_styled) {
+            cap_resp["one_click_styled"] = true;
+            cap_resp["cues_written"] = cues_written;
+            if (!one_click_preset_used.empty()) cap_resp["preset_applied"] = one_click_preset_used;
+        }
         return json_content({{"captions", cap_resp}, {"fixes", fixes_j}, {"source_fingerprint", src_fp}, {"translation_stale", stale}});
     }
 
@@ -550,13 +593,80 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
     if (name == "set_transition") {
         const auto& c = find_clip_arg(args, p);
         const std::string cid = c.id;
-        const std::string kind = args.value("kind", "dissolve");
-        if (kind == "none") {
+        const bool has_kind = args.contains("kind") && args["kind"].is_string() && !trim_str(args["kind"].get<std::string>()).empty();
+        const std::string raw_kind = has_kind ? trim_str(args["kind"].get<std::string>()) : "";
+
+        const bool has_pkg_arg = args.contains("package_id") || args.contains("packageId");
+        std::string pkg_id;
+        if (args.contains("package_id") && args["package_id"].is_string()) {
+            pkg_id = trim_str(args["package_id"].get<std::string>());
+        } else if (args.contains("packageId") && args["packageId"].is_string()) {
+            pkg_id = trim_str(args["packageId"].get<std::string>());
+        }
+
+        if (to_lower(raw_kind) == "none" && pkg_id.empty()) {
             mutate([&](Project& q) {
                 if (auto* cm = q.find_clip_mut(cid)) cm->transition_in.reset();
             });
             return json_content(clips_json_by_ids({cid}));
         }
+
+        if (!pkg_id.empty()) {
+            const auto pkg = FxPackageRegistry::instance().find_package(pkg_id);
+            if (!pkg.has_value()) {
+                throw ToolError("Declarative transition package not found: " + pkg_id);
+            }
+            if (pkg->kind != "transition") {
+                throw ToolError("FX package '" + pkg->id + "' has kind '" + pkg->kind + "', expected 'transition'.");
+            }
+            std::optional<TransitionKind> explicit_tk;
+            if (has_kind && to_lower(raw_kind) != "none") {
+                explicit_tk = parse_transition_kind_opt(raw_kind);
+                if (!explicit_tk.has_value()) {
+                    throw ToolError("Unknown transition kind '" + raw_kind + "'.");
+                }
+            }
+            std::map<std::string, const FxPackageParamSpec*> spec_by_id;
+            for (const auto& pr : pkg->params) spec_by_id[pr.id] = &pr;
+            std::map<std::string, double> param_map;
+            if (args.contains("params") && args["params"].is_object()) {
+                for (auto it = args["params"].begin(); it != args["params"].end(); ++it) {
+                    double val = 0.0;
+                    if (it.value().is_number()) val = it.value().get<double>();
+                    else if (it.value().is_boolean()) val = it.value().get<bool>() ? 1.0 : 0.0;
+                    else continue;
+                    if (!std::isfinite(val)) continue;
+                    if (auto sit = spec_by_id.find(it.key()); sit != spec_by_id.end()) {
+                        val = std::clamp(val, sit->second->min_value, sit->second->max_value);
+                    }
+                    param_map[it.key()] = val;
+                }
+            }
+            const double tdur = std::clamp(
+                opt_num(args, "duration").value_or(c.transition_in.has_value() ? c.transition_in->duration : 0.5),
+                0.04, 10.0
+            );
+            bool changed = active.set_clip_transition_package(cid, false, pkg->id, tdur, param_map);
+            if (explicit_tk.has_value()) {
+                if (active.mutate([&](Project& q) {
+                    if (auto* cm = q.find_clip_mut(cid); cm && cm->transition_in.has_value()) {
+                        cm->transition_in->kind = *explicit_tk;
+                    }
+                })) {
+                    changed = true;
+                }
+            }
+            if (changed && !draft) meta.live_project_mutated = true;
+            return json_content(clips_json_by_ids({cid}));
+        }
+
+        if (has_pkg_arg && !has_kind) {
+            const bool changed = active.set_clip_transition_package(cid, false, "", 0.5, {});
+            if (changed && !draft) meta.live_project_mutated = true;
+            return json_content(clips_json_by_ids({cid}));
+        }
+
+        const std::string kind = has_kind ? raw_kind : "dissolve";
         const auto tk_opt = parse_transition_kind_opt(kind);
         if (!tk_opt.has_value()) {
             throw ToolError("Unknown transition kind '" + kind + "'. Valid kinds: dissolve, dipToBlack, wipe, whipPanLeft, whipPanRight, anticipationZoom, impactShake, rackFocus, burnDissolve, pageCurl, glitchCut, flashWhite, zoomBlur, slideLeft, slideUp, irisCircle or none.");
@@ -633,6 +743,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         const std::string codec_str = to_lower(args.value("codec", "h264"));
         if (codec_str == "prores4444" || codec_str == "prores_4444") opts.codec = ExportCodec::ProRes4444;
         else if (codec_str == "prores422hq" || codec_str == "prores" || codec_str == "prores_422_hq") opts.codec = ExportCodec::ProRes422HQ;
+        else if (codec_str == "av1_10bit" || codec_str == "av110" || codec_str == "av1_10") opts.codec = ExportCodec::Av110;
+        else if (codec_str == "av1") opts.codec = ExportCodec::Av1;
         else if (codec_str == "hevc10" || codec_str == "hevc_10bit" || codec_str == "h265_10bit") opts.codec = ExportCodec::Hevc10;
         else if (codec_str == "hevc" || codec_str == "h265") opts.codec = ExportCodec::Hevc;
         else opts.codec = ExportCodec::H264;
@@ -1152,10 +1264,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 if (is_remove(gj)) cm->green_screen.reset();
                 else if (gj.is_object()) {
                     ChromaKey k = cm->green_screen.value_or(ChromaKey{});
-                    k.on = gj.value("on", true);
-                    if (gj.contains("screen") && gj["screen"].is_string()) k.blue = (gj["screen"].get<std::string>() == "blue");
-                    if (auto v = opt_num(gj, "threshold")) k.threshold = std::clamp(*v, 0.0, 100.0);
-                    if (auto v = opt_num(gj, "feather")) k.feather = std::clamp(*v, 0.0, 100.0);
+                    apply_chroma_key_v2_json(gj, k);
                     cm->green_screen = k;
                 }
             }
@@ -1175,6 +1284,19 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                             throw ToolError("portrait_matte mode must be 'cutout' or 'text_behind'.");
                         }
                         pm.mode = m;
+                    }
+                    if (pj.contains("subject_type") || pj.contains("subjectType")) {
+                        const auto& stj = pj.contains("subject_type") ? pj["subject_type"] : pj["subjectType"];
+                        if (stj.is_null()) {
+                            pm.subject_type.reset();
+                        } else if (stj.is_string()) {
+                            const std::string st = to_lower(trim_str(stj.get<std::string>()));
+                            if (st != "person" && st != "object") {
+                                throw ToolError("portrait_matte subject_type must be 'person' or 'object'.");
+                            }
+                            if (st == "person") pm.subject_type.reset();
+                            else pm.subject_type = st;
+                        }
                     }
                     if (auto v = opt_num(pj, "threshold")) pm.threshold = std::clamp(*v, 0.0, 100.0);
                     if (auto v = opt_num(pj, "feather")) pm.feather = std::clamp(*v, 0.0, 100.0);

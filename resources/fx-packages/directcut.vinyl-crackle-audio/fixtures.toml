@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Balanced analog vinyl warmth and gentle compression"
+intensity = 0.70
+time = 0.0
+expect_nonzero_diff = true
+min_luma_diff = 0.005
+min_rms_diff = 0.005
+
+[fixture.params]
+warmth = 4.0
+drive = 3.0
+
+[[fixture]]
+name = "high_intensity"
+description = "Heavy warm vintage vinyl tonal boost and strong compression"
+intensity = 1.0
+time = 0.0
+expect_nonzero_diff = true
+min_luma_diff = 0.010
+min_rms_diff = 0.010
+
+[fixture.params]
+warmth = 8.5
+drive = 6.0

@@ -1,10 +1,11 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-// DirectCut 16-bit Floating-Point Linear HDR Multi-Track Compositor Shader (WGSL) — Wave 2 (v2.0.0)
+// DirectCut 16-bit Floating-Point Linear HDR Multi-Track Compositor Shader (WGSL) — Wave 5 Phase A1
 // Operates in true linear-light RGBA16Float working space with 64^3 Float16 3D LUTs,
-// rotation, scaleX/scaleY, FlexCrop, BackgroundFill, 16 cinematic transitions,
-// chroma key + spill suppression, rounded mask + inward erosion, and separable Gaussian shadow.
+// rotation, scaleX/scaleY, Stabilization (dx/dy/rot/zoom), FlexCrop, BackgroundFill, 32 transitions,
+// optical Chroma Key V2 (arbitrary key_color, shadows, levels, unmix, spill, restore, view_matte),
+// 8-layer analytical SDF mask stack (6 shapes, Add/Subtract/Intersect), and separable Gaussian shadow.
 
 struct LayerUniforms {
     scale_x : f32,
@@ -63,6 +64,39 @@ struct LayerUniforms {
     trans_outgoing : u32,
     time_sec : f32,
     bg_blur_dim : f32,
+
+    // Wave 5 Phase A1: Stabilization similarity compensation + ChromaKey V2 (offset 192..255 -> total 256 bytes)
+    stab_dx : f32,
+    stab_dy : f32,
+    stab_rot_cos : f32,
+    stab_rot_sin : f32,
+
+    stab_zoom : f32,
+    key_r : f32,
+    key_g : f32,
+    key_b : f32,
+
+    key_spill : f32,
+    key_clip_black : f32,
+    key_clip_white : f32,
+    key_shadows : f32,
+
+    key_restore : f32,
+    key_view_matte : u32,
+    _pad_w5_0 : u32,
+    _pad_w5_1 : u32,
+};
+
+struct MaskItemUniform {
+    rect : vec4<f32>,         // x, y, width, height
+    style : vec4<f32>,        // rot_cos, rot_sin, feather, corners
+    erode_shadow : vec2<f32>, // erode, shadow
+    shape_flags : vec2<u32>,  // x=shape, y=mode_flags
+};
+
+struct MaskStackUniform {
+    header : vec4<u32>,
+    items : array<MaskItemUniform, 8>,
 };
 
 @group(0) @binding(0) var base_tex : texture_2d<f32>;
@@ -71,6 +105,7 @@ struct LayerUniforms {
 @group(0) @binding(3) var lin_sampler : sampler;
 @group(0) @binding(4) var dst_tex : texture_storage_2d<rgba16float, write>;
 @group(0) @binding(5) var<uniform> u : LayerUniforms;
+@group(0) @binding(6) var<uniform> mask_stack : MaskStackUniform;
 
 fn rec709_to_linear_ch(v : f32) -> f32 {
     let x = max(v, 0.0);
@@ -84,6 +119,15 @@ fn rec709_to_linear(c : vec3<f32>) -> vec3<f32> {
     return vec3<f32>(rec709_to_linear_ch(c.r), rec709_to_linear_ch(c.g), rec709_to_linear_ch(c.b));
 }
 
+fn linear_to_rec709_ch(v : f32) -> f32 {
+    let x = clamp(v, 0.0, 1.0);
+    return select(1.099 * pow(x, 0.45) - 0.099, 4.5 * x, x < 0.018);
+}
+
+fn linear_to_rec709(c : vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(linear_to_rec709_ch(c.r), linear_to_rec709_ch(c.g), linear_to_rec709_ch(c.b));
+}
+
 fn hash12(p : vec2<f32>) -> f32 {
     var p3 = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
     p3 += vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
@@ -95,7 +139,110 @@ fn sd_rounded_box(p : vec2<f32>, half_size : vec2<f32>, radius : f32) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-fn eval_mask_dist(suv : vec2<f32>, aspect : f32) -> f32 {
+fn sd_ellipse(p_in : vec2<f32>, ab_in : vec2<f32>) -> f32 {
+    var ab = max(ab_in, vec2<f32>(1e-4));
+    if (abs(ab.x - ab.y) < 1e-4) {
+        return length(p_in) - ab.x;
+    }
+    var p = abs(p_in);
+    let inside = dot(p / ab, p / ab) < 1.0;
+    if (p.x > p.y) { p = p.yx; ab = ab.yx; }
+    let l = ab.y * ab.y - ab.x * ab.x;
+    let m = ab.x * p.x / l; let m2 = m * m;
+    let n = ab.y * p.y / l; let n2 = n * n;
+    let c = (m2 + n2 - 1.0) / 3.0; let c3 = c * c * c;
+    let q = c3 + m2 * n2 * 2.0;
+    let d = c3 + m2 * n2;
+    let g = m + m * n2;
+    var co : f32;
+    if (d < 0.0) {
+        let h = acos(clamp(q / min(c3, -1e-7), -1.0, 1.0)) / 3.0;
+        let s = cos(h);
+        let t = sin(h) * sqrt(3.0);
+        let rx = sqrt(max(-c * (s + t + 2.0) + m2, 0.0));
+        let ry = sqrt(max(-c * (s - t + 2.0) + m2, 0.0));
+        co = (ry + sign(l) * rx + abs(g) / max(rx * ry, 1e-6) - m) / 2.0;
+    } else {
+        let h = 2.0 * m * n * sqrt(max(d, 0.0));
+        let s = sign(q + h) * pow(abs(q + h), 1.0 / 3.0);
+        let u_val = sign(q - h) * pow(abs(q - h), 1.0 / 3.0);
+        let rx = -s - u_val - c * 4.0 + 2.0 * m2;
+        let ry = (s - u_val) * sqrt(3.0);
+        let rm = sqrt(rx * rx + ry * ry);
+        co = (ry / sqrt(max(rm - rx, 1e-6)) + 2.0 * g / max(rm, 1e-6) - m) / 2.0;
+    }
+    let r = ab * vec2<f32>(co, sqrt(max(1.0 - co * co, 0.0)));
+    return length(r - p) * select(1.0, -1.0, inside);
+}
+
+fn sd_heart_unit(p_in : vec2<f32>) -> f32 {
+    var p = p_in;
+    p.x = abs(p.x);
+    if (p.y + p.x > 1.0) {
+        let d = p - vec2<f32>(0.25, 0.75);
+        return sqrt(dot(d, d)) - 0.35355339;
+    }
+    let d1 = p - vec2<f32>(0.0, 1.0);
+    let d2 = p - vec2<f32>(0.5 * max(p.x + p.y, 0.0));
+    return sqrt(min(dot(d1, d1), dot(d2, d2))) * sign(p.x - p.y);
+}
+
+fn sd_heart(p_in : vec2<f32>, half_size : vec2<f32>) -> f32 {
+    let sx = max(half_size.x, 1e-4) / 0.60355339;
+    let sy = max(half_size.y, 1e-4) / 0.55177670;
+    let q = vec2<f32>(p_in.x / sx, -p_in.y / sy + 0.55177670);
+    return sd_heart_unit(q) * min(sx, sy);
+}
+
+fn sd_star5(p_in : vec2<f32>, half_size : vec2<f32>) -> f32 {
+    let k1 = vec2<f32>(0.809016994375, -0.587785252292);
+    let k2 = vec2<f32>(-k1.x, k1.y);
+    let hw = max(half_size.x, 1e-4);
+    let hh = max(half_size.y, 1e-4);
+    var p = vec2<f32>(abs(p_in.x / hw), -p_in.y / hh);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= 1.0;
+    let rf = 0.38196601;
+    let ba = rf * vec2<f32>(-k1.y, k1.x) - vec2<f32>(0.0, 1.0);
+    let h = clamp(dot(p, ba) / dot(ba, ba), 0.0, 1.0);
+    let d_unit = length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+    return d_unit * min(hw, hh);
+}
+
+fn eval_shape_sdf(p : vec2<f32>, half_size : vec2<f32>, shape : u32, corners : f32) -> f32 {
+    let max_r = min(half_size.x, half_size.y);
+    if (shape == 1u) { return sd_ellipse(p, half_size); }
+    if (shape == 2u) { return p.y; }
+    if (shape == 3u) { return abs(p.y) - half_size.y; }
+    if (shape == 4u) { return sd_heart(p, half_size); }
+    if (shape == 5u) { return sd_star5(p, half_size); }
+    let rad = max_r * clamp(corners / 100.0, 0.0, 1.0);
+    return sd_rounded_box(p, half_size, rad);
+}
+
+fn eval_mask_item_dist(suv : vec2<f32>, aspect : f32, item : MaskItemUniform) -> f32 {
+    let half_w = max(0.01, item.rect.z * 0.5) * aspect;
+    let half_h = max(0.01, item.rect.w * 0.5);
+    let dx = (suv.x - item.rect.x) * aspect;
+    let dy = suv.y - item.rect.y;
+    let p = vec2<f32>(dx * item.style.x + dy * item.style.y,
+                      -dx * item.style.y + dy * item.style.x);
+    let max_r = min(half_w, half_h);
+    let erode_dist = clamp(item.erode_shadow.x / 100.0, 0.0, 0.95) * max_r * 0.5;
+    return eval_shape_sdf(p, vec2<f32>(half_w, half_h), item.shape_flags.x, item.style.w) + erode_dist;
+}
+
+fn eval_mask_item_alpha(suv : vec2<f32>, aspect : f32, item : MaskItemUniform) -> f32 {
+    let dist = eval_mask_item_dist(suv, aspect, item);
+    let feather = max(0.001, item.style.z);
+    let inside_a = 1.0 - smoothstep(-feather, 0.001, dist);
+    let keep_out = (item.shape_flags.y & 8u) != 0u;
+    return select(inside_a, 1.0 - inside_a, keep_out);
+}
+
+fn eval_legacy_mask_dist(suv : vec2<f32>, aspect : f32) -> f32 {
     let half_w = max(0.01, u.mask_w * 0.5) * aspect;
     let half_h = max(0.01, u.mask_h * 0.5);
     let dx = (suv.x - u.mask_x) * aspect;
@@ -109,10 +256,126 @@ fn eval_mask_dist(suv : vec2<f32>, aspect : f32) -> f32 {
 }
 
 fn eval_mask_alpha(suv : vec2<f32>, aspect : f32) -> f32 {
-    let dist = eval_mask_dist(suv, aspect);
+    let cnt = min(mask_stack.header.x, 8u);
+    if (cnt > 0u) {
+        var has_any = false;
+        var acc = 1.0;
+        for (var i : u32 = 0u; i < cnt; i = i + 1u) {
+            let item = mask_stack.items[i];
+            let mf = item.shape_flags.y;
+            if ((mf & 4u) == 0u) { continue; }
+            let m = eval_mask_item_alpha(suv, aspect, item);
+            let mode = mf & 3u;
+            if (!has_any) {
+                acc = select(m, 1.0 - m, mode == 1u);
+                has_any = true;
+            } else if (mode == 0u) {
+                acc = max(acc, m);
+            } else if (mode == 1u) {
+                acc = acc * (1.0 - m);
+            } else {
+                acc = min(acc, m);
+            }
+        }
+        return select(1.0, acc, has_any);
+    }
+    if (u.mask_on == 0u) {
+        return 1.0;
+    }
+    let dist = eval_legacy_mask_dist(suv, aspect);
     let feather = max(0.001, u.mask_feather);
     let inside_a = 1.0 - smoothstep(-feather, 0.001, dist);
     return select(inside_a, 1.0 - inside_a, u.mask_keep_outside != 0u);
+}
+
+fn eval_mask_shadow_alpha(sh_uv : vec2<f32>, aspect : f32) -> f32 {
+    let cnt = min(mask_stack.header.x, 8u);
+    if (cnt > 0u) {
+        var sh_acc = 0.0;
+        for (var i : u32 = 0u; i < cnt; i = i + 1u) {
+            let item = mask_stack.items[i];
+            let mf = item.shape_flags.y;
+            let sh = item.erode_shadow.y;
+            if ((mf & 4u) == 0u || (mf & 8u) != 0u || sh <= 0.5) { continue; }
+            let dist = eval_mask_item_dist(sh_uv, aspect, item);
+            let blur = 0.02 + (sh / 100.0) * 0.04;
+            let sa = (1.0 - smoothstep(-blur * 0.3, blur, dist)) * clamp(sh / 100.0 * 0.65, 0.0, 0.75) * u.opacity;
+            sh_acc = max(sh_acc, sa);
+        }
+        return sh_acc;
+    }
+    if (u.mask_on == 1u && u.mask_keep_outside == 0u && u.mask_shadow > 0.5) {
+        let dist = eval_legacy_mask_dist(sh_uv, aspect);
+        let blur = 0.02 + (u.mask_shadow / 100.0) * 0.04;
+        return (1.0 - smoothstep(-blur * 0.3, blur, dist)) * clamp(u.mask_shadow / 100.0 * 0.65, 0.0, 0.75) * u.opacity;
+    }
+    return 0.0;
+}
+
+struct ChromaResult16F {
+    encoded_rgb : vec3<f32>,
+    linear_rgb : vec3<f32>,
+    alpha : f32,
+    matte : f32,
+};
+
+fn eval_chroma_key_v2_16f(px_rgb : vec3<f32>) -> ChromaResult16F {
+    if (u.key_mode == 1u || u.key_mode == 2u) {
+        var rgb = px_rgb;
+        let screen = select(rgb.g, rgb.b, u.key_mode == 2u);
+        let others = select(max(rgb.r, rgb.b), max(rgb.r, rgb.g), u.key_mode == 2u);
+        let amount = screen - others;
+        let ka = 1.0 - smoothstep(u.key_low, u.key_low + u.key_width, amount);
+        let spill = select(0.0, smoothstep(0.0, u.key_low + u.key_width, amount), amount > 0.0);
+        let cleaned = screen - (screen - others) * spill;
+        if (u.key_mode == 2u) { rgb.b = cleaned; } else { rgb.g = cleaned; }
+        return ChromaResult16F(rgb, rec709_to_linear(rgb), ka, ka);
+    }
+    if (u.key_mode == 3u) {
+        let c_lin = rec709_to_linear(max(px_rgb, vec3<f32>(0.0)));
+        var k_lin = rec709_to_linear(clamp(vec3<f32>(u.key_r, u.key_g, u.key_b), vec3<f32>(0.0), vec3<f32>(1.0)));
+        if (length(k_lin) < 1e-4) {
+            k_lin = vec3<f32>(0.0, 1.0, 0.0);
+        }
+        let k_unit = normalize(k_lin);
+        let proj = dot(c_lin, k_unit);
+        let perp = length(c_lin - proj * k_unit);
+        let raw_amount = proj - 1.2 * perp;
+        let sh_norm = mix(1.0, clamp(proj, 0.12, 1.0), clamp(u.key_shadows, 0.0, 1.0) * 0.85);
+        let luma_gate = smoothstep(0.005, 0.04, proj);
+        let amount = (raw_amount / sh_norm) * mix(1.0, luma_gate, clamp(u.key_shadows, 0.0, 1.0));
+        let raw_gone = smoothstep(u.key_low, u.key_low + u.key_width, amount);
+        var matte = 1.0 - raw_gone;
+        let cb = clamp(u.key_clip_black, 0.0, 0.98);
+        let cw = clamp(u.key_clip_white, cb + 0.01, 1.0);
+        matte = clamp((matte - cb) / (cw - cb), 0.0, 1.0);
+
+        if (u.key_view_matte != 0u) {
+            let m_lin = rec709_to_linear(vec3<f32>(matte));
+            return ChromaResult16F(vec3<f32>(matte), m_lin, 1.0, matte);
+        }
+
+        let screen_est = k_unit * max(proj, 0.0);
+        let unmix_amt = clamp((1.0 - matte) * 0.85, 0.0, 0.85);
+        var fg_lin = max(c_lin - screen_est * unmix_amt, vec3<f32>(0.0));
+        if (matte > 0.02 && matte < 0.99) {
+            fg_lin = fg_lin / mix(1.0, max(matte, 0.15), 0.35);
+        }
+
+        let luma_before = dot(fg_lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let fg_proj = dot(fg_lin, k_unit);
+        let fg_perp_len = length(fg_lin - fg_proj * k_unit);
+        let spill_w = smoothstep(0.0, u.key_low + u.key_width, raw_amount) * clamp(u.key_spill, 0.0, 1.0);
+        let excess = max(fg_proj - fg_perp_len * 0.95, 0.0);
+        fg_lin = max(fg_lin - k_unit * (excess * spill_w), vec3<f32>(0.0));
+
+        let luma_after = dot(fg_lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+        let luma_loss = max(luma_before - luma_after, 0.0);
+        fg_lin = fg_lin + vec3<f32>(luma_loss * clamp(u.key_restore, 0.0, 1.0));
+
+        return ChromaResult16F(linear_to_rec709(fg_lin), max(fg_lin, vec3<f32>(0.0)), matte, matte);
+    }
+    return ChromaResult16F(px_rgb, rec709_to_linear(px_rgb), 1.0, 1.0);
 }
 
 fn eval_flex_crop_alpha(suv : vec2<f32>, aspect : f32) -> f32 {
@@ -137,7 +400,7 @@ fn eval_flex_crop_alpha(suv : vec2<f32>, aspect : f32) -> f32 {
     return 1.0 - smoothstep(-0.0025, 0.0015, d);
 }
 
-fn canvas_to_src_uv(canvas_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
+fn canvas_to_layer_uv(canvas_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
     let centered = canvas_uv - vec2<f32>(0.5 + u.offset_x, 0.5 + u.offset_y);
     let ax = centered.x * aspect;
     let ay = centered.y;
@@ -147,6 +410,19 @@ fn canvas_to_src_uv(canvas_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
     if ((u.flags & 32u) != 0u) { suv.x = 1.0 - suv.x; }
     if ((u.flags & 64u) != 0u) { suv.y = 1.0 - suv.y; }
     return suv;
+}
+
+fn apply_stabilize_inv(layer_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
+    let sz = max(u.stab_zoom, 1e-5);
+    let sdx = (layer_uv.x - 0.5 - u.stab_dx) * aspect;
+    let sdy = layer_uv.y - 0.5 - u.stab_dy;
+    let srx = (sdx * u.stab_rot_cos + sdy * u.stab_rot_sin) / (sz * max(aspect, 0.01));
+    let sry = (-sdx * u.stab_rot_sin + sdy * u.stab_rot_cos) / sz;
+    return vec2<f32>(srx + 0.5, sry + 0.5);
+}
+
+fn canvas_to_src_uv(canvas_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
+    return apply_stabilize_inv(canvas_to_layer_uv(canvas_uv, aspect), aspect);
 }
 
 fn soft_light_ch(b : f32, s : f32) -> f32 {
@@ -188,9 +464,11 @@ fn apply_blend_mode_16f(base : vec3<f32>, src : vec3<f32>, mode : u32) -> vec3<f
 }
 
 fn sample_layer_alpha_at(canvas_uv : vec2<f32>, aspect : f32) -> f32 {
-    let suv = canvas_to_src_uv(canvas_uv, aspect);
+    let luv = canvas_to_layer_uv(canvas_uv, aspect);
+    if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0) { return 0.0; }
+    let suv = apply_stabilize_inv(luv, aspect);
     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) { return 0.0; }
-    let ca = eval_flex_crop_alpha(suv, aspect);
+    let ca = eval_flex_crop_alpha(luv, aspect);
     if (ca <= 0.001) { return 0.0; }
     var lpx : vec4<f32>;
     if (u.is_solid == 1u) {
@@ -198,15 +476,9 @@ fn sample_layer_alpha_at(canvas_uv : vec2<f32>, aspect : f32) -> f32 {
     } else {
         lpx = textureSampleLevel(src_tex, lin_sampler, suv, 0.0);
     }
-    var ka = 1.0;
-    if (u.key_mode == 1u || u.key_mode == 2u) {
-        let screen = select(lpx.g, lpx.b, u.key_mode == 2u);
-        let others = select(max(lpx.r, lpx.b), max(lpx.r, lpx.g), u.key_mode == 2u);
-        ka = 1.0 - smoothstep(u.key_low, u.key_low + u.key_width, screen - others);
-    }
-    var ma = 1.0;
-    if (u.mask_on == 1u) { ma = eval_mask_alpha(suv, aspect); }
-    return clamp(lpx.a * ka * ma * ca, 0.0, 1.0);
+    let kr = eval_chroma_key_v2_16f(lpx.rgb);
+    let ma = eval_mask_alpha(luv, aspect);
+    return clamp(lpx.a * kr.alpha * ma * ca, 0.0, 1.0);
 }
 
 fn sample_src_blurred(suv : vec2<f32>, r_y : f32, aspect : f32) -> vec4<f32> {
@@ -424,24 +696,26 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         if (u.trans_outgoing == 0u) { trans_alpha = smoothstep(0.32, 0.68, tp); }
     }
 
-    let src_uv = canvas_to_src_uv(eff_uv, aspect);
+    let layer_uv = canvas_to_layer_uv(eff_uv, aspect);
+    let src_uv = apply_stabilize_inv(layer_uv, aspect);
 
-    if (u.mask_on == 1u && u.mask_keep_outside == 0u && u.mask_shadow > 0.5) {
-        let sh_uv = src_uv - vec2<f32>(0.0, 0.012);
+    if (mask_stack.header.x > 0u || (u.mask_on == 1u && u.mask_keep_outside == 0u && u.mask_shadow > 0.5)) {
+        let sh_uv = layer_uv - vec2<f32>(0.0, 0.012);
         if (sh_uv.x >= -0.05 && sh_uv.x <= 1.05 && sh_uv.y >= -0.05 && sh_uv.y <= 1.05) {
-            let dist = eval_mask_dist(sh_uv, aspect);
-            let blur = 0.02 + (u.mask_shadow / 100.0) * 0.04;
-            let sh_a = (1.0 - smoothstep(-blur * 0.3, blur, dist)) * clamp(u.mask_shadow / 100.0 * 0.65, 0.0, 0.75) * u.opacity;
-            out_px = vec4<f32>(out_px.rgb * (1.0 - sh_a), out_px.a);
+            let sh_a = eval_mask_shadow_alpha(sh_uv, aspect);
+            if (sh_a > 0.0005) {
+                out_px = vec4<f32>(out_px.rgb * (1.0 - sh_a), out_px.a);
+            }
         }
     }
 
-    if (src_uv.x < 0.0 || src_uv.x > 1.0 || src_uv.y < 0.0 || src_uv.y > 1.0) {
+    if (layer_uv.x < 0.0 || layer_uv.x > 1.0 || layer_uv.y < 0.0 || layer_uv.y > 1.0 ||
+        src_uv.x < 0.0 || src_uv.x > 1.0 || src_uv.y < 0.0 || src_uv.y > 1.0) {
         textureStore(dst_tex, vec2<i32>(gid.xy), out_px);
         return;
     }
 
-    let crop_alpha = eval_flex_crop_alpha(src_uv, aspect);
+    let crop_alpha = eval_flex_crop_alpha(layer_uv, aspect);
     if (crop_alpha <= 0.001) {
         textureStore(dst_tex, vec2<i32>(gid.xy), out_px);
         return;
@@ -477,29 +751,27 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         layer_px = textureSampleLevel(src_tex, lin_sampler, src_uv, 0.0);
     }
 
-    var key_alpha = 1.0;
-    if (u.key_mode == 1u || u.key_mode == 2u) {
-        let screen = select(layer_px.g, layer_px.b, u.key_mode == 2u);
-        let others = select(max(layer_px.r, layer_px.b), max(layer_px.r, layer_px.g), u.key_mode == 2u);
-        let amount = screen - others;
-        key_alpha = 1.0 - smoothstep(u.key_low, u.key_low + u.key_width, amount);
-        let spill = select(0.0, smoothstep(0.0, u.key_low + u.key_width, amount), amount > 0.0);
-        let cleaned = screen - (screen - others) * spill;
-        if (u.key_mode == 2u) { layer_px.b = cleaned; } else { layer_px.g = cleaned; }
-    }
+    let chroma_res = eval_chroma_key_v2_16f(layer_px.rgb);
+    let key_alpha = chroma_res.alpha;
+    let mask_alpha = eval_mask_alpha(layer_uv, aspect);
 
-    var mask_alpha = 1.0;
-    if (u.mask_on == 1u) { mask_alpha = eval_mask_alpha(src_uv, aspect); }
+    if (u.key_mode == 3u && u.key_view_matte != 0u) {
+        let diag_a = clamp(layer_px.a * mask_alpha * crop_alpha * trans_alpha * u.opacity, 0.0, 1.0);
+        let out_rgb = chroma_res.linear_rgb * diag_a + out_px.rgb * (1.0 - diag_a);
+        let out_a = diag_a + out_px.a * (1.0 - diag_a);
+        textureStore(dst_tex, vec2<i32>(gid.xy), vec4<f32>(out_rgb, out_a));
+        return;
+    }
 
     var linear_rgb : vec3<f32>;
     if ((u.flags & 2u) == 0u) {
         let lut_n = max(2.0, f32(textureDimensions(lut_tex).x));
         let l_scale = (lut_n - 1.0) / lut_n;
         let l_off = 0.5 / lut_n;
-        let lut_uvw = clamp(layer_px.rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * l_scale + vec3<f32>(l_off);
+        let lut_uvw = clamp(chroma_res.encoded_rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * l_scale + vec3<f32>(l_off);
         linear_rgb = max(textureSampleLevel(lut_tex, lin_sampler, lut_uvw, 0.0).rgb, vec3<f32>(0.0));
     } else {
-        linear_rgb = rec709_to_linear(layer_px.rgb);
+        linear_rgb = chroma_res.linear_rgb;
     }
 
     linear_rgb = max(linear_rgb + trans_add_rgb, vec3<f32>(0.0));

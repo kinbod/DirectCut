@@ -1956,10 +1956,21 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
         aopts.model_path = args.value("model_path", "");
         aopts.force = args.value("force", false);
         aopts.vad_fallback = args.value("vad_fallback", true);
-        const bool apply_caps = args.value("apply_to_captions", true);
+        const bool one_click_styled = args.value("one_click_styled", false);
+        const bool apply_caps = one_click_styled || args.value("apply_to_captions", true);
         const bool dynamic_sync = args.value("dynamic_sync", false);
         const int max_chars = args.value("max_chars_per_line", 36);
         const bool replace_existing = args.value("replace_existing", true);
+        std::string style_preset_used;
+        if (one_click_styled) {
+            const std::string requested_preset = (args.contains("preset") && args["preset"].is_string() && !trim_str(args["preset"].get<std::string>()).empty())
+                ? trim_str(args["preset"].get<std::string>())
+                : "tiktok_pop";
+            if (!CaptionStyle::is_known_preset(to_lower(requested_preset))) {
+                throw ToolError("Unknown caption preset '" + requested_preset + "'.");
+            }
+            style_preset_used = to_lower(requested_preset);
+        }
 
         const auto tres = transcribe_media_offline(target_file, aopts);
         int cues_written = 0;
@@ -1981,6 +1992,10 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 } else {
                     cues_written = apply_transcript_to_captions(q, target_asset_id, tres.transcript, max_chars, replace_existing);
                 }
+                if (one_click_styled && q.captions.has_value()) {
+                    q.captions->hidden = false;
+                    apply_caption_preset_style_defaults(q.captions->style, style_preset_used);
+                }
             });
         }
         nlohmann::json words_j = nlohmann::json::array();
@@ -1990,7 +2005,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             if (w.speaker.has_value() && !w.speaker->empty()) wj["speaker"] = *w.speaker;
             words_j.push_back(std::move(wj));
         }
-        return json_content({
+        nlohmann::json resp = {
             {"ok", tres.ok},
             {"status", tres.status},
             {"backend", tres.backend},
@@ -2004,14 +2019,19 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             {"dynamic_sync", dynamic_sync},
             {"full_text", tres.transcript.full_text()},
             {"words", words_j}
-        });
+        };
+        if (one_click_styled) {
+            resp["one_click_styled"] = true;
+            resp["preset"] = style_preset_used;
+        }
+        return json_content(resp);
     }
 
     // ---- 66. model_manager ----
     if (name == "model_manager") {
         const std::string action = to_lower(trim_str(args.value("action", "")));
         if (action.empty()) {
-            throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
+            throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
         }
 
         auto build_status_json = []() -> nlohmann::json {
@@ -2025,6 +2045,16 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 auto ait = snap.active.find(spec.kind);
                 const bool is_act = (ait != snap.active.end() && ait->second == spec.id);
                 if (is_inst) total_bytes += iit->second.bytes;
+                nlohmann::json bf_arr = nlohmann::json::array();
+                for (const auto& bf : spec.bundle_files) {
+                    bf_arr.push_back({
+                        {"filename", bf.filename},
+                        {"hf_path", bf.hf_path},
+                        {"approx_bytes", bf.approx_bytes},
+                        {"sha256", bf.sha256}
+                    });
+                }
+                const bool is_bundle = !spec.bundle_files.empty();
                 nlohmann::json item = {
                     {"id", spec.id},
                     {"kind", spec.kind},
@@ -2034,6 +2064,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                     {"recommended", spec.recommended},
                     {"license", spec.license},
                     {"license_url", spec.license_url},
+                    {"is_bundle", is_bundle},
+                    {"bundle_files", std::move(bf_arr)},
                     {"installed", is_inst},
                     {"active", is_act}
                 };
@@ -2052,24 +2084,56 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 {"vision_onnx", ""},
                 {"aesthetic_onnx", ""},
                 {"vad_onnx", ""},
-                {"matting_onnx", ""}
+                {"matting_onnx", ""},
+                {"interactive_matte_onnx", ""},
+                {"stem_onnx", ""},
+                {"tts_onnx", ""},
+                {"tts_clone_onnx", ""}
             };
             for (const auto& [k, v] : snap.active) active_j[k] = v;
 
             const auto vrouting = probe_vision_model_routing();
             const auto sherpa_st = get_sherpa_onnx_status();
+            const std::string last_ep = get_last_onnx_session_ep();
+            const auto& ort = vrouting.onnx_runtime;
+            nlohmann::json providers_arr = nlohmann::json::array();
+            for (const auto& pv : ort.available_providers) providers_arr.push_back(pv);
+
+            nlohmann::json ort_camel = {
+                {"available", ort.available},
+                {"path", ort.path},
+                {"apiVersion", ort.api_version},
+                {"version", ort.version_string},
+                {"versionString", ort.version_string},
+                {"executionProvider", ort.execution_provider},
+                {"epPreference", ort.ep_preference},
+                {"dmlAvailable", ort.dml_available},
+                {"cudaAvailable", ort.cuda_available},
+                {"availableProviders", providers_arr},
+                {"lastSessionEp", last_ep}
+            };
+            nlohmann::json ort_snake = {
+                {"available", ort.available},
+                {"path", ort.path},
+                {"api_version", ort.api_version},
+                {"version", ort.version_string},
+                {"version_string", ort.version_string},
+                {"execution_provider", ort.execution_provider},
+                {"ep_preference", ort.ep_preference},
+                {"dml_available", ort.dml_available},
+                {"cuda_available", ort.cuda_available},
+                {"available_providers", std::move(providers_arr)},
+                {"last_session_ep", last_ep}
+            };
+
             return {
                 {"version", snap.version},
                 {"mirror", snap.mirror},
                 {"models_dir", snap.models_dir},
                 {"registry_path", snap.registry_path},
                 {"onnx_runtime_available", vrouting.onnx_runtime_loaded},
-                {"onnxRuntime", {
-                    {"available", vrouting.onnx_runtime.available},
-                    {"path", vrouting.onnx_runtime.path},
-                    {"apiVersion", vrouting.onnx_runtime.api_version},
-                    {"version", vrouting.onnx_runtime.version_string}
-                }},
+                {"onnxRuntime", std::move(ort_camel)},
+                {"onnx_runtime", std::move(ort_snake)},
                 {"sherpa_onnx_available", sherpa_st.available},
                 {"sherpaOnnx", {
                     {"available", sherpa_st.available},
@@ -2087,6 +2151,39 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
 
         if (action == "list" || action == "status") {
             return json_content(build_status_json());
+        }
+
+        if (action == "set_ep") {
+            not_in_draft();
+            std::string ep_pref;
+            if (args.contains("execution_provider") && args["execution_provider"].is_string()) {
+                ep_pref = to_lower(trim_str(args["execution_provider"].get<std::string>()));
+            } else if (args.contains("executionProvider") && args["executionProvider"].is_string()) {
+                ep_pref = to_lower(trim_str(args["executionProvider"].get<std::string>()));
+            } else if (args.contains("ep") && args["ep"].is_string()) {
+                ep_pref = to_lower(trim_str(args["ep"].get<std::string>()));
+            }
+            if (ep_pref == "dml") ep_pref = "directml";
+            if (ep_pref != "auto" && ep_pref != "directml" && ep_pref != "cuda" && ep_pref != "cpu") {
+                throw ToolError("execution_provider must be \"auto\", \"directml\", \"cuda\" or \"cpu\".");
+            }
+            set_onnx_execution_provider_preference(ep_pref);
+            const auto st = get_onnx_runtime_status();
+            const std::string last_ep = get_last_onnx_session_ep();
+            nlohmann::json resp = build_status_json();
+            resp["action"] = action;
+            resp["ok"] = true;
+            resp["available"] = st.available;
+            resp["path"] = st.path;
+            resp["api_version"] = st.api_version;
+            resp["version_string"] = st.version_string;
+            resp["execution_provider"] = st.execution_provider;
+            resp["ep_preference"] = st.ep_preference;
+            resp["dml_available"] = st.dml_available;
+            resp["cuda_available"] = st.cuda_available;
+            resp["available_providers"] = st.available_providers;
+            resp["last_session_ep"] = last_ep;
+            return json_content(resp);
         }
 
         if (action == "set_mirror") {
@@ -2244,7 +2341,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             return json_content(resp);
         }
 
-        if (action == "download") {
+        if (action == "download" || action == "download_bundle") {
             const std::string mirror = (args.contains("mirror") && args["mirror"].is_string())
                 ? trim_str(args["mirror"].get<std::string>()) : "";
             const std::string exp_sha = trim_str(args.value("expected_sha256", ""));
@@ -2262,7 +2359,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             return json_content(resp);
         }
 
-        throw ToolError("action is list, status, activate, register_local, delete, download, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
+        throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
     }
 
     return std::nullopt;

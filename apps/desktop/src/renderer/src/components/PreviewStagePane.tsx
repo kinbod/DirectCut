@@ -136,6 +136,12 @@ interface PreviewStagePaneProps {
   safeZones?: SafeZoneRect[]
   slipPreview?: SlipPreviewState | null
   activeCaption?: ActiveCanvasCaption | null
+  interactiveMattePickMode?: boolean
+  interactiveMattePositive?: boolean
+  playheadRef?: React.MutableRefObject<number>
+  playheadSec?: number
+  onInteractiveMattePositiveChange?: (positive: boolean) => void
+  onExitInteractiveMattePickMode?: () => void
   overlayEnabled: boolean
   isPlaying: boolean
   isLooping: boolean
@@ -189,6 +195,12 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
   safeZones,
   slipPreview = null,
   activeCaption = null,
+  interactiveMattePickMode = false,
+  interactiveMattePositive = true,
+  playheadRef,
+  playheadSec,
+  onInteractiveMattePositiveChange,
+  onExitInteractiveMattePickMode,
   overlayEnabled,
   isPlaying,
   isLooping,
@@ -370,6 +382,12 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
             safeZones={safeZones}
             slipPreview={slipPreview}
             activeCaption={activeCaption}
+            interactiveMattePickMode={interactiveMattePickMode && !sourcePreviewBadge && !fullscreenViewer}
+            interactiveMattePositive={interactiveMattePositive}
+            playheadRef={playheadRef}
+            playheadSec={playheadSec}
+            onInteractiveMattePositiveChange={onInteractiveMattePositiveChange}
+            onExitInteractiveMattePickMode={onExitInteractiveMattePickMode}
             overlayEnabled={overlayEnabled && !sourcePreviewBadge && !fullscreenViewer}
             onQuickUpdateCaptionText={onQuickUpdateCaptionText}
             onQuickSelectCaptionPreset={onQuickSelectCaptionPreset}

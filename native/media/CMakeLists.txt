@@ -5,6 +5,7 @@ add_library(directcut_media STATIC
     src/media_probe.cpp
     src/hw_decoder.cpp
     src/scrub_cache.cpp
+    src/proxy_manager.cpp
     src/text_renderer.cpp
     src/shape_renderer.cpp
     src/ffmpeg_filter.cpp

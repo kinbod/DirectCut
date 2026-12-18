@@ -66,6 +66,7 @@ export const InspectorCaptions: React.FC<InspectorCaptionsProps> = ({
   const [fixFrom, setFixFrom] = useState('')
   const [fixTo, setFixTo] = useState('')
   const [asrLang, setAsrLang] = useState<string>('auto')
+  const [oneClickPreset, setOneClickPreset] = useState<string>(() => project.captions?.style.preset || 'tiktok_pop')
   const [asrBusy, setAsrBusy] = useState(false)
   const [avoidBusy, setAvoidBusy] = useState(false)
   const [showAllPresets, setShowAllPresets] = useState(false)
@@ -265,6 +266,42 @@ export const InspectorCaptions: React.FC<InspectorCaptionsProps> = ({
     }
   }
 
+  const handleOneClickStyledCaptions = async (): Promise<void> => {
+    if (!window.directCut?.transcribeMedia || asrBusy) return
+    setAsrBusy(true)
+    try {
+      const roomJson = JSON.stringify({ version: 1, project })
+      const res = await window.directCut.transcribeMedia(roomJson, {
+        language: asrLang,
+        vadFallback: true,
+        applyToCaptions: true,
+        replaceExisting: true,
+        oneClickStyled: true,
+        preset: oneClickPreset
+      })
+      if (!res?.ok) {
+        onToast?.(res?.error || res?.note || (zh ? '一键智能字幕失败' : 'One-click auto captions failed'))
+        return
+      }
+      if (res.roomJson) {
+        const parsed = JSON.parse(res.roomJson) as { project?: Project }
+        const nextProj = normalizeLoadedProject((parsed.project ?? parsed) as Project)
+        onMutateProject(() => nextProj)
+        onToast?.(
+          zh
+            ? `一键智能字幕完成：${res.cueCount ?? 0} 条 · 样式 ${oneClickPreset}`
+            : `Auto captions ready: ${res.cueCount ?? 0} cues (${oneClickPreset})`
+        )
+      } else {
+        onToast?.(res.note || (zh ? '未检测到语音内容' : 'No speech detected'))
+      }
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : String(err))
+    } finally {
+      setAsrBusy(false)
+    }
+  }
+
   const handleImportSubtitles = async (): Promise<void> => {
     if (!window.directCut?.importCaptionsDialog) return
     const roomJson = JSON.stringify({ version: 1, project })
@@ -348,8 +385,8 @@ export const InspectorCaptions: React.FC<InspectorCaptionsProps> = ({
         </div>
       </div>
 
-      {/* Offline ASR Auto-Transcribe Bar */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+      {/* Offline ASR Auto-Transcribe & One-Click Styled Captions Bar */}
+      <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>
         <select
           className="search-box"
           style={{ margin: 0, width: 72, height: 24, fontSize: 10.5, padding: '0 4px', flexShrink: 0 }}
@@ -373,6 +410,31 @@ export const InspectorCaptions: React.FC<InspectorCaptionsProps> = ({
           onClick={() => void handleAutoTranscribe()}
         >
           {asrBusy ? ex.capTranscribing : `🎙 ${ex.capAutoTranscribe}`}
+        </button>
+      </div>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+        <select
+          className="search-box"
+          style={{ margin: 0, width: 96, height: 24, fontSize: 10.5, padding: '0 4px', flexShrink: 0 }}
+          value={oneClickPreset}
+          onChange={(e) => setOneClickPreset(e.target.value)}
+          disabled={asrBusy}
+        >
+          {CAPTION_STYLE_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {zh ? p.nameZh : p.nameEn}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          data-testid="btn-one-click-captions"
+          className="pill-btn prominent"
+          style={{ flex: 1, height: 24, fontSize: 10.5, justifyContent: 'center' }}
+          disabled={asrBusy}
+          onClick={() => void handleOneClickStyledCaptions()}
+        >
+          {asrBusy ? ex.capTranscribing : (zh ? '✨ 一键自动字幕' : '✨ One-Click Captions')}
         </button>
       </div>
 

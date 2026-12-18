@@ -10,6 +10,7 @@ export interface CurveHandle {
   /** Normalized vertical position [0..1] (0 = bottom, 1 = top) */
   y: number
   color?: string
+  smooth?: boolean
 }
 
 interface CurveEditorProps {
@@ -21,13 +22,18 @@ interface CurveEditorProps {
   yLabels?: [string, string]
   /** Optional normalized playhead position [0..1] inside clip duration */
   playheadNorm?: number | null
+  selectedHandleId?: string | null
+  onSelectHandle?: (id: string | null) => void
+  onAddPoint?: (nx: number, ny: number) => void
+  onDeletePoint?: (id: string) => void
+  testId?: string
   onChange: (handleId: string, nextX: number, nextY: number) => void
   onCommit?: () => void
 }
 
 /**
- * Compact 76px interactive piecewise curve editor for SpeedRamp & ZoomMove animations.
- * Drag control handles horizontally (time) and vertically (speed / scale) with live GPU preview.
+ * Interactive piecewise curve editor for SpeedRamp & ZoomMove animations.
+ * Supports free multi-point insertion, dragging, deletion, and per-node smooth/linear interpolation.
  */
 export const CurveEditor: React.FC<CurveEditorProps> = ({
   height = 76,
@@ -36,6 +42,11 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
   baselineY = 0.25,
   yLabels = ['Max', 'Min'],
   playheadNorm = null,
+  selectedHandleId = null,
+  onSelectHandle,
+  onAddPoint,
+  onDeletePoint,
+  testId,
   onChange,
   onCommit
 }) => {
@@ -50,16 +61,28 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
   const toSvgX = (nx: number): number => padX + Math.max(0, Math.min(1, nx)) * (vbW - padX * 2)
   const toSvgY = (ny: number): number => padY + (1 - Math.max(0, Math.min(1, ny))) * (vbH - padY * 2)
 
+  const clientToNorm = (clientX: number, clientY: number): { nx: number; ny: number } | null => {
+    const el = svgRef.current
+    if (!el) return null
+    const rect = el.getBoundingClientRect()
+    const relX = ((clientX - rect.left) / Math.max(1, rect.width)) * vbW
+    const relY = ((clientY - rect.top) / Math.max(1, rect.height)) * vbH
+    return {
+      nx: Math.max(0, Math.min(1, (relX - padX) / (vbW - padX * 2))),
+      ny: Math.max(0, Math.min(1, 1 - (relY - padY) / (vbH - padY * 2)))
+    }
+  }
+
   const sorted = [...handles].sort((a, b) => a.x - b.x)
 
   const buildPath = (): string => {
     if (sorted.length === 0) return ''
-    const pts = sorted.map((h) => ({ x: toSvgX(h.x), y: toSvgY(h.y) }))
+    const pts = sorted.map((h) => ({ x: toSvgX(h.x), y: toSvgY(h.y), smooth: h.smooth ?? smooth }))
     let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
     for (let i = 1; i < pts.length; i++) {
       const prev = pts[i - 1]
       const curr = pts[i]
-      if (smooth) {
+      if (prev.smooth || curr.smooth) {
         const cx = (prev.x + curr.x) * 0.5
         d += ` C ${cx.toFixed(1)} ${prev.y.toFixed(1)}, ${cx.toFixed(1)} ${curr.y.toFixed(1)}, ${curr.x.toFixed(1)} ${curr.y.toFixed(1)}`
       } else {
@@ -79,20 +102,17 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
   }
 
   const updateFromClient = (id: string, clientX: number, clientY: number): void => {
-    const el = svgRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    const relX = ((clientX - rect.left) / Math.max(1, rect.width)) * vbW
-    const relY = ((clientY - rect.top) / Math.max(1, rect.height)) * vbH
-    const nx = Math.max(0, Math.min(1, (relX - padX) / (vbW - padX * 2)))
-    const ny = Math.max(0, Math.min(1, 1 - (relY - padY) / (vbH - padY * 2)))
-    onChange(id, nx, ny)
+    const norm = clientToNorm(clientX, clientY)
+    if (!norm) return
+    onChange(id, norm.nx, norm.ny)
   }
 
   const startDrag = (id: string, e: React.MouseEvent): void => {
+    if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
     setActiveId(id)
+    onSelectHandle?.(id)
     const onMove = (ev: MouseEvent): void => updateFromClient(id, ev.clientX, ev.clientY)
     const onUp = (): void => {
       setActiveId(null)
@@ -106,6 +126,14 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
 
   return (
     <div
+      tabIndex={onDeletePoint ? 0 : undefined}
+      data-testid={testId}
+      onKeyDown={(e) => {
+        if ((e.key === 'Delete' || e.key === 'Backspace') && selectedHandleId && onDeletePoint) {
+          e.preventDefault()
+          onDeletePoint(selectedHandleId)
+        }
+      }}
       style={{
         position: 'relative',
         height,
@@ -113,7 +141,8 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
         background: 'var(--field)',
         border: '1px solid var(--stroke)',
         overflow: 'hidden',
-        userSelect: 'none'
+        userSelect: 'none',
+        cursor: onAddPoint ? 'crosshair' : 'default'
       }}
     >
       <svg
@@ -121,6 +150,11 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
         viewBox={`0 0 ${vbW} ${vbH}`}
         preserveAspectRatio="none"
         style={{ width: '100%', height: '100%', display: 'block' }}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || !onAddPoint) return
+          const norm = clientToNorm(e.clientX, e.clientY)
+          if (norm) onAddPoint(norm.nx, norm.ny)
+        }}
       >
         <line
           x1={padX}
@@ -153,15 +187,26 @@ export const CurveEditor: React.FC<CurveEditorProps> = ({
         {sorted.map((h) => {
           const cx = toSvgX(h.x)
           const cy = toSvgY(h.y)
-          const active = activeId === h.id
+          const active = activeId === h.id || selectedHandleId === h.id
           return (
-            <g key={h.id} style={{ cursor: 'grab' }} onMouseDown={(e) => startDrag(h.id, e)}>
+            <g
+              key={h.id}
+              data-testid={`curve-node-${h.id}`}
+              style={{ cursor: 'grab' }}
+              onMouseDown={(e) => startDrag(h.id, e)}
+              onContextMenu={(e) => {
+                if (!onDeletePoint) return
+                e.preventDefault()
+                e.stopPropagation()
+                onDeletePoint(h.id)
+              }}
+            >
               <circle cx={cx} cy={cy} r={8} fill="transparent" />
               <circle
                 cx={cx}
                 cy={cy}
-                r={active ? 4.5 : 3.5}
-                fill={h.color ?? '#fff'}
+                r={active ? 4.8 : 3.5}
+                fill={active ? '#f5c542' : (h.color ?? '#fff')}
                 stroke="var(--accent)"
                 strokeWidth={1.6}
               />

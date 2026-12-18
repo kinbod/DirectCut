@@ -14,6 +14,7 @@ import {
   type BlendMode,
   type Clip,
   type ColorGrade,
+  type FxPackageManifest,
   type Project,
   type ScopeMode,
   type SpeedRamp,
@@ -99,6 +100,12 @@ interface InspectorPaneProps {
   onRunAutoReframe?: () => void
   onRunObjectTrack?: () => void
   onCenterTransitionClipAtNearestCut?: (clipId: string) => void
+  onApplyRoomJson?: (roomJson: string, toastMsg?: string) => void
+  interactiveMattePickMode?: boolean
+  interactiveMattePositive?: boolean
+  onToggleInteractiveMattePickMode?: (next?: boolean) => void
+  onInteractiveMattePositiveChange?: (positive: boolean) => void
+  fxPackages?: FxPackageManifest[]
 }
 
 function isGradeModified(g: ColorGrade): boolean {
@@ -220,7 +227,13 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   onApplyNamedLayout,
   onRunAutoReframe,
   onRunObjectTrack,
-  onCenterTransitionClipAtNearestCut
+  onCenterTransitionClipAtNearestCut,
+  onApplyRoomJson,
+  interactiveMattePickMode = false,
+  interactiveMattePositive = true,
+  onToggleInteractiveMattePickMode,
+  onInteractiveMattePositiveChange,
+  fxPackages = []
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -243,8 +256,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
         selectedClip.transform?.flipV ||
         selectedClip.fxStack?.length ||
         selectedClip.mask?.on ||
+        selectedClip.masks?.some((m) => m.enabled) ||
         selectedClip.greenScreen?.on ||
         selectedClip.portraitMatte?.on ||
+        selectedClip.interactiveMatte?.enabled ||
+        selectedClip.stabilize?.enabled ||
+        selectedClip.enhance?.enabled ||
         selectedClip.dropShadow?.on ||
         selectedClip.transitionIn ||
         selectedClip.flexCrop ||
@@ -257,6 +274,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
         selectedClip.fadeIn > 0 ||
         selectedClip.fadeOut > 0 ||
         selectedClip.voiceIsolation?.on ||
+        selectedClip.voiceFx?.enabled ||
+        selectedClip.voiceFx?.oneClickClean ||
         selectedClip.ffmpegAf
     )
     const spdModified = Boolean(Math.abs(selectedClip.speed - 1) > 1e-4 || selectedClip.ramp)
@@ -398,7 +417,28 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
     )
   }, [assetMap, nextAdjacentClip, project.fps, selectedClip])
 
-  const updateTransition = (clipId: string, kind: Transition['kind'] | 'none', duration?: number): void => {
+  const transitionPackageMap = useMemo(() => {
+    const map = new Map<string, FxPackageManifest>()
+    for (const pkg of fxPackages) {
+      if (pkg?.id && pkg.kind === 'transition') map.set(pkg.id, pkg)
+    }
+    return map
+  }, [fxPackages])
+
+  const activeTransInPkg = selectedClip?.transitionIn?.packageId
+    ? transitionPackageMap.get(selectedClip.transitionIn.packageId)
+    : undefined
+
+  const activeTransOutPkg = nextAdjacentClip?.transitionIn?.packageId
+    ? transitionPackageMap.get(nextAdjacentClip.transitionIn.packageId)
+    : undefined
+
+  const updateTransition = (
+    clipId: string,
+    kind: Transition['kind'] | 'none',
+    duration?: number,
+    preservePackage = false
+  ): void => {
     onMutateProject((prev) => ({
       ...prev,
       clips: prev.clips.map((c) => {
@@ -406,7 +446,33 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
         if (kind === 'none') return { ...c, transitionIn: undefined }
         const maxDur = Math.max(0.1, Math.min(3.0, c.duration * 0.45))
         const nextDur = Math.max(0.1, Math.min(maxDur, duration ?? c.transitionIn?.duration ?? 0.5))
-        return { ...c, transitionIn: { kind, duration: nextDur } }
+        return {
+          ...c,
+          transitionIn: {
+            kind,
+            duration: nextDur,
+            ...(preservePackage && c.transitionIn?.packageId ? { packageId: c.transitionIn.packageId } : {}),
+            ...(preservePackage && c.transitionIn?.packageId && c.transitionIn.params
+              ? { params: { ...c.transitionIn.params } }
+              : {})
+          }
+        }
+      })
+    }))
+  }
+
+  const clearTransitionPackage = (clipId: string): void => {
+    onMutateProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) => {
+        if (c.id !== clipId || !c.transitionIn) return c
+        return {
+          ...c,
+          transitionIn: {
+            kind: c.transitionIn.kind,
+            duration: c.transitionIn.duration
+          }
+        }
       })
     }))
   }
@@ -545,6 +611,57 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                 >
                   + {wb.secDropShadow}
                 </button>
+                {(selectedClip.kind === 'video' || selectedClip.kind === 'image') && (
+                  <>
+                    <button
+                      type="button"
+                      className="insp-sec-menu-item"
+                      onClick={() => {
+                        onUpdateSelectedClip({
+                          interactiveMatte: {
+                            ...(selectedClip.interactiveMatte ?? {
+                              points: [],
+                              feather: 8,
+                              erode: 0,
+                              invert: false
+                            }),
+                            enabled: true
+                          }
+                        })
+                        onToggleInteractiveMattePickMode?.(true)
+                        setAddEffectMenuOpen(false)
+                      }}
+                    >
+                      + {zh ? '点选任意物体抠图 (SlimSAM)' : 'Interactive Object Matte'}
+                    </button>
+                    <button
+                      type="button"
+                      className="insp-sec-menu-item"
+                      onClick={() => {
+                        onUpdateSelectedClip({
+                          enhance: { ...(selectedClip.enhance ?? { strength: 60, maxLongEdge: 2560, maxShortEdge: 1440, mode: 'auto' }), enabled: true }
+                        })
+                        setAddEffectMenuOpen(false)
+                      }}
+                    >
+                      + {zh ? '画质增强 (2K)' : 'Quality Enhance (2K)'}
+                    </button>
+                  </>
+                )}
+                {selectedClip.kind === 'video' && (
+                  <button
+                    type="button"
+                    className="insp-sec-menu-item"
+                    onClick={() => {
+                      onUpdateSelectedClip({
+                        stabilize: { ...(selectedClip.stabilize ?? { smoothness: 55, maxZoom: 1.18, method: 'similarity' }), enabled: true }
+                      })
+                      setAddEffectMenuOpen(false)
+                    }}
+                  >
+                    + {zh ? '视频防抖' : 'Video Stabilize'}
+                  </button>
+                )}
               </>
             )}
             {(selectedClip.kind === 'video' || selectedClip.kind === 'audio') && (
@@ -638,10 +755,16 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   hueSaturation: undefined,
                   greenScreen: undefined,
                   mask: undefined,
+                  masks: undefined,
+                  portraitMatte: undefined,
+                  interactiveMatte: undefined,
+                  stabilize: undefined,
+                  enhance: undefined,
                   dropShadow: undefined,
                   transform: { scale: 1, x: 0, y: 0 },
                   blendMode: undefined,
                   voiceIsolation: undefined,
+                  voiceFx: undefined,
                   fxStack: undefined,
                   keyframes: undefined,
                   flexCrop: undefined,
@@ -649,6 +772,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   ffmpegVf: undefined,
                   ffmpegAf: undefined
                 })
+                onToggleInteractiveMattePickMode?.(false)
                 setClipPropsMenuOpen(false)
                 onToast(language === 'zh-CN' ? '已重置片段全部效果' : 'Reset all clip effects')
               }}
@@ -864,6 +988,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   clip={selectedClip}
                   project={project}
                   language={language}
+                  fxPackages={fxPackages}
                   onUpdateClip={onUpdateSelectedClip}
                   onUpdateClipLive={onUpdateSelectedClipLive}
                   onCommit={onCommit}
@@ -1176,6 +1301,66 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                         }
                       />
                     )}
+                    {activeTransInPkg && (
+                      <div
+                        className="fx-pkg-dynamic-params transition-pkg-params-box"
+                        data-testid={`transition-pkg-params-${activeTransInPkg.id}`}
+                      >
+                        <div className="transition-pkg-params-head">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                            <span className="fx-pkg-kind-badge mono is-trans">WGSL TRANS</span>
+                            <span className="transition-pkg-params-name" title={activeTransInPkg.id}>
+                              {zh ? activeTransInPkg.nameZh || activeTransInPkg.name : activeTransInPkg.name}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="tool-btn"
+                            style={{ height: 18, fontSize: 9.5, padding: '0 5px', flexShrink: 0 }}
+                            onClick={() => clearTransitionPackage(selectedClip.id)}
+                            title={zh ? '移除扩展转场包，回退内置转场' : 'Clear transition package'}
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {activeTransInPkg.params.map((param) => {
+                          const rawVal = selectedClip.transitionIn?.params?.[param.id]
+                          const curVal =
+                            typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : param.defaultValue
+                          const pLabel = zh ? param.labelZh || param.label : param.label
+                          const decimals = param.step >= 1 ? 0 : param.step >= 0.1 ? 1 : 2
+                          return (
+                            <div key={param.id} className="param-row" style={{ gridTemplateColumns: '64px 1fr 44px' }}>
+                              <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>{pLabel}</span>
+                              <input
+                                type="range"
+                                data-testid={`transition-pkg-param-${activeTransInPkg.id}-${param.id}`}
+                                min={param.minValue}
+                                max={param.maxValue}
+                                step={param.step > 0 ? param.step : 0.01}
+                                value={curVal}
+                                onChange={(e) => {
+                                  const nextVal = Number(e.target.value)
+                                  onUpdateSelectedClipLive({
+                                    transitionIn: {
+                                      ...selectedClip.transitionIn!,
+                                      params: {
+                                        ...(selectedClip.transitionIn!.params ?? {}),
+                                        [param.id]: nextVal
+                                      }
+                                    }
+                                  })
+                                }}
+                                onMouseUp={onCommit}
+                              />
+                              <span className="param-val mono" style={{ fontSize: 10 }}>
+                                {curVal.toFixed(decimals)}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </>
                 )}
 
@@ -1229,7 +1414,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                             step={0.05}
                             display={`${nextAdjacentClip.transitionIn.duration.toFixed(2)}s`}
                             language={language}
-                            onChange={(v) => updateTransition(nextAdjacentClip.id, nextAdjacentClip.transitionIn!.kind, v)}
+                            onChange={(v) => updateTransition(nextAdjacentClip.id, nextAdjacentClip.transitionIn!.kind, v, true)}
                           />
                         </div>
                         {transitionOutRoom && (
@@ -1237,9 +1422,76 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                             room={transitionOutRoom}
                             language={language}
                             onApplySafeMax={(safeSec) =>
-                              updateTransition(nextAdjacentClip.id, nextAdjacentClip.transitionIn!.kind, safeSec)
+                              updateTransition(nextAdjacentClip.id, nextAdjacentClip.transitionIn!.kind, safeSec, true)
                             }
                           />
+                        )}
+                        {activeTransOutPkg && (
+                          <div
+                            className="fx-pkg-dynamic-params transition-pkg-params-box"
+                            data-testid={`transition-out-pkg-params-${activeTransOutPkg.id}`}
+                          >
+                            <div className="transition-pkg-params-head">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                                <span className="fx-pkg-kind-badge mono is-trans">WGSL TRANS</span>
+                                <span className="transition-pkg-params-name" title={activeTransOutPkg.id}>
+                                  {zh ? activeTransOutPkg.nameZh || activeTransOutPkg.name : activeTransOutPkg.name}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="tool-btn"
+                                style={{ height: 18, fontSize: 9.5, padding: '0 5px', flexShrink: 0 }}
+                                onClick={() => clearTransitionPackage(nextAdjacentClip.id)}
+                                title={zh ? '移除扩展转场包，回退内置转场' : 'Clear transition package'}
+                              >
+                                ×
+                              </button>
+                            </div>
+                            {activeTransOutPkg.params.map((param) => {
+                              const rawVal = nextAdjacentClip.transitionIn?.params?.[param.id]
+                              const curVal =
+                                typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : param.defaultValue
+                              const pLabel = zh ? param.labelZh || param.label : param.label
+                              const decimals = param.step >= 1 ? 0 : param.step >= 0.1 ? 1 : 2
+                              return (
+                                <div key={param.id} className="param-row" style={{ gridTemplateColumns: '64px 1fr 44px' }}>
+                                  <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>{pLabel}</span>
+                                  <input
+                                    type="range"
+                                    min={param.minValue}
+                                    max={param.maxValue}
+                                    step={param.step > 0 ? param.step : 0.01}
+                                    value={curVal}
+                                    onChange={(e) => {
+                                      const nextVal = Number(e.target.value)
+                                      onLiveProject((prev) => ({
+                                        ...prev,
+                                        clips: prev.clips.map((c) =>
+                                          c.id === nextAdjacentClip.id && c.transitionIn
+                                            ? {
+                                                ...c,
+                                                transitionIn: {
+                                                  ...c.transitionIn,
+                                                  params: {
+                                                    ...(c.transitionIn.params ?? {}),
+                                                    [param.id]: nextVal
+                                                  }
+                                                }
+                                              }
+                                            : c
+                                        )
+                                      }))
+                                    }}
+                                    onMouseUp={onCommit}
+                                  />
+                                  <span className="param-val mono" style={{ fontSize: 10 }}>
+                                    {curVal.toFixed(decimals)}
+                                  </span>
+                                </div>
+                              )
+                            })}
+                          </div>
                         )}
                       </>
                     )}
@@ -1425,6 +1677,12 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   onApplyNamedLayout={onApplyNamedLayout}
                   onRunAutoReframe={onRunAutoReframe}
                   onRunObjectTrack={onRunObjectTrack}
+                  onApplyRoomJson={onApplyRoomJson}
+                  interactiveMattePickMode={interactiveMattePickMode}
+                  interactiveMattePositive={interactiveMattePositive}
+                  onToggleInteractiveMattePickMode={onToggleInteractiveMattePickMode}
+                  onInteractiveMattePositiveChange={onInteractiveMattePositiveChange}
+                  fxPackages={fxPackages}
                 />
               </Suspense>
             )}

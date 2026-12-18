@@ -1,0 +1,38 @@
+format = 1
+
+[effect]
+id = "directcut.underwater-audio"
+name = "Underwater Audio"
+name_zh = "水下沉浸滤波"
+kind = "audio"
+category = "ambience"
+version = "1.0.0"
+description = "Submerged underwater resonant low-pass acoustic filter with gentle dynamics control."
+description_zh = "水下低通共振滤波与柔和声压动态控制。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[ffmpeg]
+chain = "highpass=f=45:p=1,lowpass=f={cutoff_hz}:p=2:m={depth},equalizer=f={cutoff_hz}:t=q:w=1.8:g=3.5:m={depth},acompressor=threshold=-20dB:ratio=2.2:attack=15:release=140:makeup=1.0"
+
+[[param]]
+key = "depth"
+label = "Submersion Depth"
+label_zh = "潜入深度"
+slot = 0
+min = 0.0
+max = 1.0
+default = 0.85
+step = 0.05
+unit = ""
+
+[[param]]
+key = "cutoff_hz"
+label = "Cutoff Frequency"
+label_zh = "截止频率"
+slot = 1
+min = 180.0
+max = 3200.0
+default = 620.0
+step = 20.0
+unit = "Hz"

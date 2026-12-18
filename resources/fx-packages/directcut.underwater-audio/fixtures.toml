@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Standard underwater muffled resonance at 620 Hz"
+intensity = 0.85
+time = 0.0
+expect_nonzero_diff = true
+min_luma_diff = 0.005
+min_rms_diff = 0.005
+
+[fixture.params]
+depth = 0.85
+cutoff_hz = 620.0
+
+[[fixture]]
+name = "high_intensity"
+description = "Deep submerged low-pass resonance at 320 Hz"
+intensity = 1.0
+time = 0.0
+expect_nonzero_diff = true
+min_luma_diff = 0.010
+min_rms_diff = 0.010
+
+[fixture.params]
+depth = 1.0
+cutoff_hz = 320.0

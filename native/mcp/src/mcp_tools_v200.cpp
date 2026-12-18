@@ -486,7 +486,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
     }
 
     // =========================================================================
-    // 79. manage_keyframes — 9-Property Cubic Bezier Keyframes (de Casteljau)
+    // 79. manage_keyframes — 9-Property + Dynamic fx:*/mask:* Cubic Bezier Keyframes (de Casteljau)
     // =========================================================================
     if (name == "manage_keyframes") {
         const std::string action = to_lower(trim_str(args.value("action", "")));
@@ -498,11 +498,27 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         const auto& c = (action == "get" || action == "evaluate") ? find_clip_readonly_arg(args, p) : find_clip_arg(args, p);
         const std::string cid = c.id;
 
+        auto normalize_kf_prop = [](std::string raw) -> std::string {
+            raw = trim_str(raw);
+            if (raw.empty()) return "";
+            if (raw.size() >= 3 && to_lower(raw.substr(0, 3)) == "fx:") {
+                return "fx:" + raw.substr(3);
+            }
+            if (raw.size() >= 5 && to_lower(raw.substr(0, 5)) == "mask:") {
+                const size_t dot = raw.find('.', 5);
+                if (dot != std::string::npos) {
+                    return "mask:" + raw.substr(5, dot - 5) + "." + to_lower(raw.substr(dot + 1));
+                }
+                return "mask:" + raw.substr(5);
+            }
+            return to_lower(raw);
+        };
+
         std::string prop;
         if (args.contains("property") && args["property"].is_string()) {
-            prop = to_lower(trim_str(args["property"].get<std::string>()));
+            prop = normalize_kf_prop(args["property"].get<std::string>());
             if (!prop.empty() && !KeyframePoint::is_valid_property(prop)) {
-                throw ToolError("Invalid property '" + prop + "'. Valid properties: x, y, scale, scale_x, scale_y, rotation, opacity, volume, blur.");
+                throw ToolError("Invalid property '" + prop + "'. Valid properties: x, y, scale, scale_x, scale_y, rotation, opacity, volume, blur, fx:<id>.<param>, mask:<id>.<field>.");
             }
         }
 
@@ -594,7 +610,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         }
 
         if (prop.empty()) {
-            throw ToolError("property (x|y|scale|scale_x|scale_y|rotation|opacity|volume|blur) is required for manage_keyframes(" + action + ").");
+            throw ToolError("property (x|y|scale|scale_x|scale_y|rotation|opacity|volume|blur|fx:<id>.<param>|mask:<id>.<field>) is required for manage_keyframes(" + action + ").");
         }
 
         if (action == "set") {
@@ -2127,11 +2143,18 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             for (TransitionKind tk : all_transition_kinds()) {
                 presets.push_back(transition_kind_to_string(tk));
             }
+            nlohmann::json pkg_arr = nlohmann::json::array();
+            for (const auto& pkg : FxPackageRegistry::instance().list_packages()) {
+                if (pkg.kind == "transition") {
+                    pkg_arr.push_back({{"id", pkg.id}, {"name", pkg.name}, {"category", pkg.category}});
+                }
+            }
             return json_content({
                 {"action", "list"},
                 {"count", items.size()},
                 {"transition_clips", std::move(items)},
-                {"presets", std::move(presets)}
+                {"presets", std::move(presets)},
+                {"transition_packages", std::move(pkg_arr)}
             });
         }
 
@@ -2139,6 +2162,47 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             if (auto opt = parse_transition_kind_opt(raw)) return *opt;
             throw ToolError("Unknown transition kind '" + raw + "'. Call manage_transition_clip(action='list') to inspect presets.");
         };
+
+        auto resolve_and_validate_transition_pkg = [&](const std::string& raw_pkg_id) -> FxPackageManifest {
+            const auto pkg = FxPackageRegistry::instance().find_package(raw_pkg_id);
+            if (!pkg.has_value()) {
+                throw ToolError("Declarative transition package not found: " + raw_pkg_id);
+            }
+            if (pkg->kind != "transition") {
+                throw ToolError("FX package '" + pkg->id + "' has kind '" + pkg->kind + "', expected 'transition'.");
+            }
+            return *pkg;
+        };
+
+        auto parse_transition_pkg_params = [&](const nlohmann::json& obj, const FxPackageManifest* pkg,
+                                               std::map<std::string, double> base = {}) -> std::map<std::string, double> {
+            std::map<std::string, const FxPackageParamSpec*> spec_by_id;
+            if (pkg) {
+                for (const auto& pr : pkg->params) spec_by_id[pr.id] = &pr;
+            }
+            if (obj.is_object()) {
+                for (auto it = obj.begin(); it != obj.end(); ++it) {
+                    double val = 0.0;
+                    if (it.value().is_number()) val = it.value().get<double>();
+                    else if (it.value().is_boolean()) val = it.value().get<bool>() ? 1.0 : 0.0;
+                    else continue;
+                    if (!std::isfinite(val)) continue;
+                    if (auto sit = spec_by_id.find(it.key()); sit != spec_by_id.end()) {
+                        val = std::clamp(val, sit->second->min_value, sit->second->max_value);
+                    }
+                    base[it.key()] = val;
+                }
+            }
+            return base;
+        };
+
+        const bool has_pkg_arg = args.contains("package_id") || args.contains("packageId");
+        std::string req_pkg_id;
+        if (args.contains("package_id") && args["package_id"].is_string()) {
+            req_pkg_id = trim_str(args["package_id"].get<std::string>());
+        } else if (args.contains("packageId") && args["packageId"].is_string()) {
+            req_pkg_id = trim_str(args["packageId"].get<std::string>());
+        }
 
         auto nearest_cut_time = [&](const std::string& tid) -> std::optional<double> {
             std::vector<const Clip*> vis;
@@ -2166,6 +2230,14 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         };
 
         if (action == "add") {
+            std::optional<FxPackageManifest> validated_pkg;
+            std::map<std::string, double> pkg_params;
+            if (!req_pkg_id.empty()) {
+                validated_pkg = resolve_and_validate_transition_pkg(req_pkg_id);
+                if (args.contains("params") && args["params"].is_object()) {
+                    pkg_params = parse_transition_pkg_params(args["params"], &*validated_pkg);
+                }
+            }
             const TransitionKind tk = parse_kind_strict(args.value("kind", "dissolve"));
             const double dur = p.snap_frame(std::clamp(opt_num(args, "duration").value_or(0.8), 0.05, 10.0));
             const double intensity = std::clamp(opt_num(args, "intensity").value_or(1.0), 0.0, 2.0);
@@ -2217,6 +2289,12 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
                 q.resolve_overlaps({new_id});
             });
 
+            if (validated_pkg.has_value()) {
+                if (active.set_transition_clip_package(new_id, validated_pkg->id, pkg_params, intensity) && !draft) {
+                    meta.live_project_mutated = true;
+                }
+            }
+
             const auto* added = active.project().find_clip(new_id);
             const nlohmann::json summary = added ? clip_to_mcp_json_locked(*added, active.project()) : nlohmann::json::object();
             return json_content({
@@ -2250,6 +2328,20 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             if (!raw_tt.empty()) next_target_track = resolve_track_id(raw_tt, p, TrackKind::Video);
         }
 
+        std::optional<FxPackageManifest> validated_pkg;
+        if (!req_pkg_id.empty()) {
+            validated_pkg = resolve_and_validate_transition_pkg(req_pkg_id);
+        } else if (!has_pkg_arg && args.contains("params") && args["params"].is_object() &&
+                   target.transition_clip.has_value() && target.transition_clip->package_id.has_value() &&
+                   !target.transition_clip->package_id->empty()) {
+            validated_pkg = FxPackageRegistry::instance().find_package(*target.transition_clip->package_id);
+        }
+
+        const double next_intensity = std::clamp(
+            opt_num(args, "intensity").value_or(target.transition_clip.has_value() ? target.transition_clip->intensity : 1.0),
+            0.0, 2.0
+        );
+
         mutate([&](Project& q) {
             auto* mc = q.find_clip_mut(cid);
             if (!mc) return;
@@ -2271,6 +2363,24 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             }
             q.resolve_overlaps({cid});
         });
+
+        if (validated_pkg.has_value()) {
+            std::map<std::string, double> base_params;
+            if (const auto* cur_c = active.project().find_clip(cid); cur_c && cur_c->transition_clip.has_value() &&
+                cur_c->transition_clip->package_id.has_value() && *cur_c->transition_clip->package_id == validated_pkg->id) {
+                base_params = cur_c->transition_clip->params;
+            }
+            const auto next_params = (args.contains("params") && args["params"].is_object())
+                ? parse_transition_pkg_params(args["params"], &*validated_pkg, std::move(base_params))
+                : std::move(base_params);
+            if (active.set_transition_clip_package(cid, validated_pkg->id, next_params, next_intensity) && !draft) {
+                meta.live_project_mutated = true;
+            }
+        } else if (has_pkg_arg && req_pkg_id.empty()) {
+            if (active.set_transition_clip_package(cid, "", {}, next_intensity) && !draft) {
+                meta.live_project_mutated = true;
+            }
+        }
 
         const auto* updated = active.project().find_clip(cid);
         return json_content({

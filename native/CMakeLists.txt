@@ -15,6 +15,8 @@ endif()
 
 option(DIRECTCUT_BUILD_CLI "Build headless directcut-cli (--selftest / --mcp)" ON)
 option(DIRECTCUT_BUILD_ADDON "Build Electron Node-API addon (directcut_core.node)" OFF)
+option(DIRECTSTUDIO_BUILD_CLI "Build headless directstudio-cli (--selftest / --doctor)" OFF)
+option(DIRECTSTUDIO_BUILD_ADDON "Build DirectStudio Node-API addon" OFF)
 
 set(DIRECTCUT_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/../third_party")
 
@@ -96,4 +98,17 @@ endif()
 
 if(DIRECTCUT_BUILD_ADDON)
     add_subdirectory(addon)
+endif()
+
+if(DIRECTSTUDIO_BUILD_CLI OR DIRECTSTUDIO_BUILD_ADDON)
+    add_subdirectory(studio)
+    add_subdirectory(studio_mcp)
+endif()
+
+if(DIRECTSTUDIO_BUILD_CLI)
+    add_subdirectory(studio_cli)
+endif()
+
+if(DIRECTSTUDIO_BUILD_ADDON)
+    add_subdirectory(studio_addon)
 endif()

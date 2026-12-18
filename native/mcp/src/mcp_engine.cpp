@@ -99,6 +99,7 @@ using namespace mcp_detail;
 McpEngine::McpEngine(DecoderPool& decoders, WgpuCompositor& gpu)
     : decoders_(decoders), gpu_(gpu), model_(Project::make_default()) {
     register_ai_portrait_matte_provider();
+    register_wave6_ai_providers();
 }
 
 McpEngine::~McpEngine() {
@@ -252,10 +253,11 @@ nlohmann::json McpEngine::compute_draft_diff_locked(const std::string& token) co
             if (std::abs(bit->second->duration - c.duration) > 1e-6) fields.push_back("trim");
             if (bit->second->grade != c.grade) fields.push_back("grade");
             if (std::abs(bit->second->gain_db - c.gain_db) > 0.05) fields.push_back("audio");
-            if (bit->second->transition_in != c.transition_in) fields.push_back("transition");
+            if (bit->second->transition_in != c.transition_in || bit->second->transition_clip != c.transition_clip) fields.push_back("transition");
             if (bit->second->transform != c.transform) fields.push_back("transform");
             if (bit->second->speed != c.speed || bit->second->ramp != c.ramp) fields.push_back("speed");
             if (bit->second->green_screen != c.green_screen || bit->second->portrait_matte != c.portrait_matte ||
+                bit->second->interactive_matte != c.interactive_matte ||
                 bit->second->mask != c.mask || bit->second->voice_isolation != c.voice_isolation ||
                 bit->second->fx_stack != c.fx_stack) fields.push_back("effects");
             if (bit->second->keyframes != c.keyframes) fields.push_back("keyframes");
@@ -328,6 +330,9 @@ nlohmann::json McpEngine::asset_to_mcp_json_locked(const MediaAsset& a, bool ric
         d["has_audio"] = a.has_audio;
         if (a.source_color != SourceColorSpace::Standard) {
             d["source_color"] = source_color_to_string(a.source_color);
+        }
+        if (a.proxy_path.has_value() && !a.proxy_path->empty()) {
+            d["proxy_path"] = *a.proxy_path;
         }
     }
     if (project_ctx) {
@@ -405,11 +410,20 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
     if (std::abs(c.speed - 1.0) > 1e-6) d["speed"] = c.speed;
     if (c.is_ramped()) {
         const auto& r = *c.ramp;
-        d["speed_ramp"] = {
+        nlohmann::json sr = {
             {"from", round3(r.in_to)}, {"to", round3(r.out_from)},
             {"ease_in", round3(r.in_to - r.in_from)}, {"ease_out", round3(r.out_to - r.out_from)},
             {"start_speed", r.start_speed}, {"end_speed", r.end_speed}
         };
+        if (r.preset.has_value() && !r.preset->empty()) sr["preset"] = *r.preset;
+        if (r.curve_points.has_value() && !r.curve_points->empty()) {
+            nlohmann::json pts = nlohmann::json::array();
+            for (const auto& pt : *r.curve_points) {
+                pts.push_back({{"time_norm", round3(pt.time_norm)}, {"speed", round3(pt.speed)}, {"smooth", pt.smooth}});
+            }
+            sr["curve_points"] = std::move(pts);
+        }
+        d["speed_ramp"] = std::move(sr);
     }
     if (c.is_reversed()) d["reversed"] = true;
     if (c.is_freeze()) d["freeze_frame"] = true;
@@ -435,7 +449,17 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
     if (c.fade_out > 0.0) d["fade_out"] = round3(c.fade_out);
     if (c.fade_out_curve.has_value()) d["fade_out_curve"] = curve_str(*c.fade_out_curve);
     if (c.transition_in.has_value()) {
-        d["transition_in"] = {{"kind", transition_kind_to_string(c.transition_in->kind)}, {"duration", round3(c.transition_in->duration)}};
+        nlohmann::json trj = {
+            {"kind", transition_kind_to_string(c.transition_in->kind)},
+            {"duration", round3(c.transition_in->duration)}
+        };
+        if (c.transition_in->package_id.has_value() && !c.transition_in->package_id->empty()) {
+            trj["package_id"] = *c.transition_in->package_id;
+            nlohmann::json pj = nlohmann::json::object();
+            for (const auto& [pk, pv] : c.transition_in->params) pj[pk] = round3(pv);
+            trj["params"] = std::move(pj);
+        }
+        d["transition_in"] = std::move(trj);
     }
     if (c.kind == ClipKind::Text) {
         d["text"] = c.text.text;
@@ -530,9 +554,30 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
             {"width", round3(m.width)}, {"height", round3(m.height)},
             {"rotation", round3(m.rotation)},
             {"feather", round3(m.feather)}, {"corners", round3(m.corners)},
+            {"erode", round3(m.erode)},
             {"keep_outside", m.keep_outside},
             {"shadow", round3(m.shadow)}
         };
+    }
+    if (c.masks.has_value() && !c.masks->empty()) {
+        nlohmann::json marr = nlohmann::json::array();
+        for (const auto& m : *c.masks) {
+            marr.push_back({
+                {"id", m.id},
+                {"enabled", m.enabled},
+                {"shape", mask_shape_to_string(m.shape)},
+                {"mode", mask_blend_mode_to_string(m.mode)},
+                {"x", round3(m.x)}, {"y", round3(m.y)},
+                {"width", round3(m.width)}, {"height", round3(m.height)},
+                {"rotation", round3(m.rotation)},
+                {"feather", round3(m.feather)},
+                {"corners", round3(m.corners)},
+                {"erode", round3(m.erode)},
+                {"keep_outside", m.keep_outside},
+                {"shadow", round3(m.shadow)}
+            });
+        }
+        d["masks"] = std::move(marr);
     }
     if (c.hue_saturation.has_value()) {
         nlohmann::json ranges = nlohmann::json::object();
@@ -545,19 +590,56 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         d["levels"] = {{"on", c.levels->on}, {"black", c.levels->black}, {"white", c.levels->white}, {"midtones", round3(c.levels->mid_point())}};
     }
     if (c.green_screen.has_value()) {
-        d["green_screen"] = {
-            {"on", c.green_screen->on}, {"screen", c.green_screen->blue ? "blue" : "green"},
-            {"threshold", round3(c.green_screen->threshold)}, {"feather", round3(c.green_screen->feather)}
-        };
+        d["green_screen"] = chroma_key_to_json(*c.green_screen);
     }
     if (c.portrait_matte.has_value()) {
-        d["portrait_matte"] = {
+        nlohmann::json pmj = {
             {"on", c.portrait_matte->on},
             {"mode", c.portrait_matte->mode == "text_behind" ? "text_behind" : "cutout"},
             {"threshold", round3(c.portrait_matte->threshold)},
             {"feather", round3(c.portrait_matte->feather)},
             {"erode", round3(c.portrait_matte->erode)}
         };
+        if (c.portrait_matte->subject_type.has_value() && !c.portrait_matte->subject_type->empty()) {
+            pmj["subject_type"] = *c.portrait_matte->subject_type;
+        }
+        d["portrait_matte"] = std::move(pmj);
+    }
+    if (c.interactive_matte.has_value() && c.interactive_matte->is_active()) {
+        const auto& im = *c.interactive_matte;
+        nlohmann::json pts = nlohmann::json::array();
+        for (const auto& pt : im.points) {
+            pts.push_back({{"x", round3(pt.x)}, {"y", round3(pt.y)}, {"positive", pt.positive}});
+        }
+        nlohmann::json imj = {
+            {"enabled", im.enabled},
+            {"engine", im.engine},
+            {"feather", round3(im.feather)},
+            {"erode", round3(im.erode)},
+            {"invert", im.invert},
+            {"points", std::move(pts)},
+            {"point_count", im.points.size()}
+        };
+        if (!im.point_tracks.empty()) {
+            nlohmann::json trs = nlohmann::json::array();
+            for (const auto& tr : im.point_tracks) {
+                nlohmann::json kfs = nlohmann::json::array();
+                for (const auto& kf : tr.keyframes) {
+                    kfs.push_back({
+                        {"time", round3(kf.time)},
+                        {"x", round3(kf.x)},
+                        {"y", round3(kf.y)}
+                    });
+                }
+                trs.push_back({
+                    {"positive", tr.positive},
+                    {"keyframes", std::move(kfs)}
+                });
+            }
+            imj["track_count"] = trs.size();
+            imj["point_tracks"] = std::move(trs);
+        }
+        d["interactive_matte"] = std::move(imj);
     }
     if (c.drop_shadow.has_value()) {
         const auto& ds = *c.drop_shadow;
@@ -571,7 +653,40 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         };
     }
     if (c.voice_isolation.has_value()) {
-        d["voice_isolation"] = {{"on", c.voice_isolation->on}, {"amount", c.voice_isolation->amount}};
+        nlohmann::json vij = {{"on", c.voice_isolation->on}, {"amount", c.voice_isolation->amount}};
+        if (c.voice_isolation->vocal_gain.has_value()) vij["vocal_gain"] = round3(*c.voice_isolation->vocal_gain);
+        if (c.voice_isolation->background_gain.has_value()) vij["background_gain"] = round3(*c.voice_isolation->background_gain);
+        if (c.voice_isolation->sep_mode.has_value()) vij["sep_mode"] = *c.voice_isolation->sep_mode;
+        if (c.voice_isolation->stem_engine.has_value()) vij["stem_engine"] = *c.voice_isolation->stem_engine;
+        d["voice_isolation"] = std::move(vij);
+    }
+    if (c.voice_fx.has_value() && !c.voice_fx->is_default()) {
+        d["voice_fx"] = {
+            {"enabled", c.voice_fx->enabled},
+            {"preset", c.voice_fx->preset},
+            {"intensity", round3(c.voice_fx->intensity)},
+            {"pitch_semitones", round3(c.voice_fx->pitch_semitones)},
+            {"one_click_clean", c.voice_fx->one_click_clean}
+        };
+    }
+    if (c.stabilize.has_value() && !c.stabilize->is_default()) {
+        nlohmann::json stj = {
+            {"enabled", c.stabilize->enabled},
+            {"smoothness", round3(c.stabilize->smoothness)},
+            {"max_zoom", round3(c.stabilize->max_zoom)},
+            {"method", c.stabilize->method}
+        };
+        if (c.stabilize->cache_key.has_value()) stj["cache_key"] = *c.stabilize->cache_key;
+        d["stabilize"] = std::move(stj);
+    }
+    if (c.enhance.has_value() && !c.enhance->is_default()) {
+        d["enhance"] = {
+            {"enabled", c.enhance->enabled},
+            {"strength", round3(c.enhance->strength)},
+            {"max_long_edge", c.enhance->max_long_edge},
+            {"max_short_edge", c.enhance->max_short_edge},
+            {"mode", c.enhance->mode}
+        };
     }
     if (c.grade.has_value()) {
         const auto& g = *c.grade;
@@ -665,6 +780,12 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         };
         if (tc.target_track_id.has_value() && !tc.target_track_id->empty()) {
             tcj["target_track"] = p.track_name(*tc.target_track_id);
+        }
+        if (tc.package_id.has_value() && !tc.package_id->empty()) {
+            tcj["package_id"] = *tc.package_id;
+            nlohmann::json pj = nlohmann::json::object();
+            for (const auto& [pk, pv] : tc.params) pj[pk] = round3(pv);
+            tcj["params"] = std::move(pj);
         }
         d["transition_clip"] = std::move(tcj);
     }
@@ -850,7 +971,8 @@ nlohmann::json McpEngine::project_to_mcp_json_locked(const Project& p, double ph
         {"multicam_groups", mc_groups_j},
         {"master_ffmpeg_vf", p.master_ffmpeg_vf.has_value() ? nlohmann::json(*p.master_ffmpeg_vf) : nlohmann::json(nullptr)},
         {"master_ffmpeg_af", p.master_ffmpeg_af.has_value() ? nlohmann::json(*p.master_ffmpeg_af) : nlohmann::json(nullptr)},
-        {"subtitle_render_engine", p.subtitle_render_engine.value_or("native")}
+        {"subtitle_render_engine", p.subtitle_render_engine.value_or("native")},
+        {"proxy_enabled", p.is_proxy_enabled()}
     };
 }
 
@@ -971,6 +1093,8 @@ nlohmann::json McpEngine::execute_tool_locked(
     if (auto out = dispatch_effects_export_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
     if (auto out = dispatch_v190_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
     if (auto out = dispatch_v200_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
+    if (auto out = dispatch_wave5_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
+    if (auto out = dispatch_wave6_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
 
     // ---- 1. get_project ----
     if (name == "get_project") {

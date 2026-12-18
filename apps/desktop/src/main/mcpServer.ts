@@ -3,6 +3,7 @@
 
 import http from 'http'
 import { randomUUID } from 'crypto'
+import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
 import { isClaudeAppDisconnected } from './agentConnect'
 import { ensureNativeAddonAsync, getLoadedNativeAddon } from './nativeBridge'
 
@@ -398,7 +399,7 @@ export class DesktopMcpServer {
     } catch {
       // fallback
     }
-    return 83
+    return MCP_SSOT_TOOL_COUNT
   }
 
   refreshToolCount(): void {

@@ -212,4 +212,27 @@ FontVerifyResult verify_system_font(const std::string& font_name);
 /// Serializes project captions into standard WebVTT (.vtt) format, optionally applying project.caption_fixes.
 std::string serialize_captions_vtt(const Project& project, bool apply_fixes = true);
 
+/// Single item for multi-core parallel title pre-rasterization.
+struct TitlePrewarmItem {
+    TextStyle style;
+    uint32_t out_width = 1920;
+    uint32_t out_height = 1080;
+};
+
+/// Pre-rasterizes multiple complex/multilingual titles in parallel across CPU cores into the shared
+/// LRU cache (deduplicated by cache key). Returns the number of unique titles warmed in cache.
+size_t prewarm_titles_parallel(
+    const std::vector<TitlePrewarmItem>& items,
+    size_t max_threads = 0
+);
+
+/// Scans all active Text clips in `project` and pre-rasterizes their title layers in parallel
+/// at `(out_width, out_height)` (defaults to project canvas size when 0).
+size_t prewarm_titles_parallel(
+    const Project& project,
+    uint32_t out_width = 0,
+    uint32_t out_height = 0,
+    size_t max_threads = 0
+);
+
 } // namespace directcut

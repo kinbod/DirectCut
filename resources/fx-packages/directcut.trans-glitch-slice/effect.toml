@@ -1,0 +1,51 @@
+format = 2
+
+[effect]
+id = "directcut.trans-glitch-slice"
+name = "Glitch Slice Transition"
+name_zh = "故障切片位移转场"
+kind = "transition"
+category = "glitch"
+version = "1.0.0"
+description = "Cyberpunk horizontal glitch slice displacement with staggered band cutover and RGB chromatic split."
+description_zh = "赛博故障水平切片错位、交错切换与三色通道撕裂转场。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "slices"
+label = "Slice Count"
+label_zh = "切片条数"
+slot = 0
+min = 4.0
+max = 32.0
+default = 14.0
+step = 1.0
+unit = ""
+
+[[param]]
+key = "jitter"
+label = "Horizontal Jitter"
+label_zh = "横向位移强度"
+slot = 1
+min = 0.0
+max = 1.0
+default = 0.45
+step = 0.05
+unit = ""
+
+[[param]]
+key = "rgb_split"
+label = "RGB Split"
+label_zh = "RGB 色散分离"
+slot = 2
+min = 0.0
+max = 1.0
+default = 0.55
+step = 0.05
+unit = ""

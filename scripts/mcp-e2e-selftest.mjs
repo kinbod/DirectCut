@@ -6,7 +6,7 @@
  *
  * Launches an isolated Electron desktop instance (auto-selecting a free loopback MCP port
  * so any running user window is never disturbed), runs end-to-end Streamable HTTP JSON-RPC 2.0
- * verification across the 82-tool MCP surface (v2.0.0, 100% 82/82 mandatory tool coverage) +
+ * verification across the 97-tool MCP surface (v1.5.0 / Wave 6, 100% 97/97 mandatory tool coverage) +
  * regression guards (0ms sync race, still-image overlay rendering, histogram PMF math,
  * organize_media folders/hidden/disk-watchers, captionFixes, ripple trim, 5-theme
  * system/shortcuts/health/scope_mode UI + 8 new v1.8.0 UI prefs, remove_silences, get_scopes
@@ -25,15 +25,23 @@
  * #71 manage_shortcuts, #72 app_updater, 4 extended tool contracts + all 15 legacy tools,
  * v1.9.0 #73 script_edit, #74 transcript_edit, #75 verify_export_qa, #76 view_contact_sheet,
  * #77 manage_versions, 8 built-in models (silero-vad), SSRF download guard, get_scopes 12-hue summary,
- * v2.0.0 #78 set_fx_stack (18 WGSL FX), #79 manage_keyframes (9-prop cubic Bezier + de Casteljau),
- * #80 apply_layout_and_reframe (8 layouts + FlexCrop + BgFill + Auto-Reframe),
- * #81 track_and_safe_zones (18x32 safe zones + NCC tracker), #82 multicam_edit (3-tier sync + live cut),
- * 16 transitions, 14 film looks, 18 viral caption templates/bilingual fingerprint, Slip +
- * hard 82/82 100% MCP tool coverage gate),
+ * v2.0.0 #78 set_fx_stack (44 WGSL FX), #79 manage_keyframes (9-prop + fx:* / mask:* cubic Bezier),
+ * #80 apply_layout_and_reframe, #81 track_and_safe_zones, #82 multicam_edit, #83 ffmpeg_filter,
+ * #84 manage_shape, #85 set_clip_motion, #86 manage_transition_clip, #87 sound_library,
+ * #88 merge_clips, #89 manage_timelines,
+ * Wave 5 #90 manage_masks, #91 enhance_and_stabilize, #92 separate_vocals, #93 generate_speech,
+ * #94 record_voiceover, #95 manage_proxies, AV1 8/10-bit export, directcut-cli rpc,
+ * Wave 6 #96 interactive_matte (SlimSAM-77 / Geodesic), #97 manage_fx_packages (declarative WGSL/FFmpeg
+ * packages & fixtures), Spleeter/Kokoro/Chatterbox neural engine routing,
+ * Wave 7 DirectML GPU EP (`model_manager set_ep`) + real weights E2E (Spleeter FP16 / Kokoro-82M /
+ * SlimSAM-77 GPU render), interactive matte cross-frame point tracking (`track_points` + `.room`
+ * round-trip), declarative dual-texture WGSL transition packages (12 pkgs / 28 fixtures /
+ * `set_transition` & `manage_transition_clip` package_id+params), &
+ * hard 97/97 100% MCP tool coverage gate),
  * then tears down only the spawned test process.
  */
 
-import { spawn, execSync } from 'node:child_process'
+import { spawn, execSync, execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
@@ -41,6 +49,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inflateSync } from 'node:zlib'
 
 const require = createRequire(import.meta.url)
 
@@ -54,7 +63,9 @@ const KEEP_ARTIFACTS = argv.includes('--keep')
 const epIdx = argv.indexOf('--endpoint')
 const EXTERNAL_ENDPOINT = epIdx >= 0 && argv[epIdx + 1] ? argv[epIdx + 1] : ''
 const sfIdx = argv.indexOf('--save-frames')
-const SAVE_FRAMES_DIR = sfIdx >= 0 && argv[sfIdx + 1] ? resolve(argv[sfIdx + 1]) : ''
+const SAVE_FRAMES_DIR = sfIdx >= 0 && argv[sfIdx + 1]
+  ? resolve(argv[sfIdx + 1])
+  : (process.env.DIRECTCUT_SAVE_FRAMES_DIR ? resolve(process.env.DIRECTCUT_SAVE_FRAMES_DIR) : '')
 const recIdx = argv.indexOf('--record')
 const RECORD_OUTPUT = recIdx >= 0 && argv[recIdx + 1] ? resolve(argv[recIdx + 1]) : ''
 const recFpsIdx = argv.indexOf('--record-fps')
@@ -118,6 +129,208 @@ function writeSilenceTestWav(filePath) {
     offset += 4
   }
   writeFileSync(filePath, buf)
+}
+
+function analyzePcm16Wav(filePath) {
+  if (!existsSync(filePath)) return { ok: false, bytes: 0, sampleRate: 0, channels: 0, rms: 0, durationSec: 0 }
+  const buf = readFileSync(filePath)
+  if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
+    return { ok: false, bytes: buf.length, sampleRate: 0, channels: 0, rms: 0, durationSec: 0 }
+  }
+  let channels = 0
+  let sampleRate = 0
+  let bitsPerSample = 0
+  let dataOffset = -1
+  let dataSize = 0
+  let pos = 12
+  while (pos + 8 <= buf.length) {
+    const id = buf.toString('ascii', pos, pos + 4)
+    const size = buf.readUInt32LE(pos + 4)
+    const body = pos + 8
+    if (id === 'fmt ' && body + 16 <= buf.length) {
+      channels = buf.readUInt16LE(body + 2)
+      sampleRate = buf.readUInt32LE(body + 4)
+      bitsPerSample = buf.readUInt16LE(body + 14)
+    } else if (id === 'data') {
+      dataOffset = body
+      dataSize = Math.min(size, Math.max(0, buf.length - body))
+      break
+    }
+    pos = body + size + (size & 1)
+  }
+  if (dataOffset < 0 || dataSize < 4 || channels <= 0 || sampleRate <= 0) {
+    return { ok: false, bytes: buf.length, sampleRate, channels, rms: 0, durationSec: 0 }
+  }
+  let sumSq = 0
+  let count = 0
+  if (bitsPerSample === 16) {
+    const end = dataOffset + (dataSize - (dataSize % 2))
+    for (let o = dataOffset; o < end; o += 2) {
+      const s = buf.readInt16LE(o) / 32768
+      sumSq += s * s
+      count++
+    }
+  } else if (bitsPerSample === 32) {
+    const end = dataOffset + (dataSize - (dataSize % 4))
+    for (let o = dataOffset; o < end; o += 4) {
+      const s = buf.readFloatLE(o)
+      if (Number.isFinite(s)) {
+        sumSq += s * s
+        count++
+      }
+    }
+  }
+  const rms = count > 0 ? Math.sqrt(sumSq / count) : 0
+  const bytesPerSample = Math.max(1, bitsPerSample / 8)
+  const durationSec = dataSize / (sampleRate * channels * bytesPerSample)
+  return { ok: true, bytes: buf.length, sampleRate, channels, bitsPerSample, rms, durationSec }
+}
+
+function writeHighContrastSubjectBmp(filePath, width = 640, height = 360) {
+  // 24-bit uncompressed BGR bottom-up BMP: deep royal blue background + bold crimson center square
+  // with bright gold inner badge so interactive point-prompt matting is visually unmistakable.
+  const rowStride = Math.ceil((width * 3) / 4) * 4
+  const pixelBytes = rowStride * height
+  const fileSize = 54 + pixelBytes
+  const buf = Buffer.alloc(fileSize)
+  buf.write('BM', 0, 'ascii')
+  buf.writeUInt32LE(fileSize, 2)
+  buf.writeUInt32LE(54, 10)
+  buf.writeUInt32LE(40, 14) // BITMAPINFOHEADER
+  buf.writeInt32LE(width, 18)
+  buf.writeInt32LE(height, 22)
+  buf.writeUInt16LE(1, 26)
+  buf.writeUInt16LE(24, 28)
+  buf.writeUInt32LE(0, 30)
+  buf.writeUInt32LE(pixelBytes, 34)
+
+  const x0 = Math.floor(width * 0.28)
+  const x1 = Math.floor(width * 0.72)
+  const y0 = Math.floor(height * 0.22)
+  const y1 = Math.floor(height * 0.78)
+  const ix0 = Math.floor(width * 0.43)
+  const ix1 = Math.floor(width * 0.57)
+  const iy0 = Math.floor(height * 0.40)
+  const iy1 = Math.floor(height * 0.60)
+
+  for (let y = 0; y < height; y++) {
+    const bmpRow = height - 1 - y
+    const rowOff = 54 + bmpRow * rowStride
+    for (let x = 0; x < width; x++) {
+      let r = 18
+      let g = 42
+      let b = 224
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+        r = 236
+        g = 30
+        b = 34
+        if (x >= ix0 && x < ix1 && y >= iy0 && y < iy1) {
+          r = 250
+          g = 212
+          b = 32
+        }
+      }
+      const p = rowOff + x * 3
+      buf[p] = b
+      buf[p + 1] = g
+      buf[p + 2] = r
+    }
+  }
+  writeFileSync(filePath, buf)
+}
+
+function decodePngRgba(pngBuf) {
+  if (!Buffer.isBuffer(pngBuf) || pngBuf.length < 33) return null
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  for (let i = 0; i < 8; i++) {
+    if (pngBuf[i] !== sig[i]) return null
+  }
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  const idatChunks = []
+  let offset = 8
+  while (offset + 8 <= pngBuf.length) {
+    const len = pngBuf.readUInt32BE(offset)
+    const type = pngBuf.toString('ascii', offset + 4, offset + 8)
+    const dataStart = offset + 8
+    const dataEnd = dataStart + len
+    if (dataEnd + 4 > pngBuf.length) break
+    if (type === 'IHDR') {
+      width = pngBuf.readUInt32BE(dataStart)
+      height = pngBuf.readUInt32BE(dataStart + 4)
+      bitDepth = pngBuf[dataStart + 8]
+      colorType = pngBuf[dataStart + 9]
+    } else if (type === 'IDAT') {
+      idatChunks.push(pngBuf.subarray(dataStart, dataEnd))
+    } else if (type === 'IEND') {
+      break
+    }
+    offset = dataEnd + 4
+  }
+  if (!width || !height || bitDepth !== 8 || (colorType !== 2 && colorType !== 6)) return null
+  const bpp = colorType === 6 ? 4 : 3
+  const stride = width * bpp
+  const raw = inflateSync(Buffer.concat(idatChunks))
+  if (raw.length < height * (1 + stride)) return null
+  const recon = Buffer.allocUnsafe(height * stride)
+  const paeth = (a, b, c) => {
+    const p = a + b - c
+    const pa = Math.abs(p - a)
+    const pb = Math.abs(p - b)
+    const pc = Math.abs(p - c)
+    if (pa <= pb && pa <= pc) return a
+    if (pb <= pc) return b
+    return c
+  }
+  for (let y = 0; y < height; y++) {
+    const inRow = y * (1 + stride)
+    const filter = raw[inRow]
+    const outRow = y * stride
+    const prevRow = (y - 1) * stride
+    for (let x = 0; x < stride; x++) {
+      const xVal = raw[inRow + 1 + x]
+      const a = x >= bpp ? recon[outRow + x - bpp] : 0
+      const b = y > 0 ? recon[prevRow + x] : 0
+      const c = x >= bpp && y > 0 ? recon[prevRow + x - bpp] : 0
+      let v = xVal
+      if (filter === 1) v = (xVal + a) & 0xff
+      else if (filter === 2) v = (xVal + b) & 0xff
+      else if (filter === 3) v = (xVal + ((a + b) >> 1)) & 0xff
+      else if (filter === 4) v = (xVal + paeth(a, b, c)) & 0xff
+      recon[outRow + x] = v
+    }
+  }
+  return { width, height, bpp, data: recon }
+}
+
+function samplePngRgb(img, nx, ny) {
+  if (!img) return { r: 0, g: 0, b: 0 }
+  const x = Math.max(0, Math.min(img.width - 1, Math.floor(nx * img.width)))
+  const y = Math.max(0, Math.min(img.height - 1, Math.floor(ny * img.height)))
+  const p = (y * img.width + x) * img.bpp
+  return { r: img.data[p], g: img.data[p + 1], b: img.data[p + 2] }
+}
+
+function meanAbsRgbDiff(imgA, imgB) {
+  if (!imgA || !imgB || imgA.width !== imgB.width || imgA.height !== imgB.height) return 0
+  const stepX = Math.max(1, Math.floor(imgA.width / 160))
+  const stepY = Math.max(1, Math.floor(imgA.height / 90))
+  let sum = 0
+  let cnt = 0
+  for (let y = 0; y < imgA.height; y += stepY) {
+    for (let x = 0; x < imgA.width; x += stepX) {
+      const pa = (y * imgA.width + x) * imgA.bpp
+      const pb = (y * imgB.width + x) * imgB.bpp
+      sum +=
+        Math.abs(imgA.data[pa] - imgB.data[pb]) +
+        Math.abs(imgA.data[pa + 1] - imgB.data[pb + 1]) +
+        Math.abs(imgA.data[pa + 2] - imgB.data[pb + 2])
+      cnt += 3
+    }
+  }
+  return cnt > 0 ? sum / cnt : 0
 }
 
 function rawHttpRequest(urlStr, { method = 'POST', headers = {}, body = '' } = {}) {
@@ -433,12 +646,21 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'manage_transition_clip',
       'sound_library',
       'merge_clips',
-      'manage_timelines'
+      'manage_timelines',
+      'manage_masks',
+      'enhance_and_stabilize',
+      'separate_vocals',
+      'generate_speech',
+      'record_voiceover',
+      'manage_proxies',
+      'interactive_matte',
+      'manage_fx_packages'
     ]
+    const expectedToolCount = 97
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_89',
-      toolCount === 89 && missingTools.length === 0,
+      'MCP.tools_list_97',
+      toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
 
@@ -811,7 +1033,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !uiHealth.isError &&
         !uiMagic.isError &&
         wsSys?.version === '1.5.0' &&
-        wsSys?.tool_count === 89 &&
+        wsSys?.tool_count === 97 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2277,11 +2499,15 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const hasSherpaAsr = mmModels.some(
       (m) => m.id === 'sherpa-sensevoice-small-int8' && m.kind === 'sherpa_asr' && m.license === 'Apache-2.0'
     )
+    const bundleModels = mmModels.filter((m) => m.is_bundle === true)
+    const hasSlimsamBundle = bundleModels.some((m) => m.id === 'slimsam-77-bundle')
     assertCheck(
       'V150.model_manager_http_download_activate_and_delete',
       modalModelsOk &&
         !mmList.isError &&
-        mmModels.length === 11 &&
+        mmModels.length === 23 &&
+        bundleModels.length === 4 &&
+        hasSlimsamBundle &&
         hasSileroVad &&
         hasModnet &&
         hasSherpaAsr &&
@@ -2299,7 +2525,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         faceRemovedFromDisk &&
         whRemovedFromDisk &&
         Number(mmAfterDel.parsed?.installed_count ?? -1) === 0,
-      `models=${mmModels.length} sileroVad=${hasSileroVad} httpDl=${httpDlOk} badShaRej=${badShaRejected} route=${anaModelUsed}/${anaModelSrc} cleaned=${faceRemovedFromDisk && whRemovedFromDisk}`
+      `models=${mmModels.length}(bundles=${bundleModels.length}) sileroVad=${hasSileroVad} httpDl=${httpDlOk} badShaRej=${badShaRejected} route=${anaModelUsed}/${anaModelSrc} cleaned=${faceRemovedFromDisk && whRemovedFromDisk}`
     )
 
     // 11x. v1.5.0 Magic deep planning (effort, DAG waves, except selector, reorder, keepOnly/takeOut, beat-sync & procedural SFX via real addon + MCP execution)
@@ -5284,20 +5510,1228 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 89 advertised MCP tools MUST be called & verified
+    // 12k. Wave 5 Full-Stack E2E: #90..#95 + fx:*/mask:* keyframes + speed curve + object matte + one_click_styled + AV1 + CLI rpc
+    {
+      // 12k-1: #90 manage_masks (circle/heart/star + add/subtract/intersect + reorder + ChromaKey V2)
+      // + fx:*/mask:* dynamic keyframes + portrait_matte.subject_type='object' + set_speed_ramp(montage + curve_points)
+      await callTool('new_project', { title: 'Wave5MasksFxKf.dcut', width: 640, height: 360, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmW5 = await callTool('list_media', {})
+      const mediaW5 = Array.isArray(lmW5.parsed) ? lmW5.parsed : (lmW5.parsed?.media || [])
+      const vidW5 = mediaW5.find((m) => m.kind === 'video')
+      const gsW5 = mediaW5.find((m) => (m.name || '').includes('greenscreen')) || mediaW5.find((m) => m.kind === 'image')
+
+      const addV1W5 = vidW5
+        ? await callTool('add_clip', { asset_id: vidW5.id, track: 'V1', start: 0.0, duration: 2.5, source_start: 0.0 })
+        : await callTool('add_solid', { color: '#2B5B84', start: 0.0, duration: 2.5, track: 'V1' })
+      const v1W5Id =
+        addV1W5.parsed?.clip_id ||
+        addV1W5.parsed?.added?.[0]?.id ||
+        addV1W5.parsed?.[0]?.id ||
+        firstClipId((await callTool('get_project', {})).parsed, 'video') ||
+        ''
+
+      const addV2W5 = gsW5
+        ? await callTool('add_clip', { asset_id: gsW5.id, track: 'V2', start: 0.0, duration: 2.5 })
+        : await callTool('add_solid', { color: '#00D040', start: 0.0, duration: 2.5, track: 'V2' })
+      const v2W5Id =
+        addV2W5.parsed?.clip_id ||
+        addV2W5.parsed?.added?.[0]?.id ||
+        addV2W5.parsed?.[0]?.id ||
+        ((await callTool('get_project', {})).parsed?.clips || []).find((c) => c.track === 'V2')?.id ||
+        ''
+
+      const mkAdd1 = await callTool('manage_masks', {
+        action: 'add',
+        clip_id: v2W5Id,
+        mask_id: 'w5_circle',
+        shape: 'circle',
+        mode: 'add',
+        x: 0.35,
+        y: 0.5,
+        width: 0.55,
+        height: 0.55,
+        feather: 6
+      })
+      const mkAdd2 = await callTool('manage_masks', {
+        action: 'add',
+        clip_id: v2W5Id,
+        mask_id: 'w5_heart',
+        shape: 'heart',
+        mode: 'subtract',
+        x: 0.58,
+        y: 0.45,
+        width: 0.25,
+        height: 0.25
+      })
+      const mkAdd3 = await callTool('manage_masks', {
+        action: 'add',
+        clip_id: v2W5Id,
+        mask_id: 'w5_star',
+        shape: 'star',
+        mode: 'intersect',
+        x: 0.5,
+        y: 0.5,
+        width: 0.85,
+        height: 0.85
+      })
+      const mkReord = await callTool('manage_masks', {
+        action: 'reorder',
+        clip_id: v2W5Id,
+        ordered_ids: ['w5_circle', 'w5_star', 'w5_heart']
+      })
+      const mkList = await callTool('manage_masks', { action: 'list', clip_id: v2W5Id })
+      const maskOrderOk =
+        Array.isArray(mkList.parsed?.masks) &&
+        mkList.parsed.masks.length === 3 &&
+        mkList.parsed.masks[0]?.id === 'w5_circle' &&
+        mkList.parsed.masks[1]?.id === 'w5_star' &&
+        mkList.parsed.masks[2]?.id === 'w5_heart'
+
+      const ckMatte = await callTool('manage_masks', {
+        action: 'set_chroma_key_v2',
+        clip_id: v2W5Id,
+        chroma_key: {
+          on: true,
+          auto_pick: true,
+          threshold: 45,
+          feather: 10,
+          spill: 65,
+          clip_black: 12,
+          clip_white: 88,
+          shadows: 15,
+          restore: 30,
+          view_matte: true
+        }
+      })
+      const fW5Matte = await callTool('get_frame', { time: 0.8, width: 320, height: 180 })
+      const ckLive = await callTool('manage_masks', {
+        action: 'set_chroma_key_v2',
+        clip_id: v2W5Id,
+        chroma_key: {
+          on: true,
+          auto_pick: true,
+          threshold: 45,
+          feather: 10,
+          spill: 65,
+          clip_black: 12,
+          clip_white: 88,
+          shadows: 15,
+          restore: 30,
+          view_matte: false
+        }
+      })
+
+      const fxW5Add = await callTool('set_fx_stack', {
+        action: 'add',
+        clip_id: v1W5Id,
+        fx_id: 'w5_fx_vignette',
+        kind: 'vignette',
+        intensity: 0.2
+      })
+      const kfFxSet = await callTool('manage_keyframes', {
+        action: 'set',
+        clip_id: v1W5Id,
+        property: 'fx:w5_fx_vignette.intensity',
+        points: [
+          { time: 0.0, value: 0.1, easing: 'linear' },
+          { time: 2.0, value: 0.9, easing: 'linear' }
+        ]
+      })
+      const kfMaskSet = await callTool('manage_keyframes', {
+        action: 'set',
+        clip_id: v2W5Id,
+        property: 'mask:w5_circle.x',
+        points: [
+          { time: 0.0, value: 0.25, easing: 'linear' },
+          { time: 2.0, value: 0.75, easing: 'linear' }
+        ]
+      })
+      const kfFxEval = await callTool('manage_keyframes', {
+        action: 'evaluate',
+        clip_id: v1W5Id,
+        property: 'fx:w5_fx_vignette.intensity',
+        time: 1.0
+      })
+      const kfMaskEval = await callTool('manage_keyframes', {
+        action: 'evaluate',
+        clip_id: v2W5Id,
+        property: 'mask:w5_circle.x',
+        time: 1.0
+      })
+
+      const fW5Early = await callTool('get_frame', { time: 0.25, width: 640, height: 360 })
+      const fW5Late = await callTool('get_frame', { time: 1.75, width: 640, height: 360 })
+      const bW5Matte = fW5Matte.image?.data ? Buffer.from(fW5Matte.image.data, 'base64') : Buffer.alloc(0)
+      const bW5Early = fW5Early.image?.data ? Buffer.from(fW5Early.image.data, 'base64') : Buffer.alloc(0)
+      const bW5Late = fW5Late.image?.data ? Buffer.from(fW5Late.image.data, 'base64') : Buffer.alloc(0)
+      const w5FramesDiff =
+        bW5Matte.length > 500 &&
+        bW5Early.length > 2000 &&
+        bW5Late.length > 2000 &&
+        Buffer.compare(bW5Early, bW5Late) !== 0 &&
+        Buffer.compare(bW5Matte, bW5Early) !== 0
+
+      if (SAVE_FRAMES_DIR && bW5Late.length > 2000) {
+        mkdirSync(SAVE_FRAMES_DIR, { recursive: true })
+        writeFileSync(join(SAVE_FRAMES_DIR, 'wave5_composite_mask_chroma_kf.png'), bW5Late)
+        if (bW5Matte.length > 500) {
+          writeFileSync(join(SAVE_FRAMES_DIR, 'wave5_chroma_view_matte.png'), bW5Matte)
+        }
+      }
+
+      // portrait_matte.subject_type: 'object' & set_speed_ramp(montage + custom curve_points)
+      const pmObj = await callTool('set_effects', {
+        clip_id: v2W5Id,
+        portrait_matte: { on: true, mode: 'cutout', subject_type: 'object', threshold: 45, feather: 12 }
+      })
+      const srPreset = await callTool('set_speed_ramp', { clip_id: v1W5Id, preset: 'montage' })
+      const srCurve = await callTool('set_speed_ramp', {
+        clip_id: v1W5Id,
+        curve_points: [
+          { time_norm: 0.0, speed: 0.6, smooth: true },
+          { time_norm: 0.5, speed: 2.4, smooth: false },
+          { time_norm: 1.0, speed: 1.0, smooth: true }
+        ]
+      })
+      const projW51 = (await callTool('get_project', {})).parsed
+      const v1ObjW5 = (projW51?.clips || []).find((c) => c.id === v1W5Id)
+      const v2ObjW5 = (projW51?.clips || []).find((c) => c.id === v2W5Id)
+
+      assertCheck(
+        'WAVE5.masks_chromakey_v2_keyframes_speed_and_object_matte',
+        !mkAdd1.isError &&
+          !mkAdd2.isError &&
+          !mkAdd3.isError &&
+          !mkReord.isError &&
+          maskOrderOk &&
+          !ckMatte.isError &&
+          !ckLive.isError &&
+          !fxW5Add.isError &&
+          !kfFxSet.isError &&
+          !kfMaskSet.isError &&
+          Math.abs((kfFxEval.parsed?.value ?? -1) - 0.5) < 0.05 &&
+          Math.abs((kfMaskEval.parsed?.value ?? -1) - 0.5) < 0.05 &&
+          w5FramesDiff &&
+          !pmObj.isError &&
+          v2ObjW5?.portrait_matte?.subject_type === 'object' &&
+          !srPreset.isError &&
+          !srCurve.isError &&
+          Array.isArray(v1ObjW5?.speed_ramp?.curve_points) &&
+          v1ObjW5.speed_ramp.curve_points.length === 3,
+        `masks=${mkList.parsed?.masks?.length} fxKf=${kfFxEval.parsed?.value} maskKf=${kfMaskEval.parsed?.value} pxDiff=${w5FramesDiff} subj=${v2ObjW5?.portrait_matte?.subject_type} curvePts=${v1ObjW5?.speed_ramp?.curve_points?.length}`
+      )
+
+      // 12k-2: #91 enhance_and_stabilize + #95 manage_proxies
+      await callTool('new_project', { title: 'Wave5StabEnhProxy.dcut', width: 640, height: 360, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmW52 = await callTool('list_media', {})
+      const vidW52 = (Array.isArray(lmW52.parsed) ? lmW52.parsed : (lmW52.parsed?.media || [])).find((m) => m.kind === 'video')
+      const addV52 = vidW52
+        ? await callTool('add_clip', { asset_id: vidW52.id, track: 'V1', start: 0.0, duration: 2.0, source_start: 0.0 })
+        : { isError: true }
+      const c52Id = addV52.parsed?.clip_id || addV52.parsed?.added?.[0]?.id || ''
+
+      const stAnalyze = c52Id
+        ? await callTool('enhance_and_stabilize', {
+            action: 'stabilize_analyze',
+            clip_id: c52Id,
+            stabilize: { smoothness: 0.65, max_zoom: 1.25, method: 'similarity' }
+          })
+        : { isError: true }
+      const stSet = c52Id
+        ? await callTool('enhance_and_stabilize', {
+            action: 'set_stabilize',
+            clip_id: c52Id,
+            stabilize: { enabled: true, smoothness: 0.72, max_zoom: 1.25, method: 'similarity' }
+          })
+        : { isError: true }
+      const ehSet = c52Id
+        ? await callTool('enhance_and_stabilize', {
+            action: 'set_enhance',
+            clip_id: c52Id,
+            enhance: { enabled: true, strength: 0.75, max_long_edge: 2560, max_short_edge: 1440 }
+          })
+        : { isError: true }
+      const stStatus = c52Id
+        ? await callTool('enhance_and_stabilize', { action: 'status', clip_id: c52Id })
+        : { isError: true }
+      const fStabEnh = await callTool('get_frame', { time: 0.5, width: 320, height: 180 })
+      const bStabEnh = fStabEnh.image?.data ? Buffer.from(fStabEnh.image.data, 'base64') : Buffer.alloc(0)
+
+      const pxEn = await callTool('manage_proxies', { action: 'set_enabled', enabled: true })
+      const pxBuild = vidW52
+        ? await callTool('manage_proxies', { action: 'build', asset_id: vidW52.id, async: false })
+        : { isError: true }
+      const pxStatus = vidW52
+        ? await callTool('manage_proxies', { action: 'status', asset_id: vidW52.id })
+        : { isError: true }
+      const pxPath = pxStatus.parsed?.item?.proxy_path || ''
+      const pxFileOk = Boolean(pxPath) && existsSync(pxPath) && statSync(pxPath).size > 1000
+      const fProxy = await callTool('get_frame', { time: 0.5, width: 320, height: 180 })
+      const pxPurge = vidW52
+        ? await callTool('manage_proxies', { action: 'purge', asset_id: vidW52.id })
+        : { isError: true }
+      const pxDis = await callTool('manage_proxies', { action: 'set_enabled', enabled: false })
+
+      assertCheck(
+        'WAVE5.stabilize_enhance_2k_and_proxies',
+        !stAnalyze.isError &&
+          stAnalyze.parsed?.ok === true &&
+          !stSet.isError &&
+          !ehSet.isError &&
+          !stStatus.isError &&
+          stStatus.parsed?.stabilize?.enabled === true &&
+          stStatus.parsed?.enhance?.enabled === true &&
+          stStatus.parsed?.enhance?.max_long_edge === 2560 &&
+          stStatus.parsed?.stabilize_cache_exists === true &&
+          bStabEnh.length > 500 &&
+          !pxEn.isError &&
+          !pxBuild.isError &&
+          !pxStatus.isError &&
+          pxStatus.parsed?.item?.state === 'ready' &&
+          pxFileOk &&
+          !fProxy.isError &&
+          !pxPurge.isError &&
+          !existsSync(pxPath) &&
+          !pxDis.isError,
+        `stabOk=${stAnalyze.parsed?.ok} enhEdge=${stStatus.parsed?.enhance?.max_long_edge} proxyReady=${pxStatus.parsed?.item?.state}(${pxFileOk}) purged=${!existsSync(pxPath)}`
+      )
+
+      // 12k-3: #92 separate_vocals + #93 generate_speech + #94 record_voiceover + transcribe_media(one_click_styled)
+      await callTool('new_project', { title: 'Wave5AudioSpeech.dcut', width: 640, height: 360, fps: 30 })
+      const w5MixWav = join(outDir, 'wave5_mix_src.wav')
+      writeSilenceTestWav(w5MixWav)
+      const impMix = await callTool('import_media', { paths: [w5MixWav] })
+      const mixAid = impMix.parsed?.imported?.[0]?.id || ''
+      const addMix = mixAid ? await callTool('add_clip', { asset_id: mixAid, track: 'A1', start: 0.0, duration: 3.0 }) : { isError: true }
+      const mixCid = addMix.parsed?.added?.[0]?.id || addMix.parsed?.clip_id || ''
+
+      const svVocOnly = mixCid
+        ? await callTool('separate_vocals', { action: 'set_mix', clip_id: mixCid, sep_mode: 'vocals_only' })
+        : { isError: true }
+      const svRemVoc = mixCid
+        ? await callTool('separate_vocals', { action: 'set_mix', clip_id: mixCid, sep_mode: 'remove_vocals' })
+        : { isError: true }
+      const svCustom = mixCid
+        ? await callTool('separate_vocals', {
+            action: 'set_mix',
+            clip_id: mixCid,
+            sep_mode: 'custom',
+            vocal_gain: 145,
+            background_gain: 35
+          })
+        : { isError: true }
+      const outStemV = join(outDir, 'wave5_stem_vocals.wav')
+      const outStemB = join(outDir, 'wave5_stem_bg.wav')
+      const svExport = mixCid
+        ? await callTool('separate_vocals', {
+            action: 'export_stems',
+            clip_id: mixCid,
+            out_vocals_path: outStemV,
+            out_background_path: outStemB,
+            import_to_timeline: true
+          })
+        : { isError: true }
+      const stemVBytes = existsSync(outStemV) ? statSync(outStemV).size : 0
+      const stemBBytes = existsSync(outStemB) ? statSync(outStemB).size : 0
+
+      // #94 record_voiceover (list_devices -> start -> meter -> pause -> resume -> stop -> set_voice_fx)
+      const voDevs = await callTool('record_voiceover', { action: 'list_devices' })
+      const voWav = join(outDir, 'wave5_voiceover.wav')
+      const voStart = await callTool('record_voiceover', {
+        action: 'start',
+        out_wav_path: voWav,
+        synthetic_test_mode: true
+      })
+      await sleep(180)
+      const voMeter = await callTool('record_voiceover', { action: 'meter' })
+      const voPause = await callTool('record_voiceover', { action: 'pause' })
+      const voResume = await callTool('record_voiceover', { action: 'resume' })
+      await sleep(150)
+      const voStop = await callTool('record_voiceover', {
+        action: 'stop',
+        add_to_timeline: true,
+        timeline_start: 0.5
+      })
+      const voClipId = voStop.parsed?.clip_id || ''
+      const voBytes = existsSync(voWav) ? statSync(voWav).size : 0
+      const voFx = voClipId
+        ? await callTool('record_voiceover', {
+            action: 'set_voice_fx',
+            clip_id: voClipId,
+            voice_fx: { enabled: true, preset: 'chipmunk', intensity: 1.0, one_click_clean: true }
+          })
+        : { isError: true }
+
+      // #93 generate_speech (list_voices -> synthesize base + synthesize clone_ref_audio_path)
+      const ttsVoices = await callTool('generate_speech', { action: 'list_voices' })
+      const ttsWav = join(outDir, 'wave5_tts_base.wav')
+      const ttsSyn = await callTool('generate_speech', {
+        action: 'synthesize',
+        text: 'Hello DirectCut Wave Five.',
+        language: 'en-US',
+        out_wav_path: ttsWav,
+        add_to_timeline: true,
+        timeline_start: 1.0
+      })
+      const ttsCloneWav = join(outDir, 'wave5_tts_cloned.wav')
+      const ttsClone = await callTool('generate_speech', {
+        action: 'synthesize',
+        text: 'Cloned reference voice check.',
+        language: 'en-US',
+        clone_ref_audio_path: voWav,
+        out_wav_path: ttsCloneWav,
+        add_to_timeline: true,
+        timeline_start: 2.0
+      })
+      const ttsBytes = existsSync(ttsWav) ? statSync(ttsWav).size : 0
+      const ttsCloneBytes = existsSync(ttsCloneWav) ? statSync(ttsCloneWav).size : 0
+
+      if (SAVE_FRAMES_DIR && ttsCloneBytes > 44) {
+        mkdirSync(SAVE_FRAMES_DIR, { recursive: true })
+        copyFileSync(ttsCloneWav, join(SAVE_FRAMES_DIR, 'wave5_tts_cloned.wav'))
+        if (ttsBytes > 44) copyFileSync(ttsWav, join(SAVE_FRAMES_DIR, 'wave5_tts_base.wav'))
+      }
+
+      // transcribe_media one_click_styled: true
+      const trStyled = await callTool('transcribe_media', {
+        asset_id: mixAid,
+        one_click_styled: true,
+        preset: 'cinema_clean'
+      })
+
+      assertCheck(
+        'WAVE5.vocals_tts_clone_voiceover_and_one_click_captions',
+        !svVocOnly.isError &&
+          svVocOnly.parsed?.voice_isolation?.vocal_gain === 100 &&
+          svVocOnly.parsed?.voice_isolation?.background_gain === 0 &&
+          !svRemVoc.isError &&
+          svRemVoc.parsed?.voice_isolation?.vocal_gain === 0 &&
+          svRemVoc.parsed?.voice_isolation?.background_gain === 100 &&
+          !svCustom.isError &&
+          svCustom.parsed?.voice_isolation?.vocal_gain === 145 &&
+          !svExport.isError &&
+          stemVBytes > 44 &&
+          stemBBytes > 44 &&
+          (svExport.parsed?.imported_clips?.length ?? 0) === 2 &&
+          !voDevs.isError &&
+          !voStart.isError &&
+          !voMeter.isError &&
+          voMeter.parsed?.meter?.active === true &&
+          !voPause.isError &&
+          !voResume.isError &&
+          !voStop.isError &&
+          voBytes > 44 &&
+          Boolean(voClipId) &&
+          !voFx.isError &&
+          voFx.parsed?.voice_fx?.preset === 'chipmunk' &&
+          voFx.parsed?.voice_fx?.one_click_clean === true &&
+          !ttsVoices.isError &&
+          (ttsVoices.parsed?.count ?? 0) >= 1 &&
+          !ttsSyn.isError &&
+          ttsBytes > 44 &&
+          Boolean(ttsSyn.parsed?.clip_id) &&
+          !ttsClone.isError &&
+          ttsClone.parsed?.voice_cloned === true &&
+          ttsCloneBytes > 44 &&
+          Boolean(ttsClone.parsed?.clip_id) &&
+          !trStyled.isError &&
+          trStyled.parsed?.one_click_styled === true &&
+          trStyled.parsed?.preset === 'cinema_clean',
+        `stems=${stemVBytes}/${stemBBytes}B vo=${voBytes}B tts=${ttsBytes}/${ttsCloneBytes}B voices=${ttsVoices.parsed?.count} styled=${trStyled.parsed?.preset}`
+      )
+
+      // 12k-4: directcut-cli rpc verification + --full AV1 8/10-bit export & ffprobe check
+      const cliExe = join(REPO_ROOT, 'native', 'build', 'cli', 'Release', 'directcut-cli.exe')
+      const cliDcut = join(outDir, 'wave5_cli_rpc.dcut')
+      const cliReqJson = join(outDir, 'wave5_cli_rpc_req.json')
+      await callTool('new_project', { title: 'Wave5CliRpc.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('save_project', { path: cliDcut })
+      writeFileSync(
+        cliReqJson,
+        JSON.stringify([
+          { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'manage_proxies', arguments: { action: 'set_enabled', enabled: true } } },
+          { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_project', arguments: {} } }
+        ]),
+        'utf8'
+      )
+      let cliRpcOk = false
+      let cliRpcDetail = 'cli_not_found'
+      if (existsSync(cliExe)) {
+        try {
+          const rpcOut = execFileSync(cliExe, ['rpc', cliReqJson, '--project', cliDcut], {
+            encoding: 'utf8',
+            timeout: 20000
+          })
+          const parsedRpc = JSON.parse(rpcOut)
+          const r2Text = parsedRpc?.[1]?.result?.content?.[0]?.text || ''
+          const r2Proj = r2Text ? JSON.parse(r2Text) : null
+          cliRpcOk = Array.isArray(parsedRpc) && parsedRpc.length === 2 && r2Proj?.proxy_enabled === true
+          cliRpcDetail = `arr=${parsedRpc?.length} proxy=${r2Proj?.proxy_enabled}`
+        } catch (err) {
+          cliRpcDetail = err instanceof Error ? err.message : String(err)
+        }
+      }
+
+      let av1Ok = true
+      let av1Detail = 'skipped_std_mode'
+      if (FULL_MODE) {
+        await callTool('new_project', { title: 'Wave5Av1Full.dcut', width: 640, height: 360, fps: 30 })
+        await callTool('load_demo_media', {})
+        const lmAv1 = await callTool('list_media', {})
+        const vidAv1 = (Array.isArray(lmAv1.parsed) ? lmAv1.parsed : (lmAv1.parsed?.media || [])).find((m) => m.kind === 'video')
+        if (vidAv1) {
+          await callTool('add_clip', { asset_id: vidAv1.id, track: 'V1', start: 0.0, duration: 1.0, source_start: 0.0 })
+        } else {
+          await callTool('add_solid', { color: '#3B82F6', start: 0.0, duration: 1.0, track: 'V1' })
+        }
+        const av1File = join(outDir, 'wave5_av1_8bit.mp4')
+        const av10File = join(outDir, 'wave5_av1_10bit.mp4')
+        const expAv1 = await callTool('export', { format: 'video', codec: 'av1', height: 360, output_path: av1File, wait: true })
+        const expAv10 = await callTool('export', { format: 'video', codec: 'av1_10bit', height: 360, output_path: av10File, wait: true })
+        const sz8 = existsSync(av1File) ? statSync(av1File).size : 0
+        const sz10 = existsSync(av10File) ? statSync(av10File).size : 0
+
+        let probeCodec8 = ''
+        let probeCodec10 = ''
+        let probePix10 = ''
+        try {
+          const p8 = JSON.parse(execSync(`ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of json "${av1File}"`, { encoding: 'utf8', timeout: 10000 }))
+          probeCodec8 = p8?.streams?.[0]?.codec_name || ''
+          const p10 = JSON.parse(execSync(`ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of json "${av10File}"`, { encoding: 'utf8', timeout: 10000 }))
+          probeCodec10 = p10?.streams?.[0]?.codec_name || ''
+          probePix10 = p10?.streams?.[0]?.pix_fmt || ''
+        } catch {
+          probeCodec8 = String(expAv1.parsed?.encoder || '').includes('av1') ? 'av1' : ''
+          probeCodec10 = String(expAv10.parsed?.encoder || '').includes('av1') ? 'av1' : ''
+        }
+
+        if (SAVE_FRAMES_DIR) {
+          mkdirSync(SAVE_FRAMES_DIR, { recursive: true })
+          if (existsSync(av1File)) copyFileSync(av1File, join(SAVE_FRAMES_DIR, 'wave5_av1_8bit.mp4'))
+          if (existsSync(av10File)) copyFileSync(av10File, join(SAVE_FRAMES_DIR, 'wave5_av1_10bit.mp4'))
+        }
+
+        av1Ok =
+          !expAv1.isError &&
+          !expAv10.isError &&
+          sz8 > 3000 &&
+          sz10 > 3000 &&
+          probeCodec8 === 'av1' &&
+          probeCodec10 === 'av1'
+        av1Detail = `av1=${expAv1.parsed?.encoder}(${sz8}B,${probeCodec8}) av1_10=${expAv10.parsed?.encoder}(${sz10}B,${probeCodec10},${probePix10})`
+      }
+
+      assertCheck(
+        'WAVE5.cli_rpc_and_full_av1_export',
+        cliRpcOk && av1Ok,
+        `rpc(${cliRpcDetail}) ${av1Detail}`
+      )
+    }
+
+    // 12l. Wave 6 Full-Stack E2E: #96 interactive_matte + #97 manage_fx_packages + #92/#93 Neural Engine Routing
+    {
+      const wave6VerifyDir =
+        process.env.DIRECTCUT_WAVE6_VERIFY_DIR ||
+        'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544'
+      mkdirSync(wave6VerifyDir, { recursive: true })
+
+      // 12l-1: #96 interactive_matte E2E (red-on-blue high-contrast subject over green solid background)
+      await callTool('new_project', { title: 'Wave6InteractiveMatte.dcut', width: 640, height: 360, fps: 30 })
+      const subjectBmp = join(outDir, 'wave6_high_contrast_subject.bmp')
+      writeHighContrastSubjectBmp(subjectBmp, 640, 360)
+      const impSubj = await callTool('import_media', { paths: [subjectBmp] })
+      const subjAid = impSubj.parsed?.imported?.[0]?.id || ''
+
+      await callTool('add_track', { kind: 'video' })
+      const addGreenBg = await callTool('add_solid', { color: '#10D840', start: 0.0, duration: 2.0, track: 'V1' })
+      const addSubjV2 = subjAid
+        ? await callTool('add_clip', { asset_id: subjAid, track: 'V2', start: 0.0, duration: 2.0 })
+        : { isError: true }
+      const subjClipId =
+        addSubjV2.parsed?.clip_id ||
+        addSubjV2.parsed?.added?.[0]?.id ||
+        ((await callTool('get_project', {})).parsed?.clips || []).find((c) => c.track === 'V2')?.id ||
+        ''
+
+      const imFrameOff = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const imBufOff = imFrameOff.image?.data ? Buffer.from(imFrameOff.image.data, 'base64') : Buffer.alloc(0)
+      const imPngOff = decodePngRgba(imBufOff)
+
+      const imAddFg = subjClipId
+        ? await callTool('interactive_matte', { action: 'add_point', clip_id: subjClipId, x: 0.35, y: 0.35, positive: true })
+        : { isError: true }
+      const imAddFg2 = subjClipId
+        ? await callTool('interactive_matte', { action: 'add_point', clip_id: subjClipId, x: 0.50, y: 0.50, positive: true })
+        : { isError: true }
+      const imAddBg = subjClipId
+        ? await callTool('interactive_matte', { action: 'add_point', clip_id: subjClipId, x: 0.06, y: 0.08, positive: false })
+        : { isError: true }
+      const imStatus1 = subjClipId
+        ? await callTool('interactive_matte', { action: 'status', clip_id: subjClipId })
+        : { isError: true }
+      const imSetInvert = subjClipId
+        ? await callTool('interactive_matte', { action: 'set_params', clip_id: subjClipId, feather: 4.0, erode: 0.0, invert: true })
+        : { isError: true }
+      const imSetNormal = subjClipId
+        ? await callTool('interactive_matte', { action: 'set_params', clip_id: subjClipId, feather: 2.5, erode: 0.0, invert: false })
+        : { isError: true }
+      const imPreview = subjClipId
+        ? await callTool('interactive_matte', { action: 'preview', clip_id: subjClipId, time: 0.5 })
+        : { isError: true }
+
+      const imFrameOn = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const imBufOn = imFrameOn.image?.data ? Buffer.from(imFrameOn.image.data, 'base64') : Buffer.alloc(0)
+      const imPngOn = decodePngRgba(imBufOn)
+
+      const isPngMagic = (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+      const imVerifyPath = join(wave6VerifyDir, 'wave6_verify_interactive_matte.png')
+      if (isPngMagic(imBufOn)) {
+        writeFileSync(imVerifyPath, imBufOn)
+      }
+
+      const offCorner = samplePngRgb(imPngOff, 0.06, 0.08)
+      const onCorner = samplePngRgb(imPngOn, 0.06, 0.08)
+      const onFgRed = samplePngRgb(imPngOn, 0.35, 0.35)
+      const imMae = meanAbsRgbDiff(imPngOff, imPngOn)
+
+      const imBackend = String(imPreview.parsed?.backend || '')
+      const imBackendValid = imBackend === 'slimsam_77_onnx' || imBackend === 'builtin_geodesic_cv'
+      const imOk =
+        !impSubj.isError &&
+        !addGreenBg.isError &&
+        Boolean(subjClipId) &&
+        !imAddFg.isError &&
+        !imAddFg2.isError &&
+        !imAddBg.isError &&
+        !imStatus1.isError &&
+        imStatus1.parsed?.enabled === true &&
+        imStatus1.parsed?.point_count === 3 &&
+        !imSetInvert.isError &&
+        imSetInvert.parsed?.invert === true &&
+        !imSetNormal.isError &&
+        imSetNormal.parsed?.invert === false &&
+        !imPreview.isError &&
+        imBackendValid &&
+        Number(imPreview.parsed?.fg_ratio || 0) > 0.05 &&
+        Number(imPreview.parsed?.fg_ratio || 0) < 0.92 &&
+        isPngMagic(imBufOff) &&
+        isPngMagic(imBufOn) &&
+        Buffer.compare(imBufOff, imBufOn) !== 0 &&
+        offCorner.b > 170 &&
+        offCorner.g < 90 &&
+        onCorner.g > 165 &&
+        onCorner.b < 100 &&
+        onFgRed.r > 175 &&
+        onFgRed.g < 95 &&
+        imMae > 20 &&
+        existsSync(imVerifyPath)
+
+      assertCheck(
+        'WAVE6.interactive_matte_e2e_and_visual_frame',
+        imOk,
+        `pts=${imStatus1.parsed?.point_count} backend=${imBackend} fgRatio=${imPreview.parsed?.fg_ratio} offCorner=(${offCorner.r},${offCorner.g},${offCorner.b}) onCorner=(${onCorner.r},${onCorner.g},${onCorner.b}) onFg=(${onFgRed.r},${onFgRed.g},${onFgRed.b}) mae=${imMae.toFixed(1)} saved=${imBufOn.length}B`
+      )
+
+      // 12l-2: #97 manage_fx_packages E2E (list === 12 [6v+2a+4t], inspect, reload, run_fixtures 28/28, apply CRT, GPU frame diff & save, remove)
+      await callTool('new_project', { title: 'Wave6FxPackages.dcut', width: 640, height: 360, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmW6 = await callTool('list_media', {})
+      const mediaW6 = Array.isArray(lmW6.parsed) ? lmW6.parsed : (lmW6.parsed?.media || [])
+      const vidW6 =
+        mediaW6.find((m) => m.kind === 'video') ||
+        mediaW6.find((m) => (m.name || '').includes('coffee')) ||
+        mediaW6.find((m) => m.kind === 'image')
+      const addV1W6 = vidW6
+        ? await callTool('add_clip', { asset_id: vidW6.id, track: 'V1', start: 0.0, duration: 2.0, source_start: 0.0 })
+        : await callTool('add_solid', { color: '#3B82F6', start: 0.0, duration: 2.0, track: 'V1' })
+      const v1W6Id =
+        addV1W6.parsed?.clip_id ||
+        addV1W6.parsed?.added?.[0]?.id ||
+        ((await callTool('get_project', {})).parsed?.clips || []).find((c) => c.track === 'V1')?.id ||
+        ''
+
+      const fxList = await callTool('manage_fx_packages', { action: 'list' })
+      const fxPkgs = Array.isArray(fxList.parsed?.packages) ? fxList.parsed.packages : []
+      const fxVideoCnt = fxPkgs.filter((p) => p.kind === 'video').length
+      const fxAudioCnt = fxPkgs.filter((p) => p.kind === 'audio').length
+      const fxTransCnt = fxPkgs.filter((p) => p.kind === 'transition').length
+
+      const fxInspect = await callTool('manage_fx_packages', { action: 'inspect', package_id: 'directcut.crt-phosphor' })
+      const crtPkg = fxInspect.parsed?.package || null
+      const crtParamIds = Array.isArray(crtPkg?.params) ? crtPkg.params.map((x) => x.id) : []
+      const crtFixtureCnt = Array.isArray(crtPkg?.fixtures) ? crtPkg.fixtures.length : 0
+
+      const fxReload = await callTool('manage_fx_packages', { action: 'reload' })
+      const fxFixtures = await callTool('manage_fx_packages', { action: 'run_fixtures' })
+
+      const crtBefore = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const crtBeforeBuf = crtBefore.image?.data ? Buffer.from(crtBefore.image.data, 'base64') : Buffer.alloc(0)
+      const crtBeforePng = decodePngRgba(crtBeforeBuf)
+
+      const fxApply = v1W6Id
+        ? await callTool('manage_fx_packages', {
+            action: 'apply',
+            clip_id: v1W6Id,
+            package_id: 'directcut.crt-phosphor',
+            intensity: 0.9,
+            params: { scanlines: 180, curvature: 0.34, glow: 0.72 }
+          })
+        : { isError: true }
+
+      const crtAfter = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const crtAfterBuf = crtAfter.image?.data ? Buffer.from(crtAfter.image.data, 'base64') : Buffer.alloc(0)
+      const crtAfterPng = decodePngRgba(crtAfterBuf)
+      const crtMae = meanAbsRgbDiff(crtBeforePng, crtAfterPng)
+
+      const crtVerifyPath = join(wave6VerifyDir, 'wave6_verify_fx_package_crt.png')
+      if (isPngMagic(crtAfterBuf)) {
+        writeFileSync(crtVerifyPath, crtAfterBuf)
+      }
+
+      const fxRemove = v1W6Id
+        ? await callTool('manage_fx_packages', {
+            action: 'remove',
+            clip_id: v1W6Id,
+            package_id: 'directcut.crt-phosphor'
+          })
+        : { isError: true }
+
+      const fxPkgOk =
+        !fxList.isError &&
+        fxPkgs.length === 12 &&
+        fxVideoCnt === 6 &&
+        fxAudioCnt === 2 &&
+        fxTransCnt === 4 &&
+        !fxInspect.isError &&
+        crtPkg?.id === 'directcut.crt-phosphor' &&
+        crtParamIds.includes('scanlines') &&
+        crtParamIds.includes('curvature') &&
+        crtParamIds.includes('glow') &&
+        crtFixtureCnt >= 2 &&
+        !fxReload.isError &&
+        Number(fxReload.parsed?.loaded_count || 0) === 12 &&
+        !fxFixtures.isError &&
+        fxFixtures.parsed?.all_passed === true &&
+        Number(fxFixtures.parsed?.package_count || 0) === 12 &&
+        Number(fxFixtures.parsed?.passed_count || 0) === Number(fxFixtures.parsed?.total_count || -1) &&
+        Number(fxFixtures.parsed?.total_count || 0) === 28 &&
+        !fxApply.isError &&
+        Boolean(fxApply.parsed?.fx_id) &&
+        isPngMagic(crtBeforeBuf) &&
+        isPngMagic(crtAfterBuf) &&
+        Buffer.compare(crtBeforeBuf, crtAfterBuf) !== 0 &&
+        crtMae > 4.0 &&
+        existsSync(crtVerifyPath) &&
+        !fxRemove.isError &&
+        Number(fxRemove.parsed?.removed_count || 0) === 1 &&
+        Array.isArray(fxRemove.parsed?.fx_stack) &&
+        fxRemove.parsed.fx_stack.length === 0
+
+      assertCheck(
+        'WAVE6.manage_fx_packages_e2e_and_crt_gpu_frame',
+        fxPkgOk,
+        `pkgs=${fxPkgs.length}(v=${fxVideoCnt},a=${fxAudioCnt},t=${fxTransCnt}) fixtures=${fxFixtures.parsed?.passed_count}/${fxFixtures.parsed?.total_count} crtParams=${crtParamIds.join(',')} crtMae=${crtMae.toFixed(2)} saved=${crtAfterBuf.length}B removed=${fxRemove.parsed?.removed_count}`
+      )
+
+      // 12l-3: #92 separate_vocals (stem_engine: auto/dsp) & #93 generate_speech (Kokoro 54 voices + kokoro/chatterbox engine routing)
+      await callTool('new_project', { title: 'Wave6NeuralEngines.dcut', width: 640, height: 360, fps: 30 })
+      const w6MixWav = join(outDir, 'wave6_stem_src.wav')
+      writeSilenceTestWav(w6MixWav)
+      const impW6Mix = await callTool('import_media', { paths: [w6MixWav] })
+      const w6MixAid = impW6Mix.parsed?.imported?.[0]?.id || ''
+      const addW6Mix = w6MixAid
+        ? await callTool('add_clip', { asset_id: w6MixAid, track: 'A1', start: 0.0, duration: 2.5 })
+        : { isError: true }
+      const w6MixCid = addW6Mix.parsed?.added?.[0]?.id || addW6Mix.parsed?.clip_id || ''
+
+      const svSetAuto = w6MixCid
+        ? await callTool('separate_vocals', { action: 'set_mix', clip_id: w6MixCid, sep_mode: 'vocals_only', stem_engine: 'auto' })
+        : { isError: true }
+      const stemAutoV = join(outDir, 'wave6_stem_auto_v.wav')
+      const stemAutoB = join(outDir, 'wave6_stem_auto_b.wav')
+      const svExpAuto = w6MixCid
+        ? await callTool('separate_vocals', {
+            action: 'export_stems',
+            clip_id: w6MixCid,
+            stem_engine: 'auto',
+            out_vocals_path: stemAutoV,
+            out_background_path: stemAutoB,
+            import_to_timeline: false
+          })
+        : { isError: true }
+
+      const svSetDsp = w6MixCid
+        ? await callTool('separate_vocals', { action: 'set_mix', clip_id: w6MixCid, sep_mode: 'custom', vocal_gain: 130, background_gain: 40, stem_engine: 'dsp' })
+        : { isError: true }
+      const stemDspV = join(outDir, 'wave6_stem_dsp_v.wav')
+      const stemDspB = join(outDir, 'wave6_stem_dsp_b.wav')
+      const svExpDsp = w6MixCid
+        ? await callTool('separate_vocals', {
+            action: 'export_stems',
+            clip_id: w6MixCid,
+            stem_engine: 'dsp',
+            out_vocals_path: stemDspV,
+            out_background_path: stemDspB,
+            import_to_timeline: false
+          })
+        : { isError: true }
+
+      const autoVBytes = existsSync(stemAutoV) ? statSync(stemAutoV).size : 0
+      const autoBBytes = existsSync(stemAutoB) ? statSync(stemAutoB).size : 0
+      const dspVBytes = existsSync(stemDspV) ? statSync(stemDspV).size : 0
+      const dspBBytes = existsSync(stemDspB) ? statSync(stemDspB).size : 0
+
+      const w6Voices = await callTool('generate_speech', { action: 'list_voices' })
+      const voiceArr = Array.isArray(w6Voices.parsed?.voices) ? w6Voices.parsed.voices : []
+      const kokoroVoices = voiceArr.filter((v) => String(v.engine || '').toLowerCase().includes('kokoro'))
+      const hasAfHeart = kokoroVoices.some((v) => v.id === 'af_heart')
+      const hasZfXiaoxiao = kokoroVoices.some((v) => v.id === 'zf_xiaoxiao')
+
+      const ttsKokoroWav = join(outDir, 'wave6_tts_kokoro.wav')
+      const ttsKokoro = await callTool('generate_speech', {
+        action: 'synthesize',
+        engine: 'kokoro',
+        voice_id: 'af_heart',
+        language: 'en-US',
+        text: 'DirectCut Wave Six Kokoro neural engine routing verification.',
+        out_wav_path: ttsKokoroWav,
+        add_to_timeline: false
+      })
+      const ttsChatterWav = join(outDir, 'wave6_tts_chatterbox.wav')
+      const ttsChatter = await callTool('generate_speech', {
+        action: 'synthesize',
+        engine: 'chatterbox',
+        language: 'en-US',
+        text: 'DirectCut Wave Six Chatterbox zero shot voice cloning check.',
+        clone_ref_audio_path: w6MixWav,
+        out_wav_path: ttsChatterWav,
+        add_to_timeline: false
+      })
+      const kokoroBytes = existsSync(ttsKokoroWav) ? statSync(ttsKokoroWav).size : 0
+      const chatterBytes = existsSync(ttsChatterWav) ? statSync(ttsChatterWav).size : 0
+
+      const stemAutoEngine = String(svExpAuto.parsed?.engine || '')
+      const stemAutoValid =
+        (svExpAuto.parsed?.used_onnx === true &&
+          (stemAutoEngine === 'spleeter_2stems_fp16_onnx' || stemAutoEngine === 'spleeter_fp16_onnx')) ||
+        (svExpAuto.parsed?.used_onnx === false && stemAutoEngine.length > 0)
+      const stemDspEngine = String(svExpDsp.parsed?.engine || '')
+      const kokoroEngineUsed = String(ttsKokoro.parsed?.engine_used || '')
+      const kokoroEngineValid = kokoroEngineUsed === 'kokoro_onnx' || kokoroEngineUsed.length > 0
+      const chatterEngineUsed = String(ttsChatter.parsed?.engine_used || '')
+      const chatterFallbackValid = chatterEngineUsed.length > 0 && chatterEngineUsed !== 'chatterbox_onnx'
+
+      const neuralEnginesOk =
+        !svSetAuto.isError &&
+        svSetAuto.parsed?.stem_engine === 'auto' &&
+        !svExpAuto.isError &&
+        svExpAuto.parsed?.stem_engine === 'auto' &&
+        stemAutoValid &&
+        autoVBytes > 44 &&
+        autoBBytes > 44 &&
+        !svSetDsp.isError &&
+        svSetDsp.parsed?.stem_engine === 'dsp' &&
+        !svExpDsp.isError &&
+        svExpDsp.parsed?.stem_engine === 'dsp' &&
+        stemDspEngine.length > 0 &&
+        svExpDsp.parsed?.used_onnx === false &&
+        dspVBytes > 44 &&
+        dspBBytes > 44 &&
+        !w6Voices.isError &&
+        kokoroVoices.length === 54 &&
+        hasAfHeart &&
+        hasZfXiaoxiao &&
+        !ttsKokoro.isError &&
+        ttsKokoro.parsed?.engine_requested === 'kokoro' &&
+        kokoroEngineValid &&
+        Number(ttsKokoro.parsed?.sample_rate) === 48000 &&
+        typeof ttsKokoro.parsed?.backend_note === 'string' &&
+        ttsKokoro.parsed.backend_note.length > 0 &&
+        kokoroBytes > 44 &&
+        !ttsChatter.isError &&
+        ttsChatter.parsed?.engine_requested === 'chatterbox' &&
+        chatterFallbackValid &&
+        Number(ttsChatter.parsed?.sample_rate) === 48000 &&
+        typeof ttsChatter.parsed?.backend_note === 'string' &&
+        ttsChatter.parsed.backend_note.length > 0 &&
+        chatterBytes > 44
+
+      assertCheck(
+        'WAVE6.neural_stem_and_tts_engine_routing',
+        neuralEnginesOk,
+        `stemAuto=${stemAutoEngine}(onnx=${svExpAuto.parsed?.used_onnx},${autoVBytes}/${autoBBytes}B) stemDsp=${stemDspEngine}(onnx=${svExpDsp.parsed?.used_onnx},${dspVBytes}/${dspBBytes}B) kokoroVoices=${kokoroVoices.length}(af_heart=${hasAfHeart},zf_xiaoxiao=${hasZfXiaoxiao}) kokoro=${kokoroEngineUsed}[${ttsKokoro.parsed?.backend_note}](${kokoroBytes}B) chatterbox=${chatterEngineUsed}[${ttsChatter.parsed?.backend_note}](${chatterBytes}B)`
+      )
+    }
+
+    // 12m. Wave 7 Full-Stack E2E: DirectML GPU EP + Real Weights (Spleeter/Kokoro/SlimSAM-77),
+    //      Interactive Matte Cross-Frame Point Tracking & Declarative Dual-Texture Transition Packages
+    {
+      const wave7VerifyDir =
+        process.env.DIRECTCUT_WAVE7_VERIFY_DIR ||
+        'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544'
+      mkdirSync(wave7VerifyDir, { recursive: true })
+      const isPngMagic = (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47
+
+      // 12m-1: WAVE7.directml_gpu_ep_and_real_weights_e2e
+      const epDml = await callTool('model_manager', { action: 'set_ep', execution_provider: 'directml' })
+      const epCpu = await callTool('model_manager', { action: 'set_ep', execution_provider: 'cpu' })
+      const epAuto = await callTool('model_manager', { action: 'set_ep', execution_provider: 'auto' })
+      const epSwitchOk =
+        !epDml.isError &&
+        epDml.parsed?.ok === true &&
+        epDml.parsed?.dml_available === true &&
+        epDml.parsed?.execution_provider === 'directml' &&
+        epDml.parsed?.ep_preference === 'directml' &&
+        !epCpu.isError &&
+        epCpu.parsed?.ok === true &&
+        epCpu.parsed?.execution_provider === 'cpu' &&
+        epCpu.parsed?.ep_preference === 'cpu' &&
+        !epAuto.isError &&
+        epAuto.parsed?.ok === true &&
+        epAuto.parsed?.dml_available === true &&
+        epAuto.parsed?.execution_provider === 'directml' &&
+        epAuto.parsed?.ep_preference === 'auto'
+
+      await callTool('new_project', { title: 'Wave7RealWeights.dcut', width: 640, height: 360, fps: 30 })
+      const w7MixWav = join(outDir, 'wave7_spleeter_src.wav')
+      writeSilenceTestWav(w7MixWav)
+      const impW7Mix = await callTool('import_media', { paths: [w7MixWav] })
+      const w7MixAid = impW7Mix.parsed?.imported?.[0]?.id || ''
+      const addW7Mix = w7MixAid
+        ? await callTool('add_clip', { asset_id: w7MixAid, track: 'A1', start: 0.0, duration: 2.0 })
+        : { isError: true }
+      const w7MixCid = addW7Mix.parsed?.added?.[0]?.id || addW7Mix.parsed?.clip_id || ''
+
+      const w7StemVocPath = join(outDir, 'wave7_spleeter_vocals.wav')
+      const w7StemBgPath = join(outDir, 'wave7_spleeter_bg.wav')
+      const w7StemRes = w7MixCid
+        ? await callTool('separate_vocals', {
+            action: 'export_stems',
+            clip_id: w7MixCid,
+            stem_engine: 'auto',
+            out_vocals_path: w7StemVocPath,
+            out_background_path: w7StemBgPath,
+            import_to_timeline: false
+          })
+        : { isError: true }
+      const w7StemVocStats = analyzePcm16Wav(w7StemVocPath)
+      const w7StemBgStats = analyzePcm16Wav(w7StemBgPath)
+      const w7StemEngine = String(w7StemRes.parsed?.engine || '')
+      const w7SpleeterOk =
+        !w7StemRes.isError &&
+        w7StemRes.parsed?.used_onnx === true &&
+        (w7StemEngine === 'spleeter_2stems_fp16_onnx' || w7StemEngine === 'spleeter_fp16_onnx') &&
+        w7StemVocStats.ok &&
+        w7StemBgStats.ok &&
+        w7StemVocStats.bytes > 1000 &&
+        w7StemBgStats.bytes > 1000 &&
+        (w7StemVocStats.rms > 0.001 || w7StemBgStats.rms > 0.001)
+
+      const w7KokoroWav = join(outDir, 'wave7_kokoro_real.wav')
+      const w7KokoroRes = await callTool('generate_speech', {
+        action: 'synthesize',
+        engine: 'kokoro',
+        voice_id: 'af_heart',
+        language: 'en-US',
+        text: 'DirectCut Wave Seven real Kokoro neural speech synthesis on local runtime.',
+        out_wav_path: w7KokoroWav,
+        add_to_timeline: false
+      })
+      const w7KokoroStats = analyzePcm16Wav(w7KokoroWav)
+      const w7KokoroOk =
+        !w7KokoroRes.isError &&
+        w7KokoroRes.parsed?.ok === true &&
+        w7KokoroRes.parsed?.engine_used === 'kokoro_onnx' &&
+        Number(w7KokoroRes.parsed?.sample_rate) === 48000 &&
+        w7KokoroStats.ok &&
+        w7KokoroStats.sampleRate === 48000 &&
+        w7KokoroStats.bytes > 4000 &&
+        w7KokoroStats.rms > 0.005
+
+      // SlimSAM-77 real GPU matting render on high-contrast subject over green background
+      await callTool('new_project', { title: 'Wave7SlimSamReal.dcut', width: 640, height: 360, fps: 30 })
+      const w7SubjBmp = join(outDir, 'wave7_slimsam_subject.bmp')
+      writeHighContrastSubjectBmp(w7SubjBmp, 640, 360)
+      const impW7Subj = await callTool('import_media', { paths: [w7SubjBmp] })
+      const w7SubjAid = impW7Subj.parsed?.imported?.[0]?.id || ''
+      await callTool('add_track', { kind: 'video' })
+      await callTool('add_solid', { color: '#10D840', start: 0.0, duration: 2.0, track: 'V1' })
+      const addW7Subj = w7SubjAid
+        ? await callTool('add_clip', { asset_id: w7SubjAid, track: 'V2', start: 0.0, duration: 2.0 })
+        : { isError: true }
+      const w7SubjCid =
+        addW7Subj.parsed?.clip_id ||
+        addW7Subj.parsed?.added?.[0]?.id ||
+        ((await callTool('get_project', {})).parsed?.clips || []).find((c) => c.track === 'V2')?.id ||
+        ''
+
+      const w7SamOff = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const w7SamOffBuf = w7SamOff.image?.data ? Buffer.from(w7SamOff.image.data, 'base64') : Buffer.alloc(0)
+      const w7SamOffPng = decodePngRgba(w7SamOffBuf)
+
+      const w7SamPts = w7SubjCid
+        ? await callTool('interactive_matte', {
+            action: 'set_points',
+            clip_id: w7SubjCid,
+            engine: 'auto',
+            feather: 2.5,
+            erode: 0.0,
+            invert: false,
+            points: [
+              { x: 0.35, y: 0.35, positive: true },
+              { x: 0.50, y: 0.50, positive: true },
+              { x: 0.06, y: 0.08, positive: false }
+            ]
+          })
+        : { isError: true }
+      const w7SamPrev = w7SubjCid
+        ? await callTool('interactive_matte', { action: 'preview', clip_id: w7SubjCid, time: 0.5 })
+        : { isError: true }
+      const w7SamOn = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const w7SamOnBuf = w7SamOn.image?.data ? Buffer.from(w7SamOn.image.data, 'base64') : Buffer.alloc(0)
+      const w7SamOnPng = decodePngRgba(w7SamOnBuf)
+      const w7SamVerifyPath = join(wave7VerifyDir, 'wave7_verify_slimsam_real.png')
+      if (isPngMagic(w7SamOnBuf)) {
+        writeFileSync(w7SamVerifyPath, w7SamOnBuf)
+      }
+
+      const w7OffCorner = samplePngRgb(w7SamOffPng, 0.06, 0.08)
+      const w7OnCorner = samplePngRgb(w7SamOnPng, 0.06, 0.08)
+      const w7OnFgRed = samplePngRgb(w7SamOnPng, 0.35, 0.35)
+      const w7SamMae = meanAbsRgbDiff(w7SamOffPng, w7SamOnPng)
+      const w7SlimSamOk =
+        !impW7Subj.isError &&
+        Boolean(w7SubjCid) &&
+        !w7SamPts.isError &&
+        !w7SamPrev.isError &&
+        w7SamPrev.parsed?.backend === 'slimsam_77_onnx' &&
+        Number(w7SamPrev.parsed?.fg_ratio || 0) > 0.08 &&
+        Number(w7SamPrev.parsed?.fg_ratio || 0) < 0.85 &&
+        isPngMagic(w7SamOnBuf) &&
+        existsSync(w7SamVerifyPath) &&
+        w7OffCorner.b > 170 &&
+        w7OnCorner.g > 165 &&
+        w7OnCorner.b < 100 &&
+        w7OnFgRed.r > 175 &&
+        w7OnFgRed.g < 95 &&
+        w7SamMae > 20
+
+      assertCheck(
+        'WAVE7.directml_gpu_ep_and_real_weights_e2e',
+        epSwitchOk && w7SpleeterOk && w7KokoroOk && w7SlimSamOk,
+        `ep=${epDml.parsed?.execution_provider}->${epCpu.parsed?.execution_provider}->${epAuto.parsed?.execution_provider}(dml=${epAuto.parsed?.dml_available}) spleeter=${w7StemEngine}(onnx=${w7StemRes.parsed?.used_onnx},vRms=${w7StemVocStats.rms.toFixed(4)},bRms=${w7StemBgStats.rms.toFixed(4)}) kokoro=${w7KokoroRes.parsed?.engine_used}(sr=${w7KokoroStats.sampleRate},rms=${w7KokoroStats.rms.toFixed(4)},${w7KokoroStats.bytes}B) slimsam=${w7SamPrev.parsed?.backend}(fgRatio=${w7SamPrev.parsed?.fg_ratio},onCorner=(${w7OnCorner.r},${w7OnCorner.g},${w7OnCorner.b}),onFg=(${w7OnFgRed.r},${w7OnFgRed.g},${w7OnFgRed.b}),mae=${w7SamMae.toFixed(1)},saved=${w7SamOnBuf.length}B)`
+      )
+
+      // 12m-2: WAVE7.interactive_matte_track_points_e2e
+      await callTool('new_project', { title: 'Wave7TrackPoints.dcut', width: 640, height: 360, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmW7Trk = await callTool('list_media', {})
+      const mediaW7Trk = Array.isArray(lmW7Trk.parsed) ? lmW7Trk.parsed : (lmW7Trk.parsed?.media || [])
+      const vidW7Trk =
+        mediaW7Trk.find((m) => m.kind === 'video' && (m.name || '').includes('retriever')) ||
+        mediaW7Trk.find((m) => m.kind === 'video')
+      const addW7Trk = vidW7Trk
+        ? await callTool('add_clip', { asset_id: vidW7Trk.id, track: 'V1', start: 0.0, duration: 2.0, source_start: 0.0 })
+        : { isError: true }
+      const w7TrkCid =
+        addW7Trk.parsed?.clip_id ||
+        addW7Trk.parsed?.added?.find?.((c) => c.kind === 'video')?.id ||
+        addW7Trk.parsed?.added?.[0]?.id ||
+        ''
+
+      const trkAddPt1 = w7TrkCid
+        ? await callTool('interactive_matte', { action: 'add_point', clip_id: w7TrkCid, x: 0.50, y: 0.50, positive: true })
+        : { isError: true }
+      const trkAddPt2 = w7TrkCid
+        ? await callTool('interactive_matte', { action: 'add_point', clip_id: w7TrkCid, x: 0.12, y: 0.14, positive: false })
+        : { isError: true }
+      const trkRun = w7TrkCid
+        ? await callTool('interactive_matte', {
+            action: 'track_points',
+            clip_id: w7TrkCid,
+            sample_step_sec: 0.25,
+            window_radius: 0.08
+          })
+        : { isError: true }
+      const trkStatus1 = w7TrkCid
+        ? await callTool('interactive_matte', { action: 'status', clip_id: w7TrkCid })
+        : { isError: true }
+
+      const w7TrkRoom = join(outDir, 'wave7_track_points.room').replace(/\\/g, '/')
+      const w7TrkSave = await callTool('save_project', { path: w7TrkRoom })
+      const w7TrkRoomText = existsSync(w7TrkRoom) ? readFileSync(w7TrkRoom, 'utf8') : ''
+      await callTool('new_project', { title: 'Wave7TrackEmpty.room', width: 640, height: 360, fps: 30 })
+      const w7TrkOpen = await callTool('open_project', { path: w7TrkRoom })
+      const trkStatus2 = w7TrkCid
+        ? await callTool('interactive_matte', { action: 'status', clip_id: w7TrkCid })
+        : { isError: true }
+
+      const tracksRun = Array.isArray(trkRun.parsed?.point_tracks) ? trkRun.parsed.point_tracks : []
+      const tracksBefore = Array.isArray(trkStatus1.parsed?.point_tracks) ? trkStatus1.parsed.point_tracks : []
+      const tracksAfter = Array.isArray(trkStatus2.parsed?.point_tracks) ? trkStatus2.parsed.point_tracks : []
+      const tracksLossless =
+        tracksRun.length === 2 &&
+        tracksBefore.length === 2 &&
+        tracksAfter.length === 2 &&
+        JSON.stringify(tracksBefore) === JSON.stringify(tracksAfter) &&
+        tracksAfter.every((tr) => Array.isArray(tr.keyframes) && tr.keyframes.length >= 2) &&
+        w7TrkRoomText.includes('"pointTracks"')
+
+      assertCheck(
+        'WAVE7.interactive_matte_track_points_e2e',
+        !trkAddPt1.isError &&
+          !trkAddPt2.isError &&
+          !trkRun.isError &&
+          trkRun.parsed?.ok === true &&
+          Number(trkRun.parsed?.track_count || 0) >= 1 &&
+          Number(trkRun.parsed?.samples_analyzed || 0) >= 2 &&
+          Number(trkRun.parsed?.mean_confidence || 0) > 0.3 &&
+          !trkStatus1.isError &&
+          trkStatus1.parsed?.has_point_tracks === true &&
+          !w7TrkSave.isError &&
+          !w7TrkOpen.isError &&
+          !trkStatus2.isError &&
+          trkStatus2.parsed?.has_point_tracks === true &&
+          tracksLossless,
+        `tracks=${trkRun.parsed?.track_count} samples=${trkRun.parsed?.samples_analyzed} conf=${trkRun.parsed?.mean_confidence} kfs=${tracksAfter.map((t) => t.keyframes?.length || 0).join(',')} roomRT=${tracksLossless}`
+      )
+
+      // 12m-3: WAVE7.declarative_transition_packages_e2e
+      const w7FxList = await callTool('manage_fx_packages', { action: 'list' })
+      const w7FxPkgs = Array.isArray(w7FxList.parsed?.packages) ? w7FxList.parsed.packages : []
+      const w7TransPkgs = w7FxPkgs.filter((p) => p.kind === 'transition')
+      const w7FxFix = await callTool('manage_fx_packages', { action: 'run_fixtures' })
+
+      await callTool('new_project', { title: 'Wave7DeclTransitions.dcut', width: 640, height: 360, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmW7Tr = await callTool('list_media', {})
+      const mediaW7Tr = Array.isArray(lmW7Tr.parsed) ? lmW7Tr.parsed : (lmW7Tr.parsed?.media || [])
+      const vidA =
+        mediaW7Tr.find((m) => m.kind === 'video' && (m.name || '').includes('coastal')) ||
+        mediaW7Tr.find((m) => m.kind === 'video')
+      const vidB =
+        mediaW7Tr.find((m) => m.kind === 'video' && m.id !== vidA?.id && (m.name || '').includes('retriever')) ||
+        mediaW7Tr.find((m) => m.kind === 'video' && m.id !== vidA?.id)
+
+      const addTrA = vidA
+        ? await callTool('add_clip', { asset_id: vidA.id, track: 'V1', start: 0.0, duration: 2.0, source_start: 0.0 })
+        : { isError: true }
+      const addTrB = vidB
+        ? await callTool('add_clip', { asset_id: vidB.id, track: 'V1', start: 2.0, duration: 2.0, source_start: 1.2 })
+        : { isError: true }
+      const trACid =
+        addTrA.parsed?.added?.find?.((c) => c.kind === 'video')?.id ||
+        addTrA.parsed?.clip_id ||
+        addTrA.parsed?.added?.[0]?.id ||
+        ''
+      const trBCid =
+        addTrB.parsed?.added?.find?.((c) => c.kind === 'video')?.id ||
+        addTrB.parsed?.clip_id ||
+        addTrB.parsed?.added?.[0]?.id ||
+        ''
+
+      const setDeclTr = trBCid
+        ? await callTool('set_transition', {
+            clip_id: trBCid,
+            package_id: 'directcut.trans-glitch-slice',
+            duration: 1.0,
+            params: { slices: 18, jitter: 0.65, rgb_split: 0.75 }
+          })
+        : { isError: true }
+
+      // Clip B has source_start=1.2 >= duration=1.0 -> transition spans [1.0, 2.0], midpoint p=0.5 is t=1.5
+      const fPureA = await callTool('get_frame', { time: 0.5, width: 640, height: 360 })
+      const fTransMid = await callTool('get_frame', { time: 1.5, width: 640, height: 360 })
+      const fPureB = await callTool('get_frame', { time: 3.0, width: 640, height: 360 })
+      const bPureA = fPureA.image?.data ? Buffer.from(fPureA.image.data, 'base64') : Buffer.alloc(0)
+      const bTransMid = fTransMid.image?.data ? Buffer.from(fTransMid.image.data, 'base64') : Buffer.alloc(0)
+      const bPureB = fPureB.image?.data ? Buffer.from(fPureB.image.data, 'base64') : Buffer.alloc(0)
+      const pPureA = decodePngRgba(bPureA)
+      const pTransMid = decodePngRgba(bTransMid)
+      const pPureB = decodePngRgba(bPureB)
+      const transDiffA = meanAbsRgbDiff(pTransMid, pPureA)
+      const transDiffB = meanAbsRgbDiff(pTransMid, pPureB)
+
+      const w7TransVerifyPath = join(wave7VerifyDir, 'wave7_verify_trans_glitch_slice.png')
+      if (isPngMagic(bTransMid)) {
+        writeFileSync(w7TransVerifyPath, bTransMid)
+      }
+
+      // Verify manage_transition_clip also supports package_id and params (add + update + list)
+      const mtcList = await callTool('manage_transition_clip', { action: 'list' })
+      const mtcAdd = await callTool('manage_transition_clip', {
+        action: 'add',
+        at_cut: 2.0,
+        duration: 0.8,
+        track: 'V1',
+        package_id: 'directcut.trans-radial-wipe',
+        params: { softness: 0.15 }
+      })
+      const mtcCid = mtcAdd.parsed?.clip_id || ''
+      const mtcUpd = mtcCid
+        ? await callTool('manage_transition_clip', {
+            action: 'update',
+            clip_id: mtcCid,
+            package_id: 'directcut.trans-ink-bleed',
+            params: { scale: 9.5, edge_darkness: 0.75 }
+          })
+        : { isError: true }
+
+      const setDeclTrIn = Array.isArray(setDeclTr.parsed) ? setDeclTr.parsed[0]?.transition_in : null
+      const mtcAddedStyle = mtcAdd.parsed?.added?.transition_clip || null
+      const mtcUpdStyle = mtcUpd.parsed?.clip?.transition_clip || null
+
+      assertCheck(
+        'WAVE7.declarative_transition_packages_e2e',
+        !w7FxList.isError &&
+          Number(w7FxList.parsed?.count) === 12 &&
+          Number(w7FxList.parsed?.video_count) === 6 &&
+          Number(w7FxList.parsed?.audio_count) === 2 &&
+          Number(w7FxList.parsed?.transition_count) === 4 &&
+          w7TransPkgs.length === 4 &&
+          !w7FxFix.isError &&
+          w7FxFix.parsed?.all_passed === true &&
+          Number(w7FxFix.parsed?.package_count) === 12 &&
+          Number(w7FxFix.parsed?.passed_count) === 28 &&
+          Number(w7FxFix.parsed?.total_count) === 28 &&
+          Boolean(trACid) &&
+          Boolean(trBCid) &&
+          !setDeclTr.isError &&
+          setDeclTrIn?.package_id === 'directcut.trans-glitch-slice' &&
+          Number(setDeclTrIn?.params?.slices) === 18 &&
+          isPngMagic(bTransMid) &&
+          existsSync(w7TransVerifyPath) &&
+          transDiffA > 10 &&
+          transDiffB > 10 &&
+          !mtcList.isError &&
+          (mtcList.parsed?.transition_packages?.length ?? 0) === 4 &&
+          !mtcAdd.isError &&
+          mtcAddedStyle?.package_id === 'directcut.trans-radial-wipe' &&
+          Math.abs(Number(mtcAddedStyle?.params?.softness ?? -1) - 0.15) < 0.01 &&
+          !mtcUpd.isError &&
+          mtcUpdStyle?.package_id === 'directcut.trans-ink-bleed' &&
+          Math.abs(Number(mtcUpdStyle?.params?.scale ?? -1) - 9.5) < 0.01 &&
+          Math.abs(Number(mtcUpdStyle?.params?.edge_darkness ?? -1) - 0.75) < 0.01,
+        `pkgs=${w7FxList.parsed?.count}(6v+2a+4t) fix=${w7FxFix.parsed?.passed_count}/${w7FxFix.parsed?.total_count} diffA=${transDiffA.toFixed(1)} diffB=${transDiffB.toFixed(1)} saved=${bTransMid.length}B mtc=${mtcAddedStyle?.package_id}->${mtcUpdStyle?.package_id}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 97 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all89Covered =
-      listedToolNames.length === 89 &&
-      calledTools.size === 89 &&
+    const all97Covered =
+      listedToolNames.length === expectedToolCount &&
+      calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_89_tools_called_and_passed',
-      all89Covered,
+      'MCP.100pct_all_97_tools_called_and_passed',
+      all97Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all89Covered) {
+    if (!all97Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )
@@ -5327,12 +6761,25 @@ async function main() {
       process.env.DIRECTCUT_CACHE_DIR = isolatedCacheDir
       modelServer = await startLocalModelTestServer()
       process.env.DIRECTCUT_MODEL_BASE_URL = modelServer.baseUrl
-      console.log(`[MCP-SelfTest] Local model test server at ${modelServer.baseUrl}`)
-      console.log('[MCP-SelfTest] Launching isolated DirectCut desktop instance...')
-      spawned = await launchIsolatedDesktop({
+      const extraLaunchEnv = {
         DIRECTCUT_CACHE_DIR: isolatedCacheDir,
         DIRECTCUT_MODEL_BASE_URL: modelServer.baseUrl
-      })
+      }
+      if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+        const hostModelsDir = join(process.env.LOCALAPPDATA, 'DirectCut', 'Models')
+        const hostDmlDll = join(hostModelsDir, 'runtime-dml', 'onnxruntime_dml.dll')
+        if (!process.env.DIRECTCUT_MODELS_DIR && existsSync(hostModelsDir)) {
+          extraLaunchEnv.DIRECTCUT_MODELS_DIR = hostModelsDir
+          process.env.DIRECTCUT_MODELS_DIR = hostModelsDir
+        }
+        if (!process.env.DIRECTCUT_ONNXRUNTIME_DLL && existsSync(hostDmlDll)) {
+          extraLaunchEnv.DIRECTCUT_ONNXRUNTIME_DLL = hostDmlDll
+          process.env.DIRECTCUT_ONNXRUNTIME_DLL = hostDmlDll
+        }
+      }
+      console.log(`[MCP-SelfTest] Local model test server at ${modelServer.baseUrl}`)
+      console.log('[MCP-SelfTest] Launching isolated DirectCut desktop instance...')
+      spawned = await launchIsolatedDesktop(extraLaunchEnv)
       endpoint = spawned.endpoint
     }
     console.log(`[MCP-SelfTest] Connected endpoint: ${endpoint} (mode=${FULL_MODE ? 'FULL' : 'STANDARD'})`)

@@ -1,0 +1,51 @@
+format = 2
+
+[effect]
+id = "directcut.trans-ink-bleed"
+name = "Ink Bleed Dissolve"
+name_zh = "水墨晕染有机溶解转场"
+kind = "transition"
+category = "stylize"
+version = "1.0.0"
+description = "Organic East Asian ink-bleed dissolve with domain-warped capillary spread, soft fibrous feathering, and dark sumi ink rim."
+description_zh = "东方水墨宣纸渗墨有机溶解，带毛细域扭曲扩散、柔边羽化与浓墨晕染边沿。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "scale"
+label = "Ink Texture Scale"
+label_zh = "墨迹纹理尺度"
+slot = 0
+min = 2.0
+max = 16.0
+default = 6.0
+step = 0.5
+unit = ""
+
+[[param]]
+key = "edge_darkness"
+label = "Ink Edge Darkness"
+label_zh = "墨边浓黑度"
+slot = 1
+min = 0.0
+max = 1.0
+default = 0.5
+step = 0.05
+unit = ""
+
+[[param]]
+key = "softness"
+label = "Bleed Softness"
+label_zh = "晕染柔度"
+slot = 2
+min = 0.02
+max = 0.3
+default = 0.12
+step = 0.01
+unit = ""

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -16,7 +17,9 @@
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -335,8 +338,8 @@ void apply_separable_box_blur_roi_rgba(
 }
 
 struct TextRenderCache {
-    static constexpr size_t kMaxEntries = 48;
-    static constexpr size_t kMaxBytes = 128ULL * 1024ULL * 1024ULL; // 128 MB byte cap (prevents 4K 1.59GB blowup)
+    static constexpr size_t kMaxEntries = 96;
+    static constexpr size_t kMaxBytes = 256ULL * 1024ULL * 1024ULL; // 256 MB byte cap (supports multilingual parallel prewarm)
     using Payload = std::shared_ptr<const std::vector<uint8_t>>;
     struct Item {
         std::string key;
@@ -866,17 +869,15 @@ struct ScopedComInit {
     }
 };
 
-struct DWriteRuntime {
-    std::mutex mu;
-    bool attempted = false;
+struct DWriteLocalContext {
     bool ok = false;
     Microsoft::WRL::ComPtr<ID2D1Factory> d2d_factory;
     Microsoft::WRL::ComPtr<IDWriteFactory2> dwrite_factory2;
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round_stroke;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_factory;
 
-    bool ensure_init() {
-        if (attempted) return ok;
-        attempted = true;
+    bool init() {
+        if (ok) return true;
         HRESULT hr = D2D1CreateFactory(
             D2D1_FACTORY_TYPE_SINGLE_THREADED,
             __uuidof(ID2D1Factory),
@@ -898,8 +899,26 @@ struct DWriteRuntime {
             2.0f
         );
         d2d_factory->CreateStrokeStyle(&ssp, nullptr, 0, &round_stroke);
+        hr = CoCreateInstance(
+            CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic_factory)
+        );
+        if (FAILED(hr) || !wic_factory) return false;
         ok = true;
         return true;
+    }
+};
+
+struct DWriteRuntime {
+    std::mutex mu;
+    bool attempted = false;
+    bool ok = false;
+    DWriteLocalContext ctx;
+
+    bool ensure_init() {
+        if (attempted) return ok;
+        attempted = true;
+        ok = ctx.init();
+        return ok;
     }
 };
 
@@ -1056,7 +1075,8 @@ std::wstring resolve_dwrite_font_name(IDWriteFactory2* dw, const std::string& re
     return L"Arial";
 }
 
-std::vector<uint8_t> rasterize_text_dwrite(
+std::vector<uint8_t> rasterize_text_dwrite_with_ctx(
+    DWriteLocalContext& rt_ctx,
     const TextStyle& style,
     uint32_t out_w,
     uint32_t out_h,
@@ -1064,19 +1084,10 @@ std::vector<uint8_t> rasterize_text_dwrite(
     const RGBA* highlight_color = nullptr,
     const CaptionRenderExtra* extra = nullptr
 ) {
-    if (style.text.empty() || out_w == 0 || out_h == 0) return {};
+    if (style.text.empty() || out_w == 0 || out_h == 0 || !rt_ctx.ok) return {};
 
-    ScopedComInit com_guard;
-    auto& rt_ctx = dwrite_runtime();
-    std::lock_guard<std::mutex> lk(rt_ctx.mu);
-    if (!rt_ctx.ensure_init()) return {};
-
-    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_factory;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic_factory))) || !wic_factory) {
-        return {};
-    }
     Microsoft::WRL::ComPtr<IWICBitmap> wic_bmp;
-    if (FAILED(wic_factory->CreateBitmap(out_w, out_h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &wic_bmp)) || !wic_bmp) {
+    if (FAILED(rt_ctx.wic_factory->CreateBitmap(out_w, out_h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &wic_bmp)) || !wic_bmp) {
         return {};
     }
     D2D1_RENDER_TARGET_PROPERTIES rt_props = D2D1::RenderTargetProperties(
@@ -1407,6 +1418,22 @@ std::vector<uint8_t> rasterize_text_dwrite(
         }
     }
     return rgba;
+}
+
+std::vector<uint8_t> rasterize_text_dwrite(
+    const TextStyle& style,
+    uint32_t out_w,
+    uint32_t out_h,
+    int highlight_word_idx = -1,
+    const RGBA* highlight_color = nullptr,
+    const CaptionRenderExtra* extra = nullptr
+) {
+    if (style.text.empty() || out_w == 0 || out_h == 0) return {};
+    ScopedComInit com_guard;
+    auto& rt = dwrite_runtime();
+    std::lock_guard<std::mutex> lk(rt.mu);
+    if (!rt.ensure_init()) return {};
+    return rasterize_text_dwrite_with_ctx(rt.ctx, style, out_w, out_h, highlight_word_idx, highlight_color, extra);
 }
 
 std::vector<uint8_t> rasterize_text_gdiplus(
@@ -4686,6 +4713,113 @@ std::string serialize_captions_vtt(const Project& project, bool apply_fixes) {
             << cues[i].text << "\n\n";
     }
     return oss.str();
+}
+
+size_t prewarm_titles_parallel(
+    const std::vector<TitlePrewarmItem>& items,
+    size_t max_threads
+) {
+    struct PendingJob {
+        std::string key;
+        TextStyle style;
+        uint32_t w = 0;
+        uint32_t h = 0;
+    };
+
+    std::unordered_set<std::string> seen;
+    seen.reserve(items.size() * 2 + 1);
+    std::vector<PendingJob> pending;
+    pending.reserve(items.size());
+    size_t already_cached = 0;
+
+    for (const auto& it : items) {
+        if (it.style.text.empty() || it.out_width == 0 || it.out_height == 0) continue;
+        const std::string key = build_cache_key(it.style, it.out_width, it.out_height);
+        if (!seen.insert(key).second) continue;
+        if (text_cache().find(key) != nullptr) {
+            ++already_cached;
+            continue;
+        }
+        pending.push_back({key, it.style, it.out_width, it.out_height});
+    }
+
+    if (pending.empty()) {
+        return already_cached;
+    }
+
+    const unsigned hw = std::thread::hardware_concurrency();
+    const size_t cap = (max_threads > 0)
+        ? std::clamp<size_t>(max_threads, 1u, 16u)
+        : static_cast<size_t>(std::clamp<unsigned>(hw > 0 ? hw : 4u, 2u, 8u));
+    const size_t n_threads = std::min(pending.size(), cap);
+
+    std::atomic<size_t> next_idx{0};
+    std::atomic<size_t> warmed_now{0};
+
+    auto worker_fn = [&]() {
+#ifdef _WIN32
+        ScopedComInit com_guard;
+        DWriteLocalContext local_ctx;
+        const bool dw_ok = local_ctx.init();
+#endif
+        for (;;) {
+            const size_t idx = next_idx.fetch_add(1, std::memory_order_relaxed);
+            if (idx >= pending.size()) break;
+            const auto& job = pending[idx];
+            if (text_cache().find(job.key) != nullptr) {
+                warmed_now.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
+            std::vector<uint8_t> buf;
+#ifdef _WIN32
+            if (dw_ok) {
+                buf = rasterize_text_dwrite_with_ctx(local_ctx, job.style, job.w, job.h);
+            }
+            if (buf.empty()) {
+                buf = rasterize_text_gdiplus(job.style, job.w, job.h);
+            }
+#else
+            buf = rasterize_text_gdiplus(job.style, job.w, job.h);
+#endif
+            if (!buf.empty()) {
+                auto shared = std::make_shared<std::vector<uint8_t>>(std::move(buf));
+                text_cache().put(job.key, shared);
+                warmed_now.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+    };
+
+    if (n_threads <= 1) {
+        worker_fn();
+    } else {
+        std::vector<std::thread> workers;
+        workers.reserve(n_threads);
+        for (size_t t = 0; t < n_threads; ++t) {
+            workers.emplace_back(worker_fn);
+        }
+        for (auto& w : workers) {
+            if (w.joinable()) w.join();
+        }
+    }
+
+    return already_cached + warmed_now.load(std::memory_order_relaxed);
+}
+
+size_t prewarm_titles_parallel(
+    const Project& project,
+    uint32_t out_width,
+    uint32_t out_height,
+    size_t max_threads
+) {
+    const uint32_t w = std::max<uint32_t>(2u, out_width > 0 ? out_width : static_cast<uint32_t>(std::max(2, project.width)));
+    const uint32_t h = std::max<uint32_t>(2u, out_height > 0 ? out_height : static_cast<uint32_t>(std::max(2, project.height)));
+    std::vector<TitlePrewarmItem> items;
+    for (const auto& c : project.clips) {
+        if (c.kind != ClipKind::Text || c.text.text.empty()) continue;
+        items.push_back({c.text, w, h});
+    }
+    if (items.empty()) return 0;
+    return prewarm_titles_parallel(items, max_threads);
 }
 
 } // namespace directcut

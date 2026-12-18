@@ -1,0 +1,51 @@
+format = 2
+
+[effect]
+id = "directcut.crt-phosphor"
+name = "CRT Phosphor"
+name_zh = "复古 CRT 荧光屏"
+kind = "video"
+category = "retro"
+version = "1.0.0"
+description = "Retro CRT phosphor scanlines, subtle barrel curvature, and RGB aperture grille triads."
+description_zh = "复古 CRT 荧光扫描线、曲面畸变与三色荧光点阵。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "scanlines"
+label = "Scanlines"
+label_zh = "扫描线密度"
+slot = 0
+min = 80.0
+max = 720.0
+default = 300.0
+step = 10.0
+unit = "lines"
+
+[[param]]
+key = "curvature"
+label = "Curvature"
+label_zh = "曲面畸变"
+slot = 1
+min = 0.0
+max = 0.6
+default = 0.16
+step = 0.02
+unit = ""
+
+[[param]]
+key = "glow"
+label = "Phosphor Glow"
+label_zh = "荧光辉光"
+slot = 2
+min = 0.0
+max = 1.0
+default = 0.35
+step = 0.05
+unit = ""

@@ -63,7 +63,7 @@ struct McpTelemetryHooks {
     std::function<bool(bool)> set_hdr16f_preview;
 };
 
-/// Single-source-of-truth C++20 MCP engine implementing all 82 full-software DirectCut tools,
+/// Single-source-of-truth C++20 MCP engine implementing all 97 full-software DirectCut tools,
 /// `?draft=<token>` isolated sandbox + semantic diff, bidirectional UI control, and JSON-RPC 2.0 dispatch.
 class McpEngine {
 public:
@@ -73,7 +73,7 @@ public:
     McpEngine(DecoderPool& decoders, WgpuCompositor& gpu);
     ~McpEngine();
 
-    // Static handshake & 82-tool catalog (usable headless without opening the editor).
+    // Static handshake & 97-tool catalog (usable headless without opening the editor).
     static const std::string& instructions();
     static nlohmann::json tool_definitions();
     static std::optional<nlohmann::json> handle_handshake(const nlohmann::json& req);
@@ -242,6 +242,22 @@ private:
         DispatchResult& meta
     );
 
+    std::optional<nlohmann::json> dispatch_wave5_tools_locked(
+        const std::string& name,
+        const nlohmann::json& args,
+        const std::string& client_name,
+        DraftSession* draft,
+        DispatchResult& meta
+    );
+
+    std::optional<nlohmann::json> dispatch_wave6_tools_locked(
+        const std::string& name,
+        const nlohmann::json& args,
+        const std::string& client_name,
+        DraftSession* draft,
+        DispatchResult& meta
+    );
+
     nlohmann::json compute_draft_diff_locked(const std::string& token) const;
     nlohmann::json project_to_mcp_json_locked(const Project& p, double ph) const;
     nlohmann::json clip_to_mcp_json_locked(const Clip& c, const Project& p) const;
@@ -312,5 +328,9 @@ LoopbackHttpResponse loopback_http_request(
     const std::string& from_header = "",
     const std::string& from_header_name = "X-DirectCut-From"
 );
+
+class VoiceoverRecorder;
+/// Process-wide singleton VoiceoverRecorder shared by MCP (`record_voiceover`) and Electron N-API bindings.
+VoiceoverRecorder& shared_voiceover_recorder();
 
 } // namespace directcut

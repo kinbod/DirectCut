@@ -20,7 +20,7 @@ interface ExportModalProps {
 
 type ExportShape = 'original' | 'vertical' | 'square' | 'portrait'
 type ExportFormatUI = 'mp4' | 'mov' | 'wav' | 'fcpxml' | 'srt' | 'vtt'
-type ExportCodecUI = 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+type ExportCodecUI = 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
 type ExportColorSpaceUI = 'sdr' | 'hlg' | 'pq'
 type ExportQualityUI = 'high' | 'web'
 
@@ -68,6 +68,8 @@ function estimateExportSizeLabel(
   else if (codec === 'prores4444') videoMbps = 280 * pixelRatio * fpsScale
   else if (codec === 'hevc' || codec === 'hevc10') {
     videoMbps = (quality === 'web' ? 5.5 : 14) * Math.pow(pixelRatio, 0.85) * Math.pow(fpsScale, 0.7)
+  } else if (codec === 'av1' || codec === 'av1_10bit') {
+    videoMbps = (quality === 'web' ? 4.2 : 11) * Math.pow(pixelRatio, 0.85) * Math.pow(fpsScale, 0.7)
   } else {
     videoMbps = (quality === 'web' ? 7.5 : 18) * Math.pow(pixelRatio, 0.85) * Math.pow(fpsScale, 0.7)
   }
@@ -98,6 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [colorSpace, setColorSpace] = useState<ExportColorSpaceUI>('sdr')
   const [shape, setShape] = useState<ExportShape>('original')
   const [heightIdx, setHeightIdx] = useState(0)
+  const [fpsOverride, setFpsOverride] = useState<number | undefined>(undefined)
   const [reframeX, setReframeX] = useState(0.5)
   const [reframeY, setReframeY] = useState(0.5)
   const [upscaleFsr1, setUpscaleFsr1] = useState(true)
@@ -151,7 +154,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const dims = computeDimensions(project, shape, heightPresets[heightIdx].h)
   const isReframed = shape !== 'original'
   const isVideoContainer = format === 'mp4' || format === 'mov'
-  const supportsHdrColorSpace = format === 'mov' || codec === 'hevc10' || codec === 'hevc'
+  const supportsHdrColorSpace = format === 'mov' || codec === 'hevc10' || codec === 'hevc' || codec === 'av1_10bit'
   const effectiveDuration =
     hasRange && rangeOnly
       ? Math.max(0.1, (project.outPoint ?? totalDur) - (project.inPoint ?? 0))
@@ -223,9 +226,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   }, [previewPlaying, isVideoContainer, hasRange, rangeOnly, project.inPoint, project.outPoint, totalDur])
 
+  const exportFps = fpsOverride ?? project.fps
   const estSize = useMemo(
-    () => estimateExportSizeLabel(format, codec, quality, noAudio, dims.w, dims.h, project.fps, effectiveDuration),
-    [format, codec, quality, noAudio, dims.w, dims.h, project.fps, effectiveDuration]
+    () => estimateExportSizeLabel(format, codec, quality, noAudio, dims.w, dims.h, exportFps, effectiveDuration),
+    [format, codec, quality, noAudio, dims.w, dims.h, exportFps, effectiveDuration]
   )
 
   // Compute source preview canvas size fitting inside a 320x168 container
@@ -403,6 +407,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         upscaleFsr1,
         masteringEngine: (ffmpegLimiter ? 'ffmpeg_avfilter' : 'native') as 'ffmpeg_avfilter' | 'native',
         subtitleEngine,
+        ...(fpsOverride ? { fps: fpsOverride } : {}),
         ...(fullOutputPath ? { outputPath: fullOutputPath } : {})
       }
 
@@ -721,26 +726,46 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
             <div className="param-row" style={{ gridTemplateColumns: '108px 1fr' }}>
               <span style={{ color: 'var(--text-dim)' }}>{ex.exportResolution}</span>
-              <select
-                className="search-box"
-                style={{ margin: 0 }}
-                value={heightIdx}
-                onChange={(e) => setHeightIdx(Number(e.target.value))}
-              >
-                {heightPresets.map((p, i) => {
-                  const d = computeDimensions(project, shape, p.h)
-                  return (
-                    <option key={p.label} value={i}>
-                      {p.label} ({d.w}×{d.h})
-                    </option>
-                  )
-                })}
-              </select>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <select
+                  className="search-box"
+                  style={{ margin: 0, flex: 1 }}
+                  value={heightIdx}
+                  onChange={(e) => setHeightIdx(Number(e.target.value))}
+                >
+                  {heightPresets.map((p, i) => {
+                    const d = computeDimensions(project, shape, p.h)
+                    return (
+                      <option key={p.label} value={i}>
+                        {p.label} ({d.w}×{d.h})
+                      </option>
+                    )
+                  })}
+                </select>
+                <button
+                  type="button"
+                  data-testid="export-preset-4k60"
+                  className={`tool-btn${heightIdx === 1 && fpsOverride === 60 ? ' active' : ''}`}
+                  style={{ whiteSpace: 'nowrap', height: 28, fontSize: 10.5 }}
+                  onClick={() => {
+                    const nextActive = !(heightIdx === 1 && fpsOverride === 60)
+                    if (nextActive) {
+                      setHeightIdx(1)
+                      setFpsOverride(60)
+                    } else {
+                      setFpsOverride(undefined)
+                    }
+                  }}
+                >
+                  4K 60fps
+                </button>
+              </div>
             </div>
 
             <div className="param-row" style={{ gridTemplateColumns: '108px 1fr' }}>
               <span style={{ color: 'var(--text-dim)' }}>{ex.exportCodec}</span>
               <select
+                data-testid="export-codec-select"
                 className="search-box"
                 style={{ margin: 0 }}
                 value={codec}
@@ -757,6 +782,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     <option value="h264">{ex.exportCodecH264}</option>
                     <option value="hevc">{ex.exportCodecHevc}</option>
                     <option value="hevc10">{ex.exportCodecHevc10}</option>
+                    <option value="av1">AV1 (8-bit)</option>
+                    <option value="av1_10bit">AV1 (10-bit HDR)</option>
                   </>
                 )}
               </select>

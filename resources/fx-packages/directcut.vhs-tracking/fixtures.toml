@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Authentic 1990s VHS tape tracking jitter and horizontal chroma smear"
+intensity = 0.65
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.008
+
+[fixture.params]
+tracking_jitter = 0.45
+chroma_bleed = 0.55
+noise_amount = 0.35
+
+[[fixture]]
+name = "high_intensity"
+description = "Worn rental VHS tape with heavy head-tracking tear and snow"
+intensity = 0.95
+time = 1.35
+expect_nonzero_diff = true
+min_luma_diff = 0.022
+
+[fixture.params]
+tracking_jitter = 0.90
+chroma_bleed = 0.90
+noise_amount = 0.80

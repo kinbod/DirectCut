@@ -7,6 +7,8 @@ third_party/
 native/build/
 native/build-addon/
 native/build-addon-stale*/
+native/build-studio/
+native/build-studio-addon/
 native/out/
 build/
 *.obj
@@ -25,7 +27,11 @@ build/
 apps/desktop/out/
 apps/desktop/dist/
 apps/desktop/release/
+apps/studio/out/
+apps/studio/dist/
+apps/studio/release/
 dist/
+dist-studio/
 out/
 
 # Logs & temp
@@ -47,6 +53,7 @@ Thumbs.db
 # User test media & generated rooms
 test-output/
 outputs/
+out_portrait_matte_case/
 tmp/
 *.cache.json
 *.scrub

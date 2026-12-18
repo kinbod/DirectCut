@@ -9,6 +9,8 @@ add_library(directcut_mcp STATIC
     src/mcp_tools_effects_export.cpp
     src/mcp_tools_v190.cpp
     src/mcp_tools_v200.cpp
+    src/mcp_tools_wave5.cpp
+    src/mcp_tools_wave6.cpp
     src/mcp_transport.cpp
 )
 

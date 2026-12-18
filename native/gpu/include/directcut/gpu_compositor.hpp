@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -73,13 +74,24 @@ struct CompositeLayer {
     SourceColorSpace source_color = SourceColorSpace::Standard;
     std::optional<HueSaturation> hue_saturation;
     std::optional<LevelsAdjust> levels;
-    std::optional<ChromaKey> green_screen;
-    std::optional<ClipMask> mask;
+    std::optional<ChromaKey> green_screen; // supports V1 + Wave 5 V2 (key_color, spill, clip_black, clip_white, shadows, restore, view_matte)
+    std::optional<ClipMask> mask;          // legacy single mask (used when `masks` is empty)
+    std::vector<ClipMaskItem> masks;       // Wave 5 Phase A1: up to 8 analytical SDF masks with boolean blend modes
     std::optional<DropShadow> drop_shadow;
     std::optional<FlexCrop> flex_crop;
     std::optional<BackgroundFill> background_fill;
     std::vector<ClipFxItem> fx_stack;
     bool enable_fsr1 = false; // per-layer GPU AMD FSR 1.0 sharpen/upscale when enlarged or low-res source
+
+    // Wave 5 Phase A1: Video stabilization similarity compensation (translation + rotation + anti-border zoom)
+    double stabilize_dx = 0.0;           // horizontal compensation (fraction of canvas width)
+    double stabilize_dy = 0.0;           // vertical compensation (fraction of canvas height)
+    double stabilize_rotation_rad = 0.0; // clockwise rotation compensation in radians
+    double stabilize_zoom = 1.0;         // anti-black-border zoom multiplier (>= 1.0)
+
+    // Wave 7 Phase 2: Declarative dual-texture WGSL transition package
+    std::string transition_package_id;             // non-empty => declarative dual-texture WGSL transition package
+    std::map<std::string, double> transition_package_params;
 };
 
 /// Cross-platform WebGPU compositor powered by wgpu-native + single-source WGSL shaders.
@@ -97,7 +109,16 @@ public:
     bool is_ready() const;
     bool is_hdr16f_ready() const;
     bool is_separable_shadow_ready() const;
+    bool is_fx_post_ready() const;
+    bool is_fsr1_ready() const;
     const GpuAdapterSummary& summary() const;
+
+    /// Idempotently pre-compiles optional WGSL compute pipelines (HDR16F, separable shadow blur, FSR1, FX post)
+    /// and warms up default GPU uniform/LUT resources to eliminate first-scrub UI stutter. Thread-safe.
+    bool warmup_pipelines();
+
+    /// Launches non-blocking background thread warmup (safely joined on destruction). Idempotent.
+    void warmup_pipelines_async();
 
     /// Telemetry for the persistent dual-slot GPU staging readback ring (allocations vs zero-alloc reuses).
     StagingRingStats staging_ring_stats() const;
@@ -157,6 +178,35 @@ public:
         uint32_t out_width,
         uint32_t out_height,
         float sharpness = 0.35f
+    );
+
+    /// Runs a single declarative video FX package WGSL pass on an RGBA8 image offscreen for golden-pixel testing.
+    /// Automatically initializes an isolated WebGPU device when needed and guards WGSL compilation with error scopes.
+    bool apply_fx_package_rgba_for_test(
+        const std::string& pkg_id,
+        const uint8_t* src_rgba,
+        uint32_t width,
+        uint32_t height,
+        double time_sec,
+        double intensity,
+        const std::map<std::string, double>& params,
+        std::vector<uint8_t>& out_rgba,
+        std::string* out_error = nullptr
+    );
+
+    /// Runs a single declarative dual-texture transition package WGSL pass on two RGBA8 images offscreen for golden-pixel testing.
+    /// Automatically initializes an isolated WebGPU device when needed and guards WGSL compilation with validation error scopes.
+    bool apply_transition_package_rgba_for_test(
+        const std::string& pkg_id,
+        const uint8_t* rgba_a,
+        const uint8_t* rgba_b,
+        uint32_t width,
+        uint32_t height,
+        double progress,
+        double time_sec,
+        const std::map<std::string, double>& params,
+        std::vector<uint8_t>& out_rgba,
+        std::string* out_error = nullptr
     );
 
 private:

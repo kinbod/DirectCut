@@ -1,0 +1,40 @@
+[[fixture]]
+name = "start_edge"
+description = "Progress 0.0 must strictly return outgoing frame A identically"
+progress = 0.0
+time = 0.0
+expect_identity_a = true
+expect_nonzero_diff = false
+min_luma_diff = 0.0
+
+[fixture.params]
+slices = 14.0
+jitter = 0.45
+rgb_split = 0.55
+
+[[fixture]]
+name = "midpoint"
+description = "Midpoint glitch slice displacement with staggered bands and RGB split"
+progress = 0.5
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.02
+
+[fixture.params]
+slices = 14.0
+jitter = 0.45
+rgb_split = 0.55
+
+[[fixture]]
+name = "end_edge"
+description = "Progress 1.0 must strictly return incoming frame B identically"
+progress = 1.0
+time = 1.0
+expect_identity_b = true
+expect_nonzero_diff = false
+min_luma_diff = 0.0
+
+[fixture.params]
+slices = 14.0
+jitter = 0.45
+rgb_split = 0.55

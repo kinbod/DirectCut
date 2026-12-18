@@ -28,6 +28,7 @@ import {
 import { createDesktopMcpBridge, type DesktopMcpRendererResponse } from './mcpDesktopBridge'
 import { BRAND_NAME, getBrandEnv, isBrandEnvTrue, isSupportedProjectFilePath } from '../shared/brand'
 import { classifyProjectLoadError, type PreviewBackendLabel } from '../shared/mcpBridgeHelpers'
+import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
 import { extractMcpToolPayload } from '../shared/magicLoopHelpers'
 import { computeProjectVersionKey, getDesktopVersionStore } from './versionStore'
 import {
@@ -51,8 +52,20 @@ import {
   type DiskFolderChangedEvent,
   type WatchedFolderDescriptor
 } from './folderWatcher'
-import { DesktopModelManager, type ModelDownloadProgress, type ModelMirrorMode } from './modelManager'
-import { ensureNativeAddonAsync, getEngineStatus, getEngineStatusAsync, getNativeAddon, shutdownNativeEngine } from './nativeBridge'
+import { BUILTIN_MODEL_CATALOG, DesktopModelManager, type ModelDownloadProgress, type ModelMirrorMode } from './modelManager'
+import {
+  ensureNativeAddonAsync,
+  getEngineStatus,
+  getEngineStatusAsync,
+  getNativeAddon,
+  getOnnxRuntimeStatusSafe,
+  listFxPackagesSafe,
+  reloadFxPackagesSafe,
+  runFxPackageFixturesSafe,
+  setOnnxExecutionProviderSafe,
+  shutdownNativeEngine,
+  trackInteractiveMattePointsSafe
+} from './nativeBridge'
 import { DesktopUpdater, type UpdaterStatus } from './updater'
 import {
   applyScreencastCommandLineSwitches,
@@ -412,21 +425,21 @@ function showAboutDialog(): void {
     message: `${BRAND_NAME} v${ver}`,
     detail: isZh
       ? '开源跨平台专业视频剪辑工作台（GPL-3.0-or-later / 商业双许可，100% 双向兼容 .room 与 .dcut 工程）\n' +
-        '原生引擎：C++20 + wgpu-native WGSL 16-bit 线性 HDR 管线 + WASAPI/CoreAudio + 83 MCP 工具。\n\n' +
+        `原生引擎：C++20 + wgpu-native WGSL 16-bit 线性 HDR 管线 + WASAPI/CoreAudio + ${MCP_SSOT_TOOL_COUNT} MCP 工具。\n\n` +
         '开源致谢与三方合规（GNU LGPL v3.0 声明）：\n' +
         '本软件动态链接 FFmpeg 9.1（GNU LGPL v3.0，未启用 GPL/nonfree 组件）与 wgpu-native（MIT/Apache-2.0）；可选 AI 模型由用户按需下载并受各自独立许可约束。'
       : isJa
         ? 'オープンソース・ローカルファーストのプロフェッショナル動画編集スタジオ（GPL-3.0-or-later / 商用デュアルライセンス、.room / .dcut 双方向完全互換）\n' +
-          'ネイティブエンジン：C++20 + wgpu-native WGSL 16-bit リニア HDR パイプライン + WASAPI/CoreAudio + 83 MCP ツール。\n\n' +
+          `ネイティブエンジン：C++20 + wgpu-native WGSL 16-bit リニア HDR パイプライン + WASAPI/CoreAudio + ${MCP_SSOT_TOOL_COUNT} MCP ツール。\n\n` +
           'サードパーティ表記（GNU LGPL v3.0 準拠）：\n' +
           'FFmpeg 9.1（GNU LGPL v3.0、GPL/nonfree コンポーネント非同梱）および wgpu-native（MIT/Apache-2.0）を動的リンクしています。任意の AI モデル重みはオンデマンド取得され、各上流ライセンスに従います。'
         : isKo
           ? '오픈소스 · 로컬 퍼스트 프로페셔널 영상 편집 스튜디오 (GPL-3.0-or-later / 상업용 듀얼 라이선스, .room / .dcut 양방향 100% 호환)\n' +
-            '네이티브 엔진: C++20 + wgpu-native WGSL 16-bit 리니어 HDR 파이프라인 + WASAPI/CoreAudio + 83 MCP 도구.\n\n' +
+            `네이티브 엔진: C++20 + wgpu-native WGSL 16-bit 리니어 HDR 파이프라인 + WASAPI/CoreAudio + ${MCP_SSOT_TOOL_COUNT} MCP 도구.\n\n` +
             '서드파티 고지 (GNU LGPL v3.0 준수):\n' +
             'FFmpeg 9.1 (GNU LGPL v3.0, GPL/nonfree 컴포넌트 미포함) 및 wgpu-native (MIT/Apache-2.0)를 동적 링크합니다. 선택적 AI 모델 가중치는 온디맨드로 다운로드되며 각 상류 라이선스를 따릅니다.'
           : 'Open-source cross-platform video editor (GPL-3.0-or-later OR Commercial, 100% compatible with .room & .dcut projects)\n' +
-            'Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + 83 MCP tools.\n\n' +
+            `Native engine: C++20 + wgpu-native WGSL 16-bit linear HDR + WASAPI/CoreAudio + ${MCP_SSOT_TOOL_COUNT} MCP tools.\n\n` +
             'Third-Party Acknowledgements (GNU LGPL v3.0 Notice):\n' +
             'Dynamically linked against FFmpeg 9.1 (GNU LGPL v3.0, no GPL/nonfree components) and wgpu-native (MIT/Apache-2.0). Optional AI weights are downloaded on demand under their own upstream licenses.',
     buttons: [isZh ? '确定' : isKo ? '확인' : 'OK'],
@@ -1531,10 +1544,11 @@ app.whenReady().then(() => {
       roomJson: string,
       opts: {
         format: 'mp4' | 'mov' | 'wav'
-        codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+        codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
         colorSpace?: 'sdr' | 'hlg' | 'pq'
         width: number
         height: number
+        fps?: number
         rangeOnly: boolean
         suggestedName: string
         targetLufs?: number | null
@@ -1549,7 +1563,7 @@ app.whenReady().then(() => {
       }
     ) => {
       const addon = getNativeAddon()
-      if (!addon) return { ok: false, error: 'Native addon not loaded', encoder: '', framesWritten: 0, durationSec: 0 }
+      if (!addon || !exportQueue) return { ok: false, error: 'Native addon not loaded', encoder: '', framesWritten: 0, durationSec: 0 }
       const ext = opts.format === 'wav' ? 'wav' : opts.format === 'mov' ? 'mov' : 'mp4'
       let targetOutputPath = typeof opts.outputPath === 'string' && opts.outputPath.trim() ? resolve(opts.outputPath.trim()) : ''
       if (!targetOutputPath) {
@@ -1579,6 +1593,7 @@ app.whenReady().then(() => {
         includeAudio: !noAudio,
         noAudio
       }
+      if (typeof opts.fps === 'number' && opts.fps > 0) nativeOpts.fps = opts.fps
       if (typeof opts.targetLufs === 'number') nativeOpts.targetLufs = opts.targetLufs
       if (typeof opts.reframeX === 'number') nativeOpts.reframeX = opts.reframeX
       if (typeof opts.reframeY === 'number') nativeOpts.reframeY = opts.reframeY
@@ -1604,10 +1619,11 @@ app.whenReady().then(() => {
       roomJson: string,
       opts: {
         format: 'mp4' | 'mov' | 'wav'
-        codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+        codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
         colorSpace?: 'sdr' | 'hlg' | 'pq'
         width: number
         height: number
+        fps?: number
         rangeOnly: boolean
         suggestedName: string
         targetLufs?: number | null
@@ -1652,6 +1668,7 @@ app.whenReady().then(() => {
         includeAudio: !noAudio,
         noAudio
       }
+      if (typeof opts.fps === 'number' && opts.fps > 0) nativeOpts.fps = opts.fps
       if (typeof opts.targetLufs === 'number') nativeOpts.targetLufs = opts.targetLufs
       if (typeof opts.reframeX === 'number') nativeOpts.reframeX = opts.reframeX
       if (typeof opts.reframeY === 'number') nativeOpts.reframeY = opts.reframeY
@@ -2209,6 +2226,8 @@ app.whenReady().then(() => {
         applyToCaptions?: boolean
         maxCharsPerLine?: number
         replaceExisting?: boolean
+        oneClickStyled?: boolean
+        preset?: string
       }
     ) => {
       const addon = getNativeAddon()
@@ -2222,9 +2241,11 @@ app.whenReady().then(() => {
         vadFallback: opts?.vadFallback ?? true,
         applyToCaptions: opts?.applyToCaptions ?? true,
         maxCharsPerLine: opts?.maxCharsPerLine ?? 36,
-        replaceExisting: opts?.replaceExisting ?? true
+        replaceExisting: opts?.replaceExisting ?? true,
+        ...(opts?.oneClickStyled !== undefined ? { oneClickStyled: Boolean(opts.oneClickStyled) } : {}),
+        ...(opts?.preset ? { preset: opts.preset } : {})
       }
-      if (addon?.transcribeMediaAsync || addon?.transcribeMedia) {
+      if (!opts?.oneClickStyled && (addon?.transcribeMediaAsync || addon?.transcribeMedia)) {
         try {
           const mergedStr = JSON.stringify(merged)
           return addon.transcribeMediaAsync
@@ -2243,7 +2264,9 @@ app.whenReady().then(() => {
         vad_fallback: merged.vadFallback,
         apply_to_captions: merged.applyToCaptions,
         max_chars_per_line: merged.maxCharsPerLine,
-        replace_existing: merged.replaceExisting
+        replace_existing: merged.replaceExisting,
+        ...(opts?.oneClickStyled ? { one_click_styled: true } : {}),
+        ...(opts?.preset ? { preset: opts.preset } : {})
       })
       if (!mcpRes.ok) return { ok: false, error: mcpRes.error || 'Transcription unavailable' }
       return {
@@ -2353,12 +2376,20 @@ app.whenReady().then(() => {
   ipcMain.handle('models:import-local', async (_ev, id: string, explicitPath?: string) => {
     let sourcePath = explicitPath
     if (!sourcePath) {
-      const isOnnx = id.startsWith('onnx-') || id === 'silero-vad' || id.includes('vad')
+      const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === id)
+      const isBinPack = Boolean(spec?.filename?.toLowerCase().endsWith('.bin') && spec.kind !== 'whisper')
+      const isOnnx = !isBinPack && (spec ? spec.kind !== 'whisper' : id.startsWith('onnx-') || id === 'silero-vad' || id.includes('vad'))
       const picked = await dialog.showOpenDialog({
-        title: isOnnx ? 'Import Local ONNX Model (.onnx)' : 'Import Local Whisper GGML Model (.bin / .gguf)',
-        filters: isOnnx
-          ? [{ name: 'ONNX Model', extensions: ['onnx'] }]
-          : [{ name: 'Whisper GGML Model', extensions: ['bin', 'gguf'] }],
+        title: isBinPack
+          ? 'Import Local Voice Pack (.bin / .npy / .npz)'
+          : isOnnx
+            ? 'Import Local ONNX Model (.onnx)'
+            : 'Import Local Whisper GGML Model (.bin / .gguf)',
+        filters: isBinPack
+          ? [{ name: 'Voice Embeddings Pack', extensions: ['bin', 'npy', 'npz'] }]
+          : isOnnx
+            ? [{ name: 'ONNX Model', extensions: ['onnx'] }]
+            : [{ name: 'Whisper GGML Model', extensions: ['bin', 'gguf'] }],
         properties: ['openFile']
       })
       if (picked.canceled || picked.filePaths.length === 0) {
@@ -2465,7 +2496,7 @@ app.whenReady().then(() => {
     }
   })
 
-  // v2.0.0: Direct desktop-UI bridge to native MCP tools (Wave 1 #73-#77 + Wave 2 #78-#82 + core edit tools)
+  // v2.0.0+: Direct desktop-UI bridge to native MCP tools (Wave 1-5)
   const ALLOWED_DESKTOP_MCP_TOOLS = new Set([
     'script_edit',
     'transcript_edit',
@@ -2484,8 +2515,63 @@ app.whenReady().then(() => {
     'set_grade',
     'set_captions',
     'quick_timeline_ops',
-    'set_transform'
+    'set_transform',
+    // Wave 5 tools & extensions (#90-#95)
+    'manage_masks',
+    'enhance_and_stabilize',
+    'separate_vocals',
+    'generate_speech',
+    'record_voiceover',
+    'manage_proxies',
+    'set_speed_ramp',
+    'set_effects',
+    'export',
+    // Wave 6 tools (#96-#97)
+    'interactive_matte',
+    'manage_fx_packages'
   ])
+
+  ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
+  ipcMain.handle('fx-packages:reload', (_ev, extraDirs?: string[]) => reloadFxPackagesSafe(extraDirs))
+  ipcMain.handle('fx-packages:run-fixtures', (_ev, pkgId?: string) => runFxPackageFixturesSafe(pkgId))
+  ipcMain.handle('onnx:get-status', () => getOnnxRuntimeStatusSafe())
+  ipcMain.handle('onnx:set-ep', (_ev, pref: string) => setOnnxExecutionProviderSafe(pref))
+  ipcMain.handle(
+    'interactive-matte:track-points',
+    (_ev, clipId: string, opts?: { sampleStepSec?: number; windowRadius?: number; maxSamples?: number }) =>
+      trackInteractiveMattePointsSafe(clipId, opts)
+  )
+
+  ipcMain.handle('audio:pick-ref-file', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select Reference Voice Audio (3–15s)',
+      filters: [{ name: 'Audio Files', extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg', 'aac'] }],
+      properties: ['openFile']
+    })
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0]
+  })
+
+  ipcMain.handle('audio:read-preview-data-url', async (_ev, filePath: string) => {
+    if (!filePath || typeof filePath !== 'string') return { ok: false, error: 'Missing filePath' }
+    const ext = extname(filePath).toLowerCase()
+    const mimeMap: Record<string, string> = {
+      '.wav': 'audio/wav',
+      '.ogg': 'audio/ogg',
+      '.mp3': 'audio/mpeg',
+      '.m4a': 'audio/mp4',
+      '.flac': 'audio/flac'
+    }
+    const mime = mimeMap[ext]
+    if (!mime) return { ok: false, error: 'Unsupported audio extension' }
+    try {
+      const abs = resolve(filePath)
+      if (!existsSync(abs)) return { ok: false, error: 'Audio file not found' }
+      const buf = await fsp.readFile(abs)
+      return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 
   ipcMain.handle('mcp:call-tool', async (_ev, toolName: string, toolArgs: Record<string, unknown> = {}) => {
     if (!ALLOWED_DESKTOP_MCP_TOOLS.has(toolName)) {
@@ -2788,6 +2874,12 @@ app.whenReady().then(() => {
       }
     }
     mcpServer?.refreshToolCount()
+    // Wave 5: non-blocking WGSL GPU pipeline warmup after engine init
+    if (typeof addon.warmupGpuPipelinesAsync === 'function') {
+      void addon.warmupGpuPipelinesAsync().catch(() => {
+        // ignore optional GPU warmup failure
+      })
+    }
   })
 
   setTimeout(() => {

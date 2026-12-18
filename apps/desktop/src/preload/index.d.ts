@@ -535,7 +535,19 @@ export interface MagicAuthRequired {
   message: string
 }
 
-export type ModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx' | 'matting_onnx'
+export type ModelKind =
+  | 'whisper'
+  | 'face_onnx'
+  | 'vision_onnx'
+  | 'aesthetic_onnx'
+  | 'vad_onnx'
+  | 'matting_onnx'
+  | 'interactive_matte_onnx'
+  | 'enhance_onnx'
+  | 'audio_sep_onnx'
+  | 'stem_onnx'
+  | 'tts_onnx'
+  | 'tts_clone_onnx'
 export type ModelMirrorMode = 'official' | 'hf-mirror'
 
 export interface ModelDownloadProgress {
@@ -548,6 +560,13 @@ export interface ModelDownloadProgress {
   error?: string
 }
 
+export interface ModelBundleFileSpec {
+  filename: string
+  hfPath: string
+  approxBytes: number
+  sha256?: string
+}
+
 export interface ModelListItem {
   id: string
   kind: ModelKind
@@ -557,8 +576,10 @@ export interface ModelListItem {
   recommended?: boolean
   repo: string
   repoFile: string
+  directUrl?: string
   license?: string
   licenseUrl?: string
+  bundleFiles?: ModelBundleFileSpec[]
   descriptionZh: string
   descriptionEn: string
   installed: boolean
@@ -571,9 +592,52 @@ export interface ModelListItem {
 }
 
 export interface OnnxRuntimeStatus {
+  ok?: boolean
   available: boolean
   path: string
   apiVersion: number
+  versionString?: string
+  executionProvider?: string
+  epPreference?: string
+  dmlAvailable?: boolean
+  cudaAvailable?: boolean
+  availableProviders?: string[]
+  lastSessionEp?: string
+}
+
+export interface OnnxRuntimeEpStatus {
+  ok: boolean
+  available: boolean
+  path: string
+  apiVersion: number
+  versionString: string
+  executionProvider: string
+  epPreference: string
+  dmlAvailable: boolean
+  cudaAvailable: boolean
+  availableProviders: string[]
+  lastSessionEp: string
+}
+
+export interface MatteTrackKeyframeBridge {
+  time: number
+  x: number
+  y: number
+}
+
+export interface InteractiveMattePointTrackBridge {
+  positive: boolean
+  keyframes: MatteTrackKeyframeBridge[]
+}
+
+export interface TrackInteractiveMattePointsResult {
+  ok: boolean
+  clipId?: string
+  pointTracks?: InteractiveMattePointTrackBridge[]
+  trackedPoints?: number
+  totalKeyframes?: number
+  updatedRoomJson?: string
+  error?: string
 }
 
 export interface ModelManagerSnapshot {
@@ -711,6 +775,73 @@ export interface McpDesktopResponse {
   error?: string
 }
 
+export interface FxPackageParamSpecBridge {
+  id: string
+  label: string
+  labelZh?: string
+  type: 'float' | 'int' | 'bool' | string
+  defaultValue: number
+  minValue: number
+  maxValue: number
+  step: number
+  slot: number
+}
+
+export interface FxPackageManifestBridge {
+  id: string
+  name: string
+  nameZh?: string
+  version: string
+  author: string
+  license: string
+  category: string
+  kind: 'video' | 'audio' | 'transition' | string
+  format: number
+  description: string
+  descriptionZh?: string
+  packageDir: string
+  fixtureCount: number
+  params: FxPackageParamSpecBridge[]
+  valid?: boolean
+  validationError?: string
+}
+
+export interface FxPackageListResultBridge {
+  ok: boolean
+  generation: number
+  searchDirs: string[]
+  packages: FxPackageManifestBridge[]
+  invalidPackages: FxPackageManifestBridge[]
+  loadedCount?: number
+  fallback?: boolean
+  error?: string
+}
+
+export interface FxPackageFixtureCaseResultBridge {
+  fixtureName: string
+  passed: boolean
+  meanAbsDiff: number
+  maxAbsDiff: number
+  detail: string
+}
+
+export interface FxPackageFixtureRunReportBridge {
+  packageId: string
+  kind: string
+  ok: boolean
+  passedCount: number
+  totalCount: number
+  error: string
+  cases: FxPackageFixtureCaseResultBridge[]
+}
+
+export interface FxPackageFixtureBatchResultBridge {
+  ok: boolean
+  allPassed: boolean
+  reports: FxPackageFixtureRunReportBridge[]
+  error?: string
+}
+
 export interface DirectCutBridge {
   getEngineStatus: () => Promise<EngineStatus>
   openImportDialog: () => Promise<string[]>
@@ -768,10 +899,11 @@ export interface DirectCutBridge {
     roomJson: string,
     opts: {
       format: 'mp4' | 'mov' | 'wav'
-      codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+      codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
       colorSpace?: 'sdr' | 'hlg' | 'pq'
       width: number
       height: number
+      fps?: number
       rangeOnly: boolean
       suggestedName: string
       targetLufs?: number | null
@@ -789,10 +921,11 @@ export interface DirectCutBridge {
     roomJson: string,
     opts: {
       format: 'mp4' | 'mov' | 'wav'
-      codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+      codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
       colorSpace?: 'sdr' | 'hlg' | 'pq'
       width: number
       height: number
+      fps?: number
       rangeOnly: boolean
       suggestedName: string
       targetLufs?: number | null
@@ -860,8 +993,12 @@ export interface DirectCutBridge {
       applyToCaptions?: boolean
       maxCharsPerLine?: number
       replaceExisting?: boolean
+      oneClickStyled?: boolean
+      preset?: string
     }
   ) => Promise<TranscribeMediaResponse>
+  pickAudioRefFile?: () => Promise<string | null>
+  readAudioPreviewDataUrl?: (filePath: string) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>
   pickSettingsFile: (kind: 'whisperBin' | 'whisperModel') => Promise<string | null>
 
   onMcpProjectUpdated: (cb: (roomJson: string) => void) => () => void
@@ -975,6 +1112,15 @@ export interface DirectCutBridge {
     updatedRoomJson?: string
     error?: string
   }>
+  listFxPackages?: () => Promise<FxPackageListResultBridge>
+  reloadFxPackages?: (extraDirs?: string[]) => Promise<FxPackageListResultBridge>
+  runFxPackageFixtures?: (pkgId?: string) => Promise<FxPackageFixtureBatchResultBridge>
+  getOnnxRuntimeStatus?: () => Promise<OnnxRuntimeEpStatus>
+  setOnnxExecutionProvider?: (pref: string) => Promise<OnnxRuntimeEpStatus>
+  trackInteractiveMattePoints?: (
+    clipId: string,
+    opts?: { sampleStepSec?: number; windowRadius?: number; maxSamples?: number }
+  ) => Promise<TrackInteractiveMattePointsResult>
   versionsAction?: (req: {
     action: 'list' | 'save' | 'restore' | 'delete'
     projectKey?: string

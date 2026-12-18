@@ -55,7 +55,50 @@ void upsert_keyframe_point(std::vector<KeyframePoint>& track, const KeyframePoin
 /// Removes keyframe(s) within `tol_sec` of `time_sec`. Returns number of points removed.
 size_t remove_keyframe_at(std::vector<KeyframePoint>& track, double time_sec, double tol_sec = 0.02);
 
-/// Returns default fallback value for each of the 9 standard keyframe properties on `clip`.
+/// Returns default fallback value for standard or dynamic (`fx:*`, `mask:*`) keyframe properties on `clip`.
 double default_clip_property_value(const Clip& clip, const std::string& prop);
+
+/// Builds canonical dynamic keyframe property names.
+inline std::string fx_keyframe_property(const std::string& fx_id, const std::string& param_key) {
+    return "fx:" + fx_id + "." + param_key;
+}
+
+inline std::string mask_keyframe_property(const std::string& mask_id, const std::string& field) {
+    return "mask:" + mask_id + "." + field;
+}
+
+/// Evaluates an FX parameter (`intensity` or `<param_key>`) on `clip` at `local_time`, falling back to `fallback`.
+double evaluate_fx_param(
+    const Clip& clip,
+    const std::string& fx_id,
+    const std::string& param_key,
+    double local_time,
+    double fallback
+);
+
+/// Evaluates a mask field (`x|y|width|height|rotation|feather|corners|erode`) on `clip` at `local_time`,
+/// falling back to `fallback`.
+double evaluate_mask_param(
+    const Clip& clip,
+    const std::string& mask_id,
+    const std::string& field,
+    double local_time,
+    double fallback
+);
+
+/// Returns a copy of `fx` with `intensity` and any `params` overridden by keyframe curves at `local_time`.
+ClipFxItem evaluate_fx_item_at(
+    const Clip& clip,
+    const ClipFxItem& fx,
+    double local_time
+);
+
+/// Returns a copy of `mask` with `x|y|width|height|rotation|feather|corners|erode` overridden by
+/// keyframe curves at `local_time`.
+ClipMaskItem evaluate_mask_item_at(
+    const Clip& clip,
+    const ClipMaskItem& mask,
+    double local_time
+);
 
 } // namespace directcut

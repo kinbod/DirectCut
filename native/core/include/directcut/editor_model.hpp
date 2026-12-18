@@ -4,6 +4,8 @@
 #pragma once
 
 #include <functional>
+#include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -85,6 +87,81 @@ public:
         const std::vector<std::string>& clip_ids,
         std::string* out_error = nullptr,
         bool* out_linked_audio_merged = nullptr
+    );
+
+    /// Reverses a clip (and optional asset duration lookup) safely with Undo/Redo support.
+    bool reverse_clip(const std::string& clip_id);
+
+    /// Wave 5 Undo/Redo-safe operations: Multi-mask, Stabilize, Enhance, Dual-stem VoiceIsolation,
+    /// VoiceFx, SpeedRamp curve, ChromaKey V2, Portrait/Object Matte, and Proxy toggles.
+    std::string add_clip_mask(const std::string& clip_id, ClipMaskItem item);
+    bool update_clip_mask(
+        const std::string& clip_id,
+        const std::string& mask_id,
+        const std::function<void(ClipMaskItem&)>& fn
+    );
+    bool set_clip_masks(const std::string& clip_id, std::optional<std::vector<ClipMaskItem>> masks);
+    bool remove_clip_mask(const std::string& clip_id, const std::string& mask_id);
+    bool clear_clip_masks(const std::string& clip_id, bool clear_legacy_mask = false);
+    bool reorder_clip_masks(const std::string& clip_id, const std::vector<std::string>& ordered_ids);
+
+    bool set_clip_stabilize(const std::string& clip_id, std::optional<StabilizeConfig> cfg);
+    bool set_clip_enhance(const std::string& clip_id, std::optional<EnhanceConfig> cfg);
+    bool set_clip_voice_isolation(const std::string& clip_id, std::optional<VoiceIsolation> vi);
+    bool set_clip_voice_fx(const std::string& clip_id, std::optional<VoiceFxConfig> cfg);
+    bool set_clip_speed_ramp(const std::string& clip_id, std::optional<SpeedRamp> ramp);
+    bool set_clip_chroma_key(const std::string& clip_id, std::optional<ChromaKey> key);
+    bool set_clip_portrait_matte(const std::string& clip_id, std::optional<PortraitMatte> matte);
+
+    bool set_proxy_enabled(bool enabled);
+    bool set_asset_proxy_path(const std::string& asset_id, std::optional<std::string> proxy_path);
+
+    /// Wave 6 Undo/Redo-safe operations: Interactive point matte, Voice stem engine selection,
+    /// and declarative FX package upsert.
+    bool set_clip_interactive_matte(const std::string& clip_id, std::optional<InteractiveMatteConfig> cfg);
+    bool add_interactive_matte_point(
+        const std::string& clip_id,
+        MattePointPrompt point,
+        bool auto_enable = true
+    );
+    bool add_interactive_matte_point(
+        const std::string& clip_id,
+        double x,
+        double y,
+        bool positive = true,
+        bool auto_enable = true
+    );
+    bool remove_interactive_matte_point(const std::string& clip_id, size_t point_index);
+    bool clear_interactive_matte(const std::string& clip_id);
+    bool set_clip_voice_stem_engine(const std::string& clip_id, const std::string& stem_engine);
+    std::string upsert_clip_fx_package(
+        const std::string& clip_id,
+        const std::string& package_kind,
+        const std::map<std::string, double>& params = {},
+        double intensity = 1.0,
+        bool enabled = true,
+        const std::string& fx_id = ""
+    );
+
+    /// Wave 7 Undo/Redo-safe operations: Cross-frame interactive matte point tracks and
+    /// declarative dual-texture transition packages.
+    bool set_interactive_matte_point_tracks(
+        const std::string& clip_id,
+        std::vector<InteractiveMattePointTrack> tracks,
+        bool auto_enable = true
+    );
+    bool set_clip_transition_package(
+        const std::string& clip_id,
+        bool is_out,
+        const std::string& package_id,
+        double duration = 0.5,
+        const std::map<std::string, double>& params = {}
+    );
+    bool set_transition_clip_package(
+        const std::string& clip_id,
+        const std::string& package_id,
+        const std::map<std::string, double>& params = {},
+        double intensity = 1.0
     );
 
 private:

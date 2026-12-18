@@ -4,9 +4,11 @@
 #include "directcut/ai_engine.hpp"
 #include "directcut/media_engine.hpp"
 #include "directcut/room_io.hpp"
+#include "directcut/video_enhance_stabilize.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -21,7 +24,10 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -69,6 +75,11 @@ enum OerOrtGraphOptLevel : int {
     OER_ORT_ENABLE_ALL = 99
 };
 
+enum OerOrtExecutionMode : int {
+    OER_ORT_SEQUENTIAL = 0,
+    OER_ORT_PARALLEL = 1
+};
+
 enum OerOrtAllocatorType : int {
     OER_ORT_DEVICE_ALLOCATOR = 0,
     OER_ORT_ARENA_ALLOCATOR = 1
@@ -85,6 +96,7 @@ enum OerOnnxTensorElemType : int {
     OER_ONNX_ELEM_INT8 = 3,
     OER_ONNX_ELEM_INT32 = 6,
     OER_ONNX_ELEM_INT64 = 7,
+    OER_ONNX_ELEM_BOOL = 9,
     OER_ONNX_ELEM_FLOAT16 = 10,
     OER_ONNX_ELEM_DOUBLE = 11
 };
@@ -107,11 +119,11 @@ struct OrtApiMinimal {
     OrtStatus* (OER_ORT_API_CALL* CreateSessionOptions)(OrtSessionOptions** options);                                            // 10
     void* _slot_11;
     void* _slot_12;
-    void* _slot_13;
+    OrtStatus* (OER_ORT_API_CALL* SetSessionExecutionMode)(OrtSessionOptions* options, int execution_mode);                      // 13
     void* _slot_14;
     void* _slot_15;
     void* _slot_16;
-    void* _slot_17;
+    OrtStatus* (OER_ORT_API_CALL* DisableMemPattern)(OrtSessionOptions* options);                                                // 17
     void* _slot_18;
     void* _slot_19;
     void* _slot_20;
@@ -201,6 +213,11 @@ struct OrtApiMinimal {
 
 static_assert(offsetof(OrtApiMinimal, CreateEnv) == 3 * sizeof(void*), "ORT ABI slot 3 mismatch");
 static_assert(offsetof(OrtApiMinimal, Run) == 9 * sizeof(void*), "ORT ABI slot 9 mismatch");
+static_assert(offsetof(OrtApiMinimal, SetSessionExecutionMode) == 13 * sizeof(void*), "ORT ABI slot 13 mismatch");
+static_assert(offsetof(OrtApiMinimal, DisableMemPattern) == 17 * sizeof(void*), "ORT ABI slot 17 mismatch");
+static_assert(offsetof(OrtApiMinimal, SetSessionGraphOptimizationLevel) == 23 * sizeof(void*), "ORT ABI slot 23 mismatch");
+static_assert(offsetof(OrtApiMinimal, SetIntraOpNumThreads) == 24 * sizeof(void*), "ORT ABI slot 24 mismatch");
+static_assert(offsetof(OrtApiMinimal, SetInterOpNumThreads) == 25 * sizeof(void*), "ORT ABI slot 25 mismatch");
 static_assert(offsetof(OrtApiMinimal, SessionGetInputCount) == 30 * sizeof(void*), "ORT ABI slot 30 mismatch");
 static_assert(offsetof(OrtApiMinimal, SessionGetInputName) == 36 * sizeof(void*), "ORT ABI slot 36 mismatch");
 static_assert(offsetof(OrtApiMinimal, CreateTensorWithDataAsOrtValue) == 49 * sizeof(void*), "ORT ABI slot 49 mismatch");
@@ -216,6 +233,7 @@ struct OrtApiBaseMinimal {
 };
 
 using OrtGetApiBaseFn = const OrtApiBaseMinimal* (OER_ORT_API_CALL*)();
+using OrtAppendEpDeviceIdFn = OrtStatus* (OER_ORT_API_CALL*)(OrtSessionOptions* options, int device_id);
 
 #ifdef _WIN32
 std::wstring ort_utf8_to_wide(const std::string& s) {
@@ -250,6 +268,8 @@ std::string ort_status_error(const OrtApiMinimal* api, OrtStatus* st) {
 struct OrtSessionHandle {
     const OrtApiMinimal* api = nullptr;
     OrtSession* session = nullptr;
+    std::string model_path;
+    std::string execution_provider = "cpu";
     std::vector<std::string> input_names;
     std::vector<std::string> output_names;
     std::vector<std::vector<int64_t>> input_shapes;
@@ -277,8 +297,15 @@ struct OrtRuntimeEngine {
 #endif
     const OrtApiMinimal* api = nullptr;
     OrtEnv* env = nullptr;
+    OrtAppendEpDeviceIdFn append_dml_ep = nullptr;
+    OrtAppendEpDeviceIdFn append_cuda_ep = nullptr;
+    std::string ep_preference = "auto";
+    std::string last_session_ep;
+    std::unordered_set<std::string> dml_run_fallback_cpu;
     std::vector<std::pair<const OrtApiMinimal*, OrtEnv*>> retired_envs;
     OnnxRuntimeStatus status;
+
+    static constexpr size_t kMaxCachedSessions = 8;
 
     struct CachedSession {
         std::string stamp;
@@ -294,6 +321,38 @@ struct OrtRuntimeEngine {
         return *eng;
     }
 
+    static std::string normalize_ep_pref(const std::string& raw) {
+        size_t a = 0;
+        while (a < raw.size() && std::isspace(static_cast<unsigned char>(raw[a]))) ++a;
+        size_t b = raw.size();
+        while (b > a && std::isspace(static_cast<unsigned char>(raw[b - 1]))) --b;
+        std::string s = raw.substr(a, b - a);
+        for (char& ch : s) {
+            if (static_cast<unsigned char>(ch) < 0x80) {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+        }
+        if (s == "dml" || s == "directml") return "directml";
+        if (s == "cuda") return "cuda";
+        if (s == "cpu") return "cpu";
+        return "auto";
+    }
+
+    std::string resolve_target_ep_locked() const {
+        if (!status.available) return "cpu";
+        if (ep_preference == "cpu") return "cpu";
+        if (ep_preference == "directml") return status.dml_available ? "directml" : "cpu";
+        if (ep_preference == "cuda") return status.cuda_available ? "cuda" : "cpu";
+        if (status.dml_available) return "directml";
+        if (status.cuda_available) return "cuda";
+        return "cpu";
+    }
+
+    void refresh_status_ep_locked() {
+        status.ep_preference = ep_preference;
+        status.execution_provider = resolve_target_ep_locked();
+    }
+
     std::vector<std::string> candidate_library_paths_locked() const {
         std::vector<std::string> out;
         auto push_unique = [&](const std::string& p) {
@@ -306,8 +365,14 @@ struct OrtRuntimeEngine {
         if (!custom_dll_path.empty()) {
             push_unique(custom_dll_path);
         }
-        const fs::path models_rt = utf8_to_path(models_cache_dir()) / "runtime";
+        const fs::path models_root = utf8_to_path(models_cache_dir());
+        const fs::path models_rt_dml = models_root / "runtime-dml";
+        const fs::path models_rt = models_root / "runtime";
 #ifdef _WIN32
+        // Prefer isolated DirectML DLL name (`onnxruntime_dml.dll`) to prevent Windows Loader name collision
+        // with `sherpa-onnx-c-api.dll`'s static dependency on `onnxruntime.dll` (API v28), then fall back.
+        push_unique(path_to_generic_utf8(models_rt_dml / "onnxruntime_dml.dll"));
+        push_unique(path_to_generic_utf8(models_rt_dml / "onnxruntime.dll"));
         push_unique(path_to_generic_utf8(models_rt / "onnxruntime.dll"));
         // Check known local portable Windows x64 runtime if present.
         push_unique("E:/ai/Speech-Studio-0.3.5-portable-windows-x64/models/runtime/onnxruntime-win-x64-1.28.2/lib/onnxruntime.dll");
@@ -327,7 +392,10 @@ struct OrtRuntimeEngine {
         return out;
     }
 
-    bool try_load_library_locked(const std::string& candidate) {
+    bool try_load_library_locked(
+        const std::string& candidate,
+        std::unordered_map<std::string, CachedSession>* out_evicted = nullptr
+    ) {
         std::error_code ec;
         const bool looks_like_path = (candidate.find('/') != std::string::npos || candidate.find('\\') != std::string::npos);
         if (looks_like_path && !fs::exists(utf8_to_path(candidate), ec)) {
@@ -365,14 +433,57 @@ struct OrtRuntimeEngine {
             return false;
         }
 
+        std::string ver_str;
+        if (base->GetVersionString) {
+            if (const char* vs = base->GetVersionString(); vs && *vs) ver_str = vs;
+        }
+
+        // Parse "major.minor..." (e.g. "1.24.4") so ORT 1.x skips API versions above `minor`
+        // without triggering stderr noise ("The requested API version [28] is not available").
+        uint32_t max_expected_api = 0;
+        if (!ver_str.empty()) {
+            const size_t dot1 = ver_str.find('.');
+            if (dot1 != std::string::npos && dot1 > 0) {
+                char* end_maj = nullptr;
+                const unsigned long maj = std::strtoul(ver_str.c_str(), &end_maj, 10);
+                if (end_maj == ver_str.c_str() + dot1 && maj == 1ul && dot1 + 1 < ver_str.size()) {
+                    char* end_min = nullptr;
+                    const unsigned long min_v = std::strtoul(ver_str.c_str() + dot1 + 1, &end_min, 10);
+                    if (end_min != ver_str.c_str() + dot1 + 1 && min_v >= 8ul && min_v <= 255ul) {
+                        max_expected_api = static_cast<uint32_t>(min_v);
+                    }
+                }
+            }
+        }
+
         static constexpr uint32_t kTryApiVersions[] = {28, 24, 22, 20, 17, 16, 14, 12, 10, 8};
         const OrtApiMinimal* loaded_api = nullptr;
         uint32_t chosen_ver = 0;
-        for (uint32_t v : kTryApiVersions) {
-            if (const OrtApiMinimal* a = base->GetApi(v)) {
+        if (max_expected_api >= 8u && max_expected_api <= 28u) {
+            if (const OrtApiMinimal* a = base->GetApi(max_expected_api)) {
                 loaded_api = a;
-                chosen_ver = v;
-                break;
+                chosen_ver = max_expected_api;
+            }
+        }
+        if (!loaded_api) {
+            for (uint32_t v : kTryApiVersions) {
+                if (max_expected_api >= 8u && v > max_expected_api) continue;
+                if (const OrtApiMinimal* a = base->GetApi(v)) {
+                    loaded_api = a;
+                    chosen_ver = v;
+                    break;
+                }
+            }
+        }
+        if (!loaded_api && max_expected_api >= 8u) {
+            // Final fallback in case an exotic build's API version differs from its minor string.
+            for (uint32_t v : kTryApiVersions) {
+                if (v <= max_expected_api) continue;
+                if (const OrtApiMinimal* a = base->GetApi(v)) {
+                    loaded_api = a;
+                    chosen_ver = v;
+                    break;
+                }
             }
         }
         if (!loaded_api || !loaded_api->CreateEnv || !loaded_api->CreateSession ||
@@ -406,10 +517,54 @@ struct OrtRuntimeEngine {
             resolved_path = path_to_generic_utf8(fs::path(std::wstring(mod_buf, len)));
         }
 #endif
-        std::string ver_str;
-        if (base->GetVersionString) {
-            if (const char* vs = base->GetVersionString(); vs && *vs) ver_str = vs;
+
+        // Dynamically probe DirectML and CUDA ExecutionProviders with zero compile-time dependencies.
+        const fs::path dll_dir = utf8_to_path(resolved_path).parent_path();
+        OrtAppendEpDeviceIdFn found_dml = nullptr;
+        bool has_dml = false;
+        OrtAppendEpDeviceIdFn found_cuda = nullptr;
+        bool has_cuda = false;
+#ifdef _WIN32
+        if (auto dml_fn = reinterpret_cast<OrtAppendEpDeviceIdFn>(
+                GetProcAddress(h, "OrtSessionOptionsAppendExecutionProvider_DML"))) {
+            const fs::path local_dml = dll_dir / "DirectML.dll";
+            HMODULE dml_mod = nullptr;
+            bool pinned_local_dml = false;
+            if (!dll_dir.empty() && fs::exists(local_dml, ec)) {
+                dml_mod = LoadLibraryExW(local_dml.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+                if (dml_mod) pinned_local_dml = true;
+            }
+            if (!dml_mod) {
+                dml_mod = LoadLibraryW(L"DirectML.dll");
+            }
+            if (dml_mod) {
+                if (pinned_local_dml) {
+                    retired_handles.push_back(dml_mod); // Keep bundled DirectML.dll resident for ORT delay-load
+                } else {
+                    FreeLibrary(dml_mod);
+                }
+                found_dml = dml_fn;
+                has_dml = true;
+            }
         }
+        if (auto cuda_fn = reinterpret_cast<OrtAppendEpDeviceIdFn>(
+                GetProcAddress(h, "OrtSessionOptionsAppendExecutionProvider_CUDA"))) {
+            if (!dll_dir.empty() && fs::exists(dll_dir / "onnxruntime_providers_cuda.dll", ec)) {
+                found_cuda = cuda_fn;
+                has_cuda = true;
+            }
+        }
+#else
+        if (auto cuda_fn = reinterpret_cast<OrtAppendEpDeviceIdFn>(
+                dlsym(h, "OrtSessionOptionsAppendExecutionProvider_CUDA"))) {
+            if (!dll_dir.empty() &&
+                (fs::exists(dll_dir / "libonnxruntime_providers_cuda.so", ec) ||
+                 fs::exists(dll_dir / "libonnxruntime_providers_cuda.dylib", ec))) {
+                found_cuda = cuda_fn;
+                has_cuda = true;
+            }
+        }
+#endif
 
         if (lib_handle && lib_handle != h) {
             retired_handles.push_back(lib_handle);
@@ -417,14 +572,33 @@ struct OrtRuntimeEngine {
         if (env && api) {
             retired_envs.emplace_back(api, env);
         }
-        session_cache.clear();
+        if (out_evicted) {
+            for (auto& kv : session_cache) {
+                (*out_evicted)[kv.first] = std::move(kv.second);
+            }
+            session_cache.clear();
+        } else {
+            session_cache.clear();
+        }
+        cache_tick = 0;
+        dml_run_fallback_cpu.clear();
+
         lib_handle = h;
         api = loaded_api;
         env = new_env;
+        append_dml_ep = found_dml;
+        append_cuda_ep = found_cuda;
         status.available = true;
         status.path = resolved_path;
         status.api_version = static_cast<int>(chosen_ver);
         status.version_string = ver_str;
+        status.dml_available = has_dml;
+        status.cuda_available = has_cuda;
+        status.available_providers.clear();
+        if (has_dml) status.available_providers.push_back("directml");
+        if (has_cuda) status.available_providers.push_back("cuda");
+        status.available_providers.push_back("cpu");
+        refresh_status_ep_locked();
         return true;
     }
 
@@ -438,14 +612,17 @@ struct OrtRuntimeEngine {
         return p;
     }
 
-    void apply_override_locked(const std::string& dll_path) {
+    void apply_override_locked(
+        const std::string& dll_path,
+        std::unordered_map<std::string, CachedSession>* out_evicted = nullptr
+    ) {
         custom_dll_path = dll_path;
         if (!dll_path.empty()) {
             // Hot-switch even when a different ONNX Runtime DLL is already loaded; keep existing runtime intact on error.
             if (status.available && normalize_path_cmp(status.path) == normalize_path_cmp(dll_path)) {
                 return;
             }
-            if (try_load_library_locked(dll_path)) {
+            if (try_load_library_locked(dll_path, out_evicted)) {
                 probed = true;
             }
             return;
@@ -456,29 +633,130 @@ struct OrtRuntimeEngine {
             if (status.available && normalize_path_cmp(status.path) == normalize_path_cmp(cand)) {
                 return;
             }
-            if (try_load_library_locked(cand)) return;
+            if (try_load_library_locked(cand, out_evicted)) return;
         }
     }
 
     bool ensure_loaded_locked() {
         const std::string cur_env = get_env_directcut("ONNXRUNTIME_DLL");
         if (probed && cur_env == last_env_override) {
+            refresh_status_ep_locked();
             return api != nullptr && env != nullptr;
         }
         if (api != nullptr && env != nullptr && cur_env.empty()) {
+            refresh_status_ep_locked();
             return true;
         }
         // Only reload if not yet loaded, or explicit new env path differs and wasn't loaded.
         if (api != nullptr && env != nullptr) {
             last_env_override = cur_env;
+            refresh_status_ep_locked();
             return true;
         }
         probed = true;
         last_env_override = cur_env;
         status = {};
+        refresh_status_ep_locked();
         for (const auto& cand : candidate_library_paths_locked()) {
             if (try_load_library_locked(cand)) return true;
         }
+        return false;
+    }
+
+    template <typename CreateFn>
+    bool open_session_with_ep_fallback_locked(
+        CreateFn&& create_fn,
+        bool for_bytes,
+        bool force_cpu,
+        OrtSession*& out_sess,
+        std::string& out_actual_ep,
+        std::string& err
+    ) {
+        out_sess = nullptr;
+        out_actual_ep = "cpu";
+        auto try_ep = [&](const std::string& ep, OrtSession*& sess_out, std::string& local_err) -> bool {
+            sess_out = nullptr;
+            OrtSessionOptions* opts = nullptr;
+            if (OrtStatus* st = api->CreateSessionOptions(&opts); st || !opts) {
+                local_err = ort_status_error(api, st);
+                return false;
+            }
+            struct OptsGuard {
+                const OrtApiMinimal* a;
+                OrtSessionOptions* o;
+                ~OptsGuard() { if (a && o && a->ReleaseSessionOptions) a->ReleaseSessionOptions(o); }
+            } og{api, opts};
+
+            if (api->SetIntraOpNumThreads) {
+                int intra_threads = 1;
+                if (!for_bytes) {
+                    const unsigned int hw = std::thread::hardware_concurrency();
+                    intra_threads = std::clamp<int>(hw > 0 ? static_cast<int>(hw / 2u) : 4, 2, 8);
+                }
+                if (OrtStatus* st = api->SetIntraOpNumThreads(opts, intra_threads)) api->ReleaseStatus(st);
+            }
+            if (api->SetInterOpNumThreads) {
+                if (OrtStatus* st = api->SetInterOpNumThreads(opts, 1)) api->ReleaseStatus(st);
+            }
+            if (api->SetSessionGraphOptimizationLevel) {
+                const int opt_lvl = for_bytes ? OER_ORT_ENABLE_BASIC : OER_ORT_ENABLE_ALL;
+                if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, opt_lvl)) api->ReleaseStatus(st);
+            }
+
+            if (ep == "directml") {
+                if (!append_dml_ep) {
+                    local_err = "DirectML ExecutionProvider is not available.";
+                    return false;
+                }
+                // Official ORT DirectML requirements: disable mem pattern & enforce sequential execution mode.
+                if (api->DisableMemPattern) {
+                    if (OrtStatus* st = api->DisableMemPattern(opts)) api->ReleaseStatus(st);
+                }
+                if (api->SetSessionExecutionMode) {
+                    if (OrtStatus* st = api->SetSessionExecutionMode(opts, OER_ORT_SEQUENTIAL)) api->ReleaseStatus(st);
+                }
+                if (OrtStatus* st = append_dml_ep(opts, 0); st != nullptr) {
+                    local_err = ort_status_error(api, st);
+                    return false;
+                }
+            } else if (ep == "cuda") {
+                if (!append_cuda_ep) {
+                    local_err = "CUDA ExecutionProvider is not available.";
+                    return false;
+                }
+                if (OrtStatus* st = append_cuda_ep(opts, 0); st != nullptr) {
+                    local_err = ort_status_error(api, st);
+                    return false;
+                }
+            }
+
+            OrtStatus* sst = create_fn(opts, &sess_out);
+            if (sst || !sess_out) {
+                local_err = ort_status_error(api, sst);
+                if (sess_out && api->ReleaseSession) {
+                    api->ReleaseSession(sess_out);
+                    sess_out = nullptr;
+                }
+                return false;
+            }
+            return true;
+        };
+
+        const std::string target_ep = force_cpu ? std::string("cpu") : resolve_target_ep_locked();
+        if (target_ep != "cpu") {
+            std::string gpu_err;
+            if (try_ep(target_ep, out_sess, gpu_err)) {
+                out_actual_ep = target_ep;
+                return true;
+            }
+            // Silent zero-crash fallback to pure CPU ExecutionProvider when GPU EP rejects an operator/model.
+        }
+        std::string cpu_err;
+        if (try_ep("cpu", out_sess, cpu_err)) {
+            out_actual_ep = "cpu";
+            return true;
+        }
+        err = cpu_err;
         return false;
     }
 
@@ -552,77 +830,191 @@ struct OrtRuntimeEngine {
     }
 
     std::shared_ptr<OrtSessionHandle> create_session_from_file(const std::string& model_path, std::string& err) {
-        std::lock_guard<std::mutex> lk(mu);
-        if (!ensure_loaded_locked()) {
-            err = "ONNX Runtime library is not available.";
-            return nullptr;
-        }
-        std::error_code ec;
-        const fs::path mp = utf8_to_path(model_path);
-        if (!fs::exists(mp, ec) || !fs::is_regular_file(mp, ec)) {
-            err = "ONNX model file not found: " + model_path;
-            return nullptr;
-        }
-        const std::string stamp = media_file_stamp_key(model_path);
-        auto it = session_cache.find(model_path);
-        if (it != session_cache.end() && it->second.stamp == stamp && it->second.handle) {
-            it->second.tick = ++cache_tick;
-            return it->second.handle;
-        }
-
-        OrtSessionOptions* opts = nullptr;
-        if (OrtStatus* st = api->CreateSessionOptions(&opts); st || !opts) {
-            err = ort_status_error(api, st);
-            return nullptr;
-        }
-        struct OptsGuard {
-            const OrtApiMinimal* a;
-            OrtSessionOptions* o;
-            ~OptsGuard() { if (a && o && a->ReleaseSessionOptions) a->ReleaseSessionOptions(o); }
-        } og{api, opts};
-
-        if (api->SetIntraOpNumThreads) {
-            const unsigned int hw = std::thread::hardware_concurrency();
-            const int intra_threads = std::clamp<int>(hw > 0 ? static_cast<int>(hw / 2u) : 4, 2, 8);
-            if (OrtStatus* st = api->SetIntraOpNumThreads(opts, intra_threads)) api->ReleaseStatus(st);
-        }
-        if (api->SetInterOpNumThreads) {
-            if (OrtStatus* st = api->SetInterOpNumThreads(opts, 1)) api->ReleaseStatus(st);
-        }
-        if (api->SetSessionGraphOptimizationLevel) {
-            if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, OER_ORT_ENABLE_ALL)) api->ReleaseStatus(st);
-        }
-
-        OrtSession* sess = nullptr;
-#ifdef _WIN32
-        const std::wstring wpath = mp.wstring();
-        OrtStatus* sst = api->CreateSession(env, wpath.c_str(), opts, &sess);
-#else
-        const std::string spath = mp.string();
-        OrtStatus* sst = api->CreateSession(env, spath.c_str(), opts, &sess);
-#endif
-        if (sst || !sess) {
-            err = ort_status_error(api, sst);
-            return nullptr;
-        }
-
-        auto handle = std::make_shared<OrtSessionHandle>();
-        handle->api = api;
-        handle->session = sess;
-        if (!inspect_session_io(api, *handle, err)) {
-            return nullptr;
-        }
-
-        // Bound cached sessions to 4 entries (LRU eviction).
-        if (session_cache.size() >= 4) {
-            auto victim = session_cache.begin();
-            for (auto cit = session_cache.begin(); cit != session_cache.end(); ++cit) {
-                if (cit->second.tick < victim->second.tick) victim = cit;
+        std::shared_ptr<OrtSessionHandle> evicted;
+        std::shared_ptr<OrtSessionHandle> result;
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (!ensure_loaded_locked()) {
+                err = "ONNX Runtime library is not available.";
+                return nullptr;
             }
-            session_cache.erase(victim);
+            std::error_code ec;
+            const fs::path mp = utf8_to_path(model_path);
+            if (!fs::exists(mp, ec) || !fs::is_regular_file(mp, ec)) {
+                err = "ONNX model file not found: " + model_path;
+                return nullptr;
+            }
+            const std::string stamp = media_file_stamp_key(model_path);
+            const std::string norm_path = normalize_path_cmp(model_path);
+            const bool forced_cpu = (dml_run_fallback_cpu.count(norm_path) > 0);
+            const std::string effective_ep = forced_cpu ? std::string("cpu") : resolve_target_ep_locked();
+            const std::string cache_key = norm_path + "|ep=" + effective_ep;
+            auto it = session_cache.find(cache_key);
+            if (it != session_cache.end() && it->second.stamp == stamp && it->second.handle) {
+                it->second.tick = ++cache_tick;
+                last_session_ep = it->second.handle->execution_provider;
+                return it->second.handle;
+            }
+
+            OrtSession* sess = nullptr;
+            std::string actual_ep = "cpu";
+            const bool opened = open_session_with_ep_fallback_locked(
+                [&](const OrtSessionOptions* opts, OrtSession** out_s) -> OrtStatus* {
+#ifdef _WIN32
+                    const std::wstring wpath = mp.wstring();
+                    return api->CreateSession(env, wpath.c_str(), opts, out_s);
+#else
+                    const std::string spath = mp.string();
+                    return api->CreateSession(env, spath.c_str(), opts, out_s);
+#endif
+                },
+                /*for_bytes=*/false,
+                /*force_cpu=*/forced_cpu,
+                sess,
+                actual_ep,
+                err
+            );
+            if (!opened || !sess) {
+                return nullptr;
+            }
+
+            auto handle = std::make_shared<OrtSessionHandle>();
+            handle->api = api;
+            handle->session = sess;
+            handle->model_path = model_path;
+            handle->execution_provider = actual_ep;
+            if (!inspect_session_io(api, *handle, err)) {
+                return nullptr;
+            }
+            last_session_ep = actual_ep;
+
+            // Bound cached sessions to kMaxCachedSessions (8) entries using LRU eviction.
+            auto existing = session_cache.find(cache_key);
+            if (existing != session_cache.end()) {
+                evicted = std::move(existing->second.handle);
+                existing->second = {stamp, ++cache_tick, handle};
+            } else {
+                if (session_cache.size() >= kMaxCachedSessions) {
+                    auto victim = session_cache.begin();
+                    for (auto cit = session_cache.begin(); cit != session_cache.end(); ++cit) {
+                        if (cit->second.tick < victim->second.tick) victim = cit;
+                    }
+                    evicted = std::move(victim->second.handle);
+                    session_cache.erase(victim);
+                }
+                session_cache.emplace(cache_key, CachedSession{stamp, ++cache_tick, handle});
+            }
+            result = std::move(handle);
         }
-        session_cache[model_path] = {stamp, ++cache_tick, handle};
-        return handle;
+        // `evicted` (if any) releases outside `mu` so ReleaseSession never runs under the engine lock.
+        return result;
+    }
+
+    std::shared_ptr<OrtSessionHandle> create_cpu_fallback_session_from_file(
+        const std::string& model_path,
+        std::string& err
+    ) {
+        std::shared_ptr<OrtSessionHandle> evicted;
+        std::shared_ptr<OrtSessionHandle> result;
+        {
+            std::lock_guard<std::mutex> lk(mu);
+            if (!ensure_loaded_locked()) {
+                err = "ONNX Runtime library is not available.";
+                return nullptr;
+            }
+            std::error_code ec;
+            const fs::path mp = utf8_to_path(model_path);
+            if (!fs::exists(mp, ec) || !fs::is_regular_file(mp, ec)) {
+                err = "ONNX model file not found: " + model_path;
+                return nullptr;
+            }
+            const std::string stamp = media_file_stamp_key(model_path);
+            const std::string norm_path = normalize_path_cmp(model_path);
+            dml_run_fallback_cpu.insert(norm_path);
+            const std::string effective_ep = resolve_target_ep_locked();
+            const std::string active_cache_key = norm_path + "|ep=" + effective_ep;
+            const std::string cpu_cache_key = norm_path + "|ep=cpu";
+
+            if (auto cit = session_cache.find(cpu_cache_key);
+                cit != session_cache.end() && cit->second.stamp == stamp && cit->second.handle) {
+                cit->second.tick = ++cache_tick;
+                result = cit->second.handle;
+                if (active_cache_key != cpu_cache_key) {
+                    if (auto ait = session_cache.find(active_cache_key); ait != session_cache.end()) {
+                        evicted = std::move(ait->second.handle);
+                        ait->second = {stamp, ++cache_tick, result};
+                    } else {
+                        session_cache.emplace(active_cache_key, CachedSession{stamp, ++cache_tick, result});
+                    }
+                }
+                last_session_ep = "cpu";
+                return result;
+            }
+
+            OrtSessionOptions* opts = nullptr;
+            if (OrtStatus* st = api->CreateSessionOptions(&opts); st || !opts) {
+                err = ort_status_error(api, st);
+                return nullptr;
+            }
+            struct OptsGuard {
+                const OrtApiMinimal* a;
+                OrtSessionOptions* o;
+                ~OptsGuard() { if (a && o && a->ReleaseSessionOptions) a->ReleaseSessionOptions(o); }
+            } og{api, opts};
+
+            if (api->SetIntraOpNumThreads) {
+                const unsigned int hw = std::thread::hardware_concurrency();
+                const int intra_threads = std::clamp<int>(hw > 0 ? static_cast<int>(hw / 2u) : 4, 2, 8);
+                if (OrtStatus* st = api->SetIntraOpNumThreads(opts, intra_threads)) api->ReleaseStatus(st);
+            }
+            if (api->SetInterOpNumThreads) {
+                if (OrtStatus* st = api->SetInterOpNumThreads(opts, 1)) api->ReleaseStatus(st);
+            }
+            if (api->SetSessionGraphOptimizationLevel) {
+                if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, OER_ORT_ENABLE_ALL)) api->ReleaseStatus(st);
+            }
+
+            OrtSession* sess = nullptr;
+#ifdef _WIN32
+            const std::wstring wpath = mp.wstring();
+            OrtStatus* sst = api->CreateSession(env, wpath.c_str(), opts, &sess);
+#else
+            const std::string spath = mp.string();
+            OrtStatus* sst = api->CreateSession(env, spath.c_str(), opts, &sess);
+#endif
+            if (sst || !sess) {
+                err = ort_status_error(api, sst);
+                return nullptr;
+            }
+
+            auto handle = std::make_shared<OrtSessionHandle>();
+            handle->api = api;
+            handle->session = sess;
+            handle->model_path = model_path;
+            handle->execution_provider = "cpu";
+            if (!inspect_session_io(api, *handle, err)) {
+                return nullptr;
+            }
+            last_session_ep = "cpu";
+
+            // Replace active cache key with the verified CPU session so subsequent calls avoid repeated GPU Run failures.
+            if (auto existing = session_cache.find(active_cache_key); existing != session_cache.end()) {
+                evicted = std::move(existing->second.handle);
+                existing->second = {stamp, ++cache_tick, handle};
+            } else {
+                if (session_cache.size() >= kMaxCachedSessions) {
+                    auto victim = session_cache.begin();
+                    for (auto cit = session_cache.begin(); cit != session_cache.end(); ++cit) {
+                        if (cit->second.tick < victim->second.tick) victim = cit;
+                    }
+                    evicted = std::move(victim->second.handle);
+                    session_cache.erase(victim);
+                }
+                session_cache.emplace(active_cache_key, CachedSession{stamp, ++cache_tick, handle});
+            }
+            result = std::move(handle);
+        }
+        return result;
     }
 
     std::shared_ptr<OrtSessionHandle> create_session_from_bytes(const std::vector<uint8_t>& bytes, std::string& err) {
@@ -635,36 +1027,31 @@ struct OrtRuntimeEngine {
             err = "Empty ONNX model buffer.";
             return nullptr;
         }
-        OrtSessionOptions* opts = nullptr;
-        if (OrtStatus* st = api->CreateSessionOptions(&opts); st || !opts) {
-            err = ort_status_error(api, st);
-            return nullptr;
-        }
-        struct OptsGuard {
-            const OrtApiMinimal* a;
-            OrtSessionOptions* o;
-            ~OptsGuard() { if (a && o && a->ReleaseSessionOptions) a->ReleaseSessionOptions(o); }
-        } og{api, opts};
-
-        if (api->SetIntraOpNumThreads) {
-            if (OrtStatus* st = api->SetIntraOpNumThreads(opts, 1)) api->ReleaseStatus(st);
-        }
-        if (api->SetSessionGraphOptimizationLevel) {
-            if (OrtStatus* st = api->SetSessionGraphOptimizationLevel(opts, OER_ORT_ENABLE_BASIC)) api->ReleaseStatus(st);
-        }
 
         OrtSession* sess = nullptr;
-        if (OrtStatus* sst = api->CreateSessionFromArray(env, bytes.data(), bytes.size(), opts, &sess); sst || !sess) {
-            err = ort_status_error(api, sst);
+        std::string actual_ep = "cpu";
+        const bool opened = open_session_with_ep_fallback_locked(
+            [&](const OrtSessionOptions* opts, OrtSession** out_s) -> OrtStatus* {
+                return api->CreateSessionFromArray(env, bytes.data(), bytes.size(), opts, out_s);
+            },
+            /*for_bytes=*/true,
+            /*force_cpu=*/false,
+            sess,
+            actual_ep,
+            err
+        );
+        if (!opened || !sess) {
             return nullptr;
         }
 
         auto handle = std::make_shared<OrtSessionHandle>();
         handle->api = api;
         handle->session = sess;
+        handle->execution_provider = actual_ep;
         if (!inspect_session_io(api, *handle, err)) {
             return nullptr;
         }
+        last_session_ep = actual_ep;
         return handle;
     }
 };
@@ -739,6 +1126,8 @@ OnnxRunResult execute_session_float_inputs(
     std::vector<OrtValue*> out_vals(out_names.size(), nullptr);
     ValListGuard out_guard{api, out_vals};
 
+    std::string run_err;
+    bool run_ok = false;
     {
         std::lock_guard<std::mutex> rlk(handle->run_mu);
         OrtStatus* rst = api->Run(
@@ -752,9 +1141,20 @@ OnnxRunResult execute_session_float_inputs(
             out_vals.data()
         );
         if (rst) {
-            res.error = ort_status_error(api, rst);
-            return res;
+            run_err = ort_status_error(api, rst);
+        } else {
+            run_ok = true;
         }
+    }
+    if (!run_ok) {
+        if (handle->execution_provider != "cpu" && !handle->model_path.empty()) {
+            std::string cpu_err;
+            if (auto cpu_handle = OrtRuntimeEngine::instance().create_cpu_fallback_session_from_file(handle->model_path, cpu_err)) {
+                return execute_session_float_inputs(cpu_handle, inputs);
+            }
+        }
+        res.error = run_err;
+        return res;
     }
 
     res.outputs.reserve(out_vals.size());
@@ -808,6 +1208,9 @@ OnnxRunResult execute_session_float_inputs(
             ot.data.resize(elem_count);
             if (elem_type == OER_ONNX_ELEM_FLOAT) {
                 std::memcpy(ot.data.data(), raw_ptr, elem_count * sizeof(float));
+            } else if (elem_type == OER_ONNX_ELEM_FLOAT16) {
+                const auto* hp = static_cast<const uint16_t*>(raw_ptr);
+                for (size_t k = 0; k < elem_count; ++k) ot.data[k] = fp16_to_float32(hp[k]);
             } else if (elem_type == OER_ONNX_ELEM_DOUBLE) {
                 const auto* dp = static_cast<const double*>(raw_ptr);
                 for (size_t k = 0; k < elem_count; ++k) ot.data[k] = static_cast<float>(dp[k]);
@@ -985,8 +1388,40 @@ OnnxRuntimeStatus get_onnx_runtime_status() {
 
 void set_onnx_runtime_dll_override(const std::string& dll_path) {
     auto& eng = OrtRuntimeEngine::instance();
+    std::unordered_map<std::string, OrtRuntimeEngine::CachedSession> evicted;
+    {
+        std::lock_guard<std::mutex> lk(eng.mu);
+        eng.apply_override_locked(dll_path, &evicted);
+    }
+    // `evicted` releases outside `eng.mu`.
+}
+
+void set_onnx_execution_provider_preference(const std::string& pref) {
+    auto& eng = OrtRuntimeEngine::instance();
+    const std::string norm = OrtRuntimeEngine::normalize_ep_pref(pref);
+    std::unordered_map<std::string, OrtRuntimeEngine::CachedSession> evicted;
+    {
+        std::lock_guard<std::mutex> lk(eng.mu);
+        if (eng.ep_preference != norm) {
+            eng.ep_preference = norm;
+            evicted.swap(eng.session_cache);
+            eng.cache_tick = 0;
+        }
+        eng.refresh_status_ep_locked();
+    }
+    // `evicted` releases outside `eng.mu` so ReleaseSession never runs under the engine lock.
+}
+
+std::string get_onnx_execution_provider_preference() {
+    auto& eng = OrtRuntimeEngine::instance();
     std::lock_guard<std::mutex> lk(eng.mu);
-    eng.apply_override_locked(dll_path);
+    return eng.ep_preference;
+}
+
+std::string get_last_onnx_session_ep() {
+    auto& eng = OrtRuntimeEngine::instance();
+    std::lock_guard<std::mutex> lk(eng.mu);
+    return eng.last_session_ep;
 }
 
 bool onnx_runtime_available() {
@@ -1055,6 +1490,817 @@ OnnxRunResult run_onnx_model_bytes_float(
         return r;
     }
     return execute_session_float_inputs(handle, inputs);
+}
+
+OnnxModelIoSpec inspect_onnx_model_io(const std::string& model_path) {
+    OnnxModelIoSpec spec;
+    std::string err;
+    auto handle = OrtRuntimeEngine::instance().create_session_from_file(model_path, err);
+    if (!handle) {
+        spec.error = err;
+        return spec;
+    }
+    spec.valid = true;
+    spec.input_names = handle->input_names;
+    spec.input_shapes = handle->input_shapes;
+    spec.output_names = handle->output_names;
+    return spec;
+}
+
+uint16_t float32_to_fp16(float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const uint32_t sign = (bits >> 16) & 0x8000u;
+    const uint32_t exp = (bits >> 23) & 0xFFu;
+    const uint32_t mant = bits & 0x007FFFFFu;
+
+    if (exp == 0xFFu) {
+        if (mant == 0u) {
+            return static_cast<uint16_t>(sign | 0x7C00u); // +/-Inf
+        }
+        // Preserve NaN sign and upper payload bits, forcing quiet NaN bit (0x0200).
+        return static_cast<uint16_t>(sign | 0x7E00u | (mant >> 13));
+    }
+    if (exp == 0u) {
+        // Zero or FP32 subnormal (< 2^-126) -> signed zero in FP16.
+        return static_cast<uint16_t>(sign);
+    }
+
+    const int32_t unbiased = static_cast<int32_t>(exp) - 127;
+    if (unbiased > 15) {
+        return static_cast<uint16_t>(sign | 0x7C00u); // Overflow -> +/-Inf
+    }
+    if (unbiased >= -14) {
+        uint32_t h_exp = static_cast<uint32_t>(unbiased + 15);
+        uint32_t h_mant = mant >> 13;
+        const uint32_t rem = mant & 0x1FFFu;
+        if (rem > 0x1000u || (rem == 0x1000u && (h_mant & 1u) != 0u)) {
+            ++h_mant;
+            if (h_mant == 0x0400u) {
+                h_mant = 0u;
+                ++h_exp;
+                if (h_exp >= 31u) {
+                    return static_cast<uint16_t>(sign | 0x7C00u);
+                }
+            }
+        }
+        return static_cast<uint16_t>(sign | (h_exp << 10) | h_mant);
+    }
+    if (unbiased < -25) {
+        return static_cast<uint16_t>(sign); // Underflow -> signed zero
+    }
+
+    // Subnormal FP16 range: unbiased in [-25, -15] -> shift in [14, 24].
+    const uint32_t sig = mant | 0x00800000u;
+    const uint32_t shift = static_cast<uint32_t>(-14 - unbiased) + 13u;
+    uint32_t h_mant = sig >> shift;
+    const uint32_t half = 1u << (shift - 1u);
+    const uint32_t rem = sig & ((1u << shift) - 1u);
+    if (rem > half || (rem == half && (h_mant & 1u) != 0u)) {
+        ++h_mant;
+    }
+    // If h_mant carries into 0x0400, (sign | 0x0400) encodes exact normal 2^-14 (exp=1, mant=0).
+    return static_cast<uint16_t>(sign | h_mant);
+}
+
+float fp16_to_float32(uint16_t bits) {
+    const uint32_t sign = static_cast<uint32_t>(bits & 0x8000u) << 16;
+    const uint32_t exp = static_cast<uint32_t>((bits >> 10) & 0x1Fu);
+    uint32_t mant = static_cast<uint32_t>(bits & 0x03FFu);
+    uint32_t f_bits = 0;
+
+    if (exp == 0u) {
+        if (mant == 0u) {
+            f_bits = sign; // +/-0.0f
+        } else {
+            // Normalize FP16 subnormal into exact FP32 normal.
+            int32_t f_exp = 127 - 14;
+            while ((mant & 0x0400u) == 0u) {
+                mant <<= 1;
+                --f_exp;
+            }
+            mant &= 0x03FFu;
+            f_bits = sign | (static_cast<uint32_t>(f_exp) << 23) | (mant << 13);
+        }
+    } else if (exp == 31u) {
+        if (mant == 0u) {
+            f_bits = sign | 0x7F800000u; // +/-Inf
+        } else {
+            f_bits = sign | 0x7FC00000u | (mant << 13); // Quiet NaN preserving payload
+        }
+    } else {
+        f_bits = sign | ((exp + 112u) << 23) | (mant << 13);
+    }
+
+    float out = 0.0f;
+    std::memcpy(&out, &f_bits, sizeof(out));
+    return out;
+}
+
+void clear_onnx_session_cache() {
+    auto& eng = OrtRuntimeEngine::instance();
+    std::unordered_map<std::string, OrtRuntimeEngine::CachedSession> evicted;
+    {
+        std::lock_guard<std::mutex> lk(eng.mu);
+        evicted.swap(eng.session_cache);
+        eng.cache_tick = 0;
+    }
+    // `evicted` destroys outside `eng.mu` so ReleaseSession never executes under the engine lock.
+}
+
+bool run_onnx_session_multi(
+    const std::string& model_path,
+    const std::vector<OnnxTensorData>& inputs,
+    const std::vector<std::string>& output_names,
+    std::vector<OnnxTensorData>& outputs,
+    std::string* out_error
+) {
+    outputs.clear();
+    if (out_error) out_error->clear();
+    auto fail = [&](const std::string& msg) -> bool {
+        if (out_error) *out_error = msg;
+        return false;
+    };
+
+    if (model_path.empty()) return fail("Empty ONNX model path.");
+    if (inputs.empty()) return fail("ONNX multi-input list is empty.");
+
+    std::string err;
+    auto handle = OrtRuntimeEngine::instance().create_session_from_file(model_path, err);
+    if (!handle || !handle->api || !handle->session) {
+        return fail(err.empty() ? "Failed to open ONNX session." : err);
+    }
+    const OrtApiMinimal* api = handle->api;
+
+    OrtMemoryInfo* mem_info = nullptr;
+    if (OrtStatus* st = api->CreateCpuMemoryInfo(OER_ORT_ARENA_ALLOCATOR, OER_ORT_MEM_DEFAULT, &mem_info); st || !mem_info) {
+        return fail(ort_status_error(api, st));
+    }
+    struct MemGuard {
+        const OrtApiMinimal* a;
+        OrtMemoryInfo* m;
+        ~MemGuard() { if (a && m && a->ReleaseMemoryInfo) a->ReleaseMemoryInfo(m); }
+    } mg{api, mem_info};
+
+    auto compute_shape_elems = [](const std::vector<int64_t>& shape, bool& ok) -> size_t {
+        ok = true;
+        if (shape.empty()) return 1u; // 0-D scalar tensor
+        bool has_zero = false;
+        size_t total = 1u;
+        for (int64_t d : shape) {
+            if (d < 0) {
+                ok = false;
+                return 0u;
+            }
+            if (d == 0) {
+                has_zero = true;
+                continue;
+            }
+            const uint64_t ud = static_cast<uint64_t>(d);
+            if (!has_zero) {
+                if (ud > static_cast<uint64_t>((std::numeric_limits<size_t>::max)()) / static_cast<uint64_t>(total)) {
+                    ok = false;
+                    return 0u;
+                }
+                total *= static_cast<size_t>(ud);
+            }
+        }
+        return has_zero ? 0u : total;
+    };
+
+    // Keep owned mutable copies of inputs at fixed vector capacity so data pointers remain valid across api->Run().
+    std::vector<OnnxTensorData> owned_inputs = inputs;
+    std::vector<OrtValue*> in_vals(owned_inputs.size(), nullptr);
+    std::vector<const char*> in_names;
+    in_names.reserve(owned_inputs.size());
+    uint64_t empty_tensor_dummy = 0;
+
+    struct ValListGuard {
+        const OrtApiMinimal* a;
+        std::vector<OrtValue*>& vals;
+        ~ValListGuard() {
+            if (!a || !a->ReleaseValue) return;
+            for (OrtValue* v : vals) {
+                if (v) a->ReleaseValue(v);
+            }
+        }
+    } in_guard{api, in_vals};
+
+    for (size_t i = 0; i < owned_inputs.size(); ++i) {
+        auto& inp = owned_inputs[i];
+        const char* in_name_cstr = nullptr;
+        if (!inp.name.empty()) {
+            in_name_cstr = inp.name.c_str();
+        } else if (i < handle->input_names.size()) {
+            in_name_cstr = handle->input_names[i].c_str();
+        } else {
+            return fail("ONNX input tensor index " + std::to_string(i) + " exceeds model inputs and has no name.");
+        }
+
+        bool shape_ok = false;
+        const size_t expected_elems = compute_shape_elems(inp.shape, shape_ok);
+        if (!shape_ok) {
+            return fail("Invalid negative or overflowing shape for ONNX input '" + std::string(in_name_cstr) + "'.");
+        }
+
+        void* data_ptr = nullptr;
+        size_t byte_len = 0;
+        size_t actual_elems = 0;
+        int ort_type = OER_ONNX_ELEM_FLOAT;
+
+        switch (inp.dtype) {
+            case OnnxDType::Float32:
+                ort_type = OER_ONNX_ELEM_FLOAT;
+                actual_elems = inp.f32.size();
+                byte_len = actual_elems * sizeof(float);
+                data_ptr = inp.f32.empty() ? static_cast<void*>(&empty_tensor_dummy) : static_cast<void*>(inp.f32.data());
+                break;
+            case OnnxDType::Float16:
+                ort_type = OER_ONNX_ELEM_FLOAT16;
+                if (inp.f16.empty() && !inp.f32.empty() && inp.f32.size() == expected_elems) {
+                    inp.f16.resize(inp.f32.size());
+                    for (size_t k = 0; k < inp.f32.size(); ++k) {
+                        inp.f16[k] = float32_to_fp16(inp.f32[k]);
+                    }
+                }
+                actual_elems = inp.f16.size();
+                byte_len = actual_elems * sizeof(uint16_t);
+                data_ptr = inp.f16.empty() ? static_cast<void*>(&empty_tensor_dummy) : static_cast<void*>(inp.f16.data());
+                break;
+            case OnnxDType::Int64:
+                ort_type = OER_ONNX_ELEM_INT64;
+                actual_elems = inp.i64.size();
+                byte_len = actual_elems * sizeof(int64_t);
+                data_ptr = inp.i64.empty() ? static_cast<void*>(&empty_tensor_dummy) : static_cast<void*>(inp.i64.data());
+                break;
+            case OnnxDType::Int32:
+                ort_type = OER_ONNX_ELEM_INT32;
+                actual_elems = inp.i32.size();
+                byte_len = actual_elems * sizeof(int32_t);
+                data_ptr = inp.i32.empty() ? static_cast<void*>(&empty_tensor_dummy) : static_cast<void*>(inp.i32.data());
+                break;
+            case OnnxDType::UInt8:
+                ort_type = OER_ONNX_ELEM_UINT8;
+                actual_elems = inp.u8.size();
+                byte_len = actual_elems * sizeof(uint8_t);
+                data_ptr = inp.u8.empty() ? static_cast<void*>(&empty_tensor_dummy) : static_cast<void*>(inp.u8.data());
+                break;
+        }
+
+        if (actual_elems != expected_elems) {
+            return fail(
+                "ONNX input '" + std::string(in_name_cstr) + "' element count mismatch: expected " +
+                std::to_string(expected_elems) + ", got " + std::to_string(actual_elems) + "."
+            );
+        }
+
+        OrtStatus* st = api->CreateTensorWithDataAsOrtValue(
+            mem_info,
+            data_ptr,
+            byte_len,
+            inp.shape.empty() ? nullptr : inp.shape.data(),
+            inp.shape.size(),
+            ort_type,
+            &in_vals[i]
+        );
+        if (st || !in_vals[i]) {
+            return fail(ort_status_error(api, st));
+        }
+        in_names.push_back(in_name_cstr);
+    }
+
+    const std::vector<std::string>& req_out_names = output_names.empty() ? handle->output_names : output_names;
+    if (req_out_names.empty()) {
+        return fail("ONNX session has no output names.");
+    }
+    std::vector<const char*> out_names_cstr;
+    out_names_cstr.reserve(req_out_names.size());
+    for (const auto& on : req_out_names) {
+        if (on.empty()) return fail("Requested ONNX output name is empty.");
+        out_names_cstr.push_back(on.c_str());
+    }
+    std::vector<OrtValue*> out_vals(out_names_cstr.size(), nullptr);
+    ValListGuard out_guard{api, out_vals};
+
+    std::string run_err;
+    bool run_ok = false;
+    {
+        std::lock_guard<std::mutex> rlk(handle->run_mu);
+        OrtStatus* rst = api->Run(
+            handle->session,
+            nullptr,
+            in_names.data(),
+            in_vals.data(),
+            in_vals.size(),
+            out_names_cstr.data(),
+            out_names_cstr.size(),
+            out_vals.data()
+        );
+        if (rst) {
+            run_err = ort_status_error(api, rst);
+        } else {
+            run_ok = true;
+        }
+    }
+    if (!run_ok) {
+        if (handle->execution_provider != "cpu") {
+            // Certain models (e.g. Kokoro 82M 1D grouped ConvTranspose) open under DirectML but fail on Run().
+            // Automatically fall back to a cached pure CPU session and retry seamlessly outside the old handle's mutex.
+            std::string cpu_err;
+            auto cpu_handle = OrtRuntimeEngine::instance().create_cpu_fallback_session_from_file(model_path, cpu_err);
+            if (!cpu_handle) {
+                return fail(run_err);
+            }
+            for (OrtValue*& v : out_vals) {
+                if (v && api->ReleaseValue) api->ReleaseValue(v);
+                v = nullptr;
+            }
+            handle = std::move(cpu_handle);
+            api = handle->api;
+            std::lock_guard<std::mutex> crlk(handle->run_mu);
+            OrtStatus* crst = api->Run(
+                handle->session,
+                nullptr,
+                in_names.data(),
+                in_vals.data(),
+                in_vals.size(),
+                out_names_cstr.data(),
+                out_names_cstr.size(),
+                out_vals.data()
+            );
+            if (crst) {
+                return fail(ort_status_error(api, crst));
+            }
+        } else {
+            return fail(run_err);
+        }
+    }
+
+    constexpr size_t kMaxOutputElems = 128u * 1024u * 1024u;
+    outputs.reserve(out_vals.size());
+    for (size_t i = 0; i < out_vals.size(); ++i) {
+        if (!out_vals[i]) {
+            return fail("Null ONNX output tensor for '" + req_out_names[i] + "'.");
+        }
+        int is_tensor = 0;
+        if (OrtStatus* st = api->IsTensor(out_vals[i], &is_tensor); st || !is_tensor) {
+            return fail(st ? ort_status_error(api, st) : ("ONNX output '" + req_out_names[i] + "' is not a tensor."));
+        }
+        OrtTensorTypeAndShapeInfo* tinfo = nullptr;
+        if (OrtStatus* st = api->GetTensorTypeAndShape(out_vals[i], &tinfo); st || !tinfo) {
+            return fail(ort_status_error(api, st));
+        }
+        struct TInfoGuard {
+            const OrtApiMinimal* a;
+            OrtTensorTypeAndShapeInfo* ti;
+            ~TInfoGuard() { if (a && ti && a->ReleaseTensorTypeAndShapeInfo) a->ReleaseTensorTypeAndShapeInfo(ti); }
+        } tig{api, tinfo};
+
+        int elem_type = OER_ONNX_ELEM_UNDEFINED;
+        if (OrtStatus* st = api->GetTensorElementType(tinfo, &elem_type); st) {
+            return fail(ort_status_error(api, st));
+        }
+        size_t ndims = 0;
+        size_t elem_count = 0;
+        if (OrtStatus* st = api->GetDimensionsCount(tinfo, &ndims); st) {
+            return fail(ort_status_error(api, st));
+        }
+        if (OrtStatus* st = api->GetTensorShapeElementCount(tinfo, &elem_count); st) {
+            return fail(ort_status_error(api, st));
+        }
+        if (elem_count > kMaxOutputElems) {
+            return fail("ONNX output '" + req_out_names[i] + "' exceeds safety element cap (" + std::to_string(elem_count) + ").");
+        }
+
+        OnnxTensorData ot;
+        ot.name = req_out_names[i];
+        if (ndims > 0 && ndims <= 32) {
+            ot.shape.resize(ndims, 0);
+            if (OrtStatus* st = api->GetDimensions(tinfo, ot.shape.data(), ndims); st) {
+                return fail(ort_status_error(api, st));
+            }
+        }
+
+        void* raw_ptr = nullptr;
+        if (elem_count > 0) {
+            if (OrtStatus* st = api->GetTensorMutableData(out_vals[i], &raw_ptr); st || !raw_ptr) {
+                return fail(st ? ort_status_error(api, st) : ("Failed to read data pointer for ONNX output '" + req_out_names[i] + "'."));
+            }
+        }
+
+        switch (elem_type) {
+            case OER_ONNX_ELEM_FLOAT:
+                ot.dtype = OnnxDType::Float32;
+                if (elem_count > 0) {
+                    ot.f32.resize(elem_count);
+                    std::memcpy(ot.f32.data(), raw_ptr, elem_count * sizeof(float));
+                }
+                break;
+            case OER_ONNX_ELEM_FLOAT16:
+                ot.dtype = OnnxDType::Float16;
+                if (elem_count > 0) {
+                    ot.f16.resize(elem_count);
+                    std::memcpy(ot.f16.data(), raw_ptr, elem_count * sizeof(uint16_t));
+                }
+                break;
+            case OER_ONNX_ELEM_INT64:
+                ot.dtype = OnnxDType::Int64;
+                if (elem_count > 0) {
+                    ot.i64.resize(elem_count);
+                    std::memcpy(ot.i64.data(), raw_ptr, elem_count * sizeof(int64_t));
+                }
+                break;
+            case OER_ONNX_ELEM_INT32:
+                ot.dtype = OnnxDType::Int32;
+                if (elem_count > 0) {
+                    ot.i32.resize(elem_count);
+                    std::memcpy(ot.i32.data(), raw_ptr, elem_count * sizeof(int32_t));
+                }
+                break;
+            case OER_ONNX_ELEM_UINT8:
+            case OER_ONNX_ELEM_BOOL:
+                ot.dtype = OnnxDType::UInt8;
+                if (elem_count > 0) {
+                    ot.u8.resize(elem_count);
+                    std::memcpy(ot.u8.data(), raw_ptr, elem_count * sizeof(uint8_t));
+                }
+                break;
+            case OER_ONNX_ELEM_DOUBLE:
+                ot.dtype = OnnxDType::Float32;
+                if (elem_count > 0) {
+                    ot.f32.resize(elem_count);
+                    const auto* dp = static_cast<const double*>(raw_ptr);
+                    for (size_t k = 0; k < elem_count; ++k) ot.f32[k] = static_cast<float>(dp[k]);
+                }
+                break;
+            default:
+                return fail(
+                    "Unsupported ONNX output element type " + std::to_string(elem_type) +
+                    " for tensor '" + req_out_names[i] + "'."
+                );
+        }
+        outputs.push_back(std::move(ot));
+    }
+
+    return true;
+}
+
+bool resolve_installed_model_path(const std::string& model_id_or_filename, std::string& out_path) {
+    out_path.clear();
+
+    auto trim_ws = [](const std::string& s) -> std::string {
+        size_t a = 0;
+        while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+        size_t b = s.size();
+        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        return s.substr(a, b - a);
+    };
+
+    const std::string query = trim_ws(model_id_or_filename);
+    if (query.empty()) return false;
+
+    auto read_env_var = [](const char* key) -> std::string {
+#ifdef _WIN32
+        char* val = nullptr;
+        size_t len = 0;
+        if (_dupenv_s(&val, &len, key) == 0 && val) {
+            std::string s(val);
+            std::free(val);
+            return s;
+        }
+        return {};
+#else
+        if (const char* v = std::getenv(key); v && *v) return std::string(v);
+        return {};
+#endif
+    };
+
+    auto to_lower_ascii = [](std::string s) -> std::string {
+        for (char& ch : s) {
+            if (static_cast<unsigned char>(ch) < 0x80) {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+        }
+        return s;
+    };
+
+    auto try_regular_file = [&](const fs::path& p) -> bool {
+        if (p.empty()) return false;
+        std::error_code ec;
+        if (!fs::exists(p, ec) || !fs::is_regular_file(p, ec)) return false;
+        const fs::path canon = fs::weakly_canonical(p, ec);
+        out_path = path_to_generic_utf8(ec ? p : canon);
+        return true;
+    };
+
+    // Step 0: Direct absolute path hit.
+    {
+        const fs::path direct = utf8_to_path(query);
+        if (direct.is_absolute() && try_regular_file(direct)) {
+            return true;
+        }
+    }
+
+    // Build deterministic candidate relative filenames for directory probes.
+    std::vector<std::string> rel_candidates;
+    auto push_rel = [&](const std::string& r) {
+        if (r.empty()) return;
+        if (std::find(rel_candidates.begin(), rel_candidates.end(), r) == rel_candidates.end()) {
+            rel_candidates.push_back(r);
+        }
+    };
+    push_rel(query);
+    if (const auto* spec = find_builtin_model_spec(query)) {
+        push_rel(spec->filename);
+        if (!spec->bundle_files.empty()) {
+            push_rel(spec->id + "/" + spec->bundle_files[0].filename);
+            push_rel(spec->bundle_files[0].filename);
+        }
+    }
+    const std::string low_query = to_lower_ascii(query);
+    if (low_query == "voices.bin" || low_query == "kokoro-82m-voices") {
+        push_rel("voices-v1.0.bin");
+        push_rel("voices.bin");
+    } else if (low_query == "voices-v1.0.bin") {
+        push_rel("voices.bin");
+    }
+    const bool has_ext = (low_query.size() >= 5 && low_query.rfind(".onnx") == low_query.size() - 5) ||
+                         (low_query.size() >= 4 && low_query.rfind(".bin") == low_query.size() - 4) ||
+                         (low_query.size() >= 5 && low_query.rfind(".json") == low_query.size() - 5) ||
+                         (low_query.size() >= 6 && low_query.rfind(".model") == low_query.size() - 6);
+    if (!has_ext) {
+        push_rel(query + ".onnx");
+        push_rel(query + "/model.onnx");
+        push_rel(query + "/model.int8.onnx");
+    }
+
+    auto try_dir_candidates = [&](const fs::path& dir) -> bool {
+        if (dir.empty()) return false;
+        std::error_code ec;
+        if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return false;
+        for (const auto& rel : rel_candidates) {
+            if (try_regular_file(dir / utf8_to_path(rel))) return true;
+        }
+        const fs::path sub = dir / utf8_to_path(query);
+        if (fs::exists(sub, ec) && fs::is_directory(sub, ec)) {
+            if (try_regular_file(sub / "model.onnx")) return true;
+            if (try_regular_file(sub / "model.int8.onnx")) return true;
+            if (try_regular_file(sub / utf8_to_path(query + ".onnx"))) return true;
+        }
+        // Scan one level of managed subdirectories (e.g. <Models>/<bundle-id>/<filename>) deterministically
+        // so single-file and multi-file bundle installations interoperate transparently.
+        std::vector<fs::path> subdirs;
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (ec) break;
+            std::error_code sec;
+            if (entry.is_directory(sec)) {
+                subdirs.push_back(entry.path());
+            }
+        }
+        std::sort(subdirs.begin(), subdirs.end(), [](const fs::path& a, const fs::path& b) {
+            return path_to_generic_utf8(a.filename()) < path_to_generic_utf8(b.filename());
+        });
+        for (const auto& sdir : subdirs) {
+            for (const auto& rel : rel_candidates) {
+                if (try_regular_file(sdir / utf8_to_path(rel))) return true;
+            }
+        }
+        return false;
+    };
+
+    auto try_registry_entry_path = [&](const fs::path& base_dir, const std::string& raw_path) -> bool {
+        if (raw_path.empty()) return false;
+        auto try_file_or_bundle_dir = [&](const fs::path& p) -> bool {
+            if (try_regular_file(p)) return true;
+            std::error_code ec;
+            if (fs::exists(p, ec) && fs::is_directory(p, ec)) {
+                for (const auto& rel : rel_candidates) {
+                    if (try_regular_file(p / utf8_to_path(rel))) return true;
+                }
+            }
+            return false;
+        };
+        const fs::path rp = utf8_to_path(raw_path);
+        if (rp.is_absolute()) {
+            return try_file_or_bundle_dir(rp);
+        }
+        if (try_file_or_bundle_dir(base_dir / rp)) return true;
+        return try_file_or_bundle_dir(rp);
+    };
+
+    auto json_str = [](const nlohmann::json& obj, const char* key) -> std::string {
+        if (obj.is_object() && obj.contains(key) && obj[key].is_string()) {
+            return obj[key].get<std::string>();
+        }
+        return {};
+    };
+
+    auto match_entry_object = [&](const fs::path& base_dir, const std::string& map_key, const nlohmann::json& obj) -> bool {
+        if (obj.is_string()) {
+            const std::string pstr = obj.get<std::string>();
+            if (map_key == query || to_lower_ascii(map_key) == low_query ||
+                path_to_generic_utf8(utf8_to_path(pstr).filename()) == query) {
+                return try_registry_entry_path(base_dir, pstr);
+            }
+            return false;
+        }
+        if (!obj.is_object()) return false;
+        std::string eid = json_str(obj, "id");
+        if (eid.empty()) eid = map_key;
+        const std::string ename = json_str(obj, "name");
+        std::string efile = json_str(obj, "filename");
+        if (efile.empty()) efile = json_str(obj, "file");
+        std::string epath = json_str(obj, "path");
+        if (epath.empty()) epath = json_str(obj, "localPath");
+        if (epath.empty()) epath = json_str(obj, "local_path");
+        if (epath.empty()) epath = json_str(obj, "filePath");
+        if (epath.empty()) epath = json_str(obj, "file_path");
+
+        const std::string base_fname = epath.empty() ? std::string{} : path_to_generic_utf8(utf8_to_path(epath).filename());
+        const bool matched =
+            (!map_key.empty() && (map_key == query || to_lower_ascii(map_key) == low_query)) ||
+            (!eid.empty() && (eid == query || to_lower_ascii(eid) == low_query)) ||
+            (!ename.empty() && (ename == query || to_lower_ascii(ename) == low_query)) ||
+            (!efile.empty() && (efile == query || to_lower_ascii(efile) == low_query ||
+                                path_to_generic_utf8(utf8_to_path(efile).filename()) == query)) ||
+            (!base_fname.empty() && (base_fname == query || to_lower_ascii(base_fname) == low_query));
+        if (!matched) return false;
+        if (!epath.empty() && try_registry_entry_path(base_dir, epath)) return true;
+        if (!efile.empty() && try_registry_entry_path(base_dir, efile)) return true;
+        return false;
+    };
+
+    auto try_registry_file = [&](const fs::path& reg_path) -> bool {
+        std::error_code ec;
+        if (reg_path.empty() || !fs::exists(reg_path, ec) || !fs::is_regular_file(reg_path, ec)) return false;
+        try {
+            std::ifstream ifs(reg_path, std::ios::binary);
+            if (!ifs) return false;
+            const nlohmann::json j = nlohmann::json::parse(ifs);
+            const fs::path base_dir = reg_path.parent_path();
+
+            if (j.is_object()) {
+                // Standard DirectCut registry schema: { installed: { id: { id, filename, path } }, active: { kind: id } }
+                if (j.contains("installed") && j["installed"].is_object()) {
+                    const auto& inst = j["installed"];
+                    if (inst.contains(query) && match_entry_object(base_dir, query, inst[query])) return true;
+                    if (j.contains("active") && j["active"].is_object() &&
+                        j["active"].contains(query) && j["active"][query].is_string()) {
+                        const std::string active_id = j["active"][query].get<std::string>();
+                        if (!active_id.empty() && inst.contains(active_id)) {
+                            const auto& ae = inst[active_id];
+                            if (ae.is_object()) {
+                                std::string p = json_str(ae, "path");
+                                if (p.empty()) p = json_str(ae, "localPath");
+                                if (p.empty()) p = json_str(ae, "local_path");
+                                if (p.empty()) p = json_str(ae, "filename");
+                                if (try_registry_entry_path(base_dir, p)) return true;
+                            }
+                        }
+                    }
+                    for (auto it = inst.begin(); it != inst.end(); ++it) {
+                        if (match_entry_object(base_dir, it.key(), it.value())) return true;
+                    }
+                    // Also probe inside registered bundle directories (where entry.path is a directory).
+                    for (auto it = inst.begin(); it != inst.end(); ++it) {
+                        if (!it.value().is_object()) continue;
+                        std::string bpath = json_str(it.value(), "path");
+                        if (bpath.empty()) bpath = json_str(it.value(), "localPath");
+                        if (bpath.empty()) bpath = json_str(it.value(), "local_path");
+                        if (bpath.empty()) continue;
+                        const fs::path bp = utf8_to_path(bpath);
+                        const fs::path full_bp = bp.is_absolute() ? bp : (base_dir / bp);
+                        std::error_code bec;
+                        if (fs::exists(full_bp, bec) && fs::is_directory(full_bp, bec)) {
+                            for (const auto& rel : rel_candidates) {
+                                if (try_regular_file(full_bp / utf8_to_path(rel))) return true;
+                            }
+                        }
+                    }
+                }
+                if (j.contains("models")) {
+                    const auto& models = j["models"];
+                    if (models.is_array()) {
+                        for (const auto& item : models) {
+                            if (match_entry_object(base_dir, "", item)) return true;
+                        }
+                    } else if (models.is_object()) {
+                        if (models.contains(query) && match_entry_object(base_dir, query, models[query])) return true;
+                        for (auto it = models.begin(); it != models.end(); ++it) {
+                            if (match_entry_object(base_dir, it.key(), it.value())) return true;
+                        }
+                    }
+                }
+                // Flat object fallback: { "<model_id>": "<path>" | { path, filename } }
+                for (auto it = j.begin(); it != j.end(); ++it) {
+                    if (it.key() == "version" || it.key() == "mirror" || it.key() == "active" ||
+                        it.key() == "installed" || it.key() == "models") {
+                        continue;
+                    }
+                    if (match_entry_object(base_dir, it.key(), it.value())) return true;
+                }
+            } else if (j.is_array()) {
+                for (const auto& item : j) {
+                    if (match_entry_object(base_dir, "", item)) return true;
+                }
+            }
+        } catch (...) {
+        }
+        return false;
+    };
+
+    // Step 1: `DIRECTCUT_MODELS_DIR` environment variable (supports platform path-list separator).
+    if (const std::string env_dirs = get_env_directcut("MODELS_DIR"); !env_dirs.empty()) {
+#ifdef _WIN32
+        constexpr char kPathListSep = ';';
+#else
+        constexpr char kPathListSep = ':';
+#endif
+        size_t pos = 0;
+        while (pos <= env_dirs.size()) {
+            const size_t sep = env_dirs.find(kPathListSep, pos);
+            const std::string part = trim_ws(
+                sep == std::string::npos ? env_dirs.substr(pos) : env_dirs.substr(pos, sep - pos)
+            );
+            if (!part.empty()) {
+                const fs::path d = utf8_to_path(part);
+                if (try_dir_candidates(d)) return true;
+                if (try_registry_file(d / "model_registry.json")) return true;
+                if (try_registry_file(d / "registry.json")) return true;
+            }
+            if (sep == std::string::npos) break;
+            pos = sep + 1;
+        }
+    }
+
+    // Step 2: Registered `%APPDATA%/DirectCut/models/model_registry.json` (and shared `<ai_cache_root>/Models/registry.json`).
+    {
+        fs::path appdata_models;
+#ifdef _WIN32
+        if (const std::string appdata = read_env_var("APPDATA"); !appdata.empty()) {
+            appdata_models = utf8_to_path(appdata) / "DirectCut" / "models";
+        }
+#elif defined(__APPLE__)
+        if (const std::string home = read_env_var("HOME"); !home.empty()) {
+            appdata_models = utf8_to_path(home) / "Library" / "Application Support" / "DirectCut" / "models";
+        }
+#else
+        if (const std::string xdg = read_env_var("XDG_CONFIG_HOME"); !xdg.empty()) {
+            appdata_models = utf8_to_path(xdg) / "DirectCut" / "models";
+        } else if (const std::string home = read_env_var("HOME"); !home.empty()) {
+            appdata_models = utf8_to_path(home) / ".config" / "DirectCut" / "models";
+        }
+#endif
+        if (!appdata_models.empty()) {
+            if (try_registry_file(appdata_models / "model_registry.json")) return true;
+            if (try_registry_file(appdata_models / "registry.json")) return true;
+            if (try_dir_candidates(appdata_models)) return true;
+        }
+
+        const fs::path cache_root = utf8_to_path(ai_cache_root());
+        const fs::path cache_models_cap = cache_root / "Models";
+        if (try_registry_file(cache_models_cap / "model_registry.json")) return true;
+        if (try_registry_file(cache_models_cap / "registry.json")) return true;
+        if (try_dir_candidates(cache_models_cap)) return true;
+
+        const fs::path cache_models_low = cache_root / "models";
+        if (try_registry_file(cache_models_low / "model_registry.json")) return true;
+        if (try_registry_file(cache_models_low / "registry.json")) return true;
+        if (try_dir_candidates(cache_models_low)) return true;
+    }
+
+    // Step 3: Common local `models/` directories (CWD, executable dir, relative path).
+    std::vector<fs::path> local_dirs;
+    {
+        std::error_code ec;
+        const fs::path cwd = fs::current_path(ec);
+        if (!ec && !cwd.empty()) {
+            local_dirs.push_back(cwd / "models");
+            local_dirs.push_back(cwd / "Models");
+        }
+#ifdef _WIN32
+        wchar_t exe_buf[MAX_PATH]{};
+        if (GetModuleFileNameW(nullptr, exe_buf, MAX_PATH) > 0) {
+            const fs::path exe_dir = fs::path(exe_buf).parent_path();
+            local_dirs.push_back(exe_dir / "models");
+            local_dirs.push_back(exe_dir / "Models");
+            local_dirs.push_back(exe_dir / "resources" / "models");
+            local_dirs.push_back(exe_dir.parent_path() / "models");
+            local_dirs.push_back(exe_dir.parent_path().parent_path() / "models");
+        }
+#endif
+    }
+    for (const auto& dir : local_dirs) {
+        if (try_dir_candidates(dir)) return true;
+        if (try_registry_file(dir / "model_registry.json")) return true;
+        if (try_registry_file(dir / "registry.json")) return true;
+    }
+
+    // Final fallback: relative path as given.
+    if (try_regular_file(utf8_to_path(query))) {
+        return true;
+    }
+    return false;
 }
 
 bool detect_faces_onnx_yunet(
@@ -1491,13 +2737,26 @@ OnnxRunResult execute_session_mixed_inputs(
     std::vector<OrtValue*> out_vals(out_names.size(), nullptr);
     ValListGuard out_guard{api, out_vals};
 
+    std::string run_err;
+    bool run_ok = false;
     {
         std::lock_guard<std::mutex> rlk(handle->run_mu);
         if (OrtStatus* rst = api->Run(handle->session, nullptr, in_names.data(), in_vals.data(),
                                       in_vals.size(), out_names.data(), out_names.size(), out_vals.data())) {
-            res.error = ort_status_error(api, rst);
-            return res;
+            run_err = ort_status_error(api, rst);
+        } else {
+            run_ok = true;
         }
+    }
+    if (!run_ok) {
+        if (handle->execution_provider != "cpu" && !handle->model_path.empty()) {
+            std::string cpu_err;
+            if (auto cpu_handle = OrtRuntimeEngine::instance().create_cpu_fallback_session_from_file(handle->model_path, cpu_err)) {
+                return execute_session_mixed_inputs(cpu_handle, inputs);
+            }
+        }
+        res.error = run_err;
+        return res;
     }
 
     res.outputs.reserve(out_vals.size());
@@ -2179,6 +3438,36 @@ void compute_portrait_matte_builtin_cv(
 
 } // namespace
 
+namespace detail {
+
+void matte_fast_guided_filter_f32(const float* guide, const float* p_in, float* p_out, uint32_t w, uint32_t h, int radius, float eps) {
+    fast_guided_filter_f32(guide, p_in, p_out, w, h, radius, eps);
+}
+
+void matte_separable_box_blur_f32(const float* src, float* dst, uint32_t w, uint32_t h, int radius) {
+    separable_box_blur_f32(src, dst, w, h, radius);
+}
+
+void matte_separable_morph_f32(const float* src, float* dst, uint32_t w, uint32_t h, int radius, bool do_erode) {
+    separable_morph_f32(src, dst, w, h, radius, do_erode);
+}
+
+void matte_resize_f32_bilinear_to_u8(const float* src, uint32_t sw, uint32_t sh, uint8_t* dst, uint32_t dw, uint32_t dh) {
+    resize_f32_bilinear_to_u8(src, sw, sh, dst, dw, dh);
+}
+
+bool matte_run_modnet_onnx(const uint8_t* rgba, uint32_t width, uint32_t height, const std::string& model_path,
+                           std::vector<float>& out_prob, uint32_t& out_pw, uint32_t& out_ph) {
+    return compute_portrait_matte_modnet_onnx(rgba, width, height, model_path, out_prob, out_pw, out_ph);
+}
+
+void matte_run_portrait_builtin_cv(const uint8_t* rgba, uint32_t width, uint32_t height,
+                                   std::vector<float>& out_prob, uint32_t& out_pw, uint32_t& out_ph) {
+    compute_portrait_matte_builtin_cv(rgba, width, height, out_prob, out_pw, out_ph);
+}
+
+} // namespace detail
+
 bool compute_portrait_matte_alpha(
     const uint8_t* rgba,
     uint32_t width,
@@ -2189,67 +3478,12 @@ bool compute_portrait_matte_alpha(
     std::vector<uint8_t>& out_alpha,
     std::string* out_backend
 ) {
-    out_alpha.clear();
-    if (!rgba || width == 0 || height == 0) return false;
-
-    // Run neural / CV probability estimation & morphological/feather post-processing in native matte resolution
-    // (e.g. 512x288 = 14x fewer pixels than 1920x1080), then fused-bilinear-upsample directly to uint8 alpha!
-    std::vector<float> prob;
-    uint32_t pw = 0, ph = 0;
-    std::string backend = "builtin_portrait_cv";
-    const std::string model_path = resolve_active_model_path("matting_onnx");
-    if (!model_path.empty() && onnx_runtime_available()) {
-        if (compute_portrait_matte_modnet_onnx(rgba, width, height, model_path, prob, pw, ph)) {
-            backend = "modnet_onnx";
-        }
-    }
-    if (prob.empty() || pw == 0 || ph == 0) {
-        compute_portrait_matte_builtin_cv(rgba, width, height, prob, pw, ph);
-        backend = "builtin_portrait_cv";
-    }
-    if (out_backend) *out_backend = backend;
-
-    const size_t pn = static_cast<size_t>(pw) * ph;
-    const double res_scale = static_cast<double>(pw) / static_cast<double>(std::max<uint32_t>(1u, width));
-    // Sub-pixel erode/dilate threshold bias when physical radius scales below 1px in native matte space.
-    double eff_thresh = threshold;
-    int morph_r = 0;
-    if (std::abs(erode) > 0.5) {
-        const double raw_r = std::clamp(std::abs(erode) / 12.5, 0.0, 4.0) * res_scale;
-        if (raw_r >= 0.75) {
-            morph_r = std::clamp(static_cast<int>(std::lround(raw_r)), 1, 4);
-        } else {
-            eff_thresh = std::clamp(threshold + erode * 0.22, 5.0, 95.0);
-        }
-    }
-
-    const float center = static_cast<float>(std::clamp(eff_thresh / 100.0, 0.05, 0.95));
-    const float band = 0.16f;
-    for (size_t i = 0; i < pn; ++i) {
-        prob[i] = smoothstep_f(center - band, center + band, prob[i]);
-    }
-
-    if (morph_r > 0) {
-        std::vector<float> morphed(pn, 0.0f);
-        separable_morph_f32(prob.data(), morphed.data(), pw, ph, morph_r, erode > 0.0);
-        prob.swap(morphed);
-    }
-
-    if (feather > 0.5) {
-        const double raw_f = std::clamp(feather / 18.0, 0.0, 5.0) * std::max(0.35, res_scale);
-        const int f_rad = std::clamp(static_cast<int>(std::lround(raw_f)), 1, 5);
-        std::vector<float> blurred(pn, 0.0f);
-        separable_box_blur_f32(prob.data(), blurred.data(), pw, ph, f_rad);
-        prob.swap(blurred);
-    }
-
-    out_alpha.resize(static_cast<size_t>(width) * height);
-    resize_f32_bilinear_to_u8(prob.data(), pw, ph, out_alpha.data(), width, height);
-    return true;
+    return compute_subject_matte_alpha(rgba, width, height, threshold, feather, erode, "person", out_alpha, out_backend);
 }
 
 void register_ai_portrait_matte_provider() {
     register_portrait_matte_provider(&compute_portrait_matte_alpha);
+    register_ai_media_providers();
 }
 
 } // namespace directcut

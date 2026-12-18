@@ -11,6 +11,9 @@
 #include <vector>
 
 #include "directcut/media_engine.hpp"
+#include "directcut/neural_tts.hpp"
+#include "directcut/slimsam_segmenter.hpp"
+#include "directcut/spleeter_separator.hpp"
 #include "directcut/types.hpp"
 
 namespace directcut {
@@ -392,9 +395,16 @@ SilenceCutReport remove_silences_in_project(
 // 6. Unified Local AI Model Registry & Inference Router (v1.5.0)
 // ============================================================================
 
+struct ModelBundleFile {
+    std::string filename;
+    std::string hf_path;
+    uint64_t approx_bytes = 0;
+    std::string sha256;
+};
+
 struct BuiltinModelSpec {
     std::string id;
-    std::string kind;        // "sherpa_asr" | "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx" | "matting_onnx"
+    std::string kind;        // "sherpa_asr" | "whisper" | "face_onnx" | "vision_onnx" | "aesthetic_onnx" | "vad_onnx" | "matting_onnx" | "interactive_matte_onnx" | "stem_onnx" | "tts_onnx" | "tts_clone_onnx"
     std::string filename;
     std::string display_name;
     std::string hf_path;     // relative path under huggingface.co / hf-mirror.com, OR direct https:// URL
@@ -402,6 +412,8 @@ struct BuiltinModelSpec {
     bool recommended = false;
     std::string license;     // Independent upstream license of the weights/model
     std::string license_url; // Upstream model repository / license card URL
+    std::vector<ModelBundleFile> bundle_files;
+    std::string expected_sha256;
 };
 
 struct InstalledModelEntry {
@@ -438,6 +450,11 @@ struct OnnxRuntimeStatus {
     std::string path;
     int api_version = 0;
     std::string version_string;
+    std::string execution_provider = "cpu"; // active default EP: "directml" | "cuda" | "cpu"
+    std::string ep_preference = "auto";     // "auto" | "directml" | "cuda" | "cpu"
+    bool dml_available = false;
+    bool cuda_available = false;
+    std::vector<std::string> available_providers;
 };
 
 struct OnnxFloatTensor {
@@ -453,11 +470,43 @@ struct OnnxRunResult {
     std::vector<OnnxFloatTensor> outputs;
 };
 
+/// Lossless IEEE-754 binary32 <-> binary16 (round-to-nearest-even) conversion utilities.
+uint16_t float32_to_fp16(float value);
+float fp16_to_float32(uint16_t bits);
+
+enum class OnnxDType {
+    Float32,
+    Float16,
+    Int64,
+    Int32,
+    UInt8
+};
+
+struct OnnxTensorData {
+    std::string name;
+    OnnxDType dtype = OnnxDType::Float32;
+    std::vector<int64_t> shape;
+    std::vector<float> f32;
+    std::vector<uint16_t> f16;
+    std::vector<int64_t> i64;
+    std::vector<int32_t> i32;
+    std::vector<uint8_t> u8;
+};
+
 /// Returns dynamic ONNX Runtime availability, resolved DLL/SO path, and negotiated C API version.
 OnnxRuntimeStatus get_onnx_runtime_status();
 
 /// Overrides the runtime ONNX Runtime library path (e.g. chosen in desktop Settings -> Models).
 void set_onnx_runtime_dll_override(const std::string& dll_path);
+
+/// Sets preferred ONNX ExecutionProvider ("auto" | "directml" | "cuda" | "cpu") and clears LRU session cache on change.
+void set_onnx_execution_provider_preference(const std::string& pref);
+
+/// Returns current ONNX ExecutionProvider preference ("auto" | "directml" | "cuda" | "cpu").
+std::string get_onnx_execution_provider_preference();
+
+/// Returns actual ExecutionProvider used by the most recently created/cached OrtSession ("directml" | "cuda" | "cpu").
+std::string get_last_onnx_session_ep();
 
 /// Builds a self-contained valid ONNX IR v7 / Opset 13 model computing y = Relu(x * 2.0 + 1.0) on float32[1,4].
 std::vector<uint8_t> build_minimal_test_onnx_model_bytes();
@@ -473,6 +522,49 @@ OnnxRunResult run_onnx_model_bytes_float(
     const std::vector<uint8_t>& model_bytes,
     const std::vector<OnnxFloatTensor>& inputs
 );
+
+/// Executes a multi-input / multi-output / multi-dtype ONNX session using the thread-safe LRU session pool
+/// (up to 8 sessions keyed by path + mtime/size stamp). Supports Float32, Float16, Int64, Int32, UInt8
+/// inputs & outputs including dynamic shapes. When `output_names` is empty, fetches all model outputs.
+bool run_onnx_session_multi(
+    const std::string& model_path,
+    const std::vector<OnnxTensorData>& inputs,
+    const std::vector<std::string>& output_names,
+    std::vector<OnnxTensorData>& outputs,
+    std::string* out_error = nullptr
+);
+
+/// Resolves an installed ONNX/AI model file path by model id or filename, searching in order:
+/// 1. `DIRECTCUT_MODELS_DIR` env var
+/// 2. `%APPDATA%/DirectCut/models/model_registry.json` (and shared `<ai_cache_root>/Models/registry.json`)
+/// 3. Common local `models/` directories.
+bool resolve_installed_model_path(const std::string& model_id_or_filename, std::string& out_path);
+
+/// Clears all LRU-cached OrtSession handles thread-safely (releasing sessions outside the engine lock).
+void clear_onnx_session_cache();
+
+struct OnnxModelIoSpec {
+    bool valid = false;
+    std::vector<std::string> input_names;
+    std::vector<std::vector<int64_t>> input_shapes;
+    std::vector<std::string> output_names;
+    std::string error;
+};
+
+/// Inspects an ONNX file's input/output names & tensor shapes using the cached OrtSession pool.
+OnnxModelIoSpec inspect_onnx_model_io(const std::string& model_path);
+
+/// Shared internal CV/matting helpers implemented in onnx_runtime_runner.cpp and reused by video_enhance_stabilize.cpp.
+namespace detail {
+void matte_fast_guided_filter_f32(const float* guide, const float* p_in, float* p_out, uint32_t w, uint32_t h, int radius, float eps);
+void matte_separable_box_blur_f32(const float* src, float* dst, uint32_t w, uint32_t h, int radius);
+void matte_separable_morph_f32(const float* src, float* dst, uint32_t w, uint32_t h, int radius, bool do_erode);
+void matte_resize_f32_bilinear_to_u8(const float* src, uint32_t sw, uint32_t sh, uint8_t* dst, uint32_t dw, uint32_t dh);
+bool matte_run_modnet_onnx(const uint8_t* rgba, uint32_t width, uint32_t height, const std::string& model_path,
+                           std::vector<float>& out_prob, uint32_t& out_pw, uint32_t& out_ph);
+void matte_run_portrait_builtin_cv(const uint8_t* rgba, uint32_t width, uint32_t height,
+                                   std::vector<float>& out_prob, uint32_t& out_pw, uint32_t& out_ph);
+} // namespace detail
 
 /// Runs YuNet (`onnx-yunet-face`) 320x240 BGR NCHW real OrtSession::Run + multi-scale anchor decode + NMS.
 bool detect_faces_onnx_yunet(
@@ -552,7 +644,7 @@ std::string compute_bytes_sha256_hex(const uint8_t* data, size_t len);
 /// Computes lowercase hex SHA-256 digest of a local file (streaming 64KB chunks, zero external deps).
 std::string compute_file_sha256_hex(const std::string& file_path);
 
-/// Returns the 8 built-in model specs shared 1:1 with the desktop UI ModelManager.
+/// Returns the built-in on-demand model specs shared 1:1 with the desktop UI ModelManager (0 bundled weights).
 const std::vector<BuiltinModelSpec>& builtin_model_catalog();
 
 /// Finds a built-in spec by id (returns nullptr if unknown).
@@ -611,7 +703,25 @@ bool compute_portrait_matte_alpha(
     std::string* out_backend = nullptr
 );
 
-/// Registers the AI portrait matting provider with directcut_media (safe against static-lib dead stripping).
+/// Extended subject-aware matting supporting both "person" (rvm-mobilenetv3 / modnet / CV fallback)
+/// and "object" (isnet-general-use / saliency+border+guided-filter CV fallback).
+bool compute_subject_matte_alpha(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    double threshold,
+    double feather,
+    double erode,
+    const std::string& subject_type,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend = nullptr
+);
+
+/// Registers the AI portrait matting, object matting, 2K enhance, stabilize, and Wave 6 neural providers.
 void register_ai_portrait_matte_provider();
+
+/// Registers Wave 6 neural AI providers (Spleeter 2-stems separator, Kokoro/Chatterbox/Pocket TTS,
+/// and SlimSAM-77 / Geodesic interactive matte segmenter) into directcut_audio and directcut_media.
+void register_wave6_ai_providers();
 
 } // namespace directcut

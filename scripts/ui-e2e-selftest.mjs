@@ -375,16 +375,26 @@ async function launchIsolatedDesktopForCdp() {
   mkdirSync(isolatedCacheDir, { recursive: true })
 
   const args = ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`]
-  const childEnv = { ...process.env }
+  const childEnv = {
+    ...process.env,
+    DIRECTCUT_CACHE_DIR: isolatedCacheDir,
+    DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
+    DIRECTCUT_NO_QUIT_PROMPT: '1'
+  }
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    const hostModelsDir = join(process.env.LOCALAPPDATA, 'DirectCut', 'Models')
+    const hostDmlDll = join(hostModelsDir, 'runtime-dml', 'onnxruntime_dml.dll')
+    if (!childEnv.DIRECTCUT_MODELS_DIR && existsSync(hostModelsDir)) {
+      childEnv.DIRECTCUT_MODELS_DIR = hostModelsDir
+    }
+    if (!childEnv.DIRECTCUT_ONNXRUNTIME_DLL && existsSync(hostDmlDll)) {
+      childEnv.DIRECTCUT_ONNXRUNTIME_DLL = hostDmlDll
+    }
+  }
   const child = spawn(bin, args, {
     cwd: DESKTOP_DIR,
     shell,
-    env: {
-      ...childEnv,
-      DIRECTCUT_CACHE_DIR: isolatedCacheDir,
-      DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
-      DIRECTCUT_NO_QUIT_PROMPT: '1'
-    },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe']
   })
 
@@ -543,6 +553,15 @@ async function runUiSuite(cdp) {
     await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
     await sleep(160)
+  }
+
+  async function rightClickAt(rawX, rawY) {
+    const x = Math.round(rawX)
+    const y = Math.round(rawY)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', clickCount: 0 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', buttons: 2, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 })
+    await sleep(180)
   }
 
   async function clickSelector(selector, { waitMs = 8000 } = {}) {
@@ -1713,6 +1732,681 @@ async function runUiSuite(cdp) {
     'UI.17_phase3_multilang_presets_backdrop_emoji_and_shape',
     phase3UiOk,
     `presets=${presetCardsCount} emoji=${textAudit?.emojiCount} bd=${backdropControlsOk} shapeOk=${shapeControlsAudit?.ok}(missing=${(shapeControlsAudit?.missing || []).join(',') || 'none'}) ov1280=${JSON.stringify(final1280Overflow)}`
+  )
+
+  // =========================================================================
+  // 15. Wave 5 UI Panels: Keyframe Wide Modal, Speed Curve, Multi-Masks,
+  //     Chroma V2, Object Matte, Enhance/Stabilize, Voice FX/Clean, Voiceover,
+  //     TTS Panel, Export AV1/4K60 & Proxy Toggle + Full-Window Screenshots
+  // =========================================================================
+  const wave5ShotsDir =
+    process.env.DIRECTCUT_WAVE5_SHOTS_DIR ||
+    'C:\\Users\\admin\\.gemini\\antigravity\\brain\\e302eccd-8e65-4a68-b4a5-e7bbda87ff75'
+  mkdirSync(wave5ShotsDir, { recursive: true })
+  const saveWave5Shot = async (filename) => {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
+    const buf = Buffer.from(shot.data || '', 'base64')
+    const outPath = join(wave5ShotsDir, filename)
+    writeFileSync(outPath, buf)
+    return { outPath, bytes: buf.length }
+  }
+
+  // Restore timeline zoom out from section 12 so full project is visible
+  for (let zo = 0; zo < 6; zo++) {
+    await clickSelector('.timeline-zoom-group button[title="Zoom Out"]')
+  }
+  await sleep(180)
+
+  // Helper: click a clip across candidate tracks/x-offsets until predicate holds
+  const findAndClickTimelineClip = async (trackPrefixes, checkExpr) => {
+    const rowCount = await evalJson(`document.querySelectorAll('.track-header-row').length`)
+    for (let rIdx = 0; rIdx < rowCount; rIdx++) {
+      const rowLabel = await evalJson(`(document.querySelectorAll('.track-header-row')[${rIdx}]?.textContent || '').trim()`)
+      if (trackPrefixes.length > 0 && !trackPrefixes.some((p) => rowLabel.startsWith(p))) continue
+      for (const xOff of [60, 150, 260, 400, 560]) {
+        const targetPt = await evalJson(`(() => {
+          const body = document.querySelector('.timeline-body');
+          const wrap = document.querySelector('[data-testid="timeline-canvas-wrap"]');
+          const row = document.querySelectorAll('.track-header-row')[${rIdx}];
+          if (!body || !wrap || !row) return null;
+          row.scrollIntoView({ block: 'center', inline: 'nearest' });
+          const rr = row.getBoundingClientRect();
+          const wr = wrap.getBoundingClientRect();
+          const br = body.getBoundingClientRect();
+          const cy = Math.min(br.bottom - 10, Math.max(br.top + 38, rr.top + rr.height / 2));
+          const cx = Math.min(wr.right - 20, wr.left + ${xOff});
+          return { x: cx, y: cy };
+        })()`)
+        if (targetPt) {
+          await clickAt(targetPt.x, targetPt.y)
+          await sleep(180)
+          if (await evalJson(checkExpr)) return true
+        }
+      }
+    }
+    return false
+  }
+
+  // Select a video clip on timeline (has both inspector-tab-video and inspector-tab-speed)
+  await findAndClickTimelineClip(
+    ['V'],
+    `Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`
+  )
+  const hasVideoSpeedTabs = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`),
+    'video clip selected for Wave 5 UI checks',
+    6000
+  )
+
+  // Helper: expand all collapsed sections inside inspector-pane
+  const expandAllInspectorSections = async () => {
+    for (let pass = 0; pass < 10; pass++) {
+      const btnRect = await evalJson(`(() => {
+        const heads = Array.from(document.querySelectorAll('[data-testid="inspector-pane"] .insp-collapsible-head'));
+        for (const h of heads) {
+          const chev = h.querySelector('.insp-chevron');
+          const tog = h.querySelector('.insp-collapsible-toggle');
+          if (chev && tog && (chev.textContent || '').includes('▸')) {
+            tog.scrollIntoView({ block: 'center', inline: 'center' });
+            const r = tog.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) {
+              return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+            }
+          }
+        }
+        return null;
+      })()`)
+      if (!btnRect) break
+      await clickAt(btnRect.cx, btnRect.cy)
+      await sleep(140)
+    }
+  }
+
+  // Top-bar Proxy toggle
+  const proxyBefore = await evalJson(`Boolean(document.querySelector('[data-testid="top-bar-proxy"]')?.classList.contains('active'))`)
+  await clickSelector('[data-testid="top-bar-proxy"]')
+  const proxyToggled = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="top-bar-proxy"]')?.classList.contains('active')) !== ${JSON.stringify(proxyBefore)}`),
+    'top-bar-proxy toggled',
+    4000
+  )
+
+  // Inspector Video Tab: Keyframe Wide Modal, Multi-Masks, Chroma V2, Object Matte, Enhance, Stabilize
+  await clickSelector('[data-testid="inspector-tab-video"]')
+  await sleep(180)
+  await expandAllInspectorSections()
+
+  await clickSelector('[data-testid="keyframe-expand-btn"]')
+  const kfWideRect = await waitFor(() => getRect('[data-testid="keyframe-wide-modal"]'), 'keyframe-wide-modal open', 5000)
+  const w5Shot1 = await saveWave5Shot('wave5_ui_01_keyframe_wide_modal.png')
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const kfWideClosed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="keyframe-wide-modal"]')`),
+    'keyframe-wide-modal closed via Escape',
+    4000
+  )
+
+  // Enable ChromaKey V2 toggle in section header if needed & verify chroma-view-matte
+  await evalJson(`(() => {
+    const sec = document.querySelector('[data-testid="chroma-key-section"]')?.closest('.insp-collapsible');
+    const cb = sec?.querySelector('.insp-collapsible-right input[type="checkbox"]');
+    if (cb && !cb.checked) cb.click();
+  })()`)
+  const chromaViewMatteRect = await waitFor(() => getRect('[data-testid="chroma-view-matte"]'), 'chroma-view-matte visible', 4000)
+  await clickSelector('[data-testid="chroma-view-matte"]')
+  await sleep(140)
+  await clickSelector('[data-testid="chroma-view-matte"]')
+
+  // Enable Portrait/Object Matte toggle in section header if needed & click matte-subject-object
+  await evalJson(`(() => {
+    const heads = Array.from(document.querySelectorAll('[data-testid="inspector-pane"] .insp-collapsible'));
+    for (const sec of heads) {
+      const lbl = (sec.querySelector('.section-label')?.textContent || '');
+      if (/抠图|Matte|Portrait/i.test(lbl)) {
+        const cb = sec.querySelector('.insp-collapsible-right input[type="checkbox"]');
+        if (cb && !cb.checked) cb.click();
+      }
+    }
+  })()`)
+  await clickSelector('[data-testid="matte-subject-object"]')
+  const matteObjActive = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="matte-subject-object"]')?.classList.contains('active'))`),
+    'matte-subject-object active',
+    4000
+  )
+
+  // Multi-Masks section: add mask + click shape & mode
+  const masksSecRect = await waitFor(() => getRect('[data-testid="masks-section"]'), 'masks-section visible', 4000)
+  await clickSelector('[data-testid="btn-add-mask"]')
+  await clickSelector('[data-testid="mask-shape-heart"]')
+  await clickSelector('[data-testid="mask-mode-subtract"]')
+  const maskHeartSubActive = await waitFor(
+    () =>
+      evalJson(
+        `Boolean(document.querySelector('[data-testid="mask-shape-heart"]')?.classList.contains('active') && document.querySelector('[data-testid="mask-mode-subtract"]')?.classList.contains('active'))`
+      ),
+    'mask-shape-heart and mask-mode-subtract active',
+    4000
+  )
+
+  const enhanceSecRect = await waitFor(() => getRect('[data-testid="enhance-section"]'), 'enhance-section visible', 4000)
+  const stabilizeSecRect = await waitFor(() => getRect('[data-testid="stabilize-section"]'), 'stabilize-section visible', 4000)
+
+  // Left Resource Dock: Audio -> TTS panel & Timeline Voiceover Bar
+  await clickSelector('[data-testid="dock-tab-audio"]')
+  await clickSelector('[data-testid="audio-subtab-tts"]')
+  const ttsPanelRect = await waitFor(() => getRect('[data-testid="tts-panel"]'), 'tts-panel visible', 4000)
+
+  await clickSelector('[data-testid="btn-toggle-voiceover"]')
+  const voiceoverBarRect = await waitFor(() => getRect('[data-testid="voiceover-bar"]'), 'voiceover-bar visible', 4000)
+
+  // Scroll inspector so multi-masks / enhance / stabilize show clearly for full-window screenshot #2
+  await evalJson(`(() => {
+    const el = document.querySelector('[data-testid="masks-section"]');
+    if (el) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  })()`)
+  await sleep(200)
+  const w5Shot2 = await saveWave5Shot('wave5_ui_02_masks_tts_voiceover.png')
+
+  // Toggle voiceover bar off & restore proxy
+  await clickSelector('[data-testid="btn-toggle-voiceover"]')
+  await clickSelector('[data-testid="top-bar-proxy"]')
+
+  // Inspector Speed Tab: presets + hand-drawn speed curve editor & smooth toggle
+  await clickSelector('[data-testid="inspector-tab-speed"]')
+  await sleep(160)
+  await expandAllInspectorSections()
+  await clickSelector('[data-testid="speed-preset-montage"]')
+  const speedCurveRect = await waitFor(() => getRect('[data-testid="speed-curve-editor"]'), 'speed-curve-editor visible', 4000)
+  const smoothBefore = await evalJson(`Boolean(document.querySelector('[data-testid="speed-curve-smooth-toggle"]')?.classList.contains('active'))`)
+  await clickSelector('[data-testid="speed-curve-smooth-toggle"]')
+  const smoothToggled = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="speed-curve-smooth-toggle"]')?.classList.contains('active')) !== ${JSON.stringify(smoothBefore)}`),
+    'speed-curve-smooth-toggle toggled',
+    4000
+  )
+
+  // Inspector Audio Tab: ensure an audio-bearing clip is selected, then check Vocal Gain + Voice FX + One-Click Clean
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-audio"]'))`))) {
+    await findAndClickTimelineClip(['A', 'V'], `Boolean(document.querySelector('[data-testid="inspector-tab-audio"]'))`)
+  }
+  await clickSelector('[data-testid="inspector-tab-audio"]')
+  await sleep(160)
+  await expandAllInspectorSections()
+  await evalJson(`(() => {
+    const sec = document.querySelector('[data-testid="voice-isolation-section"]')?.closest('.insp-collapsible');
+    const cb = sec?.querySelector('.insp-collapsible-right input[type="checkbox"]');
+    if (cb && !cb.checked) cb.click();
+  })()`)
+  const vocalSliderRect = await waitFor(() => getRect('[data-testid="vocal-gain-slider"]'), 'vocal-gain-slider visible', 4000)
+  const voiceFxRect = await waitFor(() => getRect('[data-testid="voice-fx-section"]'), 'voice-fx-section visible', 4000)
+  await clickSelector('[data-testid="voice-clean-toggle"]')
+  const voiceCleanChecked = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="voice-clean-toggle"]')?.checked)`),
+    'voice-clean-toggle checked',
+    4000
+  )
+
+  // Export Modal: AV1 / AV1 10-bit codec options & 4K 60fps preset
+  await clickSelector('[data-testid="top-bar-export"]')
+  await waitFor(() => getRect('[data-testid="export-codec-select"]'), 'export-codec-select visible', 6000)
+  const av1OptsInfo = await evalJson(`(() => {
+    const sel = document.querySelector('[data-testid="export-codec-select"]');
+    if (!sel) return null;
+    const opts = Array.from(sel.querySelectorAll('option')).map((o) => o.value);
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+    if (setter) setter.call(sel, 'av1_10bit');
+    else sel.value = 'av1_10bit';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return { opts, hasAv1: opts.includes('av1'), hasAv10: opts.includes('av1_10bit'), val: sel.value };
+  })()`)
+  await clickSelector('[data-testid="export-preset-4k60"]')
+  const preset4k60Active = await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="export-preset-4k60"]')?.classList.contains('active'))`),
+    'export-preset-4k60 active',
+    4000
+  )
+  const w5Shot3 = await saveWave5Shot('wave5_ui_03_export_av1_4k60.png')
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="export-modal"]')`), 'export modal closed', 5000)
+
+  const wave5UiOk = Boolean(
+    hasVideoSpeedTabs &&
+      proxyToggled &&
+      kfWideRect &&
+      kfWideClosed &&
+      chromaViewMatteRect &&
+      matteObjActive &&
+      masksSecRect &&
+      maskHeartSubActive &&
+      enhanceSecRect &&
+      stabilizeSecRect &&
+      ttsPanelRect &&
+      voiceoverBarRect &&
+      speedCurveRect &&
+      smoothToggled &&
+      vocalSliderRect &&
+      voiceFxRect &&
+      voiceCleanChecked &&
+      av1OptsInfo?.hasAv1 &&
+      av1OptsInfo?.hasAv10 &&
+      preset4k60Active &&
+      w5Shot1.bytes > 10000 &&
+      w5Shot2.bytes > 10000 &&
+      w5Shot3.bytes > 10000
+  )
+  assertCheck(
+    'UI.18_wave5_ui_panels_and_controls',
+    wave5UiOk,
+    `proxy=${proxyToggled} kfWide=${Boolean(kfWideRect)} matteObj=${matteObjActive} mask=${maskHeartSubActive} enh=${Boolean(enhanceSecRect)} stab=${Boolean(stabilizeSecRect)} tts=${Boolean(ttsPanelRect)} vo=${Boolean(voiceoverBarRect)} speed=${smoothToggled} audio=${voiceCleanChecked} av1=${av1OptsInfo?.hasAv1}/${av1OptsInfo?.hasAv10} 4k60=${preset4k60Active} shots=${w5Shot1.bytes}/${w5Shot2.bytes}/${w5Shot3.bytes}B`
+  )
+
+  // =========================================================================
+  // 16. Wave 6 UI: SlimSAM Interactive Point Matte + Declarative FX Packages +
+  //     Neural TTS & Spleeter Stem Engine Selectors + Final Verification Shot
+  // =========================================================================
+  const setSelectValue = async (selector, val) => {
+    await evalJson(`(() => {
+      const sel = document.querySelector(${JSON.stringify(selector)});
+      if (!sel) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      if (setter) setter.call(sel, ${JSON.stringify(val)});
+      else sel.value = ${JSON.stringify(val)};
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+    await sleep(120)
+  }
+
+  // Ensure a video clip is selected and Video Inspector tab is open with sections expanded
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`))) {
+    await findAndClickTimelineClip(
+      ['V'],
+      `Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`
+    )
+  }
+  await clickSelector('[data-testid="inspector-tab-video"]')
+  await sleep(160)
+  await expandAllInspectorSections()
+
+  // Clean up residual UI.18 chroma/portrait/heart-subtract-mask overlays on the clip so Wave 6 interactive matte + CRT preview is unobstructed
+  await evalJson(`(() => {
+    const ckCb = document.querySelector('[data-testid="chroma-key-section"]')?.closest('.insp-collapsible')?.querySelector('.insp-collapsible-right input[type="checkbox"]');
+    if (ckCb && ckCb.checked) ckCb.click();
+    for (const sec of Array.from(document.querySelectorAll('[data-testid="inspector-pane"] .insp-collapsible'))) {
+      const lbl = sec.querySelector('.section-label')?.textContent || '';
+      if (/抠图|Matte|Portrait/i.test(lbl) && !sec.querySelector('[data-testid="interactive-matte-toggle"]')) {
+        const cb = sec.querySelector('.insp-collapsible-right input[type="checkbox"]');
+        if (cb && cb.checked) cb.click();
+      }
+    }
+    const delBtns = Array.from(document.querySelectorAll('[data-testid="masks-section"] button')).filter((b) => (b.textContent || '').trim() === '×');
+    for (const b of delBtns) b.click();
+  })()`)
+  await sleep(160)
+
+  const imSecRect = await waitFor(() => getRect('[data-testid="interactive-matte-section"]'), 'interactive-matte-section visible', 5000)
+  const imToggleBefore = await evalJson(`Boolean(document.querySelector('[data-testid="interactive-matte-toggle"]')?.checked)`)
+  if (!imToggleBefore) {
+    await clickSelector('[data-testid="interactive-matte-toggle"]')
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="interactive-matte-toggle"]')?.checked)`),
+      'interactive-matte-toggle checked',
+      4000
+    )
+  }
+
+  // Enter Canvas Pick Mode and add a real left-click (+) foreground point and right-click (-) background point
+  await clickSelector('[data-testid="interactive-matte-pick-btn"]')
+  const imCanvasRect = await waitFor(async () => {
+    const r = await getRect('[data-testid="interactive-matte-canvas"]')
+    return r && r.width > 40 && r.height > 40 ? r : null
+  }, 'interactive-matte-canvas visible', 5000)
+
+  await clickAt(imCanvasRect.x + imCanvasRect.width * 0.50, imCanvasRect.y + imCanvasRect.height * 0.52)
+  const pin0Rect = await waitFor(() => getRect('[data-testid="interactive-matte-pin-0"]'), 'interactive-matte-pin-0 created', 4000)
+
+  await rightClickAt(imCanvasRect.x + imCanvasRect.width * 0.16, imCanvasRect.y + imCanvasRect.height * 0.30)
+  const pin1Rect = await waitFor(() => getRect('[data-testid="interactive-matte-pin-1"]'), 'interactive-matte-pin-1 created via right-click', 4000)
+
+  const imPointsAudit = await evalJson(`(() => {
+    const pin0 = document.querySelector('[data-testid="interactive-matte-pin-0"]');
+    const pin1 = document.querySelector('[data-testid="interactive-matte-pin-1"]');
+    const list = document.querySelector('[data-testid="interactive-matte-points-list"]');
+    const pill0 = document.querySelector('[data-testid="interactive-matte-point-pill-0"]');
+    const pill1 = document.querySelector('[data-testid="interactive-matte-point-pill-1"]');
+    return {
+      pin0Pos: Boolean(pin0 && pin0.classList.contains('is-pos')),
+      pin1Neg: Boolean(pin1 && pin1.classList.contains('is-neg')),
+      hasList: Boolean(list),
+      hasPill0: Boolean(pill0 && pill0.classList.contains('is-pos')),
+      hasPill1: Boolean(pill1 && pill1.classList.contains('is-neg'))
+    };
+  })()`)
+
+  // Switch interactive-matte-engine-select through geodesic -> slimsam -> auto
+  let imEngineOk = true
+  const imEngineOpts = await evalJson(`Array.from(document.querySelectorAll('[data-testid="interactive-matte-engine-select"] option')).map((o) => o.value)`)
+  for (const eng of ['geodesic', 'slimsam', 'auto']) {
+    await setSelectValue('[data-testid="interactive-matte-engine-select"]', eng)
+    const cur = await evalJson(`document.querySelector('[data-testid="interactive-matte-engine-select"]')?.value`)
+    if (cur !== eng) imEngineOk = false
+  }
+
+  // Switch Resource Dock to FX tab, assert 8 declarative FX package cards, apply directcut.crt-phosphor
+  await clickSelector('[data-testid="dock-tab-fx"]')
+  const fxPkgInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const sec = document.querySelector('[data-testid="fx-packages-section"]');
+      if (!sec) return null;
+      const cards = Array.from(sec.querySelectorAll('[data-testid^="fx-package-card-"]'));
+      if (cards.length < 8) return null;
+      return {
+        count: cards.length,
+        ids: cards.map((c) => (c.getAttribute('data-testid') || '').replace('fx-package-card-', ''))
+      };
+    })()`)
+  }, 'fx-packages-section with 8 declarative packages', 6000)
+
+  await clickSelector('[data-testid="fx-package-card-directcut.crt-phosphor"]')
+  await sleep(220)
+  await expandAllInspectorSections()
+  const crtParamsRect = await waitFor(
+    () => getRect('[data-testid="fx-pkg-params-directcut.crt-phosphor"]'),
+    'fx-pkg-params-directcut.crt-phosphor dynamic slider container visible',
+    5000
+  )
+  const crtParamInputsCount = await evalJson(
+    `document.querySelectorAll('[data-testid="fx-pkg-params-directcut.crt-phosphor"] input').length`
+  )
+
+  // Scroll inspector to showcase the declarative CRT dynamic params while pick-mode pins & FX gallery are visible
+  await evalJson(`(() => {
+    const el = document.querySelector('[data-testid="fx-pkg-params-directcut.crt-phosphor"]');
+    if (el) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  })()`)
+  await sleep(360)
+
+  const wave6ShotPath =
+    process.env.DIRECTCUT_WAVE6_UI_SHOT ||
+    'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544\\wave6_ui_final.png'
+  mkdirSync(dirname(wave6ShotPath), { recursive: true })
+  const wave6ShotRes = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
+  const wave6ShotBuf = Buffer.from(wave6ShotRes.data || '', 'base64')
+  writeFileSync(wave6ShotPath, wave6ShotBuf)
+
+  // Exit Interactive Matte Pick Mode via real Escape key and verify overlay disappears
+  await evalJson(`document.activeElement && typeof document.activeElement.blur === 'function' && document.activeElement.blur()`)
+  await sleep(80)
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const pickModeClosedByEsc = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="interactive-matte-canvas"]')`),
+    'interactive-matte-canvas closed via Escape',
+    4000
+  )
+
+  // Switch Resource Dock to Audio -> TTS panel and verify tts-engine-select (5 engines)
+  await clickSelector('[data-testid="dock-tab-audio"]')
+  await clickSelector('[data-testid="audio-subtab-tts"]')
+  await waitFor(() => getRect('[data-testid="tts-engine-select"]'), 'tts-engine-select visible', 4000)
+  const ttsEngineOpts = await evalJson(`Array.from(document.querySelectorAll('[data-testid="tts-engine-select"] option')).map((o) => o.value)`)
+  let ttsEngineSwitchOk = true
+  for (const eng of ['kokoro', 'chatterbox', 'pocket', 'sapi5', 'auto']) {
+    await setSelectValue('[data-testid="tts-engine-select"]', eng)
+    const cur = await evalJson(`document.querySelector('[data-testid="tts-engine-select"]')?.value`)
+    if (cur !== eng) ttsEngineSwitchOk = false
+  }
+  const ttsOptsExpected = ['auto', 'kokoro', 'chatterbox', 'pocket', 'sapi5']
+  const ttsOptsOk = ttsOptsExpected.every((e) => Array.isArray(ttsEngineOpts) && ttsEngineOpts.includes(e))
+
+  // Switch Inspector to Audio tab (selecting an audio-bearing clip if needed) and verify stem-engine-select (3 engines)
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-audio"]'))`))) {
+    await findAndClickTimelineClip(['A', 'V'], `Boolean(document.querySelector('[data-testid="inspector-tab-audio"]'))`)
+  }
+  await clickSelector('[data-testid="inspector-tab-audio"]')
+  await sleep(160)
+  await expandAllInspectorSections()
+  await waitFor(() => getRect('[data-testid="stem-engine-select"]'), 'stem-engine-select visible', 4000)
+  const stemEngineOpts = await evalJson(`Array.from(document.querySelectorAll('[data-testid="stem-engine-select"] option')).map((o) => o.value)`)
+  let stemEngineSwitchOk = true
+  for (const eng of ['spleeter', 'dsp', 'auto']) {
+    await setSelectValue('[data-testid="stem-engine-select"]', eng)
+    const cur = await evalJson(`document.querySelector('[data-testid="stem-engine-select"]')?.value`)
+    if (cur !== eng) stemEngineSwitchOk = false
+  }
+  const stemOptsExpected = ['auto', 'spleeter', 'dsp']
+  const stemOptsOk = stemOptsExpected.every((e) => Array.isArray(stemEngineOpts) && stemEngineOpts.includes(e))
+
+  const wave6UiOk = Boolean(
+    imSecRect &&
+      imCanvasRect &&
+      pin0Rect &&
+      pin1Rect &&
+      imPointsAudit?.pin0Pos &&
+      imPointsAudit?.pin1Neg &&
+      imPointsAudit?.hasList &&
+      imPointsAudit?.hasPill0 &&
+      imPointsAudit?.hasPill1 &&
+      Array.isArray(imEngineOpts) &&
+      imEngineOpts.includes('auto') &&
+      imEngineOpts.includes('slimsam') &&
+      imEngineOpts.includes('geodesic') &&
+      imEngineOk &&
+      fxPkgInfo?.count === 8 &&
+      crtParamsRect &&
+      crtParamInputsCount >= 3 &&
+      wave6ShotBuf.length > 10000 &&
+      pickModeClosedByEsc &&
+      ttsOptsOk &&
+      ttsEngineSwitchOk &&
+      stemOptsOk &&
+      stemEngineSwitchOk
+  )
+  assertCheck(
+    'UI.19_wave6_slimsam_fx_packages_and_neural_engines',
+    wave6UiOk,
+    `pins=${imPointsAudit?.pin0Pos}/${imPointsAudit?.pin1Neg} pills=${imPointsAudit?.hasPill0}/${imPointsAudit?.hasPill1} imEng=${imEngineOk} fxPkgs=${fxPkgInfo?.count} crtParams=${crtParamInputsCount} escClose=${pickModeClosedByEsc} ttsEng=${ttsOptsOk && ttsEngineSwitchOk} stemEng=${stemOptsOk && stemEngineSwitchOk} shot=${wave6ShotBuf.length}B`
+  )
+
+  // =========================================================================
+  // 17. Wave 7 UI: DirectML GPU EP Selector + Bundle Badge + Interactive Matte
+  //     Cross-Frame Point Tracking + Declarative Transition Packages (4 cards)
+  //     + Dynamic Transition Params (3 sliders) + Final HD Window Screenshot
+  // =========================================================================
+  // Step 1: Settings -> Models tab: verify onnx-ep-badge, onnx-ep-select (cpu -> directml -> auto),
+  //         and multi-file bundle badge (model-bundle-badge-slimsam-77-bundle), then close via Esc
+  await clickSelector('[data-testid="top-bar-settings"]')
+  await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="settings-tab-models"]'))`),
+    'settings modal open for Wave 7 models check',
+    6000
+  )
+  await clickSelector('[data-testid="settings-tab-models"]')
+  const epInitial = await waitFor(async () => {
+    return evalJson(`(() => {
+      const badge = document.querySelector('[data-testid="onnx-ep-badge"]');
+      const sel = document.querySelector('[data-testid="onnx-ep-select"]');
+      if (!badge || !sel) return null;
+      const br = badge.getBoundingClientRect();
+      const sr = sel.getBoundingClientRect();
+      if (br.width <= 0 || br.height <= 0 || sr.width <= 0 || sr.height <= 0) return null;
+      return {
+        badgeText: (badge.textContent || '').replace(/\\s+/g, ' ').trim(),
+        isGpu: badge.classList.contains('is-gpu'),
+        val: sel.value,
+        opts: Array.from(sel.querySelectorAll('option')).map((o) => o.value)
+      };
+    })()`)
+  }, 'onnx-ep-badge and onnx-ep-select visible', 8000)
+
+  const switchOnnxEpUi = async (targetVal) => {
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="onnx-ep-select"]') && !document.querySelector('[data-testid="onnx-ep-select"]').disabled)`),
+      `onnx-ep-select ready before switching to ${targetVal}`,
+      6000
+    )
+    await setSelectValue('[data-testid="onnx-ep-select"]', targetVal)
+    return waitFor(async () => {
+      return evalJson(`(() => {
+        const sel = document.querySelector('[data-testid="onnx-ep-select"]');
+        const badge = document.querySelector('[data-testid="onnx-ep-badge"]');
+        if (!sel || !badge || sel.disabled) return null;
+        if (sel.value !== ${JSON.stringify(targetVal)}) return null;
+        return {
+          val: sel.value,
+          badgeText: (badge.textContent || '').replace(/\\s+/g, ' ').trim(),
+          isGpu: badge.classList.contains('is-gpu')
+        };
+      })()`)
+    }, `onnx-ep-select settled at ${targetVal}`, 8000)
+  }
+
+  const epCpuState = await switchOnnxEpUi('cpu')
+  const epDmlState = await switchOnnxEpUi('directml')
+  const epAutoState = await switchOnnxEpUi('auto')
+
+  const bundleBadgeInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="model-bundle-badge-slimsam-77-bundle"]');
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return {
+        text: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+        w: Math.round(r.width),
+        h: Math.round(r.height)
+      };
+    })()`)
+  }, 'model-bundle-badge-slimsam-77-bundle visible', 8000)
+
+  await evalJson(`document.activeElement && typeof document.activeElement.blur === 'function' && document.activeElement.blur()`)
+  await sleep(80)
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const w7SettingsClosed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="settings-tab-models"]')`),
+    'Wave 7 settings modal closed via Escape',
+    5000
+  )
+
+  // Step 2: Select a video clip, ensure interactive-matte enabled with prompt points,
+  //         click interactive-matte-track-btn and assert interactive-matte-track-badge appears
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`))) {
+    await findAndClickTimelineClip(
+      ['V'],
+      `Boolean(document.querySelector('[data-testid="inspector-tab-video"]') && document.querySelector('[data-testid="inspector-tab-speed"]'))`
+    )
+  }
+  await clickSelector('[data-testid="inspector-tab-video"]')
+  await sleep(160)
+  await expandAllInspectorSections()
+  await waitFor(() => getRect('[data-testid="interactive-matte-section"]'), 'Wave 7 interactive-matte-section visible', 5000)
+
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="interactive-matte-toggle"]')?.checked)`))) {
+    await clickSelector('[data-testid="interactive-matte-toggle"]')
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="interactive-matte-toggle"]')?.checked)`),
+      'Wave 7 interactive-matte-toggle checked',
+      4000
+    )
+  }
+
+  // Ensure at least one foreground prompt point exists on the selected video clip
+  const hasExistingPoint = await evalJson(`Boolean(document.querySelector('[data-testid="interactive-matte-point-pill-0"]'))`)
+  if (!hasExistingPoint) {
+    await clickSelector('[data-testid="interactive-matte-pick-btn"]')
+    const w7ImCanvasRect = await waitFor(async () => {
+      const r = await getRect('[data-testid="interactive-matte-canvas"]')
+      return r && r.width > 40 && r.height > 40 ? r : null
+    }, 'Wave 7 interactive-matte-canvas visible', 5000)
+    await clickAt(w7ImCanvasRect.x + w7ImCanvasRect.width * 0.50, w7ImCanvasRect.y + w7ImCanvasRect.height * 0.50)
+    await waitFor(() => getRect('[data-testid="interactive-matte-point-pill-0"]'), 'Wave 7 prompt point created', 4000)
+    await evalJson(`document.activeElement && typeof document.activeElement.blur === 'function' && document.activeElement.blur()`)
+    await sleep(80)
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="interactive-matte-canvas"]')`), 'Wave 7 pick canvas closed', 4000)
+  }
+
+  await clickSelector('[data-testid="interactive-matte-track-btn"]', { waitMs: 8000 })
+  const trackBadgeInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const el = document.querySelector('[data-testid="interactive-matte-track-badge"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { text: (el.textContent || '').replace(/\\s+/g, ' ').trim() };
+    })()`)
+  }, 'interactive-matte-track-badge visible after tracking', 25000)
+
+  // Step 3: Resource Dock -> Transitions tab -> assert transition-packages-section with 4 cards ->
+  //         apply directcut.trans-glitch-slice -> assert inspector dynamic params container (3 sliders)
+  await clickSelector('[data-testid="dock-tab-transitions"]')
+  const transPkgInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const sec = document.querySelector('[data-testid="transition-packages-section"]');
+      if (!sec) return null;
+      const cards = Array.from(sec.querySelectorAll('[data-testid^="transition-package-card-"]'));
+      if (cards.length < 4) return null;
+      return {
+        count: cards.length,
+        ids: cards.map((c) => (c.getAttribute('data-testid') || '').replace('transition-package-card-', ''))
+      };
+    })()`)
+  }, 'transition-packages-section with 4 declarative transition packages', 6000)
+
+  await clickSelector('[data-testid="transition-package-card-directcut.trans-glitch-slice"]')
+  await sleep(220)
+  await expandAllInspectorSections()
+  const transPkgParamsRect = await waitFor(
+    () => getRect('[data-testid="transition-pkg-params-directcut.trans-glitch-slice"]'),
+    'transition-pkg-params-directcut.trans-glitch-slice dynamic params container visible',
+    6000
+  )
+  const transPkgSlidersInfo = await evalJson(`(() => {
+    const box = document.querySelector('[data-testid="transition-pkg-params-directcut.trans-glitch-slice"]');
+    if (!box) return { count: 0, ids: [] };
+    box.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const sliders = Array.from(box.querySelectorAll('[data-testid^="transition-pkg-param-directcut.trans-glitch-slice-"]'));
+    return {
+      count: sliders.length,
+      ids: sliders.map((s) => s.getAttribute('data-testid') || '')
+    };
+  })()`)
+  await sleep(360)
+
+  // Step 4: Capture final HD full-window screenshot
+  const wave7ShotPath =
+    process.env.DIRECTCUT_WAVE7_UI_SHOT ||
+    'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544\\wave7_ui_final.png'
+  mkdirSync(dirname(wave7ShotPath), { recursive: true })
+  const wave7ShotRes = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
+  const wave7ShotBuf = Buffer.from(wave7ShotRes.data || '', 'base64')
+  writeFileSync(wave7ShotPath, wave7ShotBuf)
+
+  const wave7UiOk = Boolean(
+    epInitial &&
+      epInitial.badgeText.length > 0 &&
+      Array.isArray(epInitial.opts) &&
+      epInitial.opts.includes('auto') &&
+      epInitial.opts.includes('directml') &&
+      epInitial.opts.includes('cpu') &&
+      epCpuState?.val === 'cpu' &&
+      /cpu/i.test(epCpuState?.badgeText || '') &&
+      epDmlState?.val === 'directml' &&
+      epAutoState?.val === 'auto' &&
+      bundleBadgeInfo &&
+      /bundle/i.test(bundleBadgeInfo.text) &&
+      w7SettingsClosed &&
+      trackBadgeInfo &&
+      trackBadgeInfo.text.length > 0 &&
+      transPkgInfo?.count === 4 &&
+      transPkgParamsRect &&
+      transPkgSlidersInfo?.count === 3 &&
+      wave7ShotBuf.length > 10000
+  )
+  assertCheck(
+    'UI.20_wave7_directml_tracked_matte_and_transition_packages',
+    wave7UiOk,
+    `ep="${epInitial?.badgeText}"(${epCpuState?.val}->${epDmlState?.val}[${epDmlState?.badgeText}]->${epAutoState?.val}) bundle="${bundleBadgeInfo?.text}" track="${trackBadgeInfo?.text}" transPkgs=${transPkgInfo?.count} glitchParams=${transPkgSlidersInfo?.count} shot=${wave7ShotBuf.length}B`
   )
 
   // =========================================================================

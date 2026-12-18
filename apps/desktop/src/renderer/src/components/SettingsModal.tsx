@@ -9,6 +9,7 @@ import type {
   ModelListItem,
   ModelManagerSnapshot,
   ModelMirrorMode,
+  OnnxRuntimeEpStatus,
   UpdaterStatus
 } from '../../../preload/index.d'
 import { useDialogA11y } from '../hooks/useDialogA11y'
@@ -55,6 +56,7 @@ interface SettingsModalProps {
   timeStyle?: TimeDisplayStyle
   autoSaveEnabled?: boolean
   hideMagic?: boolean
+  proxyEnabled?: boolean
   swarmEnabled: boolean
   mcpPort: number
   mcpToolCount: number
@@ -63,6 +65,7 @@ interface SettingsModalProps {
   onChangeTimeStyle?: (style: TimeDisplayStyle) => void
   onToggleAutoSave?: (next: boolean) => void
   onToggleHideMagic?: (next: boolean) => void
+  onToggleProxy?: (next: boolean) => void
   onToggleSwarm: (next: boolean) => void
   onOpenMcp: () => void
   onOpenShortcuts: () => void
@@ -169,6 +172,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   timeStyle = 'timecode',
   autoSaveEnabled = true,
   hideMagic = false,
+  proxyEnabled = false,
   swarmEnabled,
   mcpPort,
   mcpToolCount,
@@ -177,6 +181,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeTimeStyle,
   onToggleAutoSave,
   onToggleHideMagic,
+  onToggleProxy,
   onToggleSwarm,
   onOpenMcp,
   onToast,
@@ -192,6 +197,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab)
   const [whisperBin, setWhisperBin] = useState('')
   const [whisperModel, setWhisperModel] = useState('')
+  const [proxyBusy, setProxyBusy] = useState(false)
+  const [proxyStatusMsg, setProxyStatusMsg] = useState('')
 
   // Shortcuts tab state
   const [scQuery, setScQuery] = useState('')
@@ -208,6 +215,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [modelsSnap, setModelsSnap] = useState<ModelManagerSnapshot | null>(null)
   const [modelProgressMap, setModelProgressMap] = useState<Record<string, ModelDownloadProgress>>({})
   const [modelBusyId, setModelBusyId] = useState<string | null>(null)
+  const [onnxEpStatus, setOnnxEpStatus] = useState<OnnxRuntimeEpStatus | null>(null)
+  const [onnxEpBusy, setOnnxEpBusy] = useState(false)
 
   // Updates & Engine tab state
   const [updater, setUpdater] = useState<UpdaterStatus | null>(null)
@@ -272,11 +281,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void window.directCut?.getCliPath?.().then((p) => typeof p === 'string' && setCliPath(p))
   }, [activeTab])
 
-  // Load & subscribe Model Manager snapshot when Models tab is opened
+  // Load & subscribe Model Manager snapshot + ONNX GPU EP status when Models tab is opened
   useEffect(() => {
     if (activeTab !== 'models') return
     void window.directCut?.listModels?.().then((snap) => {
       if (snap) setModelsSnap(snap)
+    })
+    void window.directCut?.getOnnxRuntimeStatus?.().then((st) => {
+      if (st) setOnnxEpStatus(st)
     })
     const off = window.directCut?.onModelProgress?.((ev) => {
       setModelProgressMap((prev) => ({ ...prev, [ev.id]: ev }))
@@ -486,6 +498,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handlePickOnnxRuntime = async (): Promise<void> => {
     const res = await window.directCut?.pickOnnxRuntimePath?.()
     if (res?.snapshot) setModelsSnap(res.snapshot)
+    void window.directCut?.getOnnxRuntimeStatus?.().then((st) => st && setOnnxEpStatus(st))
     if (res?.ok) {
       onToast?.(zh ? 'ONNX Runtime 动态库路径已保存并生效' : 'ONNX Runtime library saved', 2400)
     } else if (res && !res.canceled && res.error) {
@@ -496,9 +509,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleResetOnnxRuntime = async (): Promise<void> => {
     const res = await window.directCut?.setOnnxRuntimePath?.('')
     if (res?.snapshot) setModelsSnap(res.snapshot)
+    void window.directCut?.getOnnxRuntimeStatus?.().then((st) => st && setOnnxEpStatus(st))
     if (res?.ok) {
       onToast?.(zh ? '已恢复 ONNX Runtime 自动探测' : 'Restored ONNX Runtime auto-detection', 2200)
     }
+  }
+
+  const handleChangeOnnxEp = async (pref: string): Promise<void> => {
+    if (onnxEpBusy) return
+    setOnnxEpBusy(true)
+    try {
+      const next = await window.directCut?.setOnnxExecutionProvider?.(pref)
+      if (next) setOnnxEpStatus(next)
+      const refreshedSnap = await window.directCut?.listModels?.()
+      if (refreshedSnap) setModelsSnap(refreshedSnap)
+      const activeEp = (next?.executionProvider || pref || 'cpu').toUpperCase()
+      onToast?.(
+        zh ? `⚡ ONNX 硬件加速偏好已切换为 ${pref}（当前活跃：${activeEp}）` : `⚡ ONNX EP preference set to ${pref} (active: ${activeEp})`,
+        2400
+      )
+    } finally {
+      setOnnxEpBusy(false)
+    }
+  }
+
+  const formatEpBadgeLabel = (st: OnnxRuntimeEpStatus | null): { text: string; tone: 'gpu' | 'cpu' } => {
+    const ep = (st?.executionProvider || modelsSnap?.onnxRuntime?.executionProvider || 'cpu').toLowerCase()
+    const verStr = st?.versionString || modelsSnap?.onnxRuntime?.versionString || ''
+    const apiVer = st?.apiVersion || modelsSnap?.onnxRuntime?.apiVersion || 0
+    const verSuffix = verStr ? ` · ORT ${verStr}` : apiVer > 0 ? ` · API v${apiVer}` : ''
+    if (ep === 'directml' || ep === 'dml') {
+      return { text: `DirectML GPU${verSuffix}`, tone: 'gpu' }
+    }
+    if (ep === 'cuda') {
+      return { text: `CUDA GPU${verSuffix}`, tone: 'gpu' }
+    }
+    return { text: `CPU${verSuffix}`, tone: 'cpu' }
   }
 
   const tabs: Array<{ id: SettingsTabId; label: string }> = [
@@ -521,6 +567,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div style={{ minWidth: 0 }}>
             <div className="model-card-title-row">
               <span className="model-card-name">{item.name}</span>
+              {Array.isArray(item.bundleFiles) && item.bundleFiles.length > 0 && (
+                <span
+                  className="model-badge is-bundle mono"
+                  data-testid={`model-bundle-badge-${item.id}`}
+                >
+                  Bundle · {item.bundleFiles.length} files
+                </span>
+              )}
               {item.recommended && (
                 <span className="model-badge is-rec">{zh ? '推荐' : ja ? '推奨' : ko ? '추천' : 'Recommended'}</span>
               )}
@@ -578,17 +632,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   disabled={modelBusyId === item.id}
                   onClick={() => void handleModelDownload(item.id)}
                 >
-                  {zh ? '下载' : 'Download'}
+                  {Array.isArray(item.bundleFiles) && item.bundleFiles.length > 0
+                    ? zh
+                      ? '一键下载整包'
+                      : 'Download Bundle'
+                    : zh
+                      ? '下载'
+                      : 'Download'}
                 </button>
-                <button
-                  type="button"
-                  className="tool-btn"
-                  disabled={modelBusyId === item.id}
-                  onClick={() => void handleModelImport(item.id)}
-                  title={zh ? '导入本地已有的 .bin / .onnx 模型文件' : 'Import local .bin / .onnx model file'}
-                >
-                  {zh ? '导入本地' : 'Import'}
-                </button>
+                {(!item.bundleFiles || item.bundleFiles.length === 0) && (
+                  <button
+                    type="button"
+                    className="tool-btn"
+                    disabled={modelBusyId === item.id}
+                    onClick={() => void handleModelImport(item.id)}
+                    title={zh ? '导入本地已有的 .bin / .onnx 模型文件' : 'Import local .bin / .onnx model file'}
+                  >
+                    {zh ? '导入本地' : 'Import'}
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -796,6 +858,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     {hideMagic ? 'ON' : 'OFF'}
                   </button>
+                </div>
+
+                <div className="settings-toggle-row" style={{ marginTop: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>
+                      {zh ? '媒体代理 (4K 流畅拖动)' : 'Media Proxy (Smooth 4K Scrubbing)'}
+                    </div>
+                    <div className="settings-hint" style={{ marginTop: 2 }}>
+                      {zh
+                        ? '为高码率 4K/HDR 素材自动生成轻量化代理文件，提升时间轴拖拽与多轨回放流畅度'
+                        : 'Use lightweight proxy clips during timeline scrubbing and preview playback'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-proxy-toggle"
+                    className={`pill-btn ${proxyEnabled ? 'active' : ''}`}
+                    onClick={() => onToggleProxy?.(!proxyEnabled)}
+                  >
+                    {proxyEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    data-testid="settings-proxy-build"
+                    className="tool-btn"
+                    disabled={proxyBusy}
+                    onClick={() => {
+                      setProxyBusy(true)
+                      void window.directCut
+                        ?.callMcpTool?.('manage_proxies', { action: 'build', async: true })
+                        .then((res) => {
+                          setProxyStatusMsg(
+                            res?.ok
+                              ? zh
+                                ? '代理任务已开始 / 已就绪'
+                                : 'Proxy build started / ready'
+                              : res?.error || (zh ? '代理生成失败' : 'Proxy build failed')
+                          )
+                        })
+                        .finally(() => setProxyBusy(false))
+                    }}
+                  >
+                    {proxyBusy ? '…' : zh ? '生成工程代理' : 'Build Proxies'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="settings-proxy-purge"
+                    className="tool-btn"
+                    disabled={proxyBusy}
+                    onClick={() => {
+                      setProxyBusy(true)
+                      void window.directCut
+                        ?.callMcpTool?.('manage_proxies', { action: 'purge' })
+                        .then((res) => {
+                          setProxyStatusMsg(
+                            res?.ok
+                              ? zh
+                                ? '已清理代理缓存'
+                                : 'Proxy cache purged'
+                              : res?.error || (zh ? '清理失败' : 'Purge failed')
+                          )
+                        })
+                        .finally(() => setProxyBusy(false))
+                    }}
+                  >
+                    {zh ? '清理代理缓存' : 'Purge Proxy Cache'}
+                  </button>
+                  {proxyStatusMsg && (
+                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                      {proxyStatusMsg}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1042,6 +1179,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeTab === 'models' && (
             <>
               <div className="settings-section">
+                <div className="section-label">
+                  {zh ? '⚡ ONNX 推理硬件加速' : '⚡ ONNX Inference Hardware Acceleration'}
+                </div>
+                {(() => {
+                  const epBadge = formatEpBadgeLabel(onnxEpStatus)
+                  const epPref = onnxEpStatus?.epPreference || modelsSnap?.onnxRuntime?.epPreference || 'auto'
+                  const availList =
+                    onnxEpStatus?.availableProviders && onnxEpStatus.availableProviders.length > 0
+                      ? onnxEpStatus.availableProviders
+                      : modelsSnap?.onnxRuntime?.availableProviders ?? ['cpu']
+                  return (
+                    <div className="onnx-ep-panel">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span
+                            data-testid="onnx-ep-badge"
+                            className={`onnx-ep-badge mono ${epBadge.tone === 'gpu' ? 'is-gpu' : 'is-cpu'}`}
+                          >
+                            ⚡ {epBadge.text}
+                          </span>
+                          {onnxEpStatus?.lastSessionEp && (
+                            <span className="mono" style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+                              {zh ? `最近会话: ${onnxEpStatus.lastSessionEp.toUpperCase()}` : `Last EP: ${onnxEpStatus.lastSessionEp.toUpperCase()}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="settings-hint mono" style={{ marginTop: 4 }}>
+                          {zh
+                            ? `可用后端：${availList.map((p) => p.toUpperCase()).join(' / ')} · SlimSAM/Spleeter 在 DirectML GPU 下可达 16–49× 加速`
+                            : `Providers: ${availList.map((p) => p.toUpperCase()).join(' / ')} · DirectML GPU accelerates SlimSAM & Spleeter up to 16–49×`}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <select
+                          data-testid="onnx-ep-select"
+                          className="search-box mono"
+                          style={{ margin: 0, height: 26, fontSize: 11, minWidth: 138 }}
+                          value={epPref}
+                          disabled={onnxEpBusy}
+                          aria-label={zh ? 'ONNX 推理加速后端' : 'ONNX Execution Provider'}
+                          onChange={(e) => void handleChangeOnnxEp(e.target.value)}
+                        >
+                          <option value="auto">{zh ? 'Auto (优先 GPU)' : 'Auto (Prefer GPU)'}</option>
+                          <option value="directml">DirectML GPU</option>
+                          <option value="cuda">CUDA GPU</option>
+                          <option value="cpu">CPU Only</option>
+                        </select>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </div>
+
+              <div className="settings-section">
                 <div className="section-label">{zh ? 'ONNX Runtime 原生推理引擎' : 'ONNX Runtime Native Inference Engine'}</div>
                 <div className="onnx-runtime-bar" data-testid="models-onnx-badge">
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -1152,10 +1343,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               <div className="settings-section">
                 <div className="section-label">
-                  {zh ? '语音端点 VAD / 视觉 / 人脸 / 美学模型 (ONNX Runtime)' : 'VAD / Vision / Face / Aesthetics (ONNX Runtime)'}
+                  {zh
+                    ? '交互式抠图 / 视觉 / 人脸 / 超分模型 (ONNX Runtime)'
+                    : 'Interactive Matting / Vision / Face / Super-Res (ONNX Runtime)'}
                 </div>
                 <div className="models-card-list">
-                  {(modelsSnap?.items ?? []).filter((m) => m.kind !== 'whisper').map(renderModelCard)}
+                  {(modelsSnap?.items ?? [])
+                    .filter(
+                      (m) =>
+                        m.kind === 'interactive_matte_onnx' ||
+                        m.kind === 'matting_onnx' ||
+                        m.kind === 'enhance_onnx' ||
+                        m.kind === 'face_onnx' ||
+                        m.kind === 'vision_onnx' ||
+                        m.kind === 'aesthetic_onnx' ||
+                        m.kind === 'vad_onnx'
+                    )
+                    .map(renderModelCard)}
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="section-label">
+                  {zh
+                    ? '神经人声分离 / 神经 TTS 与零样本声音克隆 (ONNX Runtime)'
+                    : 'Neural Stem Separation / Neural TTS & Zero-Shot Cloning (ONNX Runtime)'}
+                </div>
+                <div className="models-card-list">
+                  {(modelsSnap?.items ?? [])
+                    .filter(
+                      (m) =>
+                        m.kind === 'stem_onnx' ||
+                        m.kind === 'audio_sep_onnx' ||
+                        m.kind === 'tts_onnx' ||
+                        m.kind === 'tts_clone_onnx'
+                    )
+                    .map(renderModelCard)}
                 </div>
               </div>
             </>

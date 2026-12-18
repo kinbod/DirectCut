@@ -2,6 +2,8 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/media_engine.hpp"
+#include "directcut/proxy_manager.hpp"
+#include "directcut/room_io.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -10,6 +12,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <mutex>
 #include <thread>
 #include <unordered_set>
@@ -23,6 +26,8 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
 }
+
+namespace fs = std::filesystem;
 
 namespace directcut {
 
@@ -874,7 +879,15 @@ size_t DecoderPool::evict_outside_active_window(
         const double win_hi = c.end() + margin + extra_trans;
         if (time_sec >= win_lo && time_sec <= win_hi) {
             if (const MediaAsset* a = project.find_asset(*c.asset_id)) {
-                active_paths.insert(a->playable_path.value_or(a->path));
+                const std::string& orig_p = a->playable_path.value_or(a->path);
+                active_paths.insert(orig_p);
+                if (project.is_proxy_enabled()) {
+                    if (a->proxy_path.has_value() && !a->proxy_path->empty()) {
+                        active_paths.insert(*a->proxy_path);
+                    }
+                    const std::string resolved_px = try_resolve_proxy_path(orig_p, true);
+                    if (!resolved_px.empty()) active_paths.insert(resolved_px);
+                }
             }
         }
     }
@@ -907,10 +920,26 @@ bool DecoderPool::decode_frame_shared(
     uint32_t max_long_edge,
     std::shared_ptr<const VideoFrameRGBA>& out
 ) {
+    return decode_frame_shared(file_path, target_sec, max_long_edge, out, false);
+}
+
+bool DecoderPool::decode_frame_shared(
+    const std::string& file_path,
+    double target_sec,
+    uint32_t max_long_edge,
+    std::shared_ptr<const VideoFrameRGBA>& out,
+    bool use_proxy
+) {
     // Opportunistic 2s idle cross-stream release (keeps memory & HW decoder slots tight).
     evict_idle(2.0);
 
-    const std::string key = file_path + "|" + std::to_string(max_long_edge);
+    std::string eff_path = file_path;
+    if (use_proxy) {
+        const std::string proxy_p = try_resolve_proxy_path(file_path, true);
+        if (!proxy_p.empty()) eff_path = proxy_p;
+    }
+
+    const std::string key = eff_path + "|" + std::to_string(max_long_edge);
     const auto now_tp = std::chrono::steady_clock::now();
     std::shared_ptr<StreamSlot> slot;
     {
@@ -934,7 +963,7 @@ bool DecoderPool::decode_frame_shared(
             }
             slot = std::make_shared<StreamSlot>();
             slot->key = key;
-            slot->file_path = file_path;
+            slot->file_path = eff_path;
             slot->last_used = tick_;
             slot->last_access_tp = now_tp;
             slot->stream = std::make_unique<VideoDecoderStream>();
@@ -949,7 +978,7 @@ bool DecoderPool::decode_frame_shared(
     std::lock_guard<std::mutex> slk(slot->stream_mu);
     slot->last_access_tp = std::chrono::steady_clock::now();
     if (!slot->opened) {
-        if (!slot->stream->open(file_path, max_long_edge, true)) {
+        if (!slot->stream->open(eff_path, max_long_edge, true)) {
             std::lock_guard<std::mutex> lk(mu_);
             entries_.erase(std::remove(entries_.begin(), entries_.end(), slot), entries_.end());
             return false;
@@ -960,8 +989,12 @@ bool DecoderPool::decode_frame_shared(
 }
 
 bool DecoderPool::decode_frame(const std::string& file_path, double target_sec, uint32_t max_long_edge, VideoFrameRGBA& out) {
+    return decode_frame(file_path, target_sec, max_long_edge, out, false);
+}
+
+bool DecoderPool::decode_frame(const std::string& file_path, double target_sec, uint32_t max_long_edge, VideoFrameRGBA& out, bool use_proxy) {
     std::shared_ptr<const VideoFrameRGBA> shared;
-    if (!decode_frame_shared(file_path, target_sec, max_long_edge, shared) || !shared) return false;
+    if (!decode_frame_shared(file_path, target_sec, max_long_edge, shared, use_proxy) || !shared) return false;
     out = *shared;
     return true;
 }
@@ -1090,8 +1123,18 @@ void DualPreloadDecoder::schedule_next_cut(const Project& project, double playhe
             if (c.start <= playhead_sec + 1e-4 || c.start > playhead_sec + 4.5) continue;
             const MediaAsset* a = project.find_asset(*c.asset_id);
             if (!a) continue;
-            const std::string& path = a->playable_path.value_or(a->path);
+            std::string path = a->playable_path.value_or(a->path);
             if (path.empty()) continue;
+            if (c.kind == ClipKind::Video && project.is_proxy_enabled()) {
+                if (a->proxy_path.has_value() && !a->proxy_path->empty()) {
+                    std::error_code ec;
+                    if (fs::exists(utf8_to_path(*a->proxy_path), ec)) {
+                        path = *a->proxy_path;
+                    }
+                }
+                const std::string resolved_px = try_resolve_proxy_path(a->playable_path.value_or(a->path), true);
+                if (!resolved_px.empty()) path = resolved_px;
+            }
             double src_t = 0.0;
             if (c.kind == ClipKind::Video) {
                 src_t = c.is_freeze() ? c.source_start : std::max(0.0, c.source_time_at(c.start));

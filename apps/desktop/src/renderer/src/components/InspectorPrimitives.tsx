@@ -185,6 +185,7 @@ interface CollapsibleSectionProps {
   language: AppLanguage
   modified?: boolean
   defaultOpen?: boolean
+  autoExpandWhen?: boolean
   headerRight?: React.ReactNode
   onCopySection?: () => void
   onPasteSection?: () => void
@@ -206,6 +207,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   language,
   modified = false,
   defaultOpen = true,
+  autoExpandWhen = false,
   headerRight,
   onCopySection,
   onPasteSection,
@@ -214,7 +216,14 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   children
 }) => {
   const wb = getWaveBTranslations(language)
-  const [open, setOpen] = useState<boolean>(() => readFoldPref(id, defaultOpen))
+  const [open, setOpen] = useState<boolean>(() => readFoldPref(id, defaultOpen || autoExpandWhen))
+  const prevAutoExpandRef = useRef<boolean>(autoExpandWhen)
+  useEffect(() => {
+    if (autoExpandWhen && !prevAutoExpandRef.current) {
+      setOpen(true)
+    }
+    prevAutoExpandRef.current = autoExpandWhen
+  }, [autoExpandWhen])
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 

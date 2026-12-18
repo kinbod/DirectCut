@@ -60,10 +60,11 @@ const api = {
     roomJson: string,
     opts: {
       format: 'mp4' | 'mov' | 'wav'
-      codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+      codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
       colorSpace?: 'sdr' | 'hlg' | 'pq'
       width: number
       height: number
+      fps?: number
       rangeOnly: boolean
       suggestedName: string
       targetLufs?: number | null
@@ -79,10 +80,11 @@ const api = {
     roomJson: string,
     opts: {
       format: 'mp4' | 'mov' | 'wav'
-      codec: 'h264' | 'hevc' | 'hevc10' | 'prores422hq' | 'prores4444'
+      codec: 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
       colorSpace?: 'sdr' | 'hlg' | 'pq'
       width: number
       height: number
+      fps?: number
       rangeOnly: boolean
       suggestedName: string
       targetLufs?: number | null
@@ -154,8 +156,12 @@ const api = {
       applyToCaptions?: boolean
       maxCharsPerLine?: number
       replaceExisting?: boolean
+      oneClickStyled?: boolean
+      preset?: string
     }
   ) => ipcRenderer.invoke('ai:transcribe-media', roomJson, opts),
+  pickAudioRefFile: () => ipcRenderer.invoke('audio:pick-ref-file'),
+  readAudioPreviewDataUrl: (filePath: string) => ipcRenderer.invoke('audio:read-preview-data-url', filePath),
   pickSettingsFile: (kind: 'whisperBin' | 'whisperModel') =>
     ipcRenderer.invoke('settings:pick-file-dialog', kind),
 
@@ -320,6 +326,17 @@ const api = {
   // v1.9.0: Wave 1 native tool bridges (script_edit, transcript_edit, verify_export_qa, view_contact_sheet, manage_versions)
   callMcpTool: (toolName: string, args: Record<string, unknown> = {}) =>
     ipcRenderer.invoke('mcp:call-tool', toolName, args),
+  // Wave 6: Declarative FX Packages (WGSL + FFmpeg audio + Transition packages)
+  listFxPackages: () => ipcRenderer.invoke('fx-packages:list'),
+  reloadFxPackages: (extraDirs?: string[]) => ipcRenderer.invoke('fx-packages:reload', extraDirs),
+  runFxPackageFixtures: (pkgId?: string) => ipcRenderer.invoke('fx-packages:run-fixtures', pkgId),
+  // Wave 7: ONNX GPU EP Switch & Interactive Matte Point Tracking
+  getOnnxRuntimeStatus: () => ipcRenderer.invoke('onnx:get-status'),
+  setOnnxExecutionProvider: (pref: string) => ipcRenderer.invoke('onnx:set-ep', pref),
+  trackInteractiveMattePoints: (
+    clipId: string,
+    opts?: { sampleStepSec?: number; windowRadius?: number; maxSamples?: number }
+  ) => ipcRenderer.invoke('interactive-matte:track-points', clipId, opts),
   versionsAction: (req: {
     action: 'list' | 'save' | 'restore' | 'delete'
     projectKey?: string

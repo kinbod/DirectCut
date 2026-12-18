@@ -855,3 +855,254 @@ export const TEXT_ANIMATION_PRESETS: readonly TextAnimationDef[] = [
 export const TEXT_ANIMATION_PRESET_MAP: Record<string, TextAnimationDef> = Object.fromEntries(
   TEXT_ANIMATION_PRESETS.map((p) => [p.id, p])
 )
+
+// ---------- Wave 5: Multi-Mask, Dynamic Keyframes, SpeedRamp Presets & Voice FX Catalog ----------
+
+export type Wave5MaskShape = 'rectangle' | 'circle' | 'linear' | 'mirror' | 'heart' | 'star'
+export type Wave5MaskBlendMode = 'add' | 'subtract' | 'intersect'
+export type Wave5MaskField = 'x' | 'y' | 'width' | 'height' | 'rotation' | 'feather' | 'corners' | 'erode'
+
+export const MASK_SHAPE_DEFS: ReadonlyArray<{ id: Wave5MaskShape; nameEn: string; nameZh: string }> = [
+  { id: 'rectangle', nameEn: 'Rectangle', nameZh: '矩形' },
+  { id: 'circle', nameEn: 'Circle', nameZh: '圆形' },
+  { id: 'linear', nameEn: 'Linear', nameZh: '线性' },
+  { id: 'mirror', nameEn: 'Mirror', nameZh: '镜面' },
+  { id: 'heart', nameEn: 'Heart', nameZh: '心形' },
+  { id: 'star', nameEn: 'Star', nameZh: '星形' }
+]
+
+export const MASK_BLEND_MODE_DEFS: ReadonlyArray<{ id: Wave5MaskBlendMode; nameEn: string; nameZh: string }> = [
+  { id: 'add', nameEn: 'Add', nameZh: '叠加' },
+  { id: 'subtract', nameEn: 'Subtract', nameZh: '减去' },
+  { id: 'intersect', nameEn: 'Intersect', nameZh: '相交' }
+]
+
+export interface DynamicKeyframePropertyDef {
+  id: string
+  nameEn: string
+  nameZh: string
+  min: number
+  max: number
+  step: number
+  defaultValue: number
+  unit: string
+}
+
+export const MASK_KEYFRAME_FIELDS: ReadonlyArray<
+  Omit<DynamicKeyframePropertyDef, 'id'> & { field: Wave5MaskField }
+> = [
+  { field: 'x', nameEn: 'Mask X', nameZh: '蒙版 X', min: 0, max: 1, step: 0.01, defaultValue: 0.5, unit: '' },
+  { field: 'y', nameEn: 'Mask Y', nameZh: '蒙版 Y', min: 0, max: 1, step: 0.01, defaultValue: 0.5, unit: '' },
+  { field: 'width', nameEn: 'Mask Width', nameZh: '蒙版宽', min: 0.02, max: 1.5, step: 0.01, defaultValue: 0.65, unit: '' },
+  { field: 'height', nameEn: 'Mask Height', nameZh: '蒙版高', min: 0.02, max: 1.5, step: 0.01, defaultValue: 0.65, unit: '' },
+  { field: 'rotation', nameEn: 'Mask Rotation', nameZh: '蒙版旋转', min: -180, max: 180, step: 1, defaultValue: 0, unit: '°' },
+  { field: 'feather', nameEn: 'Mask Feather', nameZh: '蒙版羽化', min: 0, max: 150, step: 1, defaultValue: 12, unit: '' },
+  { field: 'corners', nameEn: 'Mask Corners', nameZh: '蒙版圆角', min: 0, max: 100, step: 1, defaultValue: 16, unit: '%' },
+  { field: 'erode', nameEn: 'Mask Erode', nameZh: '蒙版腐蚀', min: -50, max: 50, step: 1, defaultValue: 0, unit: '' }
+]
+
+export function listDynamicKeyframeProperties(opts: {
+  fxStack?: ReadonlyArray<{ id: string; kind: string; intensity?: number; params?: Record<string, number> }>
+  masks?: ReadonlyArray<{ id: string; shape?: string }>
+  existingKeys?: ReadonlyArray<string>
+}): DynamicKeyframePropertyDef[] {
+  const out: DynamicKeyframePropertyDef[] = KEYFRAME_PROPERTIES.map((p) => ({ ...p }))
+  const seen = new Set(out.map((p) => p.id))
+
+  for (const fx of opts.fxStack ?? []) {
+    if (!fx.id) continue
+    const meta = FX_PRESET_MAP[fx.kind]
+    const labelEn = meta?.nameEn ?? fx.kind
+    const labelZh = meta?.nameZh ?? fx.kind
+    const intKey = `fx:${fx.id}.intensity`
+    if (!seen.has(intKey)) {
+      seen.add(intKey)
+      out.push({
+        id: intKey,
+        nameEn: `FX ${labelEn} Intensity`,
+        nameZh: `特效 ${labelZh} 强度`,
+        min: 0,
+        max: 1,
+        step: 0.02,
+        defaultValue: fx.intensity ?? meta?.defaultIntensity ?? 0.5,
+        unit: ''
+      })
+    }
+    if (fx.params) {
+      for (const [paramKey, paramVal] of Object.entries(fx.params)) {
+        const pKey = `fx:${fx.id}.${paramKey}`
+        if (seen.has(pKey)) continue
+        seen.add(pKey)
+        const absMax = Math.max(1, Math.abs(paramVal) * 3, paramKey.toLowerCase().includes('radius') ? 64 : 100)
+        out.push({
+          id: pKey,
+          nameEn: `FX ${labelEn}.${paramKey}`,
+          nameZh: `特效 ${labelZh}.${paramKey}`,
+          min: paramVal < 0 ? -absMax : 0,
+          max: absMax,
+          step: absMax <= 2 ? 0.01 : 0.5,
+          defaultValue: Number.isFinite(paramVal) ? paramVal : 0,
+          unit: ''
+        })
+      }
+    }
+  }
+
+  ;(opts.masks ?? []).forEach((m, idx) => {
+    if (!m.id) return
+    const shapeDef = MASK_SHAPE_DEFS.find((s) => s.id === m.shape)
+    const mLabelEn = `Mask#${idx + 1}(${shapeDef?.nameEn ?? m.shape ?? 'Mask'})`
+    const mLabelZh = `蒙版#${idx + 1}(${shapeDef?.nameZh ?? m.shape ?? '蒙版'})`
+    for (const f of MASK_KEYFRAME_FIELDS) {
+      const k = `mask:${m.id}.${f.field}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({
+        id: k,
+        nameEn: `${mLabelEn} ${f.nameEn.replace(/^Mask /, '')}`,
+        nameZh: `${mLabelZh} ${f.nameZh.replace(/^蒙版/, '')}`,
+        min: f.min,
+        max: f.max,
+        step: f.step,
+        defaultValue: f.defaultValue,
+        unit: f.unit
+      })
+    }
+  })
+
+  for (const k of opts.existingKeys ?? []) {
+    if (seen.has(k)) continue
+    seen.add(k)
+    if (k.startsWith('mask:')) {
+      const field = k.split('.').pop()
+      const fMeta = MASK_KEYFRAME_FIELDS.find((f) => f.field === field)
+      out.push({
+        id: k,
+        nameEn: k,
+        nameZh: k,
+        min: fMeta?.min ?? 0,
+        max: fMeta?.max ?? 1,
+        step: fMeta?.step ?? 0.01,
+        defaultValue: fMeta?.defaultValue ?? 0,
+        unit: fMeta?.unit ?? ''
+      })
+    } else {
+      out.push({
+        id: k,
+        nameEn: k,
+        nameZh: k,
+        min: 0,
+        max: 1,
+        step: 0.02,
+        defaultValue: 0.5,
+        unit: ''
+      })
+    }
+  }
+  return out
+}
+
+export type SpeedRampPresetId = 'montage' | 'hero' | 'bullet' | 'jump_cut' | 'flash_in' | 'flash_out'
+
+export interface SpeedCurvePointDef {
+  timeNorm: number
+  speed: number
+  smooth: boolean
+}
+
+export interface SpeedRampPresetDef {
+  id: SpeedRampPresetId
+  nameEn: string
+  nameZh: string
+  points: ReadonlyArray<SpeedCurvePointDef>
+}
+
+export const SPEED_RAMP_PRESETS: readonly SpeedRampPresetDef[] = [
+  {
+    id: 'montage',
+    nameEn: 'Montage',
+    nameZh: '蒙太奇',
+    points: [
+      { timeNorm: 0.0, speed: 0.6, smooth: true },
+      { timeNorm: 0.28, speed: 2.8, smooth: true },
+      { timeNorm: 0.72, speed: 2.8, smooth: true },
+      { timeNorm: 1.0, speed: 0.6, smooth: true }
+    ]
+  },
+  {
+    id: 'hero',
+    nameEn: 'Hero Moment',
+    nameZh: '英雄时刻',
+    points: [
+      { timeNorm: 0.0, speed: 2.5, smooth: true },
+      { timeNorm: 0.35, speed: 0.4, smooth: true },
+      { timeNorm: 0.65, speed: 0.4, smooth: true },
+      { timeNorm: 1.0, speed: 2.5, smooth: true }
+    ]
+  },
+  {
+    id: 'bullet',
+    nameEn: 'Bullet Time',
+    nameZh: '子弹时间',
+    points: [
+      { timeNorm: 0.0, speed: 3.5, smooth: true },
+      { timeNorm: 0.25, speed: 0.25, smooth: true },
+      { timeNorm: 0.75, speed: 0.25, smooth: true },
+      { timeNorm: 1.0, speed: 3.5, smooth: true }
+    ]
+  },
+  {
+    id: 'jump_cut',
+    nameEn: 'Jump Cut',
+    nameZh: '跳跃变速',
+    points: [
+      { timeNorm: 0.0, speed: 1.0, smooth: false },
+      { timeNorm: 0.33, speed: 3.0, smooth: false },
+      { timeNorm: 0.66, speed: 0.5, smooth: false },
+      { timeNorm: 1.0, speed: 2.0, smooth: false }
+    ]
+  },
+  {
+    id: 'flash_in',
+    nameEn: 'Flash In',
+    nameZh: '闪入',
+    points: [
+      { timeNorm: 0.0, speed: 4.0, smooth: true },
+      { timeNorm: 0.35, speed: 1.0, smooth: true },
+      { timeNorm: 1.0, speed: 1.0, smooth: true }
+    ]
+  },
+  {
+    id: 'flash_out',
+    nameEn: 'Flash Out',
+    nameZh: '闪出',
+    points: [
+      { timeNorm: 0.0, speed: 1.0, smooth: true },
+      { timeNorm: 0.65, speed: 1.0, smooth: true },
+      { timeNorm: 1.0, speed: 4.0, smooth: true }
+    ]
+  }
+] as const
+
+export type VoiceFxPresetId =
+  | 'none'
+  | 'chipmunk'
+  | 'robot'
+  | 'telephone'
+  | 'radio'
+  | 'megaphone'
+  | 'deep'
+  | 'echo'
+  | 'cathedral'
+
+export const VOICE_FX_PRESETS: ReadonlyArray<{ id: VoiceFxPresetId; nameEn: string; nameZh: string }> = [
+  { id: 'none', nameEn: 'Original', nameZh: '原声' },
+  { id: 'chipmunk', nameEn: 'Chipmunk', nameZh: '花栗鼠' },
+  { id: 'robot', nameEn: 'Robot', nameZh: '机器人' },
+  { id: 'telephone', nameEn: 'Telephone', nameZh: '电话' },
+  { id: 'radio', nameEn: 'Walkie-Talkie', nameZh: '对讲机' },
+  { id: 'megaphone', nameEn: 'Megaphone', nameZh: '大喇叭' },
+  { id: 'deep', nameEn: 'Deep Voice', nameZh: '低沉' },
+  { id: 'echo', nameEn: 'Echo', nameZh: '回声' },
+  { id: 'cathedral', nameEn: 'Cathedral', nameZh: '教堂' }
+] as const

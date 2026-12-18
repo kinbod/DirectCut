@@ -100,6 +100,9 @@ interface TopTitleBarProps {
   onClearFinishedExports: () => void
   hideMagic?: boolean
   autoSaveEnabled?: boolean
+  proxyEnabled?: boolean
+  onToggleProxy?: () => void
+  onOneClickAutoCaptions?: () => void
 }
 
 export const TopTitleBar: React.FC<TopTitleBarProps> = React.memo(({
@@ -154,7 +157,10 @@ export const TopTitleBar: React.FC<TopTitleBarProps> = React.memo(({
   onShowExportInFolder,
   onClearFinishedExports,
   hideMagic = false,
-  autoSaveEnabled = true
+  autoSaveEnabled = true,
+  proxyEnabled = false,
+  onToggleProxy,
+  onOneClickAutoCaptions
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -421,11 +427,11 @@ export const TopTitleBar: React.FC<TopTitleBarProps> = React.memo(({
           data-testid="top-bar-mcp"
           className="pill-btn mono titlebar-mcp-btn"
           onClick={onOpenMcpModal}
-          title={`${ex.mcpTitle} (${mcpStatus?.toolCount ?? 82} tools · :${mcpStatus?.port || 47920})`}
+          title={`${ex.mcpTitle} (${mcpStatus?.toolCount ?? 95} tools · :${mcpStatus?.port || 47920})`}
         >
           <span className={`gpu-dot ${mcpStatus?.running ? '' : 'warn'}`} />
           <span>
-            MCP {mcpStatus?.toolCount ?? 82}
+            MCP {mcpStatus?.toolCount ?? 95}
             {mcpStatus && mcpStatus.clients.length > 0 ? ` (${mcpStatus.clients.length})` : ''}
           </span>
         </button>
@@ -558,6 +564,30 @@ export const TopTitleBar: React.FC<TopTitleBarProps> = React.memo(({
               <span className="titlebar-autoedit-label">{autoEditBusy ? tr.cutting : tr.autoEdit}</span>
             </button>
           </>
+        )}
+
+        {onOneClickAutoCaptions && (
+          <button
+            type="button"
+            data-testid="top-bar-auto-captions"
+            className="pill-btn"
+            onClick={onOneClickAutoCaptions}
+            title={language === 'zh-CN' ? '一键识别语音并套用样式字幕上轨' : 'One-Click Auto Captions'}
+          >
+            <span>✨ {language === 'zh-CN' ? '自动字幕' : 'Auto Sub'}</span>
+          </button>
+        )}
+
+        {onToggleProxy && (
+          <button
+            type="button"
+            data-testid="top-bar-proxy"
+            className={`pill-btn ${proxyEnabled ? 'active' : ''}`}
+            onClick={onToggleProxy}
+            title={language === 'zh-CN' ? '媒体代理 (4K 流畅拖动)' : 'Media Proxy (Smooth 4K Scrubbing)'}
+          >
+            <span>{language === 'zh-CN' ? '代理' : 'Proxy'}</span>
+          </button>
         )}
 
         <button

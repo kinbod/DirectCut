@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Default CRT scanline density, mild barrel warp, and phosphor glow"
+intensity = 0.65
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.008
+
+[fixture.params]
+scanlines = 300.0
+curvature = 0.16
+glow = 0.35
+
+[[fixture]]
+name = "high_intensity"
+description = "Strong retro CRT arcade monitor curvature and phosphor bloom"
+intensity = 0.95
+time = 1.25
+expect_nonzero_diff = true
+min_luma_diff = 0.018
+
+[fixture.params]
+scanlines = 220.0
+curvature = 0.42
+glow = 0.80

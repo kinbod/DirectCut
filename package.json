@@ -21,7 +21,20 @@
     "typecheck": "pnpm --filter @directcut/desktop typecheck",
     "test:unit": "pnpm --filter @directcut/desktop test:unit",
     "build": "pnpm --filter @directcut/desktop build",
-    "dist:win": "npx --yes electron-builder --config electron-builder.yml --projectDir apps/desktop --win nsis portable"
+    "dist:win": "npx --yes electron-builder --config electron-builder.yml --projectDir apps/desktop --win nsis portable",
+    "studio:build:native": "cmake -S native -B native/build-studio -A x64 -DDIRECTCUT_BUILD_CLI=OFF -DDIRECTCUT_BUILD_ADDON=OFF -DDIRECTSTUDIO_BUILD_CLI=ON && cmake --build native/build-studio --config Release --target directstudio-cli -j 4",
+    "studio:build:addon": "cmake-js compile -d native -O native/build-studio-addon --CDDIRECTCUT_BUILD_CLI=OFF --CDDIRECTCUT_BUILD_ADDON=OFF --CDDIRECTSTUDIO_BUILD_CLI=OFF --CDDIRECTSTUDIO_BUILD_ADDON=ON",
+    "studio:selftest": "native\\build-studio\\studio_cli\\Release\\directstudio-cli.exe --selftest",
+    "studio:doctor": "native\\build-studio\\studio_cli\\Release\\directstudio-cli.exe --doctor",
+    "studio:test:mcp": "node scripts/studio-mcp-e2e-selftest.mjs",
+    "studio:dev": "pnpm --filter @directcut/studio dev",
+    "studio:typecheck": "pnpm --filter @directcut/studio typecheck",
+    "studio:test:unit": "pnpm --filter @directcut/studio test:unit",
+    "studio:build": "pnpm --filter @directcut/studio build",
+    "studio:icon": "node scripts/make-studio-icon.mjs",
+    "studio:test:ui": "node scripts/studio-ui-e2e-selftest.mjs",
+    "studio:release:dry-run": "node scripts/studio-release.mjs --dry-run",
+    "studio:dist:win": "node scripts/make-studio-icon.mjs && npx --yes electron-builder --config electron-builder.yml --projectDir apps/studio --win nsis portable && node scripts/studio-release.mjs --emit-metadata --dist-dir dist-studio"
   },
   "devDependencies": {
     "cmake-js": "^8.0.0",

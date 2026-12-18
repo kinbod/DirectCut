@@ -447,6 +447,8 @@ inline const std::vector<TransitionKind>& all_transition_kinds() {
 struct Transition {
     TransitionKind kind = TransitionKind::Dissolve;
     double duration = 0.5;
+    std::optional<std::string> package_id; // e.g. "directcut.trans-glitch-slice"
+    std::map<std::string, double> params;  // sparse dynamic parameters
     bool operator==(const Transition&) const = default;
 };
 
@@ -455,6 +457,8 @@ struct TransitionClipStyle {
     TransitionKind kind = TransitionKind::Dissolve;
     std::optional<std::string> target_track_id; // empty => applies to same track or nearest underlying visual track
     double intensity = 1.0;
+    std::optional<std::string> package_id; // e.g. "directcut.trans-glitch-slice"
+    std::map<std::string, double> params;  // sparse dynamic parameters
     nlohmann::json extra_fields = nlohmann::json::object();
 
     bool operator==(const TransitionClipStyle&) const = default;
@@ -605,7 +609,15 @@ struct ColorGrade {
     bool operator==(const ColorGrade&) const = default;
 };
 
-/// Exact port of Editroom SpeedRamp.swift (log-speed smoothstep, 24-step Simpson integration, 40-step bisection).
+struct SpeedCurvePoint {
+    double time_norm = 0.0;
+    double speed = 1.0;
+    bool smooth = true;
+    bool operator==(const SpeedCurvePoint&) const = default;
+};
+
+/// Exact port of Editroom SpeedRamp.swift (log-speed smoothstep, 24-step Simpson integration, 40-step bisection),
+/// extended in Wave 5 with multi-point hand-drawn speed curves and 6 built-in presets.
 struct SpeedRamp {
     double in_from = 0.0;
     double in_to = 0.0;
@@ -613,6 +625,9 @@ struct SpeedRamp {
     double out_to = 0.0;
     double start_speed = 1.0;
     double end_speed = 1.0;
+    // Wave 5 sparse optional multi-point curve & preset name (omitted from .room when unset)
+    std::optional<std::vector<SpeedCurvePoint>> curve_points;
+    std::optional<std::string> preset;
 
     static double safe_speed(double v) {
         return (std::isfinite(v) && v > 0.0) ? std::clamp(v, 0.05, 100.0) : 1.0;
@@ -626,7 +641,129 @@ struct SpeedRamp {
         return std::exp(std::log(sa) + (std::log(sb) - std::log(sa)) * e);
     }
 
+    bool has_curve() const {
+        return curve_points.has_value() && curve_points->size() >= 2;
+    }
+
+    std::pair<double, double> curve_domain() const {
+        if (out_to > in_from + 1e-9) {
+            return {in_from, out_to};
+        }
+        return {0.0, std::max(1e-6, in_from > 0.0 ? in_from : 1.0)};
+    }
+
+    static const std::vector<std::string>& preset_names() {
+        static const std::vector<std::string> kPresets = {
+            "montage", "hero", "bullet", "jump_cut", "flash_in", "flash_out"
+        };
+        return kPresets;
+    }
+
+    static std::optional<SpeedRamp> from_preset(const std::string& name, double span_duration = 1.0) {
+        std::string key;
+        key.reserve(name.size());
+        for (unsigned char ch : name) {
+            if (ch == '-' || ch == ' ') key.push_back('_');
+            else key.push_back(static_cast<char>(std::tolower(ch)));
+        }
+        std::vector<SpeedCurvePoint> pts;
+        if (key == "montage") {
+            pts = {
+                {0.00, 2.5, true}, {0.25, 2.5, true},
+                {0.40, 0.5, true}, {0.65, 0.5, true},
+                {0.80, 2.5, true}, {1.00, 2.5, true}
+            };
+        } else if (key == "hero") {
+            pts = {
+                {0.00, 1.0, true}, {0.20, 1.0, true},
+                {0.35, 0.25, true}, {0.65, 0.25, true},
+                {0.80, 1.0, true}, {1.00, 1.0, true}
+            };
+        } else if (key == "bullet") {
+            pts = {
+                {0.00, 1.0, true}, {0.25, 3.0, true},
+                {0.42, 0.2, true}, {0.62, 0.2, true},
+                {0.78, 3.0, true}, {1.00, 1.0, true}
+            };
+        } else if (key == "jump_cut" || key == "jumpcut") {
+            key = "jump_cut";
+            pts = {
+                {0.00, 1.0, false}, {0.25, 3.0, false},
+                {0.50, 0.5, false}, {0.75, 4.0, false},
+                {1.00, 1.0, false}
+            };
+        } else if (key == "flash_in" || key == "flashin") {
+            key = "flash_in";
+            pts = {
+                {0.00, 6.0, true}, {0.25, 1.0, true}, {1.00, 1.0, true}
+            };
+        } else if (key == "flash_out" || key == "flashout") {
+            key = "flash_out";
+            pts = {
+                {0.00, 1.0, true}, {0.75, 1.0, true}, {1.00, 6.0, true}
+            };
+        } else {
+            return std::nullopt;
+        }
+        const double len = (std::isfinite(span_duration) && span_duration > 1e-6) ? span_duration : 1.0;
+        SpeedRamp r;
+        r.in_from = 0.0;
+        r.in_to = 0.0;
+        r.out_from = 0.0;
+        r.out_to = len;
+        r.start_speed = pts.front().speed;
+        r.end_speed = pts.back().speed;
+        r.curve_points = std::move(pts);
+        r.preset = key;
+        return r;
+    }
+
+    static std::optional<SpeedRamp> make_montage(double span_duration = 1.0) { return from_preset("montage", span_duration); }
+    static std::optional<SpeedRamp> make_hero(double span_duration = 1.0) { return from_preset("hero", span_duration); }
+    static std::optional<SpeedRamp> make_bullet(double span_duration = 1.0) { return from_preset("bullet", span_duration); }
+    static std::optional<SpeedRamp> make_jump_cut(double span_duration = 1.0) { return from_preset("jump_cut", span_duration); }
+    static std::optional<SpeedRamp> make_flash_in(double span_duration = 1.0) { return from_preset("flash_in", span_duration); }
+    static std::optional<SpeedRamp> make_flash_out(double span_duration = 1.0) { return from_preset("flash_out", span_duration); }
+
+    std::vector<SpeedCurvePoint> sorted_curve_points() const {
+        if (!curve_points.has_value()) return {};
+        std::vector<SpeedCurvePoint> pts = *curve_points;
+        for (auto& pt : pts) {
+            pt.time_norm = std::isfinite(pt.time_norm) ? std::clamp(pt.time_norm, 0.0, 1.0) : 0.0;
+            pt.speed = safe_speed(pt.speed);
+        }
+        std::stable_sort(pts.begin(), pts.end(), [](const SpeedCurvePoint& a, const SpeedCurvePoint& b) {
+            return a.time_norm < b.time_norm;
+        });
+        return pts;
+    }
+
     double speed_at(double s, double mid) const {
+        if (has_curve()) {
+            const auto pts = sorted_curve_points();
+            const auto [dom_a, dom_b] = curve_domain();
+            const double span_len = std::max(1e-9, dom_b - dom_a);
+            const double u = (s - dom_a) / span_len;
+            if (u <= pts.front().time_norm) return safe_speed(pts.front().speed);
+            if (u >= pts.back().time_norm) return safe_speed(pts.back().speed);
+            for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                const auto& p0 = pts[i];
+                const auto& p1 = pts[i + 1];
+                if (u <= p1.time_norm) {
+                    const double dt_u = p1.time_norm - p0.time_norm;
+                    if (dt_u <= 1e-12) return safe_speed(p1.speed);
+                    const double local_u = std::clamp((u - p0.time_norm) / dt_u, 0.0, 1.0);
+                    if (p0.smooth) {
+                        return blend(p0.speed, p1.speed, local_u);
+                    }
+                    const double sa = safe_speed(p0.speed);
+                    const double sb = safe_speed(p1.speed);
+                    return sa + (sb - sa) * local_u;
+                }
+            }
+            return safe_speed(pts.back().speed);
+        }
+
         const double m = safe_speed(mid);
         if (s < in_to) {
             if (s <= in_from) return safe_speed(start_speed);
@@ -661,8 +798,36 @@ struct SpeedRamp {
         return sum * h / 3.0;
     }
 
+    std::vector<double> curve_breakpoints() const {
+        const auto pts = sorted_curve_points();
+        const auto [dom_a, dom_b] = curve_domain();
+        const double span_len = dom_b - dom_a;
+        std::vector<double> bps;
+        bps.reserve(pts.size());
+        for (const auto& pt : pts) {
+            bps.push_back(dom_a + pt.time_norm * span_len);
+        }
+        return bps;
+    }
+
     double span(double s0, double s1, double mid) const {
         if (s1 < s0) return -span(s1, s0, mid);
+        if (has_curve()) {
+            std::vector<double> pts = curve_breakpoints();
+            pts.push_back(s1);
+            std::sort(pts.begin(), pts.end());
+            double total = 0.0;
+            double a = s0;
+            for (double m : pts) {
+                if (m > a) {
+                    const double b = std::min(m, s1);
+                    total += piece(a, b, mid);
+                    a = b;
+                    if (a >= s1) break;
+                }
+            }
+            return total;
+        }
         std::array<double, 5> pts = {in_from, in_to, out_from, out_to, s1};
         std::sort(pts.begin(), pts.end());
         double total = 0.0;
@@ -697,8 +862,14 @@ struct SpeedRamp {
         double left = std::abs(dt);
         double a = s0;
         std::vector<double> stops;
-        for (double m : {in_from, in_to, out_from, out_to}) {
-            if (forward ? (m > s0) : (m < s0)) stops.push_back(m);
+        if (has_curve()) {
+            for (double m : curve_breakpoints()) {
+                if (forward ? (m > s0) : (m < s0)) stops.push_back(m);
+            }
+        } else {
+            for (double m : {in_from, in_to, out_from, out_to}) {
+                if (forward ? (m > s0) : (m < s0)) stops.push_back(m);
+            }
         }
         if (forward) {
             std::sort(stops.begin(), stops.end());
@@ -716,6 +887,27 @@ struct SpeedRamp {
     }
 
     SpeedRamp mirrored(double length) const {
+        if (has_curve()) {
+            const auto pts = sorted_curve_points();
+            const auto [dom_a, dom_b] = curve_domain();
+            SpeedRamp out;
+            out.in_from = length - dom_b;
+            out.out_to = length - dom_a;
+            out.in_to = out.in_from;
+            out.out_from = out.in_from;
+            std::vector<SpeedCurvePoint> rev(pts.size());
+            const size_t n = pts.size();
+            for (size_t j = 0; j < n; ++j) {
+                rev[j].time_norm = std::clamp(1.0 - pts[n - 1 - j].time_norm, 0.0, 1.0);
+                rev[j].speed = pts[n - 1 - j].speed;
+                rev[j].smooth = (j + 1 < n) ? pts[n - 2 - j].smooth : pts[0].smooth;
+            }
+            out.start_speed = rev.front().speed;
+            out.end_speed = rev.back().speed;
+            out.curve_points = std::move(rev);
+            out.preset = preset;
+            return out;
+        }
         return {
             length - out_to,
             length - out_from,
@@ -843,7 +1035,7 @@ struct ClipTransform {
 
 struct ClipFxItem {
     std::string id;
-    std::string kind; // 44 WGSL FX kinds
+    std::string kind; // 44 built-in WGSL FX kinds or declarative FX package id ("directcut.<slug>" / "pkg:<id>")
     bool enabled = true;
     double intensity = 0.5; // 0..1
     std::map<std::string, double> params;
@@ -864,11 +1056,39 @@ struct ClipFxItem {
         return kKinds;
     }
 
-    static bool is_known_kind(const std::string& k) {
+    static bool is_valid_package_token(const std::string& tok) {
+        if (tok.empty() || tok.size() > 128) return false;
+        if (tok.front() == '.' || tok.back() == '.') return false;
+        if (tok.find("..") != std::string::npos) return false;
+        for (unsigned char ch : tok) {
+            const bool ok = (ch >= 'a' && ch <= 'z') ||
+                            (ch >= 'A' && ch <= 'Z') ||
+                            (ch >= '0' && ch <= '9') ||
+                            ch == '_' || ch == '-' || ch == '.';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    static bool is_package_kind(const std::string& k) {
+        if (k.rfind("directcut.", 0) == 0) {
+            return is_valid_package_token(k.substr(10));
+        }
+        if (k.rfind("pkg:", 0) == 0) {
+            return is_valid_package_token(k.substr(4));
+        }
+        return false;
+    }
+
+    static bool is_built_in_kind(const std::string& k) {
         for (const auto& s : built_in_kinds()) {
             if (s == k) return true;
         }
         return false;
+    }
+
+    static bool is_known_kind(const std::string& k) {
+        return is_built_in_kind(k) || is_package_kind(k);
     }
 
     bool operator==(const ClipFxItem&) const = default;
@@ -888,11 +1108,56 @@ struct KeyframePoint {
         return kProps;
     }
 
+    static const std::vector<std::string>& valid_mask_fields() {
+        static const std::vector<std::string> kFields = {
+            "x", "y", "width", "height", "rotation", "feather", "corners", "erode"
+        };
+        return kFields;
+    }
+
+    static bool is_valid_token(const std::string& tok) {
+        if (tok.empty()) return false;
+        for (unsigned char ch : tok) {
+            if (std::isspace(ch) || ch == '.') return false;
+        }
+        return true;
+    }
+
+    static bool parse_fx_property(const std::string& p, std::string& out_fx_id, std::string& out_param_key) {
+        if (p.rfind("fx:", 0) != 0) return false;
+        const size_t dot = p.find('.', 3);
+        if (dot == std::string::npos) return false;
+        std::string fx_id = p.substr(3, dot - 3);
+        std::string param_key = p.substr(dot + 1);
+        if (!is_valid_token(fx_id) || !is_valid_token(param_key)) return false;
+        out_fx_id = std::move(fx_id);
+        out_param_key = std::move(param_key);
+        return true;
+    }
+
+    static bool parse_mask_property(const std::string& p, std::string& out_mask_id, std::string& out_field) {
+        if (p.rfind("mask:", 0) != 0) return false;
+        const size_t dot = p.find('.', 5);
+        if (dot == std::string::npos) return false;
+        std::string mask_id = p.substr(5, dot - 5);
+        std::string field = p.substr(dot + 1);
+        if (!is_valid_token(mask_id)) return false;
+        bool field_ok = false;
+        for (const auto& f : valid_mask_fields()) {
+            if (f == field) { field_ok = true; break; }
+        }
+        if (!field_ok) return false;
+        out_mask_id = std::move(mask_id);
+        out_field = std::move(field);
+        return true;
+    }
+
     static bool is_valid_property(const std::string& p) {
         for (const auto& s : valid_properties()) {
             if (s == p) return true;
         }
-        return false;
+        std::string id, key;
+        return parse_fx_property(p, id, key) || parse_mask_property(p, id, key);
     }
 
     bool operator==(const KeyframePoint&) const = default;
@@ -948,6 +1213,86 @@ struct MulticamGroup {
 void trim_clip_keyframes_head(std::map<std::string, std::vector<KeyframePoint>>& kf_map, double delta_sec, double new_duration);
 void trim_clip_keyframes_tail(std::map<std::string, std::vector<KeyframePoint>>& kf_map, double new_duration);
 void mirror_clip_keyframes(std::map<std::string, std::vector<KeyframePoint>>& kf_map, double duration);
+
+enum class MaskShape { Rectangle, Circle, Linear, Mirror, Heart, Star };
+
+inline std::string mask_shape_to_string(MaskShape s) {
+    switch (s) {
+        case MaskShape::Rectangle: return "rectangle";
+        case MaskShape::Circle:    return "circle";
+        case MaskShape::Linear:    return "linear";
+        case MaskShape::Mirror:    return "mirror";
+        case MaskShape::Heart:     return "heart";
+        case MaskShape::Star:      return "star";
+    }
+    return "rectangle";
+}
+
+inline std::optional<MaskShape> parse_mask_shape_opt(const std::string& raw) {
+    std::string k;
+    k.reserve(raw.size());
+    for (unsigned char ch : raw) {
+        if (ch == '_' || ch == '-' || ch == ' ') continue;
+        k.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (k == "rectangle" || k == "rect") return MaskShape::Rectangle;
+    if (k == "circle" || k == "ellipse") return MaskShape::Circle;
+    if (k == "linear")                   return MaskShape::Linear;
+    if (k == "mirror")                   return MaskShape::Mirror;
+    if (k == "heart")                    return MaskShape::Heart;
+    if (k == "star")                     return MaskShape::Star;
+    return std::nullopt;
+}
+
+inline MaskShape parse_mask_shape(const std::string& raw, MaskShape fallback = MaskShape::Rectangle) {
+    return parse_mask_shape_opt(raw).value_or(fallback);
+}
+
+enum class MaskBlendMode { Add, Subtract, Intersect };
+
+inline std::string mask_blend_mode_to_string(MaskBlendMode m) {
+    switch (m) {
+        case MaskBlendMode::Add:       return "add";
+        case MaskBlendMode::Subtract:  return "subtract";
+        case MaskBlendMode::Intersect: return "intersect";
+    }
+    return "add";
+}
+
+inline std::optional<MaskBlendMode> parse_mask_blend_mode_opt(const std::string& raw) {
+    std::string k;
+    k.reserve(raw.size());
+    for (unsigned char ch : raw) {
+        if (ch == '_' || ch == '-' || ch == ' ') continue;
+        k.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (k == "add" || k == "union")                 return MaskBlendMode::Add;
+    if (k == "subtract" || k == "sub" || k == "diff") return MaskBlendMode::Subtract;
+    if (k == "intersect" || k == "intersection")    return MaskBlendMode::Intersect;
+    return std::nullopt;
+}
+
+inline MaskBlendMode parse_mask_blend_mode(const std::string& raw, MaskBlendMode fallback = MaskBlendMode::Add) {
+    return parse_mask_blend_mode_opt(raw).value_or(fallback);
+}
+
+struct ClipMaskItem {
+    std::string id;
+    bool enabled = true;
+    MaskShape shape = MaskShape::Rectangle;
+    MaskBlendMode mode = MaskBlendMode::Add;
+    double x = 0.5;
+    double y = 0.5;
+    double width = 0.5;
+    double height = 0.5;
+    double rotation = 0.0;
+    double feather = 0.0;
+    double corners = 0.0;
+    double erode = 0.0;
+    bool keep_outside = false;
+    double shadow = 0.0;
+    bool operator==(const ClipMaskItem&) const = default;
+};
 
 struct ClipMask {
     bool on = true;
@@ -1078,7 +1423,85 @@ struct CaptionTrack {
 struct VoiceIsolation {
     bool on = true;
     double amount = 100.0;
+    // Wave 5 sparse dual-stem separation controls (omitted from .room when unset)
+    std::optional<double> vocal_gain;
+    std::optional<double> background_gain;
+    std::optional<std::string> sep_mode; // "vocals_only"|"remove_vocals"|"custom"
+    // Wave 6 sparse stem engine selection ("auto"|"spleeter"|"dsp"; omitted from .room unless non-empty and != "auto")
+    std::optional<std::string> stem_engine;
+
+    static bool is_valid_stem_engine(const std::string& eng) {
+        return eng == "auto" || eng == "spleeter" || eng == "dsp";
+    }
+
     bool operator==(const VoiceIsolation&) const = default;
+};
+
+struct VoiceFxConfig {
+    bool enabled = false;
+    std::string preset = "none"; // none|chipmunk|robot|telephone|radio|megaphone|deep|echo|cathedral
+    double intensity = 1.0;
+    double pitch_semitones = 0.0;
+    bool one_click_clean = false;
+
+    static const std::vector<std::string>& built_in_presets() {
+        static const std::vector<std::string> kPresets = {
+            "none", "chipmunk", "robot", "telephone", "radio",
+            "megaphone", "deep", "echo", "cathedral"
+        };
+        return kPresets;
+    }
+
+    static bool is_known_preset(const std::string& p) {
+        for (const auto& s : built_in_presets()) {
+            if (s == p) return true;
+        }
+        return false;
+    }
+
+    bool is_default() const {
+        return !enabled && (preset.empty() || preset == "none") &&
+               std::abs(intensity - 1.0) < 1e-6 &&
+               std::abs(pitch_semitones) < 1e-6 &&
+               !one_click_clean;
+    }
+
+    bool operator==(const VoiceFxConfig&) const = default;
+};
+
+struct StabilizeConfig {
+    bool enabled = false;
+    double smoothness = 0.5;
+    double max_zoom = 1.25;
+    std::string method = "similarity"; // "translation" | "similarity" | "affine"
+    std::optional<std::string> cache_key;
+
+    bool is_default() const {
+        return !enabled && !cache_key.has_value() &&
+               std::abs(smoothness - 0.5) < 1e-6 &&
+               std::abs(max_zoom - 1.25) < 1e-6 &&
+               method == "similarity";
+    }
+
+    bool operator==(const StabilizeConfig&) const = default;
+};
+
+struct EnhanceConfig {
+    bool enabled = false;
+    double strength = 0.7;
+    int max_long_edge = 2560;
+    int max_short_edge = 1440;
+    std::string mode = "auto";
+
+    bool is_default() const {
+        return !enabled &&
+               std::abs(strength - 0.7) < 1e-6 &&
+               max_long_edge == 2560 &&
+               max_short_edge == 1440 &&
+               mode == "auto";
+    }
+
+    bool operator==(const EnhanceConfig&) const = default;
 };
 
 struct ChromaKey {
@@ -1086,6 +1509,15 @@ struct ChromaKey {
     bool blue = false;
     double threshold = 40.0;
     double feather = 10.0;
+    // Wave 5 V2 sparse optional fields (omitted from .room when unset/default)
+    std::optional<bool> auto_pick;
+    std::optional<RGBA> key_color;
+    std::optional<double> spill;
+    std::optional<double> clip_black;
+    std::optional<double> clip_white;
+    std::optional<double> shadows;
+    std::optional<double> restore;
+    std::optional<bool> view_matte;
     bool operator==(const ChromaKey&) const = default;
 };
 
@@ -1095,7 +1527,125 @@ struct PortraitMatte {
     double threshold = 50.0;     // 0..100
     double feather = 15.0;       // 0..100
     double erode = 0.0;          // -50..50 (+shrinks edge to remove halo, -expands)
+    // Wave 5 sparse subject type ("person" | "object"; omitted from .room unless non-empty and != "person")
+    std::optional<std::string> subject_type;
     bool operator==(const PortraitMatte&) const = default;
+};
+
+struct MattePointPrompt {
+    double x = 0.5;
+    double y = 0.5;
+    bool positive = true;
+    bool operator==(const MattePointPrompt&) const = default;
+};
+
+struct MatteTrackKeyframe {
+    double time = 0.0; // clip-local seconds >= 0
+    double x = 0.5;    // normalized [0..1]
+    double y = 0.5;    // normalized [0..1]
+    bool operator==(const MatteTrackKeyframe&) const = default;
+};
+
+struct InteractiveMattePointTrack {
+    bool positive = true;
+    std::vector<MatteTrackKeyframe> keyframes;
+    bool operator==(const InteractiveMattePointTrack&) const = default;
+};
+
+struct InteractiveMatteConfig {
+    bool enabled = false;
+    std::vector<MattePointPrompt> points;
+    std::vector<InteractiveMattePointTrack> point_tracks;
+    double feather = 8.0;
+    double erode = 0.0;
+    bool invert = false;
+    std::string engine = "auto"; /* auto|slimsam|geodesic */
+
+    static bool is_valid_engine(const std::string& eng) {
+        return eng == "auto" || eng == "slimsam" || eng == "geodesic";
+    }
+
+    bool has_point_tracks() const {
+        for (const auto& tr : point_tracks) {
+            if (!tr.keyframes.empty()) return true;
+        }
+        return false;
+    }
+
+    bool is_active() const {
+        return enabled && (!points.empty() || has_point_tracks());
+    }
+
+    std::vector<MattePointPrompt> evaluate_points_at(double clip_local_sec) const {
+        if (!has_point_tracks()) {
+            return points;
+        }
+        const double t = std::isfinite(clip_local_sec) ? clip_local_sec : 0.0;
+        std::vector<MattePointPrompt> out;
+        out.reserve(point_tracks.size());
+        for (const auto& tr : point_tracks) {
+            if (tr.keyframes.empty()) continue;
+            auto eval_sorted = [&](const std::vector<MatteTrackKeyframe>& kfs) -> MattePointPrompt {
+                if (kfs.size() == 1 || t <= kfs.front().time) {
+                    const double px = std::isfinite(kfs.front().x) ? std::clamp(kfs.front().x, 0.0, 1.0) : 0.5;
+                    const double py = std::isfinite(kfs.front().y) ? std::clamp(kfs.front().y, 0.0, 1.0) : 0.5;
+                    return {px, py, tr.positive};
+                }
+                if (t >= kfs.back().time) {
+                    const double px = std::isfinite(kfs.back().x) ? std::clamp(kfs.back().x, 0.0, 1.0) : 0.5;
+                    const double py = std::isfinite(kfs.back().y) ? std::clamp(kfs.back().y, 0.0, 1.0) : 0.5;
+                    return {px, py, tr.positive};
+                }
+                const auto it = std::lower_bound(
+                    kfs.begin(), kfs.end(), t,
+                    [](const MatteTrackKeyframe& kf, double tv) { return kf.time < tv; }
+                );
+                if (it == kfs.begin()) {
+                    const double px = std::isfinite(it->x) ? std::clamp(it->x, 0.0, 1.0) : 0.5;
+                    const double py = std::isfinite(it->y) ? std::clamp(it->y, 0.0, 1.0) : 0.5;
+                    return {px, py, tr.positive};
+                }
+                if (it == kfs.end()) {
+                    const double px = std::isfinite(kfs.back().x) ? std::clamp(kfs.back().x, 0.0, 1.0) : 0.5;
+                    const double py = std::isfinite(kfs.back().y) ? std::clamp(kfs.back().y, 0.0, 1.0) : 0.5;
+                    return {px, py, tr.positive};
+                }
+                const auto prev = std::prev(it);
+                const double dt = it->time - prev->time;
+                if (dt <= 1e-12) {
+                    const double px = std::isfinite(it->x) ? std::clamp(it->x, 0.0, 1.0) : 0.5;
+                    const double py = std::isfinite(it->y) ? std::clamp(it->y, 0.0, 1.0) : 0.5;
+                    return {px, py, tr.positive};
+                }
+                const double alpha = std::clamp((t - prev->time) / dt, 0.0, 1.0);
+                const double x0 = std::isfinite(prev->x) ? std::clamp(prev->x, 0.0, 1.0) : 0.5;
+                const double y0 = std::isfinite(prev->y) ? std::clamp(prev->y, 0.0, 1.0) : 0.5;
+                const double x1 = std::isfinite(it->x) ? std::clamp(it->x, 0.0, 1.0) : 0.5;
+                const double y1 = std::isfinite(it->y) ? std::clamp(it->y, 0.0, 1.0) : 0.5;
+                return {
+                    std::clamp(x0 + (x1 - x0) * alpha, 0.0, 1.0),
+                    std::clamp(y0 + (y1 - y0) * alpha, 0.0, 1.0),
+                    tr.positive
+                };
+            };
+            const bool sorted = std::is_sorted(
+                tr.keyframes.begin(), tr.keyframes.end(),
+                [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) { return a.time < b.time; }
+            );
+            if (sorted) {
+                out.push_back(eval_sorted(tr.keyframes));
+            } else {
+                std::vector<MatteTrackKeyframe> tmp = tr.keyframes;
+                std::stable_sort(tmp.begin(), tmp.end(), [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) {
+                    return a.time < b.time;
+                });
+                out.push_back(eval_sorted(tmp));
+            }
+        }
+        return out;
+    }
+
+    bool operator==(const InteractiveMatteConfig&) const = default;
 };
 
 /// Source color encoding detected from footage metadata (matching Editroom SourceColor.swift).
@@ -1146,6 +1696,7 @@ struct MediaAsset {
     bool has_audio = false;
     SourceColorSpace source_color = SourceColorSpace::Standard;
     std::optional<std::string> bookmark_base64; // Passthrough preservation for macOS .room files
+    std::optional<std::string> proxy_path;      // Wave 5 sparse proxy file path ("proxyPath")
     nlohmann::json extra_fields = nlohmann::json::object();
 
     bool operator==(const MediaAsset&) const = default;
@@ -1237,7 +1788,39 @@ struct Clip {
     std::optional<TransitionClipStyle> transition_clip;
     // Wave 4 Phase B optional extension (omitted from .room when Normal/unset)
     std::optional<BlendMode> blend_mode;
+    // Wave 5 optional extensions (omitted from .room when unset/default)
+    std::optional<std::vector<ClipMaskItem>> masks;
+    std::optional<StabilizeConfig> stabilize;
+    std::optional<EnhanceConfig> enhance;
+    std::optional<VoiceFxConfig> voice_fx;
+    // Wave 6 optional extensions (omitted from .room when unset/default)
+    std::optional<InteractiveMatteConfig> interactive_matte;
     nlohmann::json extra_fields = nlohmann::json::object();
+
+    std::vector<ClipMaskItem> effective_masks() const {
+        if (masks.has_value() && !masks->empty()) {
+            return *masks;
+        }
+        if (mask.has_value()) {
+            ClipMaskItem item;
+            item.id = "legacy";
+            item.enabled = mask->on;
+            item.shape = MaskShape::Rectangle;
+            item.mode = MaskBlendMode::Add;
+            item.x = mask->x;
+            item.y = mask->y;
+            item.width = mask->width;
+            item.height = mask->height;
+            item.rotation = mask->rotation;
+            item.feather = mask->feather;
+            item.corners = mask->corners;
+            item.erode = mask->erode;
+            item.keep_outside = mask->keep_outside;
+            item.shadow = mask->shadow;
+            return {item};
+        }
+        return {};
+    }
 
     double end() const { return start + duration; }
     bool is_freeze() const { return freeze.value_or(false); }
@@ -1312,6 +1895,9 @@ struct Clip {
         if (out.keyframes.has_value()) {
             mirror_clip_keyframes(*out.keyframes, duration);
         }
+        if (out.stabilize.has_value()) {
+            out.stabilize->cache_key.reset();
+        }
         std::swap(out.fade_in, out.fade_out);
         std::swap(out.fade_in_curve, out.fade_out_curve);
         out.clamp_fades();
@@ -1383,6 +1969,8 @@ struct Project {
     // Wave 4B sparse multi-timeline sequences (serialized ONLY when timelines->size() >= 2)
     std::optional<std::vector<TimelineSequence>> timelines;
     std::optional<std::string> active_timeline_id;
+    // Wave 5 sparse proxy toggle (serialized ONLY when true)
+    std::optional<bool> proxy_enabled;
     nlohmann::json extra_fields = nlohmann::json::object();
 
     static Project make_default() {
@@ -1395,6 +1983,7 @@ struct Project {
     bool is_frame_quantize() const { return frame_quantize.value_or(true); }
     bool is_magnetic_timeline() const { return magnetic_timeline.value_or(false); }
     bool is_linkage() const { return linkage.value_or(true); }
+    bool is_proxy_enabled() const { return proxy_enabled.value_or(false); }
 
     double snap_frame(double t) const {
         if (!std::isfinite(t) || t <= 0.0) return 0.0;

@@ -759,12 +759,86 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             });
             return json_content(clips_json_by_ids({ids.begin(), ids.end()}));
         }
-        auto speed_opt = opt_num(args, "speed");
-        if (!speed_opt.has_value()) throw ToolError("speed is needed (or remove: true).");
-        const double speed = std::clamp(*speed_opt, 0.05, 100.0);
+
+        const bool has_curve_pts = (args.contains("curve_points") && args["curve_points"].is_array()) ||
+                                   (args.contains("curvePoints") && args["curvePoints"].is_array());
+        const bool has_preset = args.contains("preset") && args["preset"].is_string() && !trim_str(args["preset"].get<std::string>()).empty();
         const double s0 = c.source_start;
         const double L = std::max(1e-6, c.source_length());
         const double s1 = s0 + L;
+
+        if (has_preset || has_curve_pts) {
+            SpeedRamp ramp;
+            double nominal_speed = opt_num(args, "speed").value_or(c.speed);
+            if (has_preset) {
+                const std::string pname = trim_str(args["preset"].get<std::string>());
+                auto pr = SpeedRamp::from_preset(pname, L);
+                if (!pr.has_value()) {
+                    throw ToolError("Unknown speed ramp preset '" + pname + "'. Valid: montage, hero, bullet, jump_cut, flash_in, flash_out.");
+                }
+                ramp = std::move(*pr);
+                ramp.in_from = s0;
+                ramp.in_to = s0;
+                ramp.out_from = s0;
+                ramp.out_to = s1;
+            }
+            if (has_curve_pts) {
+                const auto& pts_j = args.contains("curve_points") ? args["curve_points"] : args["curvePoints"];
+                std::vector<SpeedCurvePoint> pts;
+                for (const auto& pj : pts_j) {
+                    if (!pj.is_object()) continue;
+                    SpeedCurvePoint pt;
+                    if (pj.contains("time_norm") && pj["time_norm"].is_number()) pt.time_norm = pj["time_norm"].get<double>();
+                    else if (pj.contains("t") && pj["t"].is_number()) pt.time_norm = pj["t"].get<double>();
+                    else if (pj.contains("time") && pj["time"].is_number()) pt.time_norm = pj["time"].get<double>();
+                    pt.time_norm = std::clamp(pt.time_norm, 0.0, 1.0);
+                    pt.speed = SpeedRamp::safe_speed(pj.value("speed", 1.0));
+                    pt.smooth = pj.value("smooth", true);
+                    pts.push_back(pt);
+                }
+                if (pts.size() < 2) {
+                    throw ToolError("curve_points requires at least 2 control points.");
+                }
+                std::stable_sort(pts.begin(), pts.end(), [](const SpeedCurvePoint& a, const SpeedCurvePoint& b) {
+                    return a.time_norm < b.time_norm;
+                });
+                ramp.in_from = s0;
+                ramp.in_to = s0;
+                ramp.out_from = s0;
+                ramp.out_to = s1;
+                ramp.start_speed = pts.front().speed;
+                ramp.end_speed = pts.back().speed;
+                ramp.curve_points = std::move(pts);
+                if (!has_preset) ramp.preset.reset();
+            }
+
+            mutate([&](Project& q) {
+                for (auto& clip : q.clips) {
+                    if (!ids.count(clip.id)) continue;
+                    const double old_end = clip.end();
+                    const double src_end = clip.source_start + clip.source_length();
+                    SpeedRamp cr = ramp;
+                    cr.in_from = clip.source_start;
+                    cr.in_to = clip.source_start;
+                    cr.out_from = clip.source_start;
+                    cr.out_to = std::max(clip.source_start + 1e-3, src_end);
+                    clip.speed = std::clamp(nominal_speed, 0.05, 100.0);
+                    clip.ramp = cr;
+                    clip.duration = std::max(1.0 / std::max(1.0, q.fps), cr.span(clip.source_start, src_end, clip.speed));
+                    const double delta = clip.end() - old_end;
+                    for (auto& other : q.clips) {
+                        if (!ids.count(other.id) && other.track_id == clip.track_id && other.start >= old_end - 1e-3) {
+                            other.start = std::max(0.0, other.start + delta);
+                        }
+                    }
+                }
+            });
+            return json_content(clips_json_by_ids({ids.begin(), ids.end()}));
+        }
+
+        auto speed_opt = opt_num(args, "speed");
+        if (!speed_opt.has_value()) throw ToolError("speed, preset, curve_points or remove: true is needed.");
+        const double speed = std::clamp(*speed_opt, 0.05, 100.0);
         const double ease = std::max(0.04, opt_num(args, "ease").value_or(0.4));
         const double around = std::clamp(opt_num(args, "around").value_or(1.0), 0.05, 100.0);
         auto from_v = opt_num(args, "from");

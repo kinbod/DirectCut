@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useCallback, useEffect, useState } from 'react'
+import { MCP_SSOT_TOOL_COUNT } from '../../../shared/mcpGeneratedCatalog'
 import type { AgentClientStatus, McpServerStatus } from '../../../preload/index.d'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { getTranslations, type AppLanguage } from '../i18n'
@@ -95,7 +96,7 @@ export const McpAgentsModal: React.FC<McpAgentsModalProps> = ({ status, language
           <div>
             <div style={{ fontWeight: 600, fontSize: 15 }}>{ex.mcpTitle}</div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
-              {ex.mcpSubtitle} ({status?.toolCount ?? 82} MCP)
+              {ex.mcpSubtitle} ({status?.toolCount ?? MCP_SSOT_TOOL_COUNT} MCP)
             </div>
           </div>
           <button className="tool-btn" onClick={onClose} title={tr.close}>

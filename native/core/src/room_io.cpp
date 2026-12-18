@@ -189,19 +189,63 @@ ColorGrade grade_from_json(const nlohmann::json& j) {
 }
 
 nlohmann::json ramp_to_json(const SpeedRamp& r) {
-    return {
+    nlohmann::json j = {
         {"inFrom", r.in_from}, {"inTo", r.in_to},
         {"outFrom", r.out_from}, {"outTo", r.out_to},
         {"startSpeed", r.start_speed}, {"endSpeed", r.end_speed}
     };
+    if (r.curve_points.has_value() && !r.curve_points->empty()) {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& pt : *r.curve_points) {
+            arr.push_back({
+                {"time_norm", pt.time_norm},
+                {"speed", pt.speed},
+                {"smooth", pt.smooth}
+            });
+        }
+        j["curvePoints"] = std::move(arr);
+    }
+    if (r.preset.has_value() && !r.preset->empty()) {
+        j["preset"] = *r.preset;
+    }
+    return j;
 }
 
 SpeedRamp ramp_from_json(const nlohmann::json& j) {
-    return {
-        j.value("inFrom", 0.0), j.value("inTo", 0.0),
-        j.value("outFrom", 0.0), j.value("outTo", 0.0),
-        j.value("startSpeed", 1.0), j.value("endSpeed", 1.0)
-    };
+    SpeedRamp r;
+    r.in_from = j.value("inFrom", 0.0);
+    r.in_to = j.value("inTo", 0.0);
+    r.out_from = j.value("outFrom", 0.0);
+    r.out_to = j.value("outTo", 0.0);
+    r.start_speed = j.value("startSpeed", 1.0);
+    r.end_speed = j.value("endSpeed", 1.0);
+    const char* cp_key = j.contains("curvePoints") ? "curvePoints" : (j.contains("curve_points") ? "curve_points" : nullptr);
+    if (cp_key && j[cp_key].is_array()) {
+        std::vector<SpeedCurvePoint> pts;
+        for (const auto& pj : j[cp_key]) {
+            if (!pj.is_object()) continue;
+            SpeedCurvePoint pt;
+            double tn = 0.0;
+            if (pj.contains("time_norm") && pj["time_norm"].is_number()) tn = pj["time_norm"].get<double>();
+            else if (pj.contains("t") && pj["t"].is_number()) tn = pj["t"].get<double>();
+            else if (pj.contains("timeNorm") && pj["timeNorm"].is_number()) tn = pj["timeNorm"].get<double>();
+            pt.time_norm = std::isfinite(tn) ? std::clamp(tn, 0.0, 1.0) : 0.0;
+            pt.speed = SpeedRamp::safe_speed(pj.value("speed", 1.0));
+            pt.smooth = pj.value("smooth", true);
+            pts.push_back(pt);
+        }
+        if (!pts.empty()) {
+            std::stable_sort(pts.begin(), pts.end(), [](const SpeedCurvePoint& a, const SpeedCurvePoint& b) {
+                return a.time_norm < b.time_norm;
+            });
+            r.curve_points = std::move(pts);
+        }
+    }
+    if (j.contains("preset") && j["preset"].is_string()) {
+        const std::string p = j["preset"].get<std::string>();
+        if (!p.empty()) r.preset = p;
+    }
+    return r;
 }
 
 nlohmann::json text_to_json(const TextStyle& t) {
@@ -378,6 +422,7 @@ nlohmann::json asset_to_json(const MediaAsset& a) {
     if (a.relative_path.has_value())   j["relativePath"] = *a.relative_path;
     if (a.playable_path.has_value())   j["playablePath"] = *a.playable_path;
     if (a.bookmark_base64.has_value()) j["bookmark"] = *a.bookmark_base64;
+    if (a.proxy_path.has_value() && !a.proxy_path->empty()) j["proxyPath"] = *a.proxy_path;
     merge_extra(j, a.extra_fields);
     return j;
 }
@@ -401,9 +446,15 @@ MediaAsset asset_from_json(const nlohmann::json& j) {
         a.source_color = parse_source_color(j["source_color"].get<std::string>());
     }
     if (j.contains("bookmark") && j["bookmark"].is_string()) a.bookmark_base64 = j["bookmark"].get<std::string>();
+    if (j.contains("proxyPath") && j["proxyPath"].is_string() && !j["proxyPath"].get<std::string>().empty()) {
+        a.proxy_path = j["proxyPath"].get<std::string>();
+    } else if (j.contains("proxy_path") && j["proxy_path"].is_string() && !j["proxy_path"].get<std::string>().empty()) {
+        a.proxy_path = j["proxy_path"].get<std::string>();
+    }
     a.extra_fields = extract_unknown(j, {
         "id", "path", "relativePath", "playablePath", "name", "kind",
-        "duration", "width", "height", "fps", "hasAudio", "sourceColor", "source_color", "bookmark"
+        "duration", "width", "height", "fps", "hasAudio", "sourceColor", "source_color",
+        "bookmark", "proxyPath", "proxy_path"
     });
     return a;
 }
@@ -453,7 +504,22 @@ nlohmann::json clip_to_json(const Clip& c) {
         j["transform"] = tj;
     }
     if (c.transition_in.has_value()) {
-        j["transitionIn"] = {{"kind", transition_kind_str(c.transition_in->kind)}, {"duration", c.transition_in->duration}};
+        nlohmann::json trj = {
+            {"kind", transition_kind_str(c.transition_in->kind)},
+            {"duration", c.transition_in->duration}
+        };
+        if (c.transition_in->package_id.has_value() &&
+            ClipFxItem::is_valid_package_token(*c.transition_in->package_id)) {
+            trj["packageId"] = *c.transition_in->package_id;
+            if (!c.transition_in->params.empty()) {
+                nlohmann::json pj = nlohmann::json::object();
+                for (const auto& [pk, pv] : c.transition_in->params) {
+                    if (!pk.empty() && std::isfinite(pv)) pj[pk] = pv;
+                }
+                if (!pj.empty()) trj["params"] = std::move(pj);
+            }
+        }
+        j["transitionIn"] = std::move(trj);
     }
     if (c.freeze.has_value())    j["freeze"] = *c.freeze;
     if (c.reversed.has_value())  j["reversed"] = *c.reversed;
@@ -469,6 +535,29 @@ nlohmann::json clip_to_json(const Clip& c) {
             {"shadow", c.mask->shadow}
         };
         if (std::abs(c.mask->erode) > 1e-6) j["mask"]["erode"] = c.mask->erode;
+    }
+    if (c.masks.has_value() && !c.masks->empty()) {
+        nlohmann::json marr = nlohmann::json::array();
+        for (const auto& m : *c.masks) {
+            nlohmann::json mj = {
+                {"id", m.id},
+                {"enabled", m.enabled},
+                {"shape", mask_shape_to_string(m.shape)},
+                {"mode", mask_blend_mode_to_string(m.mode)},
+                {"x", m.x},
+                {"y", m.y},
+                {"width", m.width},
+                {"height", m.height},
+                {"rotation", m.rotation},
+                {"feather", m.feather},
+                {"corners", m.corners},
+                {"keepOutside", m.keep_outside},
+                {"shadow", m.shadow}
+            };
+            if (std::abs(m.erode) > 1e-6) mj["erode"] = m.erode;
+            marr.push_back(std::move(mj));
+        }
+        j["masks"] = std::move(marr);
     }
     if (c.hue_saturation.has_value()) {
         nlohmann::json shifts = nlohmann::json::object();
@@ -498,22 +587,72 @@ nlohmann::json clip_to_json(const Clip& c) {
         };
     }
     if (c.green_screen.has_value()) {
-        j["greenScreen"] = {
+        nlohmann::json gsj = {
             {"on", c.green_screen->on}, {"blue", c.green_screen->blue},
             {"threshold", c.green_screen->threshold}, {"feather", c.green_screen->feather}
         };
+        if (c.green_screen->auto_pick.has_value() && *c.green_screen->auto_pick) {
+            gsj["autoPick"] = true;
+        }
+        if (c.green_screen->key_color.has_value()) {
+            gsj["keyColor"] = rgba_to_json(*c.green_screen->key_color);
+        }
+        if (c.green_screen->spill.has_value() && std::abs(*c.green_screen->spill) > 1e-6) {
+            gsj["spill"] = *c.green_screen->spill;
+        }
+        if (c.green_screen->clip_black.has_value() && std::abs(*c.green_screen->clip_black) > 1e-6) {
+            gsj["clipBlack"] = *c.green_screen->clip_black;
+        }
+        if (c.green_screen->clip_white.has_value() && std::abs(*c.green_screen->clip_white - 100.0) > 1e-6) {
+            gsj["clipWhite"] = *c.green_screen->clip_white;
+        }
+        if (c.green_screen->shadows.has_value() && std::abs(*c.green_screen->shadows) > 1e-6) {
+            gsj["shadows"] = *c.green_screen->shadows;
+        }
+        if (c.green_screen->restore.has_value() && std::abs(*c.green_screen->restore) > 1e-6) {
+            gsj["restore"] = *c.green_screen->restore;
+        }
+        if (c.green_screen->view_matte.has_value() && *c.green_screen->view_matte) {
+            gsj["viewMatte"] = true;
+        }
+        j["greenScreen"] = std::move(gsj);
     }
     if (c.portrait_matte.has_value()) {
-        j["portraitMatte"] = {
+        nlohmann::json pmj = {
             {"on", c.portrait_matte->on},
             {"mode", c.portrait_matte->mode == "text_behind" ? "text_behind" : "cutout"},
             {"threshold", c.portrait_matte->threshold},
             {"feather", c.portrait_matte->feather},
             {"erode", c.portrait_matte->erode}
         };
+        if (c.portrait_matte->subject_type.has_value() &&
+            !c.portrait_matte->subject_type->empty() &&
+            *c.portrait_matte->subject_type != "person") {
+            pmj["subjectType"] = *c.portrait_matte->subject_type;
+        }
+        j["portraitMatte"] = std::move(pmj);
     }
     if (c.voice_isolation.has_value()) {
-        j["voiceIsolation"] = {{"on", c.voice_isolation->on}, {"amount", c.voice_isolation->amount}};
+        nlohmann::json vij = {{"on", c.voice_isolation->on}, {"amount", c.voice_isolation->amount}};
+        if (c.voice_isolation->vocal_gain.has_value()) {
+            vij["vocalGain"] = *c.voice_isolation->vocal_gain;
+        }
+        if (c.voice_isolation->background_gain.has_value()) {
+            vij["backgroundGain"] = *c.voice_isolation->background_gain;
+        }
+        if (c.voice_isolation->sep_mode.has_value() &&
+            (*c.voice_isolation->sep_mode == "vocals_only" ||
+             *c.voice_isolation->sep_mode == "remove_vocals" ||
+             *c.voice_isolation->sep_mode == "custom")) {
+            vij["sepMode"] = *c.voice_isolation->sep_mode;
+        }
+        if (c.voice_isolation->stem_engine.has_value() &&
+            !c.voice_isolation->stem_engine->empty() &&
+            *c.voice_isolation->stem_engine != "auto" &&
+            VoiceIsolation::is_valid_stem_engine(*c.voice_isolation->stem_engine)) {
+            vij["stemEngine"] = *c.voice_isolation->stem_engine;
+        }
+        j["voiceIsolation"] = std::move(vij);
     }
     if (!c.preserve_pitch) {
         j["preservePitch"] = false;
@@ -522,7 +661,13 @@ nlohmann::json clip_to_json(const Clip& c) {
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& fx : *c.fx_stack) {
             nlohmann::json fj = {{"id", fx.id}, {"kind", fx.kind}, {"enabled", fx.enabled}, {"intensity", fx.intensity}};
-            if (!fx.params.empty()) fj["params"] = fx.params;
+            if (!fx.params.empty()) {
+                nlohmann::json pj = nlohmann::json::object();
+                for (const auto& [pk, pv] : fx.params) {
+                    if (std::isfinite(pv)) pj[pk] = pv;
+                }
+                if (!pj.empty()) fj["params"] = std::move(pj);
+            }
             arr.push_back(std::move(fj));
         }
         j["fxStack"] = std::move(arr);
@@ -624,11 +769,93 @@ nlohmann::json clip_to_json(const Clip& c) {
         if (tc.target_track_id.has_value() && !tc.target_track_id->empty()) {
             tcj["targetTrackID"] = *tc.target_track_id;
         }
+        if (tc.package_id.has_value() && ClipFxItem::is_valid_package_token(*tc.package_id)) {
+            tcj["packageId"] = *tc.package_id;
+            if (!tc.params.empty()) {
+                nlohmann::json pj = nlohmann::json::object();
+                for (const auto& [pk, pv] : tc.params) {
+                    if (!pk.empty() && std::isfinite(pv)) pj[pk] = pv;
+                }
+                if (!pj.empty()) tcj["params"] = std::move(pj);
+            }
+        }
         merge_extra(tcj, tc.extra_fields);
         j["transitionClip"] = std::move(tcj);
     }
     if (c.blend_mode.has_value() && *c.blend_mode != BlendMode::Normal) {
         j["blendMode"] = blend_mode_to_string(*c.blend_mode);
+    }
+    if (c.stabilize.has_value() && !c.stabilize->is_default()) {
+        nlohmann::json stj = {
+            {"enabled", c.stabilize->enabled},
+            {"smoothness", c.stabilize->smoothness},
+            {"maxZoom", c.stabilize->max_zoom},
+            {"method", c.stabilize->method}
+        };
+        if (c.stabilize->cache_key.has_value() && !c.stabilize->cache_key->empty()) {
+            stj["cacheKey"] = *c.stabilize->cache_key;
+        }
+        j["stabilize"] = std::move(stj);
+    }
+    if (c.enhance.has_value() && !c.enhance->is_default()) {
+        j["enhance"] = {
+            {"enabled", c.enhance->enabled},
+            {"strength", c.enhance->strength},
+            {"maxLongEdge", c.enhance->max_long_edge},
+            {"maxShortEdge", c.enhance->max_short_edge},
+            {"mode", c.enhance->mode}
+        };
+    }
+    if (c.voice_fx.has_value() && !c.voice_fx->is_default()) {
+        j["voiceFx"] = {
+            {"enabled", c.voice_fx->enabled},
+            {"preset", c.voice_fx->preset},
+            {"intensity", c.voice_fx->intensity},
+            {"pitchSemitones", c.voice_fx->pitch_semitones},
+            {"oneClickClean", c.voice_fx->one_click_clean}
+        };
+    }
+    if (c.interactive_matte.has_value() &&
+        (c.interactive_matte->enabled || !c.interactive_matte->points.empty() || c.interactive_matte->has_point_tracks())) {
+        const auto& im = *c.interactive_matte;
+        nlohmann::json pts = nlohmann::json::array();
+        for (const auto& pt : im.points) {
+            pts.push_back({
+                {"x", pt.x},
+                {"y", pt.y},
+                {"positive", pt.positive}
+            });
+        }
+        nlohmann::json imj = {
+            {"enabled", im.enabled},
+            {"points", std::move(pts)},
+            {"feather", im.feather},
+            {"erode", im.erode},
+            {"invert", im.invert},
+            {"engine", InteractiveMatteConfig::is_valid_engine(im.engine) ? im.engine : std::string("auto")}
+        };
+        if (!im.point_tracks.empty()) {
+            nlohmann::json tracks_j = nlohmann::json::array();
+            for (const auto& tr : im.point_tracks) {
+                if (tr.keyframes.empty()) continue;
+                nlohmann::json kfs_j = nlohmann::json::array();
+                for (const auto& kf : tr.keyframes) {
+                    kfs_j.push_back({
+                        {"time", kf.time},
+                        {"x", kf.x},
+                        {"y", kf.y}
+                    });
+                }
+                tracks_j.push_back({
+                    {"positive", tr.positive},
+                    {"keyframes", std::move(kfs_j)}
+                });
+            }
+            if (!tracks_j.empty()) {
+                imj["pointTracks"] = std::move(tracks_j);
+            }
+        }
+        j["interactiveMatte"] = std::move(imj);
     }
     merge_extra(j, c.extra_fields);
     return j;
@@ -697,8 +924,28 @@ Clip clip_from_json(const nlohmann::json& j) {
         c.transform = t;
     }
     if (j.contains("transitionIn") && j["transitionIn"].is_object()) {
-        const auto& tr = j["transitionIn"];
-        c.transition_in = Transition{parse_transition_kind(tr.value("kind", "dissolve")), tr.value("duration", 0.5)};
+        const auto& trj = j["transitionIn"];
+        Transition tr;
+        tr.kind = parse_transition_kind(trj.value("kind", "dissolve"));
+        const double dur = trj.value("duration", 0.5);
+        tr.duration = std::isfinite(dur) ? std::clamp(dur, 0.04, 10.0) : 0.5;
+        const char* pid_k = trj.contains("packageId") ? "packageId"
+                            : (trj.contains("package_id") ? "package_id" : nullptr);
+        if (pid_k && trj[pid_k].is_string()) {
+            const std::string pid = trj[pid_k].get<std::string>();
+            if (ClipFxItem::is_valid_package_token(pid)) {
+                tr.package_id = pid;
+                if (trj.contains("params") && trj["params"].is_object()) {
+                    for (auto pit = trj["params"].begin(); pit != trj["params"].end(); ++pit) {
+                        if (!pit.key().empty() && pit.value().is_number()) {
+                            const double pv = pit.value().get<double>();
+                            if (std::isfinite(pv)) tr.params[pit.key()] = pv;
+                        }
+                    }
+                }
+            }
+        }
+        c.transition_in = std::move(tr);
     }
     if (j.contains("freeze") && j["freeze"].is_boolean())       c.freeze = j["freeze"].get<bool>();
     if (j.contains("reversed") && j["reversed"].is_boolean())   c.reversed = j["reversed"].get<bool>();
@@ -719,6 +966,34 @@ Clip clip_from_json(const nlohmann::json& j) {
         m.keep_outside = mj.contains("keepOutside") ? mj.value("keepOutside", false) : mj.value("keep_outside", false);
         m.erode = (mj.contains("erode") && mj["erode"].is_number()) ? std::clamp(mj["erode"].get<double>(), 0.0, 100.0) : 0.0;
         c.mask = m;
+    }
+    if (j.contains("masks") && j["masks"].is_array()) {
+        std::vector<ClipMaskItem> items;
+        for (const auto& mj : j["masks"]) {
+            if (!mj.is_object()) continue;
+            ClipMaskItem m;
+            m.id = mj.value("id", generate_uuid());
+            if (m.id.empty()) m.id = generate_uuid();
+            m.enabled = mj.value("enabled", true);
+            if (mj.contains("shape") && mj["shape"].is_string()) {
+                m.shape = parse_mask_shape(mj["shape"].get<std::string>());
+            }
+            if (mj.contains("mode") && mj["mode"].is_string()) {
+                m.mode = parse_mask_blend_mode(mj["mode"].get<std::string>());
+            }
+            m.x = mj.value("x", 0.5);
+            m.y = mj.value("y", 0.5);
+            m.width = mj.value("width", 0.5);
+            m.height = mj.value("height", 0.5);
+            m.rotation = mj.value("rotation", 0.0);
+            m.feather = std::max(0.0, mj.value("feather", 0.0));
+            m.corners = std::max(0.0, mj.value("corners", 0.0));
+            m.erode = (mj.contains("erode") && mj["erode"].is_number()) ? std::clamp(mj["erode"].get<double>(), 0.0, 100.0) : 0.0;
+            m.keep_outside = mj.contains("keepOutside") ? mj.value("keepOutside", false) : mj.value("keep_outside", false);
+            m.shadow = (mj.contains("shadow") && mj["shadow"].is_number()) ? std::max(0.0, mj["shadow"].get<double>()) : 0.0;
+            items.push_back(std::move(m));
+        }
+        if (!items.empty()) c.masks = std::move(items);
     }
     if (j.contains("hueSaturation") && j["hueSaturation"].is_object()) {
         const auto& hsj = j["hueSaturation"];
@@ -774,7 +1049,53 @@ Clip clip_from_json(const nlohmann::json& j) {
     }
     if (j.contains("greenScreen") && j["greenScreen"].is_object()) {
         const auto& gs = j["greenScreen"];
-        c.green_screen = ChromaKey{gs.value("on", true), gs.value("blue", false), gs.value("threshold", 40.0), gs.value("feather", 10.0)};
+        ChromaKey ck;
+        ck.on = gs.value("on", true);
+        ck.blue = gs.value("blue", false);
+        ck.threshold = gs.value("threshold", 40.0);
+        ck.feather = gs.value("feather", 10.0);
+        if (gs.contains("autoPick") && gs["autoPick"].is_boolean()) {
+            if (gs["autoPick"].get<bool>()) ck.auto_pick = true;
+        } else if (gs.contains("auto_pick") && gs["auto_pick"].is_boolean()) {
+            if (gs["auto_pick"].get<bool>()) ck.auto_pick = true;
+        }
+        if (gs.contains("keyColor") && gs["keyColor"].is_object()) {
+            ck.key_color = rgba_from_json(gs["keyColor"], RGBA{0.0, 1.0, 0.0, 1.0});
+        } else if (gs.contains("key_color") && gs["key_color"].is_object()) {
+            ck.key_color = rgba_from_json(gs["key_color"], RGBA{0.0, 1.0, 0.0, 1.0});
+        }
+        if (gs.contains("spill") && gs["spill"].is_number()) {
+            const double v = std::clamp(gs["spill"].get<double>(), 0.0, 100.0);
+            if (std::abs(v) > 1e-6) ck.spill = v;
+        }
+        if (gs.contains("clipBlack") && gs["clipBlack"].is_number()) {
+            const double v = std::clamp(gs["clipBlack"].get<double>(), 0.0, 100.0);
+            if (std::abs(v) > 1e-6) ck.clip_black = v;
+        } else if (gs.contains("clip_black") && gs["clip_black"].is_number()) {
+            const double v = std::clamp(gs["clip_black"].get<double>(), 0.0, 100.0);
+            if (std::abs(v) > 1e-6) ck.clip_black = v;
+        }
+        if (gs.contains("clipWhite") && gs["clipWhite"].is_number()) {
+            const double v = std::clamp(gs["clipWhite"].get<double>(), 0.0, 100.0);
+            if (std::abs(v - 100.0) > 1e-6) ck.clip_white = v;
+        } else if (gs.contains("clip_white") && gs["clip_white"].is_number()) {
+            const double v = std::clamp(gs["clip_white"].get<double>(), 0.0, 100.0);
+            if (std::abs(v - 100.0) > 1e-6) ck.clip_white = v;
+        }
+        if (gs.contains("shadows") && gs["shadows"].is_number()) {
+            const double v = std::clamp(gs["shadows"].get<double>(), 0.0, 100.0);
+            if (std::abs(v) > 1e-6) ck.shadows = v;
+        }
+        if (gs.contains("restore") && gs["restore"].is_number()) {
+            const double v = std::clamp(gs["restore"].get<double>(), 0.0, 100.0);
+            if (std::abs(v) > 1e-6) ck.restore = v;
+        }
+        if (gs.contains("viewMatte") && gs["viewMatte"].is_boolean()) {
+            if (gs["viewMatte"].get<bool>()) ck.view_matte = true;
+        } else if (gs.contains("view_matte") && gs["view_matte"].is_boolean()) {
+            if (gs["view_matte"].get<bool>()) ck.view_matte = true;
+        }
+        c.green_screen = ck;
     }
     if (j.contains("portraitMatte") && j["portraitMatte"].is_object()) {
         const auto& pm = j["portraitMatte"];
@@ -785,11 +1106,52 @@ Clip clip_from_json(const nlohmann::json& j) {
         matte.threshold = std::clamp(pm.value("threshold", 50.0), 0.0, 100.0);
         matte.feather = std::clamp(pm.value("feather", 15.0), 0.0, 100.0);
         matte.erode = std::clamp(pm.value("erode", 0.0), -50.0, 50.0);
+        if (pm.contains("subjectType") && pm["subjectType"].is_string()) {
+            const std::string st = pm["subjectType"].get<std::string>();
+            if (!st.empty() && st != "person") matte.subject_type = st;
+        } else if (pm.contains("subject_type") && pm["subject_type"].is_string()) {
+            const std::string st = pm["subject_type"].get<std::string>();
+            if (!st.empty() && st != "person") matte.subject_type = st;
+        }
         c.portrait_matte = matte;
     }
     if (j.contains("voiceIsolation") && j["voiceIsolation"].is_object()) {
         const auto& vi = j["voiceIsolation"];
-        c.voice_isolation = VoiceIsolation{vi.value("on", true), vi.value("amount", 100.0)};
+        VoiceIsolation iso;
+        iso.on = vi.value("on", true);
+        iso.amount = vi.value("amount", 100.0);
+        if (vi.contains("vocalGain") && vi["vocalGain"].is_number()) {
+            const double vg = vi["vocalGain"].get<double>();
+            if (std::isfinite(vg)) iso.vocal_gain = std::clamp(vg, 0.0, 200.0);
+        } else if (vi.contains("vocal_gain") && vi["vocal_gain"].is_number()) {
+            const double vg = vi["vocal_gain"].get<double>();
+            if (std::isfinite(vg)) iso.vocal_gain = std::clamp(vg, 0.0, 200.0);
+        }
+        if (vi.contains("backgroundGain") && vi["backgroundGain"].is_number()) {
+            const double bg = vi["backgroundGain"].get<double>();
+            if (std::isfinite(bg)) iso.background_gain = std::clamp(bg, 0.0, 200.0);
+        } else if (vi.contains("background_gain") && vi["background_gain"].is_number()) {
+            const double bg = vi["background_gain"].get<double>();
+            if (std::isfinite(bg)) iso.background_gain = std::clamp(bg, 0.0, 200.0);
+        }
+        const char* sm_k = vi.contains("sepMode") ? "sepMode" : (vi.contains("sep_mode") ? "sep_mode" : nullptr);
+        if (sm_k && vi[sm_k].is_string()) {
+            const std::string sm = vi[sm_k].get<std::string>();
+            if (sm == "vocals_only" || sm == "remove_vocals" || sm == "custom") {
+                iso.sep_mode = sm;
+            }
+        }
+        const char* se_k = vi.contains("stemEngine") ? "stemEngine" : (vi.contains("stem_engine") ? "stem_engine" : nullptr);
+        if (se_k && vi[se_k].is_string()) {
+            std::string se = vi[se_k].get<std::string>();
+            for (char& ch : se) {
+                if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            if (se == "spleeter" || se == "dsp") {
+                iso.stem_engine = se;
+            }
+        }
+        c.voice_isolation = iso;
     }
     if (j.contains("fxStack") && j["fxStack"].is_array()) {
         std::vector<ClipFxItem> fxs;
@@ -797,12 +1159,17 @@ Clip clip_from_json(const nlohmann::json& j) {
             if (!fj.is_object()) continue;
             ClipFxItem item;
             item.id = fj.value("id", generate_uuid());
+            if (item.id.empty()) item.id = generate_uuid();
             item.kind = fj.value("kind", "");
             item.enabled = fj.value("enabled", true);
-            item.intensity = std::clamp(fj.value("intensity", 0.5), 0.0, 1.0);
+            const double inten = fj.value("intensity", 0.5);
+            item.intensity = std::isfinite(inten) ? std::clamp(inten, 0.0, 1.0) : 0.5;
             if (fj.contains("params") && fj["params"].is_object()) {
                 for (auto pit = fj["params"].begin(); pit != fj["params"].end(); ++pit) {
-                    if (pit.value().is_number()) item.params[pit.key()] = pit.value().get<double>();
+                    if (pit.value().is_number()) {
+                        const double pv = pit.value().get<double>();
+                        if (std::isfinite(pv)) item.params[pit.key()] = pv;
+                    }
                 }
             }
             if (!item.kind.empty()) fxs.push_back(std::move(item));
@@ -952,7 +1319,25 @@ Clip clip_from_json(const nlohmann::json& j) {
             tc.target_track_id = tcj["target_track_id"].get<std::string>();
         }
         tc.intensity = std::clamp(tcj.value("intensity", 1.0), 0.0, 2.0);
-        tc.extra_fields = extract_unknown(tcj, {"kind", "targetTrackID", "target_track_id", "intensity"});
+        const char* pid_k = tcj.contains("packageId") ? "packageId"
+                            : (tcj.contains("package_id") ? "package_id" : nullptr);
+        if (pid_k && tcj[pid_k].is_string()) {
+            const std::string pid = tcj[pid_k].get<std::string>();
+            if (ClipFxItem::is_valid_package_token(pid)) {
+                tc.package_id = pid;
+                if (tcj.contains("params") && tcj["params"].is_object()) {
+                    for (auto pit = tcj["params"].begin(); pit != tcj["params"].end(); ++pit) {
+                        if (!pit.key().empty() && pit.value().is_number()) {
+                            const double pv = pit.value().get<double>();
+                            if (std::isfinite(pv)) tc.params[pit.key()] = pv;
+                        }
+                    }
+                }
+            }
+        }
+        tc.extra_fields = extract_unknown(tcj, {
+            "kind", "targetTrackID", "target_track_id", "intensity", "packageId", "package_id", "params"
+        });
         c.transition_clip = std::move(tc);
     } else if (c.kind == ClipKind::Transition) {
         c.transition_clip = TransitionClipStyle{};
@@ -966,13 +1351,134 @@ Clip clip_from_json(const nlohmann::json& j) {
             c.blend_mode = *bm;
         }
     }
+    if (j.contains("stabilize") && j["stabilize"].is_object()) {
+        const auto& stj = j["stabilize"];
+        StabilizeConfig st;
+        st.enabled = stj.value("enabled", false);
+        st.smoothness = std::clamp(stj.value("smoothness", 0.5), 0.0, 1.0);
+        st.max_zoom = stj.contains("maxZoom")
+            ? std::clamp(stj.value("maxZoom", 1.25), 1.0, 2.0)
+            : std::clamp(stj.value("max_zoom", 1.25), 1.0, 2.0);
+        const std::string m = stj.value("method", std::string("similarity"));
+        st.method = (m == "translation" || m == "affine" || m == "similarity") ? m : "similarity";
+        if (stj.contains("cacheKey") && stj["cacheKey"].is_string() && !stj["cacheKey"].get<std::string>().empty()) {
+            st.cache_key = stj["cacheKey"].get<std::string>();
+        } else if (stj.contains("cache_key") && stj["cache_key"].is_string() && !stj["cache_key"].get<std::string>().empty()) {
+            st.cache_key = stj["cache_key"].get<std::string>();
+        }
+        if (!st.is_default()) c.stabilize = std::move(st);
+    }
+    if (j.contains("enhance") && j["enhance"].is_object()) {
+        const auto& ej = j["enhance"];
+        EnhanceConfig en;
+        en.enabled = ej.value("enabled", false);
+        en.strength = std::clamp(ej.value("strength", 0.7), 0.0, 1.0);
+        en.max_long_edge = ej.contains("maxLongEdge")
+            ? std::clamp(ej.value("maxLongEdge", 2560), 640, 4096)
+            : std::clamp(ej.value("max_long_edge", 2560), 640, 4096);
+        en.max_short_edge = ej.contains("maxShortEdge")
+            ? std::clamp(ej.value("maxShortEdge", 1440), 360, 2160)
+            : std::clamp(ej.value("max_short_edge", 1440), 360, 2160);
+        en.mode = ej.value("mode", std::string("auto"));
+        if (en.mode.empty()) en.mode = "auto";
+        if (!en.is_default()) c.enhance = std::move(en);
+    }
+    const char* vfx_k = j.contains("voiceFx") ? "voiceFx" : (j.contains("voice_fx") ? "voice_fx" : nullptr);
+    if (vfx_k && j[vfx_k].is_object()) {
+        const auto& vj = j[vfx_k];
+        VoiceFxConfig vfx;
+        vfx.enabled = vj.value("enabled", false);
+        const std::string raw_preset = vj.value("preset", std::string("none"));
+        vfx.preset = VoiceFxConfig::is_known_preset(raw_preset) ? raw_preset : "none";
+        vfx.intensity = std::clamp(vj.value("intensity", 1.0), 0.0, 2.0);
+        vfx.pitch_semitones = vj.contains("pitchSemitones")
+            ? std::clamp(vj.value("pitchSemitones", 0.0), -24.0, 24.0)
+            : std::clamp(vj.value("pitch_semitones", 0.0), -24.0, 24.0);
+        vfx.one_click_clean = vj.contains("oneClickClean")
+            ? vj.value("oneClickClean", false)
+            : vj.value("one_click_clean", false);
+        if (!vfx.is_default()) c.voice_fx = std::move(vfx);
+    }
+    const char* im_k = j.contains("interactiveMatte") ? "interactiveMatte"
+                       : (j.contains("interactive_matte") ? "interactive_matte" : nullptr);
+    if (im_k && j[im_k].is_object()) {
+        const auto& imj = j[im_k];
+        InteractiveMatteConfig im;
+        im.enabled = imj.value("enabled", false);
+        if (imj.contains("points") && imj["points"].is_array()) {
+            for (const auto& pj : imj["points"]) {
+                if (!pj.is_object()) continue;
+                MattePointPrompt pt;
+                const double px = pj.value("x", 0.5);
+                const double py = pj.value("y", 0.5);
+                pt.x = std::isfinite(px) ? std::clamp(px, 0.0, 1.0) : 0.5;
+                pt.y = std::isfinite(py) ? std::clamp(py, 0.0, 1.0) : 0.5;
+                if (pj.contains("positive") && pj["positive"].is_boolean()) {
+                    pt.positive = pj["positive"].get<bool>();
+                } else if (pj.contains("label") && pj["label"].is_number_integer()) {
+                    pt.positive = (pj["label"].get<int>() != 0);
+                } else {
+                    pt.positive = true;
+                }
+                im.points.push_back(pt);
+            }
+        }
+        const char* pt_k = imj.contains("pointTracks") ? "pointTracks"
+                           : (imj.contains("point_tracks") ? "point_tracks" : nullptr);
+        if (pt_k && imj[pt_k].is_array()) {
+            for (const auto& tj : imj[pt_k]) {
+                if (!tj.is_object()) continue;
+                InteractiveMattePointTrack tr;
+                if (tj.contains("positive") && tj["positive"].is_boolean()) {
+                    tr.positive = tj["positive"].get<bool>();
+                } else if (tj.contains("label") && tj["label"].is_number_integer()) {
+                    tr.positive = (tj["label"].get<int>() != 0);
+                } else {
+                    tr.positive = true;
+                }
+                if (tj.contains("keyframes") && tj["keyframes"].is_array()) {
+                    for (const auto& kfj : tj["keyframes"]) {
+                        if (!kfj.is_object()) continue;
+                        MatteTrackKeyframe kf;
+                        const double kt = kfj.value("time", 0.0);
+                        const double kx = kfj.value("x", 0.5);
+                        const double ky = kfj.value("y", 0.5);
+                        kf.time = (std::isfinite(kt) && kt >= 0.0) ? kt : 0.0;
+                        kf.x = std::isfinite(kx) ? std::clamp(kx, 0.0, 1.0) : 0.5;
+                        kf.y = std::isfinite(ky) ? std::clamp(ky, 0.0, 1.0) : 0.5;
+                        tr.keyframes.push_back(kf);
+                    }
+                }
+                if (!tr.keyframes.empty()) {
+                    std::stable_sort(tr.keyframes.begin(), tr.keyframes.end(), [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) {
+                        return a.time < b.time;
+                    });
+                    im.point_tracks.push_back(std::move(tr));
+                }
+            }
+        }
+        const double feather = imj.value("feather", 8.0);
+        im.feather = std::isfinite(feather) ? std::clamp(feather, 0.0, 100.0) : 8.0;
+        const double erode = imj.value("erode", 0.0);
+        im.erode = std::isfinite(erode) ? std::clamp(erode, -50.0, 50.0) : 0.0;
+        im.invert = imj.value("invert", false);
+        std::string raw_eng = imj.value("engine", std::string("auto"));
+        for (char& ch : raw_eng) {
+            if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        im.engine = InteractiveMatteConfig::is_valid_engine(raw_eng) ? raw_eng : "auto";
+        if (im.enabled || !im.points.empty() || !im.point_tracks.empty()) {
+            c.interactive_matte = std::move(im);
+        }
+    }
     c.extra_fields = extract_unknown(j, {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
         "grade", "transform", "transitionIn", "freeze", "reversed", "ramp", "captioned",
-        "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
+        "mask", "masks", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
-        "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip", "blendMode", "blend_mode"
+        "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip", "blendMode", "blend_mode",
+        "stabilize", "enhance", "voiceFx", "voice_fx", "interactiveMatte", "interactive_matte"
     });
     return c;
 }
@@ -1334,11 +1840,192 @@ void sanitize_sequence_fields(
         if (c.ramp.has_value()) {
             c.ramp->start_speed = SpeedRamp::safe_speed(c.ramp->start_speed);
             c.ramp->end_speed = SpeedRamp::safe_speed(c.ramp->end_speed);
+            if (c.ramp->curve_points.has_value()) {
+                c.ramp->curve_points = c.ramp->sorted_curve_points();
+            }
+        }
+        if (c.masks.has_value()) {
+            for (auto& m : *c.masks) {
+                if (m.id.empty()) m.id = generate_uuid();
+                m.feather = std::max(0.0, m.feather);
+                m.corners = std::max(0.0, m.corners);
+                m.erode = std::clamp(m.erode, 0.0, 100.0);
+                m.shadow = std::max(0.0, m.shadow);
+            }
+            if (c.masks->empty()) c.masks.reset();
         }
         if (c.transform.has_value()) {
             c.transform->fit(c.duration);
-            if ((!c.mask.has_value() || !c.mask->on) && !c.flex_crop.has_value()) {
+            bool has_active_mask = (c.mask.has_value() && c.mask->on);
+            if (!has_active_mask && c.masks.has_value()) {
+                for (const auto& m : *c.masks) {
+                    if (m.enabled) { has_active_mask = true; break; }
+                }
+            }
+            if (!has_active_mask && !c.flex_crop.has_value()) {
                 c.transform->clamp_offsets();
+            }
+        }
+        if (c.green_screen.has_value()) {
+            auto& gs = *c.green_screen;
+            if (gs.auto_pick.has_value() && !*gs.auto_pick) gs.auto_pick.reset();
+            if (gs.spill.has_value()) {
+                gs.spill = std::clamp(*gs.spill, 0.0, 100.0);
+                if (std::abs(*gs.spill) <= 1e-6) gs.spill.reset();
+            }
+            if (gs.clip_black.has_value()) {
+                gs.clip_black = std::clamp(*gs.clip_black, 0.0, 100.0);
+                if (std::abs(*gs.clip_black) <= 1e-6) gs.clip_black.reset();
+            }
+            if (gs.clip_white.has_value()) {
+                gs.clip_white = std::clamp(*gs.clip_white, 0.0, 100.0);
+                if (std::abs(*gs.clip_white - 100.0) <= 1e-6) gs.clip_white.reset();
+            }
+            if (gs.shadows.has_value()) {
+                gs.shadows = std::clamp(*gs.shadows, 0.0, 100.0);
+                if (std::abs(*gs.shadows) <= 1e-6) gs.shadows.reset();
+            }
+            if (gs.restore.has_value()) {
+                gs.restore = std::clamp(*gs.restore, 0.0, 100.0);
+                if (std::abs(*gs.restore) <= 1e-6) gs.restore.reset();
+            }
+            if (gs.view_matte.has_value() && !*gs.view_matte) gs.view_matte.reset();
+        }
+        if (c.portrait_matte.has_value()) {
+            auto& pm = *c.portrait_matte;
+            if (pm.subject_type.has_value() && (pm.subject_type->empty() || *pm.subject_type == "person")) {
+                pm.subject_type.reset();
+            }
+        }
+        if (c.voice_isolation.has_value()) {
+            auto& vi = *c.voice_isolation;
+            if (vi.vocal_gain.has_value()) {
+                vi.vocal_gain = std::isfinite(*vi.vocal_gain) ? std::clamp(*vi.vocal_gain, 0.0, 200.0) : 100.0;
+            }
+            if (vi.background_gain.has_value()) {
+                vi.background_gain = std::isfinite(*vi.background_gain) ? std::clamp(*vi.background_gain, 0.0, 200.0) : 0.0;
+            }
+            if (vi.sep_mode.has_value() &&
+                *vi.sep_mode != "vocals_only" &&
+                *vi.sep_mode != "remove_vocals" &&
+                *vi.sep_mode != "custom") {
+                vi.sep_mode.reset();
+            }
+            if (vi.stem_engine.has_value()) {
+                std::string se = *vi.stem_engine;
+                for (char& ch : se) {
+                    if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                }
+                if (se == "spleeter" || se == "dsp") {
+                    vi.stem_engine = se;
+                } else {
+                    vi.stem_engine.reset();
+                }
+            }
+        }
+        if (c.fx_stack.has_value()) {
+            for (auto& fx : *c.fx_stack) {
+                if (fx.id.empty()) fx.id = generate_uuid();
+                fx.intensity = std::isfinite(fx.intensity) ? std::clamp(fx.intensity, 0.0, 1.0) : 0.5;
+                for (auto pit = fx.params.begin(); pit != fx.params.end(); ) {
+                    if (!std::isfinite(pit->second)) pit = fx.params.erase(pit);
+                    else ++pit;
+                }
+            }
+            c.fx_stack->erase(std::remove_if(c.fx_stack->begin(), c.fx_stack->end(), [](const ClipFxItem& fx) {
+                return fx.kind.empty();
+            }), c.fx_stack->end());
+            if (c.fx_stack->empty()) c.fx_stack.reset();
+        }
+        if (c.stabilize.has_value()) {
+            auto& st = *c.stabilize;
+            st.smoothness = std::clamp(st.smoothness, 0.0, 1.0);
+            st.max_zoom = std::clamp(st.max_zoom, 1.0, 2.0);
+            if (st.method != "translation" && st.method != "similarity" && st.method != "affine") {
+                st.method = "similarity";
+            }
+            if (st.cache_key.has_value() && st.cache_key->empty()) st.cache_key.reset();
+            if (st.is_default()) c.stabilize.reset();
+        }
+        if (c.enhance.has_value()) {
+            auto& en = *c.enhance;
+            en.strength = std::clamp(en.strength, 0.0, 1.0);
+            en.max_long_edge = std::clamp(en.max_long_edge, 640, 4096);
+            en.max_short_edge = std::clamp(en.max_short_edge, 360, 2160);
+            if (en.mode.empty()) en.mode = "auto";
+            if (en.is_default()) c.enhance.reset();
+        }
+        if (c.voice_fx.has_value()) {
+            auto& vfx = *c.voice_fx;
+            if (!VoiceFxConfig::is_known_preset(vfx.preset)) vfx.preset = "none";
+            vfx.intensity = std::clamp(vfx.intensity, 0.0, 2.0);
+            vfx.pitch_semitones = std::clamp(vfx.pitch_semitones, -24.0, 24.0);
+            if (vfx.is_default()) c.voice_fx.reset();
+        }
+        if (c.transition_in.has_value()) {
+            auto& tr = *c.transition_in;
+            tr.duration = std::isfinite(tr.duration) ? std::clamp(tr.duration, 0.04, 10.0) : 0.5;
+            if (tr.package_id.has_value()) {
+                if (!ClipFxItem::is_valid_package_token(*tr.package_id)) {
+                    tr.package_id.reset();
+                    tr.params.clear();
+                } else {
+                    for (auto pit = tr.params.begin(); pit != tr.params.end(); ) {
+                        if (pit->first.empty() || !std::isfinite(pit->second)) pit = tr.params.erase(pit);
+                        else ++pit;
+                    }
+                }
+            } else if (!tr.params.empty()) {
+                tr.params.clear();
+            }
+        }
+        if (c.transition_clip.has_value()) {
+            auto& tc = *c.transition_clip;
+            tc.intensity = std::isfinite(tc.intensity) ? std::clamp(tc.intensity, 0.0, 2.0) : 1.0;
+            if (tc.package_id.has_value()) {
+                if (!ClipFxItem::is_valid_package_token(*tc.package_id)) {
+                    tc.package_id.reset();
+                    tc.params.clear();
+                } else {
+                    for (auto pit = tc.params.begin(); pit != tc.params.end(); ) {
+                        if (pit->first.empty() || !std::isfinite(pit->second)) pit = tc.params.erase(pit);
+                        else ++pit;
+                    }
+                }
+            } else if (!tc.params.empty()) {
+                tc.params.clear();
+            }
+        }
+        if (c.interactive_matte.has_value()) {
+            auto& im = *c.interactive_matte;
+            for (auto& pt : im.points) {
+                pt.x = std::isfinite(pt.x) ? std::clamp(pt.x, 0.0, 1.0) : 0.5;
+                pt.y = std::isfinite(pt.y) ? std::clamp(pt.y, 0.0, 1.0) : 0.5;
+            }
+            std::vector<InteractiveMattePointTrack> clean_tracks;
+            clean_tracks.reserve(im.point_tracks.size());
+            for (auto& tr : im.point_tracks) {
+                if (tr.keyframes.empty()) continue;
+                for (auto& kf : tr.keyframes) {
+                    kf.time = (std::isfinite(kf.time) && kf.time >= 0.0) ? kf.time : 0.0;
+                    kf.x = std::isfinite(kf.x) ? std::clamp(kf.x, 0.0, 1.0) : 0.5;
+                    kf.y = std::isfinite(kf.y) ? std::clamp(kf.y, 0.0, 1.0) : 0.5;
+                }
+                std::stable_sort(tr.keyframes.begin(), tr.keyframes.end(), [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) {
+                    return a.time < b.time;
+                });
+                clean_tracks.push_back(std::move(tr));
+            }
+            im.point_tracks = std::move(clean_tracks);
+            im.feather = std::isfinite(im.feather) ? std::clamp(im.feather, 0.0, 100.0) : 8.0;
+            im.erode = std::isfinite(im.erode) ? std::clamp(im.erode, -50.0, 50.0) : 0.0;
+            std::string eng = im.engine;
+            for (char& ch : eng) {
+                if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            im.engine = InteractiveMatteConfig::is_valid_engine(eng) ? eng : "auto";
+            if (!im.enabled && im.points.empty() && im.point_tracks.empty()) {
+                c.interactive_matte.reset();
             }
         }
         if (c.kind == ClipKind::Text) {
@@ -1580,6 +2267,10 @@ bool Project::delete_timeline(const std::string& timeline_id, std::string* out_e
 }
 
 void Project::sanitize() {
+    if (proxy_enabled.has_value() && !*proxy_enabled) proxy_enabled.reset();
+    for (auto& a : assets) {
+        if (a.proxy_path.has_value() && a.proxy_path->empty()) a.proxy_path.reset();
+    }
     sanitize_sequence_fields(
         width, height, fps, hdr,
         frame_quantize, magnetic_timeline, linkage,
@@ -1737,6 +2428,9 @@ nlohmann::json to_json_doc(const SavedDocument& doc) {
     if (doc.project.linkage.has_value() && !*doc.project.linkage) {
         pj["linkage"] = false;
     }
+    if (doc.project.proxy_enabled.has_value() && *doc.project.proxy_enabled) {
+        pj["proxyEnabled"] = true;
+    }
     if (doc.project.timelines.has_value() && doc.project.timelines->size() >= 2) {
         Project synced = doc.project;
         synced.sync_active_to_timelines();
@@ -1888,6 +2582,11 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
     if (pj.contains("linkage") && pj["linkage"].is_boolean()) {
         p.linkage = pj["linkage"].get<bool>() ? std::nullopt : std::optional<bool>(false);
     }
+    if (pj.contains("proxyEnabled") && pj["proxyEnabled"].is_boolean()) {
+        p.proxy_enabled = pj["proxyEnabled"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    } else if (pj.contains("proxy_enabled") && pj["proxy_enabled"].is_boolean()) {
+        p.proxy_enabled = pj["proxy_enabled"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    }
     if (pj.contains("timelines") && pj["timelines"].is_array()) {
         std::vector<TimelineSequence> tls;
         for (const auto& tj : pj["timelines"]) {
@@ -1915,7 +2614,7 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
         "folders", "hiddenMedia", "captionFixes", "magicHistory", "multicamGroups",
         "masterFfmpegVf", "masterFfmpegAf", "subtitleRenderEngine",
         "frameQuantize", "frame_quantize", "magneticTimeline", "magnetic_timeline", "linkage",
-        "timelines", "activeTimelineId", "active_timeline_id"
+        "timelines", "activeTimelineId", "active_timeline_id", "proxyEnabled", "proxy_enabled"
     });
     p.sanitize();
     doc.project = std::move(p);

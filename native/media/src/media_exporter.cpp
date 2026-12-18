@@ -4,9 +4,11 @@
 #include "directcut/media_engine.hpp"
 #include "directcut/audio_engine.hpp"
 #include "directcut/ffmpeg_filter.hpp"
+#include "directcut/fx_package_loader.hpp"
 #include "directcut/gpu_compositor.hpp"
 #include "directcut/keyframes.hpp"
 #include "directcut/clip_motion.hpp"
+#include "directcut/proxy_manager.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/shape_renderer.hpp"
 #include "directcut/text_renderer.hpp"
@@ -26,6 +28,7 @@
 #include <sstream>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -200,8 +203,10 @@ bool layers_semantically_equal(const std::vector<CompositeLayer>& a, const std::
     for (size_t i = 0; i < a.size(); ++i) {
         const auto& l = a[i];
         const auto& r = b[i];
-        // Any non-empty FX stack (film grain, glitch, shake, etc.) may evolve with time_sec -> always re-render.
+        // Any non-empty FX stack (film grain, glitch, shake, etc.) or declarative WGSL transition package
+        // may evolve with time_sec -> always re-render.
         if (!l.fx_stack.empty() || !r.fx_stack.empty()) return false;
+        if (!l.transition_package_id.empty() || !r.transition_package_id.empty()) return false;
         if (l.is_solid != r.is_solid) return false;
         if (l.is_solid) {
             if (!(l.solid_color == r.solid_color)) return false;
@@ -218,9 +223,11 @@ bool layers_semantically_equal(const std::vector<CompositeLayer>& a, const std::
             l.keyframe_blur != r.keyframe_blur || l.enable_fsr1 != r.enable_fsr1 ||
             l.source_color != r.source_color || !(l.grade == r.grade) ||
             l.hue_saturation != r.hue_saturation || l.levels != r.levels ||
-            l.green_screen != r.green_screen || l.mask != r.mask ||
+            l.green_screen != r.green_screen || l.mask != r.mask || l.masks != r.masks ||
             l.drop_shadow != r.drop_shadow || l.flex_crop != r.flex_crop ||
-            l.background_fill != r.background_fill) {
+            l.background_fill != r.background_fill ||
+            l.stabilize_dx != r.stabilize_dx || l.stabilize_dy != r.stabilize_dy ||
+            l.stabilize_rotation_rad != r.stabilize_rotation_rad || l.stabilize_zoom != r.stabilize_zoom) {
             return false;
         }
     }
@@ -230,7 +237,13 @@ bool layers_semantically_equal(const std::vector<CompositeLayer>& a, const std::
 uint32_t even_dim(uint32_t v) { return std::max<uint32_t>(2, (v / 2) * 2); }
 
 std::atomic<PortraitMatteProviderFn> g_portrait_matte_provider{nullptr};
+std::atomic<SubjectMatteProviderFn> g_subject_matte_provider{nullptr};
+std::atomic<VideoEnhanceProviderFn> g_video_enhance_provider{nullptr};
+std::atomic<VideoStabilizeProviderFn> g_video_stabilize_provider{nullptr};
+std::atomic<InteractiveMatteProviderFn> g_interactive_matte_provider{nullptr};
 std::atomic<uint64_t> g_portrait_matte_epoch{1};
+std::atomic<uint64_t> g_video_enhance_epoch{1};
+std::atomic<uint64_t> g_interactive_matte_epoch{1};
 
 struct PortraitMatteCacheEntry {
     uint64_t key = 0;
@@ -289,10 +302,171 @@ uint64_t make_portrait_matte_cache_key(
     mix(static_cast<uint64_t>(std::llround(pm.threshold * 10.0)));
     mix(static_cast<uint64_t>(std::llround(pm.feather * 10.0)));
     mix(static_cast<uint64_t>(std::llround((pm.erode + 100.0) * 10.0)));
+    const std::string stype = pm.subject_type.value_or("person");
+    hash = fnv1a_str(hash, stype);
     mix(epoch);
     hash ^= 0x9e3779b97f4a7c15ULL;
     if (hash == 0 || hash == base_uid) hash ^= 0x123456789abcdef0ULL;
     return hash ? hash : 1ULL;
+}
+
+struct VideoEnhanceCacheEntry {
+    uint64_t key = 0;
+    uint64_t last_use = 0;
+    uint32_t out_w = 0;
+    uint32_t out_h = 0;
+    std::shared_ptr<const std::vector<uint8_t>> enhanced_rgba;
+};
+
+struct VideoEnhanceCacheState {
+    std::mutex mu;
+    std::vector<VideoEnhanceCacheEntry> entries;
+    uint64_t tick = 0;
+};
+
+VideoEnhanceCacheState& video_enhance_cache() {
+    static VideoEnhanceCacheState st;
+    return st;
+}
+
+uint64_t make_video_enhance_cache_key(
+    uint64_t base_uid,
+    uint32_t w,
+    uint32_t h,
+    const EnhanceConfig& cfg,
+    uint64_t epoch
+) {
+    uint64_t hash = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        hash ^= v;
+        hash *= 1099511628211ULL;
+    };
+    mix(0x454E48414E4345ULL); // "ENHANCE"
+    mix(base_uid);
+    mix(w);
+    mix(h);
+    mix(static_cast<uint64_t>(std::llround(cfg.strength * 1000.0)));
+    mix(static_cast<uint64_t>(cfg.max_long_edge));
+    mix(static_cast<uint64_t>(cfg.max_short_edge));
+    hash = fnv1a_str(hash, cfg.mode);
+    mix(epoch);
+    hash ^= 0x9e3779b97f4a7c15ULL;
+    if (hash == 0 || hash == base_uid) hash ^= 0x13579bdf2468ace0ULL;
+    return hash ? hash : 1ULL;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> get_or_compute_enhanced_rgba(
+    uint64_t base_uid,
+    const uint8_t* rgba,
+    uint32_t w,
+    uint32_t h,
+    const EnhanceConfig& cfg,
+    uint32_t& out_w,
+    uint32_t& out_h,
+    uint64_t& out_cache_key
+) {
+    out_w = w;
+    out_h = h;
+    out_cache_key = 0;
+    if (!cfg.enabled || !rgba || w == 0 || h == 0) return nullptr;
+    const VideoEnhanceProviderFn provider = g_video_enhance_provider.load(std::memory_order_acquire);
+    if (!provider) return nullptr;
+
+    const uint64_t eff_uid = (base_uid != 0) ? base_uid : compute_rgba_sample_hash(rgba, w, h);
+    const uint64_t epoch = g_video_enhance_epoch.load(std::memory_order_acquire);
+    const uint64_t key = make_video_enhance_cache_key(eff_uid, w, h, cfg, epoch);
+
+    auto& st = video_enhance_cache();
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key && e.enhanced_rgba) {
+                e.last_use = ++st.tick;
+                out_w = e.out_w;
+                out_h = e.out_h;
+                out_cache_key = key;
+                return e.enhanced_rgba;
+            }
+        }
+    }
+
+    std::vector<uint8_t> enh_vec;
+    uint32_t ew = w, eh = h;
+    std::string backend;
+    if (!provider(rgba, w, h, cfg, enh_vec, ew, eh, &backend) ||
+        ew == 0 || eh == 0 || enh_vec.size() < static_cast<size_t>(ew) * eh * 4u) {
+        return nullptr;
+    }
+
+    auto out_buf = std::make_shared<std::vector<uint8_t>>(std::move(enh_vec));
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key) {
+                e.last_use = ++st.tick;
+                e.out_w = ew;
+                e.out_h = eh;
+                e.enhanced_rgba = out_buf;
+                out_w = ew;
+                out_h = eh;
+                out_cache_key = key;
+                return out_buf;
+            }
+        }
+        if (st.entries.size() >= 16u) {
+            auto victim = std::min_element(st.entries.begin(), st.entries.end(),
+                [](const VideoEnhanceCacheEntry& a, const VideoEnhanceCacheEntry& b) {
+                    return a.last_use < b.last_use;
+                });
+            if (victim != st.entries.end()) st.entries.erase(victim);
+        }
+        st.entries.push_back({key, ++st.tick, ew, eh, out_buf});
+    }
+    out_w = ew;
+    out_h = eh;
+    out_cache_key = key;
+    return out_buf;
+}
+
+RGBA sample_chroma_key_corners_rgba(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (!rgba || w == 0 || h == 0) return RGBA{0.0, 0.85, 0.0, 1.0};
+    const uint32_t patch = std::clamp<uint32_t>(std::min(w, h) / 16u, 2u, 16u);
+    std::vector<uint8_t> rs, gs, bs;
+    rs.reserve(static_cast<size_t>(patch) * patch * 4u);
+    gs.reserve(static_cast<size_t>(patch) * patch * 4u);
+    bs.reserve(static_cast<size_t>(patch) * patch * 4u);
+
+    auto sample_rect = [&](uint32_t x0, uint32_t y0) {
+        const uint32_t x1 = std::min(w, x0 + patch);
+        const uint32_t y1 = std::min(h, y0 + patch);
+        for (uint32_t y = y0; y < y1; ++y) {
+            const uint8_t* row = rgba + static_cast<size_t>(y) * w * 4u;
+            for (uint32_t x = x0; x < x1; ++x) {
+                const uint8_t* px = row + static_cast<size_t>(x) * 4u;
+                if (px[3] < 128u) continue;
+                rs.push_back(px[0]);
+                gs.push_back(px[1]);
+                bs.push_back(px[2]);
+            }
+        }
+    };
+
+    sample_rect(0u, 0u);
+    sample_rect(w > patch ? (w - patch) : 0u, 0u);
+    sample_rect(0u, h > patch ? (h - patch) : 0u);
+    sample_rect(w > patch ? (w - patch) : 0u, h > patch ? (h - patch) : 0u);
+
+    if (rs.empty()) return RGBA{0.0, 0.85, 0.0, 1.0};
+    const size_t mid = rs.size() / 2u;
+    std::nth_element(rs.begin(), rs.begin() + static_cast<ptrdiff_t>(mid), rs.end());
+    std::nth_element(gs.begin(), gs.begin() + static_cast<ptrdiff_t>(mid), gs.end());
+    std::nth_element(bs.begin(), bs.begin() + static_cast<ptrdiff_t>(mid), bs.end());
+    return RGBA{
+        static_cast<double>(rs[mid]) / 255.0,
+        static_cast<double>(gs[mid]) / 255.0,
+        static_cast<double>(bs[mid]) / 255.0,
+        1.0
+    };
 }
 
 std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
@@ -305,8 +479,9 @@ std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
 ) {
     out_cache_key = 0;
     if (!rgba || w == 0 || h == 0) return nullptr;
-    const PortraitMatteProviderFn provider = g_portrait_matte_provider.load(std::memory_order_acquire);
-    if (!provider) return nullptr;
+    const SubjectMatteProviderFn subject_provider = g_subject_matte_provider.load(std::memory_order_acquire);
+    const PortraitMatteProviderFn portrait_provider = g_portrait_matte_provider.load(std::memory_order_acquire);
+    if (!subject_provider && !portrait_provider) return nullptr;
 
     const uint64_t eff_uid = (base_uid != 0) ? base_uid : compute_rgba_sample_hash(rgba, w, h);
     const uint64_t epoch = g_portrait_matte_epoch.load(std::memory_order_acquire);
@@ -326,7 +501,11 @@ std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
 
     std::vector<uint8_t> alpha;
     std::string backend;
-    if (!provider(rgba, w, h, pm.threshold, pm.feather, pm.erode, alpha, &backend)) {
+    const std::string stype = pm.subject_type.value_or("person");
+    const bool ok = subject_provider
+        ? subject_provider(rgba, w, h, pm.threshold, pm.feather, pm.erode, stype.c_str(), alpha, &backend)
+        : portrait_provider(rgba, w, h, pm.threshold, pm.feather, pm.erode, alpha, &backend);
+    if (!ok) {
         return nullptr;
     }
     const size_t npix = static_cast<size_t>(w) * h;
@@ -356,6 +535,125 @@ std::shared_ptr<const std::vector<uint8_t>> get_or_compute_matted_rgba(
         if (st.entries.size() >= 64u) {
             auto victim = std::min_element(st.entries.begin(), st.entries.end(),
                 [](const PortraitMatteCacheEntry& a, const PortraitMatteCacheEntry& b) {
+                    return a.last_use < b.last_use;
+                });
+            if (victim != st.entries.end()) st.entries.erase(victim);
+        }
+        st.entries.push_back({key, ++st.tick, out_buf});
+    }
+    out_cache_key = key;
+    return out_buf;
+}
+
+struct InteractiveMatteCacheEntry {
+    uint64_t key = 0;
+    uint64_t last_use = 0;
+    std::shared_ptr<const std::vector<uint8_t>> matted_rgba;
+};
+
+struct InteractiveMatteCacheState {
+    std::mutex mu;
+    std::vector<InteractiveMatteCacheEntry> entries;
+    uint64_t tick = 0;
+};
+
+InteractiveMatteCacheState& interactive_matte_cache() {
+    static InteractiveMatteCacheState st;
+    return st;
+}
+
+uint64_t make_interactive_matte_cache_key(
+    uint64_t base_uid,
+    uint32_t w,
+    uint32_t h,
+    const InteractiveMatteConfig& cfg,
+    uint64_t epoch
+) {
+    uint64_t hash = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        hash ^= v;
+        hash *= 1099511628211ULL;
+    };
+    mix(0x494D41545445ULL); // "IMATTE"
+    mix(base_uid);
+    mix(w);
+    mix(h);
+    mix(static_cast<uint64_t>(cfg.points.size()));
+    for (const auto& pt : cfg.points) {
+        mix(static_cast<uint64_t>(std::llround(pt.x * 100000.0)));
+        mix(static_cast<uint64_t>(std::llround(pt.y * 100000.0)));
+        mix(pt.positive ? 1ULL : 0ULL);
+    }
+    mix(static_cast<uint64_t>(std::llround(cfg.feather * 100.0)));
+    mix(static_cast<uint64_t>(std::llround((cfg.erode + 100.0) * 100.0)));
+    mix(cfg.invert ? 1ULL : 0ULL);
+    hash = fnv1a_str(hash, cfg.engine);
+    mix(epoch);
+    hash ^= 0x9e3779b97f4a7c15ULL;
+    if (hash == 0 || hash == base_uid) hash ^= 0x2468ace013579bdfULL;
+    return hash ? hash : 1ULL;
+}
+
+std::shared_ptr<const std::vector<uint8_t>> get_or_compute_interactive_matted_rgba(
+    uint64_t base_uid,
+    const uint8_t* rgba,
+    uint32_t w,
+    uint32_t h,
+    const InteractiveMatteConfig& cfg,
+    uint64_t& out_cache_key
+) {
+    out_cache_key = 0;
+    if (!rgba || w == 0 || h == 0 || !cfg.is_active()) return nullptr;
+    const InteractiveMatteProviderFn provider = g_interactive_matte_provider.load(std::memory_order_acquire);
+    if (!provider) return nullptr;
+
+    const uint64_t eff_uid = (base_uid != 0) ? base_uid : compute_rgba_sample_hash(rgba, w, h);
+    const uint64_t epoch = g_interactive_matte_epoch.load(std::memory_order_acquire);
+    const uint64_t key = make_interactive_matte_cache_key(eff_uid, w, h, cfg, epoch);
+
+    auto& st = interactive_matte_cache();
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key && e.matted_rgba) {
+                e.last_use = ++st.tick;
+                out_cache_key = key;
+                return e.matted_rgba;
+            }
+        }
+    }
+
+    std::vector<uint8_t> alpha;
+    std::string backend;
+    if (!provider(eff_uid, rgba, w, h, cfg, alpha, &backend)) {
+        return nullptr;
+    }
+    const size_t npix = static_cast<size_t>(w) * h;
+    if (alpha.size() < npix) return nullptr;
+
+    // Copy into an independent writable RGBA buffer so shared DecoderPool frames are never mutated.
+    auto out_buf = std::make_shared<std::vector<uint8_t>>(rgba, rgba + npix * 4u);
+    uint8_t* dst = out_buf->data();
+    const uint8_t* aptr = alpha.data();
+    for (size_t i = 0; i < npix; ++i) {
+        const uint32_t orig_a = dst[i * 4u + 3u];
+        const uint32_t ma = aptr[i];
+        dst[i * 4u + 3u] = static_cast<uint8_t>((orig_a * ma + 127u) / 255u);
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        for (auto& e : st.entries) {
+            if (e.key == key) {
+                e.last_use = ++st.tick;
+                e.matted_rgba = out_buf;
+                out_cache_key = key;
+                return out_buf;
+            }
+        }
+        if (st.entries.size() >= 64u) {
+            auto victim = std::min_element(st.entries.begin(), st.entries.end(),
+                [](const InteractiveMatteCacheEntry& a, const InteractiveMatteCacheEntry& b) {
                     return a.last_use < b.last_use;
                 });
             if (victim != st.entries.end()) st.entries.erase(victim);
@@ -397,7 +695,11 @@ double smoothstep(double p) {
 
 const AVCodec* pick_video_encoder(ExportCodec codec, std::string& chosen_name) {
     std::vector<const char*> candidates;
-    if (codec == ExportCodec::Hevc) {
+    if (codec == ExportCodec::Av110) {
+        candidates = {"av1_nvenc", "av1_qsv", "av1_amf", "libsvtav1", "av1_mf", "libaom-av1", "hevc_nvenc", "libopenh264", "mpeg4"};
+    } else if (codec == ExportCodec::Av1) {
+        candidates = {"av1_nvenc", "av1_qsv", "av1_amf", "av1_mf", "libsvtav1", "libaom-av1", "h264_nvenc", "libopenh264", "mpeg4"};
+    } else if (codec == ExportCodec::Hevc || codec == ExportCodec::Hevc10) {
         candidates = {"hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf", "h264_nvenc", "h264_mf", "libopenh264", "mpeg4"};
     } else {
         candidates = {"h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "libopenh264", "mpeg4"};
@@ -440,6 +742,30 @@ AVCodecContext* open_working_video_encoder(
             {"prores_ks", AV_PIX_FMT_YUV422P10LE, "3"},
             {"prores_aw", AV_PIX_FMT_YUV422P10LE, "3"},
             {"prores",    AV_PIX_FMT_YUV422P10LE, "3"}
+        };
+    } else if (codec == ExportCodec::Av110) {
+        candidates = {
+            {"av1_nvenc",  AV_PIX_FMT_P010LE,      "main10"},
+            {"av1_qsv",    AV_PIX_FMT_P010LE,      nullptr},
+            {"av1_amf",    AV_PIX_FMT_P010LE,      nullptr},
+            {"libsvtav1",  AV_PIX_FMT_YUV420P10LE, nullptr},
+            {"av1_nvenc",  AV_PIX_FMT_YUV420P,     nullptr},
+            {"av1_qsv",    AV_PIX_FMT_YUV420P,     nullptr},
+            {"av1_amf",    AV_PIX_FMT_YUV420P,     nullptr},
+            {"av1_mf",     AV_PIX_FMT_YUV420P,     nullptr},
+            {"libsvtav1",  AV_PIX_FMT_YUV420P,     nullptr},
+            {"libaom-av1", AV_PIX_FMT_YUV420P,     nullptr},
+            {"mpeg4",      AV_PIX_FMT_YUV420P,     nullptr}
+        };
+    } else if (codec == ExportCodec::Av1) {
+        candidates = {
+            {"av1_nvenc",  AV_PIX_FMT_YUV420P, nullptr},
+            {"av1_qsv",    AV_PIX_FMT_YUV420P, nullptr},
+            {"av1_amf",    AV_PIX_FMT_YUV420P, nullptr},
+            {"av1_mf",     AV_PIX_FMT_YUV420P, nullptr},
+            {"libsvtav1",  AV_PIX_FMT_YUV420P, nullptr},
+            {"libaom-av1", AV_PIX_FMT_YUV420P, nullptr},
+            {"mpeg4",      AV_PIX_FMT_YUV420P, nullptr}
         };
     } else if (codec == ExportCodec::Hevc10) {
         candidates = {
@@ -488,6 +814,7 @@ AVCodecContext* open_working_video_encoder(
         ctx->gop_size = (std::strncmp(cand.name, "prores", 6) == 0) ? 1 : (fps_i * 2);
         ctx->max_b_frames = 0;
         ctx->pix_fmt = cand.pix_fmt;
+        ctx->thread_count = 0;
         if (std::strncmp(cand.name, "prores", 6) != 0) {
             ctx->bit_rate = static_cast<int64_t>(bitrate_kbps) * 1000;
         }
@@ -510,7 +837,19 @@ AVCodecContext* open_working_video_encoder(
         if (std::strstr(cand.name, "nvenc") != nullptr) {
             av_opt_set(ctx->priv_data, "preset", "p4", 0);
             av_opt_set(ctx->priv_data, "rc", "vbr", 0);
-            if (cand.profile) av_opt_set(ctx->priv_data, "profile", cand.profile, 0);
+            if (std::strcmp(cand.name, "av1_nvenc") == 0) {
+                if (cand.pix_fmt == AV_PIX_FMT_P010LE) {
+                    av_opt_set(ctx->priv_data, "highbitdepth", "1", 0);
+                }
+            } else if (cand.profile) {
+                av_opt_set(ctx->priv_data, "profile", cand.profile, 0);
+            }
+        } else if (std::strcmp(cand.name, "libsvtav1") == 0) {
+            av_opt_set(ctx->priv_data, "preset", "8", 0);
+        } else if (std::strcmp(cand.name, "libaom-av1") == 0) {
+            av_opt_set(ctx->priv_data, "cpu-used", "6", 0);
+            av_opt_set(ctx->priv_data, "row-mt", "1", 0);
+            av_opt_set(ctx->priv_data, "usage", "realtime", 0);
         } else if (std::strncmp(cand.name, "prores", 6) == 0) {
             if (cand.profile) av_opt_set(ctx->priv_data, "profile", cand.profile, 0);
             av_opt_set(ctx->priv_data, "vendor", "apl0", 0);
@@ -648,6 +987,10 @@ struct TransitionSpan {
     bool active = false;
 };
 
+inline bool has_transition_package(const std::optional<std::string>& package_id) {
+    return package_id.has_value() && !package_id->empty();
+}
+
 TransitionSpan compute_video_transition_span(
     const Project& project,
     const Clip& prev,
@@ -660,7 +1003,8 @@ TransitionSpan compute_video_transition_span(
     const double cut = curr.start;
     const double frame_dur = 1.0 / std::max(1.0, project.fps);
 
-    if (curr.transition_in->kind == TransitionKind::DipToBlack) {
+    const bool has_pkg = has_transition_package(curr.transition_in->package_id);
+    if (!has_pkg && curr.transition_in->kind == TransitionKind::DipToBlack) {
         const double half = std::min({curr.transition_in->duration * 0.5, prev.duration * 0.49, curr.duration * 0.49});
         if (half <= 1e-4) return sp;
         sp.start = cut - half;
@@ -797,7 +1141,8 @@ void build_project_layers(
     DualPreloadDecoder* preloader = nullptr,
     bool* out_preload_hit = nullptr,
     bool skip_captions = false,
-    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr,
+    bool allow_proxy = false
 ) {
     if (out_preload_hit) *out_preload_hit = false;
     const double fps_tol = std::max(0.05, 1.0 / std::max(1.0, project.fps)) + 0.02;
@@ -833,6 +1178,8 @@ void build_project_layers(
             TransitionKind trans_kind = TransitionKind::Dissolve;
             double trans_prog = 1.0;
             bool trans_outgoing = false;
+            std::string trans_pkg_id;
+            std::map<std::string, double> trans_pkg_params;
 
             // Incoming transition on clip `c`: independent movable ClipKind::Transition across seam wins over legacy transition_in.
             const Clip* incoming_tr_clip = (i > 0) ? find_seam_transition_clip(ctx, track_idx, *tclips[i - 1], c, fps_tol) : nullptr;
@@ -845,7 +1192,20 @@ void build_project_layers(
                     ? incoming_tr_clip->transition_clip->kind : TransitionKind::Dissolve;
                 const double tr_int = incoming_tr_clip->transition_clip.has_value()
                     ? std::clamp(incoming_tr_clip->transition_clip->intensity, 0.0, 2.0) : 1.0;
-                if (tk == TransitionKind::DipToBlack) {
+                const bool has_pkg = incoming_tr_clip->transition_clip.has_value() &&
+                    has_transition_package(incoming_tr_clip->transition_clip->package_id);
+                if (has_pkg) {
+                    eff_start = std::min(eff_start, t0);
+                    if (time_sec >= t0 && time_sec < t1) {
+                        const double p = std::clamp((time_sec - t0) / std::max(1e-6, t1 - t0), 0.0, 1.0);
+                        trans_active = true;
+                        trans_kind = tk;
+                        trans_prog = p;
+                        trans_outgoing = false;
+                        trans_pkg_id = *incoming_tr_clip->transition_clip->package_id;
+                        trans_pkg_params = incoming_tr_clip->transition_clip->params;
+                    }
+                } else if (tk == TransitionKind::DipToBlack) {
                     const double span_in = std::max(1e-6, t1 - c.start);
                     if (time_sec >= c.start && time_sec < t1) {
                         trans_opacity *= std::clamp((time_sec - c.start) / span_in, 0.0, 1.0);
@@ -872,13 +1232,28 @@ void build_project_layers(
                         }
                     }
                 }
-            } else if (c.transition_in.has_value() && i > 0) {
-                const auto sp = compute_video_transition_span(project, *tclips[i - 1], c);
+            } else if (c.transition_in.has_value()) {
+                const bool has_pkg = has_transition_package(c.transition_in->package_id);
+                const TransitionKind tk = c.transition_in->kind;
+                TransitionSpan sp;
+                if (i > 0) {
+                    sp = compute_video_transition_span(project, *tclips[i - 1], c);
+                }
                 if (sp.active) {
                     const double t0 = sp.start;
                     const double t1 = sp.end;
-                    const TransitionKind tk = c.transition_in->kind;
-                    if (tk == TransitionKind::DipToBlack) {
+                    if (has_pkg) {
+                        eff_start = std::min(eff_start, t0);
+                        if (time_sec >= t0 && time_sec < t1) {
+                            const double p = std::clamp((time_sec - t0) / std::max(1e-6, t1 - t0), 0.0, 1.0);
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = false;
+                            trans_pkg_id = *c.transition_in->package_id;
+                            trans_pkg_params = c.transition_in->params;
+                        }
+                    } else if (tk == TransitionKind::DipToBlack) {
                         const double half = std::max(1e-6, t1 - c.start);
                         if (time_sec >= c.start && time_sec < t1) {
                             trans_opacity *= std::clamp((time_sec - c.start) / half, 0.0, 1.0);
@@ -904,6 +1279,22 @@ void build_project_layers(
                             }
                         }
                     }
+                } else if (has_pkg) {
+                    // Single-clip / non-contiguous incoming declarative dual-texture transition against underlying canvas.
+                    const double eff_dur = std::min(c.transition_in->duration, c.duration);
+                    if (eff_dur > 1e-4) {
+                        const double t0 = c.start;
+                        const double t1 = c.start + eff_dur;
+                        if (time_sec >= t0 && time_sec < t1) {
+                            const double p = std::clamp((time_sec - t0) / eff_dur, 0.0, 1.0);
+                            trans_active = true;
+                            trans_kind = tk;
+                            trans_prog = p;
+                            trans_outgoing = false;
+                            trans_pkg_id = *c.transition_in->package_id;
+                            trans_pkg_params = c.transition_in->params;
+                        }
+                    }
                 }
             }
 
@@ -916,7 +1307,13 @@ void build_project_layers(
                 const double t1 = outgoing_tr_clip->end();
                 const TransitionKind tk = outgoing_tr_clip->transition_clip.has_value()
                     ? outgoing_tr_clip->transition_clip->kind : TransitionKind::Dissolve;
-                if (tk == TransitionKind::DipToBlack) {
+                const bool has_out_pkg = outgoing_tr_clip->transition_clip.has_value() &&
+                    has_transition_package(outgoing_tr_clip->transition_clip->package_id);
+                if (has_out_pkg) {
+                    // Keep outgoing clip intact in the lower layer (`tex_a`) across [t0, t1) so the incoming
+                    // declarative dual-texture transition shader blends clean `tex_a` and `tex_b`.
+                    eff_end = std::max(eff_end, t1);
+                } else if (tk == TransitionKind::DipToBlack) {
                     const double span_out = std::max(1e-6, next.start - t0);
                     if (time_sec >= t0 && time_sec < next.start) {
                         trans_opacity *= std::clamp((next.start - time_sec) / span_out, 0.0, 1.0);
@@ -938,7 +1335,11 @@ void build_project_layers(
                     const double t0 = sp.start;
                     const double t1 = sp.end;
                     const TransitionKind tk = next.transition_in->kind;
-                    if (tk == TransitionKind::DipToBlack) {
+                    const bool has_out_pkg = has_transition_package(next.transition_in->package_id);
+                    if (has_out_pkg) {
+                        // Keep outgoing clip intact in the lower layer (`tex_a`) across [t0, t1) for incoming package.
+                        eff_end = std::max(eff_end, t1);
+                    } else if (tk == TransitionKind::DipToBlack) {
                         const double half = std::max(1e-6, next.start - t0);
                         if (time_sec >= t0 && time_sec < next.start) {
                             trans_opacity *= std::clamp((next.start - time_sec) / half, 0.0, 1.0);
@@ -966,50 +1367,70 @@ void build_project_layers(
                         ? solo_tr->transition_clip->kind : TransitionKind::Dissolve;
                     const double tr_int = solo_tr->transition_clip.has_value()
                         ? std::clamp(solo_tr->transition_clip->intensity, 0.0, 2.0) : 1.0;
+                    const bool has_solo_pkg = solo_tr->transition_clip.has_value() &&
+                        has_transition_package(solo_tr->transition_clip->package_id);
                     const bool at_head = (t0 <= c.start + fps_tol && t1 < c.end() - fps_tol);
                     const bool at_tail = (t1 >= c.end() - fps_tol && t0 > c.start + fps_tol);
-                    if (at_head) {
-                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
-                            trans_opacity *= (1.0 - tr_int) + tr_int * p;
-                        } else if (tk == TransitionKind::Wipe) {
-                            wipe_on = true;
-                            wipe_prog = smoothstep(p);
-                            trans_active = true;
-                            trans_kind = tk;
-                            trans_prog = wipe_prog;
-                            trans_outgoing = false;
-                        } else {
-                            trans_active = true;
-                            trans_kind = tk;
-                            trans_prog = p;
-                            trans_outgoing = false;
-                        }
-                    } else if (at_tail) {
-                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
-                            trans_opacity *= (1.0 - tr_int) + tr_int * (1.0 - p);
-                        } else if (tk == TransitionKind::Wipe) {
-                            wipe_on = true;
-                            wipe_prog = smoothstep(1.0 - p);
-                            trans_active = true;
-                            trans_kind = tk;
-                            trans_prog = p;
-                            trans_outgoing = true;
-                        } else {
-                            trans_active = true;
-                            trans_kind = tk;
-                            trans_prog = p;
-                            trans_outgoing = true;
-                        }
+                    if (has_solo_pkg) {
+                        wipe_on = false;
+                        trans_active = true;
+                        trans_kind = tk;
+                        // At tail, transition from clip (`tex_b`) back to underlying canvas (`tex_a`) via `1.0 - p`.
+                        trans_prog = at_tail ? (1.0 - p) : p;
+                        trans_outgoing = false;
+                        trans_pkg_id = *solo_tr->transition_clip->package_id;
+                        trans_pkg_params = solo_tr->transition_clip->params;
                     } else {
-                        // Mid-clip transition burst/pulse
-                        if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
-                            const double bell = std::sin(3.14159265358979323846 * p);
-                            trans_opacity *= std::clamp(1.0 - 0.65 * tr_int * bell, 0.0, 1.0);
-                        } else {
-                            trans_active = true;
-                            trans_kind = tk;
-                            trans_prog = p;
+                        if (!trans_pkg_id.empty()) {
+                            trans_active = false;
+                            trans_prog = 1.0;
                             trans_outgoing = false;
+                            trans_pkg_id.clear();
+                            trans_pkg_params.clear();
+                        }
+                        if (at_head) {
+                            if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                                trans_opacity *= (1.0 - tr_int) + tr_int * p;
+                            } else if (tk == TransitionKind::Wipe) {
+                                wipe_on = true;
+                                wipe_prog = smoothstep(p);
+                                trans_active = true;
+                                trans_kind = tk;
+                                trans_prog = wipe_prog;
+                                trans_outgoing = false;
+                            } else {
+                                trans_active = true;
+                                trans_kind = tk;
+                                trans_prog = p;
+                                trans_outgoing = false;
+                            }
+                        } else if (at_tail) {
+                            if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                                trans_opacity *= (1.0 - tr_int) + tr_int * (1.0 - p);
+                            } else if (tk == TransitionKind::Wipe) {
+                                wipe_on = true;
+                                wipe_prog = smoothstep(1.0 - p);
+                                trans_active = true;
+                                trans_kind = tk;
+                                trans_prog = p;
+                                trans_outgoing = true;
+                            } else {
+                                trans_active = true;
+                                trans_kind = tk;
+                                trans_prog = p;
+                                trans_outgoing = true;
+                            }
+                        } else {
+                            // Mid-clip transition burst/pulse
+                            if (tk == TransitionKind::Dissolve || tk == TransitionKind::DipToBlack) {
+                                const double bell = std::sin(3.14159265358979323846 * p);
+                                trans_opacity *= std::clamp(1.0 - 0.65 * tr_int * bell, 0.0, 1.0);
+                            } else {
+                                trans_active = true;
+                                trans_kind = tk;
+                                trans_prog = p;
+                                trans_outgoing = false;
+                            }
                         }
                     }
                 }
@@ -1037,6 +1458,10 @@ void build_project_layers(
             layer.transition_kind = trans_kind;
             layer.transition_progress = trans_prog;
             layer.transition_outgoing = trans_outgoing;
+            if (!trans_pkg_id.empty()) {
+                layer.transition_package_id = std::move(trans_pkg_id);
+                layer.transition_package_params = std::move(trans_pkg_params);
+            }
             if (c.transform.has_value()) {
                 const auto& tf = *c.transform;
                 layer.flip_h = tf.flip_h;
@@ -1116,17 +1541,68 @@ void build_project_layers(
                 if (c.levels.has_value())         layer.levels = c.levels;
             }
             if (c.green_screen.has_value())    layer.green_screen = c.green_screen;
-            if (c.mask.has_value())            layer.mask = c.mask;
+            // Wave 5: Evaluate dynamic mask keyframes (mask:<id>.<field>) and prepare multi-mask list.
+            std::vector<ClipMaskItem> evaluated_masks;
+            {
+                const auto raw_masks = c.effective_masks();
+                if (!raw_masks.empty()) {
+                    evaluated_masks.reserve(raw_masks.size());
+                    for (const auto& m_item : raw_masks) {
+                        evaluated_masks.push_back(evaluate_mask_item_at(c, m_item, local_t));
+                    }
+                }
+            }
+            if (c.mask.has_value()) {
+                ClipMask m_out = *c.mask;
+                for (const auto& em : evaluated_masks) {
+                    if (em.id == "legacy") {
+                        m_out.on = em.enabled;
+                        m_out.x = em.x;
+                        m_out.y = em.y;
+                        m_out.width = em.width;
+                        m_out.height = em.height;
+                        m_out.rotation = em.rotation;
+                        m_out.feather = em.feather;
+                        m_out.corners = em.corners;
+                        m_out.erode = em.erode;
+                        m_out.keep_outside = em.keep_outside;
+                        m_out.shadow = em.shadow;
+                        break;
+                    }
+                }
+                layer.mask = m_out;
+            }
+            if (!evaluated_masks.empty()) {
+                layer.masks = std::move(evaluated_masks);
+            }
+
             if (c.drop_shadow.has_value())     layer.drop_shadow = c.drop_shadow;
             if (c.flex_crop.has_value())       layer.flex_crop = c.flex_crop;
             if (c.background_fill.has_value()) layer.background_fill = c.background_fill;
-            if (c.fx_stack.has_value())        layer.fx_stack = *c.fx_stack;
+            if (c.fx_stack.has_value() && !c.fx_stack->empty()) {
+                layer.fx_stack.reserve(c.fx_stack->size());
+                for (const auto& fx_item : *c.fx_stack) {
+                    // Pass built-in WGSL FX and declarative visual FX packages with full params & intensity;
+                    // filter out declarative audio-only and dual-texture transition packages so they never
+                    // execute as single-texture FX passes.
+                    if (ClipFxItem::is_package_kind(fx_item.kind)) {
+                        const auto pkg = FxPackageRegistry::instance().find_package(fx_item.kind);
+                        if (pkg.has_value() && (pkg->kind == "audio" || pkg->kind == "transition")) {
+                            continue;
+                        }
+                    }
+                    layer.fx_stack.push_back(evaluate_fx_item_at(c, fx_item, local_t));
+                }
+            }
 
             const double dst_aspect = static_cast<double>(out_width) / std::max<uint32_t>(1, out_height);
             auto clamp_zoom_offsets = [&](double src_aspect) {
                 // Prevent black edges when zoomed in (scale > 1.0) without mask, rotation, non-uniform scale, FlexCrop, BackgroundFill, or explicit x/y keyframes.
                 if (layer.scale <= 1.0001) return;
-                if (c.mask.has_value() && c.mask->on) return;
+                if (layer.mask.has_value() && layer.mask->on) return;
+                for (const auto& em : layer.masks) {
+                    if (em.enabled) return;
+                }
                 if (std::abs(layer.rotation) > 1e-4 || std::abs(layer.scale_x - 1.0) > 1e-4 || std::abs(layer.scale_y - 1.0) > 1e-4) return;
                 if (c.flex_crop.has_value() && !c.flex_crop->is_identity()) return;
                 if (c.background_fill.has_value() && c.background_fill->is_active()) return;
@@ -1182,6 +1658,27 @@ void build_project_layers(
                 const MediaAsset* asset = (ait != ctx.asset_by_id.end()) ? ait->second : project.find_asset(*c.asset_id);
                 if (!asset) continue;
                 const std::string& path = asset->playable_path.value_or(asset->path);
+                // Preview-only transparent proxy resolution; export pipeline ALWAYS sets allow_proxy=false.
+                std::string decode_path = path;
+                bool using_proxy = false;
+                if (allow_proxy && project.is_proxy_enabled() && c.kind == ClipKind::Video) {
+                    if (asset->proxy_path.has_value() && !asset->proxy_path->empty()) {
+                        std::error_code ec;
+                        if (std::filesystem::exists(utf8_to_path(*asset->proxy_path), ec) &&
+                            std::filesystem::file_size(utf8_to_path(*asset->proxy_path), ec) > 0) {
+                            decode_path = *asset->proxy_path;
+                            using_proxy = true;
+                        }
+                    }
+                    if (!using_proxy) {
+                        const std::string resolved_px = try_resolve_proxy_path(path, true);
+                        if (!resolved_px.empty()) {
+                            decode_path = resolved_px;
+                            using_proxy = true;
+                        }
+                    }
+                }
+
                 double src_t = 0.0;
                 if (c.kind != ClipKind::Image) {
                     src_t = c.is_freeze() ? c.source_start : std::max(0.0, c.source_time_at(time_sec));
@@ -1195,17 +1692,29 @@ void build_project_layers(
                 std::shared_ptr<const VideoFrameRGBA> frame;
                 const uint32_t max_edge = std::max(out_width, out_height);
                 bool decoded = false;
-                if (preloader && preloader->try_take_preloaded(path, src_t, max_edge, frame)) {
+                if (preloader && preloader->try_take_preloaded(decode_path, src_t, max_edge, frame)) {
                     decoded = true;
                     if (out_preload_hit) *out_preload_hit = true;
                 }
-                if (!decoded && allow_scrub_cache && c.kind == ClipKind::Video && max_edge <= 1280) {
-                    decoded = ScrubCache::try_decode_cached_shared(path, src_t, max_edge, frame);
+                if (!decoded && !using_proxy && allow_scrub_cache && c.kind == ClipKind::Video && max_edge <= 1280) {
+                    decoded = ScrubCache::try_decode_cached_shared(decode_path, src_t, max_edge, frame);
                 }
                 if (!decoded) {
-                    decoded = decoder_pool.decode_frame_shared(path, src_t, max_edge, frame);
+                    decoded = decoder_pool.decode_frame_shared(decode_path, src_t, max_edge, frame, false);
                 }
                 if (decoded && frame) {
+                    if (c.stabilize.has_value() && c.stabilize->enabled && c.kind == ClipKind::Video) {
+                        if (const auto stab_fn = g_video_stabilize_provider.load(std::memory_order_acquire)) {
+                            StabilizeFrameTransform st_xf;
+                            if (stab_fn(path, src_t, *c.stabilize, st_xf) && st_xf.valid) {
+                                layer.stabilize_dx = st_xf.offset_x;
+                                layer.stabilize_dy = st_xf.offset_y;
+                                layer.stabilize_rotation_rad = st_xf.rotation_deg * (kPi / 180.0);
+                                layer.stabilize_zoom = std::max(1.0, st_xf.scale);
+                            }
+                        }
+                    }
+
                     const double src_aspect = (frame->height > 0)
                         ? static_cast<double>(frame->width) / frame->height
                         : dst_aspect;
@@ -1235,22 +1744,51 @@ void build_project_layers(
                             }
                         }
                     }
+                    if (c.enhance.has_value() && c.enhance->enabled && !using_proxy) {
+                        uint32_t enh_w = layer.src_width;
+                        uint32_t enh_h = layer.src_height;
+                        uint64_t enh_key = 0;
+                        if (auto ebuf = get_or_compute_enhanced_rgba(
+                                matte_base_uid, layer.src_rgba, layer.src_width, layer.src_height,
+                                *c.enhance, enh_w, enh_h, enh_key)) {
+                            layer.src_width = enh_w;
+                            layer.src_height = enh_h;
+                            layer.src_rgba = ebuf->data();
+                            layer.src_cache_key = enh_key;
+                            matte_base_uid = enh_key;
+                            pinned_filtered = ebuf;
+                            pin_storage.text_buffers.push_back(std::move(ebuf));
+                        }
+                    }
+                    if (layer.green_screen.has_value() && layer.green_screen->on &&
+                        layer.green_screen->auto_pick.value_or(false) &&
+                        !layer.green_screen->key_color.has_value()) {
+                        const RGBA picked = sample_chroma_key_corners_rgba(layer.src_rgba, layer.src_width, layer.src_height);
+                        layer.green_screen->key_color = picked;
+                        if (picked.b > picked.g * 1.10 && picked.b > picked.r * 1.15) {
+                            layer.green_screen->blue = true;
+                        } else if (picked.g > picked.b * 1.10 && picked.g > picked.r * 1.15) {
+                            layer.green_screen->blue = false;
+                        }
+                        // [Wave5 GPU对接点] ChromaKey V2 (auto_pick key_color/spill/clip_black/clip_white/shadows/restore/view_matte) 已随 layer.green_screen 透传
+                    }
                     const double fit_sx = (src_aspect >= dst_aspect) ? 1.0 : (src_aspect / dst_aspect);
                     const double fit_sy = (src_aspect >= dst_aspect) ? (dst_aspect / src_aspect) : 1.0;
                     const double drawn_w = static_cast<double>(out_width) * fit_sx * layer.scale;
                     const double drawn_h = static_cast<double>(out_height) * fit_sy * layer.scale;
-                    if (allow_layer_fsr1 && drawn_w > static_cast<double>(frame->width) * 1.05 &&
-                        drawn_h > static_cast<double>(frame->height) * 1.05) {
+                    if (allow_layer_fsr1 && drawn_w > static_cast<double>(layer.src_width) * 1.05 &&
+                        drawn_h > static_cast<double>(layer.src_height) * 1.05) {
                         layer.enable_fsr1 = true;
                     }
                     const bool pm_on = c.portrait_matte.has_value() && c.portrait_matte->on;
                     if (pm_on && c.portrait_matte->mode != "text_behind") {
                         uint64_t mkey = 0;
-                        if (auto mbuf = get_or_compute_matted_rgba(matte_base_uid, layer.src_rgba, frame->width, frame->height,
+                        if (auto mbuf = get_or_compute_matted_rgba(matte_base_uid, layer.src_rgba, layer.src_width, layer.src_height,
                                                                    *c.portrait_matte, mkey)) {
                             layer.has_alpha = true;
                             layer.src_cache_key = mkey;
                             layer.src_rgba = mbuf->data();
+                            matte_base_uid = mkey;
                             pin_storage.text_buffers.push_back(std::move(mbuf));
                         }
                     } else if (pm_on && c.portrait_matte->mode == "text_behind") {
@@ -1259,12 +1797,41 @@ void build_project_layers(
                         ptb.fg_layer = layer;
                         ptb.fg_layer.background_fill.reset();
                         ptb.fg_layer.drop_shadow.reset();
+                        ptb.fg_layer.transition_package_id.clear();
+                        ptb.fg_layer.transition_package_params.clear();
                         ptb.fg_layer.has_alpha = true;
                         ptb.frame = frame;
                         ptb.filtered_rgba = pinned_filtered;
                         ptb.base_uid = matte_base_uid;
                         ptb.matte = *c.portrait_matte;
                         pending_text_behind.push_back(std::move(ptb));
+                    }
+                    // Wave 6/7 interactive point-prompt matte (SlimSAM-77 ONNX / offline Geodesic fallback).
+                    // Evaluates dynamic point_tracks at clip-local time so tracked objects stay locked across
+                    // scrubbing and export, while keeping zero overhead & full 64-frame LRU reuse for static points.
+                    if (c.interactive_matte.has_value() && c.interactive_matte->is_active()) {
+                        const InteractiveMatteConfig* matte_cfg = &(*c.interactive_matte);
+                        InteractiveMatteConfig eval_cfg;
+                        if (c.interactive_matte->has_point_tracks()) {
+                            const double clip_local_sec = std::max(0.0, time_sec - c.start);
+                            auto eval_points = c.interactive_matte->evaluate_points_at(clip_local_sec);
+                            if (!eval_points.empty()) {
+                                eval_cfg = *c.interactive_matte;
+                                eval_cfg.points = std::move(eval_points);
+                                eval_cfg.point_tracks.clear();
+                                matte_cfg = &eval_cfg;
+                            }
+                        }
+                        uint64_t imkey = 0;
+                        if (auto ibuf = get_or_compute_interactive_matted_rgba(
+                                matte_base_uid, layer.src_rgba, layer.src_width, layer.src_height,
+                                *matte_cfg, imkey)) {
+                            layer.has_alpha = true;
+                            layer.src_cache_key = imkey;
+                            layer.src_rgba = ibuf->data();
+                            matte_base_uid = imkey;
+                            pin_storage.text_buffers.push_back(std::move(ibuf));
+                        }
                     }
                     pin_storage.decoded_frames.push_back(std::move(frame));
                     layers.push_back(std::move(layer));
@@ -1298,9 +1865,9 @@ void build_project_layers(
             const uint8_t* raw_ptr = ptb.filtered_rgba
                 ? ptb.filtered_rgba->data()
                 : (ptb.frame ? ptb.frame->rgba.data() : nullptr);
-            if (!raw_ptr || !ptb.frame) continue;
+            if (!raw_ptr || ptb.fg_layer.src_width == 0 || ptb.fg_layer.src_height == 0) continue;
             uint64_t mkey = 0;
-            if (auto mbuf = get_or_compute_matted_rgba(ptb.base_uid, raw_ptr, ptb.frame->width, ptb.frame->height,
+            if (auto mbuf = get_or_compute_matted_rgba(ptb.base_uid, raw_ptr, ptb.fg_layer.src_width, ptb.fg_layer.src_height,
                                                        ptb.matte, mkey)) {
                 ptb.fg_layer.src_cache_key = mkey;
                 ptb.fg_layer.src_rgba = mbuf->data();
@@ -1370,7 +1937,8 @@ bool render_project_frame_prepared_into(
     bool* out_preload_hit = nullptr,
     bool skip_captions = false,
     bool apply_master_vf = true,
-    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr,
+    bool allow_proxy = false
 ) {
     out_width = even_dim(out_width);
     out_height = even_dim(out_height);
@@ -1386,7 +1954,7 @@ bool render_project_frame_prepared_into(
     std::vector<CompositeLayer> layers;
     build_project_layers(project, ctx, time_sec, out_width, out_height, decoder_pool, scope,
                          pin_storage, layers, allow_scrub_cache, allow_layer_fsr1, preloader, out_preload_hit,
-                         skip_captions, out_reframe_text_behind);
+                         skip_captions, out_reframe_text_behind, allow_proxy);
 
     if (!gpu.compose_frame_into(layers, out_width, out_height, dst_rgba, dst_bytes, prefer_hdr16f || project.hdr.value_or(false))) {
         return false;
@@ -1427,7 +1995,8 @@ std::vector<uint8_t> render_project_frame_prepared(
     bool* out_preload_hit = nullptr,
     bool skip_captions = false,
     bool apply_master_vf = true,
-    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr
+    std::vector<PreparedTextBehindOverlay>* out_reframe_text_behind = nullptr,
+    bool allow_proxy = false
 ) {
     out_width = even_dim(out_width);
     out_height = even_dim(out_height);
@@ -1435,7 +2004,7 @@ std::vector<uint8_t> render_project_frame_prepared(
     if (!render_project_frame_prepared_into(
             project, ctx, time_sec, out_width, out_height, out.data(), out.size(),
             decoder_pool, gpu, scope, allow_scrub_cache, allow_layer_fsr1, prefer_hdr16f, preloader, out_preload_hit,
-            skip_captions, apply_master_vf, out_reframe_text_behind)) {
+            skip_captions, apply_master_vf, out_reframe_text_behind, allow_proxy)) {
         out.clear();
     }
     return out;
@@ -1469,9 +2038,11 @@ bool render_project_frame_into(
 ) {
     const auto prepared = prepare_project_context(project);
     const bool is_preview = (std::max(out_width, out_height) <= 1280);
+    const bool allow_proxy = project.is_proxy_enabled();
     const bool ok = render_project_frame_prepared_into(
         project, prepared, time_sec, out_width, out_height, dst_rgba, dst_bytes,
-        decoder_pool, gpu, RenderLayerScope::All, is_preview, false, prefer_hdr16f, preloader, out_preload_hit
+        decoder_pool, gpu, RenderLayerScope::All, is_preview, false, prefer_hdr16f, preloader, out_preload_hit,
+        false, true, nullptr, allow_proxy
     );
     if (preloader) {
         preloader->schedule_next_cut(project, time_sec, std::max(out_width, out_height));
@@ -1565,21 +2136,65 @@ ExportResult export_project(
         }
 
         Project mix_project = project;
+        std::unordered_map<std::string, const Clip*> linked_video_by_link_id;
+        for (const auto& orig_clip : project.clips) {
+            if (orig_clip.kind == ClipKind::Video && orig_clip.link_id.has_value() && !orig_clip.link_id->empty()) {
+                linked_video_by_link_id[*orig_clip.link_id] = &orig_clip;
+            }
+        }
+
+        auto collect_audio_pkg_chains = [](const Clip& src_clip,
+                                           std::unordered_set<std::string>& seen_pkg_ids,
+                                           std::vector<std::string>& out_chains) {
+            if (!src_clip.fx_stack.has_value() || src_clip.fx_stack->empty()) return;
+            for (const auto& fx : *src_clip.fx_stack) {
+                if (!fx.enabled || !ClipFxItem::is_package_kind(fx.kind)) continue;
+                const auto pkg = FxPackageRegistry::instance().find_package(fx.kind);
+                if (!pkg.has_value() || pkg->kind != "audio") continue;
+                const std::string dedup_id = pkg->id.empty() ? fx.kind : pkg->id;
+                if (!seen_pkg_ids.insert(dedup_id).second) continue;
+                std::string pkg_chain;
+                std::string pkg_err;
+                if (FxPackageRegistry::instance().render_audio_filter_chain(
+                        fx.kind, fx.params, fx.intensity, pkg_chain, &pkg_err) &&
+                    !pkg_chain.empty()) {
+                    out_chains.push_back(std::move(pkg_chain));
+                }
+            }
+        };
+
         std::unordered_map<std::string, std::string> filtered_audio_aliases;
         int next_filtered_idx = 0;
         for (auto& mc : mix_project.clips) {
-            if (!mc.asset_id.has_value() || !mc.ffmpeg_af.has_value() ||
-                mc.ffmpeg_af->empty() || *mc.ffmpeg_af == "none") {
-                continue;
-            }
+            if (!mc.asset_id.has_value()) continue;
             auto it_pcm = asset_pcm_cache.find(*mc.asset_id);
             if (it_pcm == asset_pcm_cache.end() || it_pcm->second.empty()) continue;
 
-            std::string af_desc;
-            std::string af_err;
-            if (!resolve_ffmpeg_filter_spec(*mc.ffmpeg_af, "audio", af_desc, af_err)) continue;
+            std::vector<std::string> filter_chains;
+            if (mc.ffmpeg_af.has_value() && !mc.ffmpeg_af->empty() && *mc.ffmpeg_af != "none") {
+                std::string af_desc;
+                std::string af_err;
+                if (resolve_ffmpeg_filter_spec(*mc.ffmpeg_af, "audio", af_desc, af_err) && !af_desc.empty()) {
+                    filter_chains.push_back(std::move(af_desc));
+                }
+            }
 
-            const std::string cache_key = *mc.asset_id + "\n" + af_desc;
+            std::unordered_set<std::string> seen_pkg_ids;
+            collect_audio_pkg_chains(mc, seen_pkg_ids, filter_chains);
+            if (mc.kind == ClipKind::Audio && mc.link_id.has_value() && !mc.link_id->empty()) {
+                auto lit = linked_video_by_link_id.find(*mc.link_id);
+                if (lit != linked_video_by_link_id.end() && lit->second != nullptr) {
+                    collect_audio_pkg_chains(*lit->second, seen_pkg_ids, filter_chains);
+                }
+            }
+
+            if (filter_chains.empty()) continue;
+
+            std::string cache_key = *mc.asset_id;
+            for (const auto& chain : filter_chains) {
+                cache_key.push_back('\n');
+                cache_key += chain;
+            }
             auto it_alias = filtered_audio_aliases.find(cache_key);
             if (it_alias != filtered_audio_aliases.end()) {
                 mc.asset_id = it_alias->second;
@@ -1587,10 +2202,18 @@ ExportResult export_project(
             }
 
             std::vector<float> filtered_pcm = it_pcm->second;
-            if (apply_ffmpeg_audio_filter_stereo48k(filtered_pcm, af_desc, af_err)) {
+            bool any_applied = false;
+            for (const auto& chain : filter_chains) {
+                std::string af_err;
+                // apply_ffmpeg_audio_filter_stereo48k leaves filtered_pcm untouched on failure (safe passthrough).
+                if (apply_ffmpeg_audio_filter_stereo48k(filtered_pcm, chain, af_err)) {
+                    any_applied = true;
+                }
+            }
+            if (any_applied) {
                 const std::string virt_id = "__dc_ffaf_" + std::to_string(next_filtered_idx++);
                 mixer.register_pcm_asset(virt_id, std::move(filtered_pcm));
-                filtered_audio_aliases.emplace(cache_key, virt_id);
+                filtered_audio_aliases.emplace(std::move(cache_key), virt_id);
                 mc.asset_id = virt_id;
             }
         }
@@ -1764,8 +2387,9 @@ ExportResult export_project(
 
     const bool is_web_quality = (options.quality == "web" || options.quality == "Web");
     const double bpp = is_web_quality
-        ? ((options.codec == ExportCodec::Hevc || options.codec == ExportCodec::Hevc10) ? 0.08 : 0.10)
-        : (options.codec == ExportCodec::Hevc10 ? 0.24 : 0.20);
+        ? ((options.codec == ExportCodec::Hevc || options.codec == ExportCodec::Hevc10 ||
+            options.codec == ExportCodec::Av1 || options.codec == ExportCodec::Av110) ? 0.08 : 0.10)
+        : ((options.codec == ExportCodec::Hevc10 || options.codec == ExportCodec::Av110) ? 0.24 : 0.20);
     const int min_kbps = is_web_quality ? 800 : 1500;
     const int auto_kbps = std::max(min_kbps, static_cast<int>((static_cast<double>(out_w) * out_h * std::min(fps, 60.0) * bpp) / 1000.0));
     const int target_kbps = options.video_bitrate_kbps > 0 ? options.video_bitrate_kbps : auto_kbps;
@@ -2097,7 +2721,7 @@ ExportResult export_project(
             FramePinStorage pin_storage;
             std::vector<CompositeLayer> cur_layers;
             build_project_layers(project, prepared, t, out_w, out_h, pool, RenderLayerScope::All,
-                                 pin_storage, cur_layers, false, options.upscale_fsr1, nullptr, nullptr, use_ffmpeg_ass);
+                                 pin_storage, cur_layers, false, options.upscale_fsr1, nullptr, nullptr, use_ffmpeg_ass, nullptr, false);
 
             const bool layer_eq = (fi > 0) && layers_semantically_equal(prev_layers, cur_layers);
             if (layer_eq && !master_vf_ready && has_emitted_new_yuv) {
@@ -2538,6 +3162,36 @@ void register_portrait_matte_provider(PortraitMatteProviderFn fn) {
 void invalidate_portrait_matte_cache() {
     g_portrait_matte_epoch.fetch_add(1, std::memory_order_acq_rel);
     auto& st = portrait_matte_cache();
+    std::lock_guard<std::mutex> lk(st.mu);
+    st.entries.clear();
+}
+
+void register_subject_matte_provider(SubjectMatteProviderFn fn) {
+    g_subject_matte_provider.store(fn, std::memory_order_release);
+}
+
+void register_video_enhance_provider(VideoEnhanceProviderFn fn) {
+    g_video_enhance_provider.store(fn, std::memory_order_release);
+}
+
+void invalidate_video_enhance_cache() {
+    g_video_enhance_epoch.fetch_add(1, std::memory_order_acq_rel);
+    auto& st = video_enhance_cache();
+    std::lock_guard<std::mutex> lk(st.mu);
+    st.entries.clear();
+}
+
+void register_video_stabilize_provider(VideoStabilizeProviderFn fn) {
+    g_video_stabilize_provider.store(fn, std::memory_order_release);
+}
+
+void register_interactive_matte_provider(InteractiveMatteProviderFn fn) {
+    g_interactive_matte_provider.store(fn, std::memory_order_release);
+}
+
+void invalidate_interactive_matte_cache() {
+    g_interactive_matte_epoch.fetch_add(1, std::memory_order_acq_rel);
+    auto& st = interactive_matte_cache();
     std::lock_guard<std::mutex> lk(st.mu);
     st.entries.clear();
 }

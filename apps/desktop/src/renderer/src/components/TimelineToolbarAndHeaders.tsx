@@ -250,6 +250,8 @@ interface TimelineToolbarProps {
   onToggleSafeZones?: () => void
   onSeekTo?: (sec: number) => void
   onClearInOut?: () => void
+  voiceoverOpen?: boolean
+  onToggleVoiceover?: () => void
 }
 
 export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
@@ -296,7 +298,9 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   onToggleAudioScrub,
   onToggleSafeZones,
   onSeekTo,
-  onClearInOut
+  onClearInOut,
+  voiceoverOpen = false,
+  onToggleVoiceover
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -394,6 +398,17 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
         >
           {silenceCutBusy ? tr.cutting : tr.cutSilences}
         </button>
+        {onToggleVoiceover && (
+          <button
+            type="button"
+            data-testid="btn-toggle-voiceover"
+            className={`tool-btn ${voiceoverOpen ? 'active' : ''}`}
+            onClick={onToggleVoiceover}
+            title={language === 'zh-CN' ? '录制麦克风旁白并自动落轨' : 'Record Microphone Voiceover'}
+          >
+            {language === 'zh-CN' ? '🎙️ 旁白录音' : '🎙️ Voiceover'}
+          </button>
+        )}
 
         {hasRange && (
           <div className="range-readout mono" title="In / Out Range">

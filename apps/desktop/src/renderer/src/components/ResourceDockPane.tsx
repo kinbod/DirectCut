@@ -13,7 +13,12 @@ import {
   type Wave2TransitionKind
 } from '../../../shared/wave2Catalog'
 import { getWaveBTranslations } from '../i18nWaveB'
-import { TITLE_LANGUAGE_PRESETS, type Clip } from '../types/project'
+import {
+  TITLE_LANGUAGE_PRESETS,
+  type Clip,
+  type FxPackageFixtureRunReport,
+  type FxPackageManifest
+} from '../types/project'
 import { ShapeSvgIcon } from './InspectorShape'
 import { MediaLibraryPane, type MediaLibraryPaneProps } from './MediaLibraryPane'
 import type { GalleryTab, SoundLibraryAssetInfo } from './VisualGalleryModal'
@@ -23,7 +28,17 @@ export type DockTab = 'media' | 'audio' | 'text' | 'fx' | 'transitions' | 'looks
 export interface ResourceDockPaneProps extends Omit<MediaLibraryPaneProps, 'embedded'> {
   selectedClip: Clip | null
   activeLookId?: string
+  playheadSec?: number
+  onApplyRoomJson?: (roomJson: string, toastMsg?: string) => void
+  onOneClickAutoCaptions?: () => void
+  onToast?: (msg: string, ms?: number) => void
   onApplyFx: (fxKind: Wave2FxKind) => void
+  fxPackages?: FxPackageManifest[]
+  fxPackagesLoading?: boolean
+  onReloadFxPackages?: () => Promise<void> | void
+  onApplyFxPackage?: (pkg: FxPackageManifest) => void
+  onApplyTransitionPackage?: (pkg: FxPackageManifest) => void
+  onOpenModelManager?: () => void
   onApplyTransition: (kind: Wave2TransitionKind, duration: number) => void
   onAddTransitionClip: (kind: Wave2TransitionKind, duration: number) => void
   onApplyLook: (lookId: string) => void
@@ -72,7 +87,17 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
     dragHover,
     selectedClip,
     activeLookId,
+    playheadSec = 0,
+    onApplyRoomJson,
+    onOneClickAutoCaptions,
+    onToast,
     onApplyFx,
+    fxPackages = [],
+    fxPackagesLoading = false,
+    onReloadFxPackages,
+    onApplyFxPackage,
+    onApplyTransitionPackage,
+    onOpenModelManager,
     onApplyTransition,
     onAddTransitionClip,
     onApplyLook,
@@ -94,9 +119,34 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
   const [trMode, setTrMode] = useState<'clip' | 'seam'>('clip')
   const [lookCat, setLookCat] = useState<string>('all')
   const [audioCat, setAudioCat] = useState<string>('all')
+  const [audioSubTab, setAudioSubTab] = useState<'sfx' | 'tts'>('sfx')
   const [soundItems, setSoundItems] = useState<SoundLibraryAssetInfo[]>([])
   const [playingId, setPlayingId] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [ttsVoices, setTtsVoices] = useState<Array<{ id: string; name: string; language?: string }>>([])
+  const [ttsVoicesLoaded, setTtsVoicesLoaded] = useState(false)
+  const [ttsEngine, setTtsEngine] = useState<'auto' | 'kokoro' | 'chatterbox' | 'pocket' | 'sapi5'>('auto')
+  const [ttsVoiceId, setTtsVoiceId] = useState('kokoro_default')
+  const [ttsText, setTtsText] = useState('')
+  const [ttsSpeed, setTtsSpeed] = useState(1.0)
+  const [ttsPitch, setTtsPitch] = useState(0)
+  const [ttsCloneRefPath, setTtsCloneRefPath] = useState('')
+  const [ttsBusy, setTtsBusy] = useState(false)
+  const [ttsLastWavPath, setTtsLastWavPath] = useState('')
+  const [ttsBackendStatus, setTtsBackendStatus] = useState<{
+    engineUsed: string
+    backendNote: string
+    isFallback: boolean
+  } | null>(null)
+  const [fxPkgTestBusy, setFxPkgTestBusy] = useState(false)
+  const [fxPkgTestSummary, setFxPkgTestSummary] = useState<{
+    ok: boolean
+    allPassed: boolean
+    passed: number
+    total: number
+    byId: Record<string, FxPackageFixtureRunReport>
+    error?: string
+  } | null>(null)
 
   useEffect(() => {
     return () => {
@@ -130,6 +180,144 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
       cancelled = true
     }
   }, [dockTab, soundItems.length])
+
+  useEffect(() => {
+    if (dockTab !== 'audio' || audioSubTab !== 'tts' || ttsVoicesLoaded) return
+    let cancelled = false
+    void window.directCut
+      ?.callMcpTool?.('generate_speech', { action: 'list_voices' })
+      .then((res) => {
+        if (cancelled) return
+        setTtsVoicesLoaded(true)
+        const raw = Array.isArray(res?.data?.voices)
+          ? (res!.data!.voices as Array<Record<string, unknown>>)
+          : []
+        const mapped = raw
+          .map((v) => ({
+            id: String(v.id ?? v.voice_id ?? '').trim(),
+            name: String(v.name ?? v.label ?? v.id ?? '').trim(),
+            language: v.language ? String(v.language) : undefined
+          }))
+          .filter((v) => v.id.length > 0)
+        if (mapped.length > 0) {
+          setTtsVoices(mapped)
+          setTtsVoiceId((cur) => (mapped.some((m) => m.id === cur) ? cur : mapped[0].id))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setTtsVoicesLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dockTab, audioSubTab, ttsVoicesLoaded])
+
+  const handleSynthesizeSpeech = async (insertToTimeline: boolean): Promise<void> => {
+    const trimmed = ttsText.trim()
+    if (!trimmed) {
+      onToast?.(zh ? '请输入要合成的台词文本' : 'Enter text to synthesize', 2200)
+      return
+    }
+    setTtsBusy(true)
+    try {
+      const res = await window.directCut?.callMcpTool?.('generate_speech', {
+        action: 'synthesize',
+        text: trimmed,
+        engine: ttsEngine,
+        voice_id: ttsVoiceId || undefined,
+        speed: ttsSpeed,
+        pitch_semitones: ttsPitch,
+        ...(ttsCloneRefPath ? { clone_ref_audio_path: ttsCloneRefPath } : {}),
+        add_to_timeline: insertToTimeline,
+        ...(insertToTimeline ? { timeline_start: Math.max(0, playheadSec) } : {})
+      })
+      if (!res?.ok) {
+        onToast?.(res?.error || (zh ? '语音合成失败' : 'Speech synthesis failed'), 2600)
+        return
+      }
+      const engineUsed = String(res.data?.engine_used ?? res.data?.engine ?? ttsEngine).trim()
+      const backendNote = String(res.data?.backend_note ?? res.data?.note ?? '').trim()
+      const lowNote = `${engineUsed} ${backendNote}`.toLowerCase()
+      const isFallback =
+        lowNote.includes('fallback') ||
+        lowNote.includes('not installed') ||
+        (ttsEngine !== 'sapi5' && (lowNote.includes('sapi5') || lowNote.includes('formant')))
+      setTtsBackendStatus({ engineUsed, backendNote, isFallback })
+
+      const wavPath = String(res.data?.out_wav_path ?? res.data?.wav_path ?? res.data?.path ?? '').trim()
+      if (wavPath) setTtsLastWavPath(wavPath)
+      if (insertToTimeline) {
+        if (res.updatedRoomJson) {
+          onApplyRoomJson?.(res.updatedRoomJson, zh ? '已将配音插入时间线' : 'Speech added to timeline')
+        } else {
+          onToast?.(zh ? '已生成配音并插入时间线' : 'Speech synthesized and inserted', 2200)
+        }
+      } else if (wavPath) {
+        audioRef.current?.pause()
+        audioRef.current = null
+        setPlayingId(null)
+        const preview = await window.directCut?.readAudioPreviewDataUrl?.(wavPath)
+        if (preview?.ok && preview.dataUrl) {
+          const el = new Audio(preview.dataUrl)
+          audioRef.current = el
+          el.onended = () => {
+            if (audioRef.current === el) audioRef.current = null
+          }
+          await el.play().catch(() => {})
+        } else {
+          onToast?.(zh ? `已合成音频：${wavPath}` : `Synthesized: ${wavPath}`, 2200)
+        }
+      }
+    } finally {
+      setTtsBusy(false)
+    }
+  }
+
+  const handleRunFxPackageFixtures = async (): Promise<void> => {
+    if (fxPkgTestBusy) return
+    setFxPkgTestBusy(true)
+    try {
+      const res = await window.directCut?.runFxPackageFixtures?.()
+      if (!res) {
+        setFxPkgTestSummary({
+          ok: false,
+          allPassed: false,
+          passed: 0,
+          total: 0,
+          byId: {},
+          error: zh ? '未连接原生特效包测试器' : 'Native FX package runner unavailable'
+        })
+        return
+      }
+      const reports = Array.isArray(res.reports) ? res.reports : []
+      let passed = 0
+      let total = 0
+      const byId: Record<string, FxPackageFixtureRunReport> = {}
+      for (const rep of reports) {
+        byId[rep.packageId] = rep
+        passed += Number(rep.passedCount) || 0
+        total += Number(rep.totalCount) || 0
+      }
+      setFxPkgTestSummary({
+        ok: Boolean(res.ok),
+        allPassed: Boolean(res.allPassed),
+        passed,
+        total,
+        byId,
+        error: res.error
+      })
+      onToast?.(
+        res.ok && res.allPassed
+          ? zh
+            ? `扩展特效包自检全部通过 (${passed}/${total})`
+            : `FX packages fixtures passed (${passed}/${total})`
+          : res.error || (zh ? `特效包自检完成 (${passed}/${total})` : `FX package fixtures: ${passed}/${total}`),
+        2800
+      )
+    } finally {
+      setFxPkgTestBusy(false)
+    }
+  }
 
   const handleTogglePreview = async (item: SoundLibraryAssetInfo): Promise<void> => {
     if (playingId === item.id) {
@@ -173,6 +361,40 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
         return f.id.includes(q) || f.nameEn.toLowerCase().includes(q) || f.nameZh.includes(q)
       }),
     [fxCat, q]
+  )
+
+  const filteredFxPackages = useMemo(
+    () =>
+      fxPackages.filter((pkg) => {
+        if (pkg.kind === 'transition') return false
+        if (!q) return true
+        return (
+          pkg.id.toLowerCase().includes(q) ||
+          pkg.name.toLowerCase().includes(q) ||
+          (pkg.nameZh ?? '').toLowerCase().includes(q) ||
+          pkg.category.toLowerCase().includes(q) ||
+          pkg.description.toLowerCase().includes(q) ||
+          (pkg.descriptionZh ?? '').toLowerCase().includes(q)
+        )
+      }),
+    [fxPackages, q]
+  )
+
+  const filteredTransitionPackages = useMemo(
+    () =>
+      fxPackages.filter((pkg) => {
+        if (pkg.kind !== 'transition') return false
+        if (!q) return true
+        return (
+          pkg.id.toLowerCase().includes(q) ||
+          pkg.name.toLowerCase().includes(q) ||
+          (pkg.nameZh ?? '').toLowerCase().includes(q) ||
+          pkg.category.toLowerCase().includes(q) ||
+          pkg.description.toLowerCase().includes(q) ||
+          (pkg.descriptionZh ?? '').toLowerCase().includes(q)
+        )
+      }),
+    [fxPackages, q]
   )
 
   const filteredTr = useMemo(
@@ -310,27 +532,49 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
             </div>
 
             {dockTab === 'audio' && (
-              <div className="dock-filter-pills">
-                {(
-                  [
-                    ['all', zh ? '全部' : 'All'],
-                    ['bgm', 'AI 配乐'],
-                    ['transition', 'Whoosh'],
-                    ['impact', zh ? '重音' : 'Impact'],
-                    ['riser', 'Riser'],
-                    ['ui', 'UI'],
-                    ['ambience', zh ? '环境' : 'Amb']
-                  ] as const
-                ).map(([cat, lbl]) => (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div className="dock-filter-pills" style={{ paddingBottom: 0 }}>
                   <button
-                    key={cat}
                     type="button"
-                    className={`dock-pill${audioCat === cat ? ' active' : ''}`}
-                    onClick={() => setAudioCat(cat)}
+                    data-testid="audio-subtab-sfx"
+                    className={`dock-pill${audioSubTab === 'sfx' ? ' active' : ''}`}
+                    onClick={() => setAudioSubTab('sfx')}
                   >
-                    {lbl}
+                    {zh ? '🎵 音效库' : '🎵 Sound FX'}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    data-testid="audio-subtab-tts"
+                    className={`dock-pill${audioSubTab === 'tts' ? ' active' : ''}`}
+                    onClick={() => setAudioSubTab('tts')}
+                  >
+                    {zh ? '🗣️ 文字转语音 & 克隆' : '🗣️ TTS & Voice Clone'}
+                  </button>
+                </div>
+                {audioSubTab === 'sfx' && (
+                  <div className="dock-filter-pills">
+                    {(
+                      [
+                        ['all', zh ? '全部' : 'All'],
+                        ['bgm', 'AI 配乐'],
+                        ['transition', 'Whoosh'],
+                        ['impact', zh ? '重音' : 'Impact'],
+                        ['riser', 'Riser'],
+                        ['ui', 'UI'],
+                        ['ambience', zh ? '环境' : 'Amb']
+                      ] as const
+                    ).map(([cat, lbl]) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`dock-pill${audioCat === cat ? ' active' : ''}`}
+                        onClick={() => setAudioCat(cat)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -424,7 +668,204 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
             )}
 
             <div className="dock-panel-scroll">
-              {dockTab === 'audio' && (
+              {dockTab === 'audio' && audioSubTab === 'tts' && (
+                <div data-testid="tts-panel" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '2px 0' }}>
+                  <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)' }}>
+                    {zh ? '本地神经 TTS & 零样本声音克隆' : 'Local Neural TTS & Voice Cloning'}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{zh ? '合成引擎' : 'TTS Engine'}</span>
+                    <select
+                      data-testid="tts-engine-select"
+                      className="search-box"
+                      style={{ margin: 0, width: '100%' }}
+                      value={ttsEngine}
+                      onChange={(e) =>
+                        setTtsEngine(e.target.value as 'auto' | 'kokoro' | 'chatterbox' | 'pocket' | 'sapi5')
+                      }
+                    >
+                      <option value="auto">{zh ? 'Auto (优先神经 TTS)' : 'Auto (Prefer Neural TTS)'}</option>
+                      <option value="kokoro">Kokoro 82M ONNX</option>
+                      <option value="chatterbox">
+                        {zh ? 'Chatterbox Turbo 零样本克隆' : 'Chatterbox Turbo Zero-Shot Clone'}
+                      </option>
+                      <option value="pocket">Pocket TTS ONNX</option>
+                      <option value="sapi5">
+                        {zh ? '系统 SAPI5 + F0/LPC 克隆' : 'System SAPI5 + F0/LPC Clone'}
+                      </option>
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{zh ? '目标音色' : 'Voice'}</span>
+                    <select
+                      data-testid="tts-voice-select"
+                      className="search-box"
+                      style={{ margin: 0, width: '100%' }}
+                      value={ttsVoiceId}
+                      onChange={(e) => setTtsVoiceId(e.target.value)}
+                    >
+                      {(ttsVoices.length > 0
+                        ? ttsVoices
+                        : [
+                            { id: 'kokoro_default', name: zh ? '默认旁白音色 (Kokoro)' : 'Default Narrator (Kokoro)' },
+                            { id: 'af_bella', name: 'Bella (EN Female)' },
+                            { id: 'am_adam', name: 'Adam (EN Male)' },
+                            { id: 'zf_xiaobei', name: zh ? '晓贝 (中文女声)' : 'Xiaobei (ZH Female)' },
+                            { id: 'zm_yunjian', name: zh ? '云健 (中文男声)' : 'Yunjian (ZH Male)' }
+                          ]
+                      ).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                          {v.language ? ` · ${v.language}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{zh ? '台词内容' : 'Script Text'}</span>
+                    <textarea
+                      data-testid="tts-text-input"
+                      className="inspector-input"
+                      rows={4}
+                      style={{ width: '100%', resize: 'vertical', fontSize: 11, lineHeight: 1.4, padding: 6 }}
+                      placeholder={zh ? '输入要配音的台词内容…' : 'Enter speech text to synthesize…'}
+                      value={ttsText}
+                      onChange={(e) => setTtsText(e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '56px 1fr 38px', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{zh ? '语速' : 'Speed'}</span>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={2.0}
+                      step={0.05}
+                      value={ttsSpeed}
+                      onChange={(e) => setTtsSpeed(Number(e.target.value))}
+                    />
+                    <span className="mono" style={{ fontSize: 10, textAlign: 'right' }}>{ttsSpeed.toFixed(2)}x</span>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '56px 1fr 38px', alignItems: 'center', gap: 6 }}>
+                    <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{zh ? '音调' : 'Pitch'}</span>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={12}
+                      step={0.5}
+                      value={ttsPitch}
+                      onChange={(e) => setTtsPitch(Number(e.target.value))}
+                    />
+                    <span className="mono" style={{ fontSize: 10, textAlign: 'right' }}>
+                      {ttsPitch > 0 ? `+${ttsPitch}` : ttsPitch}st
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '6px 8px', borderRadius: 6, background: 'var(--well)', border: '1px solid var(--hairline)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                        {zh ? '声音克隆参考音频 (3–15s)' : 'Voice Clone Ref (3–15s)'}
+                      </span>
+                      {ttsCloneRefPath && (
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          style={{ height: 20, padding: '0 6px', fontSize: 9.5 }}
+                          onClick={() => setTtsCloneRefPath('')}
+                        >
+                          {zh ? '清除' : 'Clear'}
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="tts-pick-clone-ref"
+                      className="tool-btn"
+                      style={{ width: '100%', justifyContent: 'center', fontSize: 10.5 }}
+                      onClick={() => {
+                        void window.directCut?.pickAudioRefFile?.().then((pickedPath) => {
+                          if (typeof pickedPath === 'string' && pickedPath.trim().length > 0) {
+                            setTtsCloneRefPath(pickedPath)
+                          }
+                        })
+                      }}
+                    >
+                      {ttsCloneRefPath
+                        ? ttsCloneRefPath.split(/[\\/]/).pop()
+                        : zh
+                          ? '选择参考音频文件 (WAV/MP3)…'
+                          : 'Pick Reference Audio (WAV/MP3)…'}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      data-testid="tts-preview-btn"
+                      className="tool-btn"
+                      style={{ flex: 1, justifyContent: 'center' }}
+                      disabled={ttsBusy}
+                      onClick={() => void handleSynthesizeSpeech(false)}
+                    >
+                      {ttsBusy ? '…' : zh ? '▶ 试听' : '▶ Preview'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="tts-insert-btn"
+                      className="pill-btn prominent"
+                      style={{ flex: 1.4, justifyContent: 'center' }}
+                      disabled={ttsBusy}
+                      onClick={() => void handleSynthesizeSpeech(true)}
+                    >
+                      {ttsBusy ? '…' : zh ? '＋ 插入时间线' : '＋ Insert to Timeline'}
+                    </button>
+                  </div>
+                  {ttsBackendStatus && (
+                    <div
+                      data-testid="tts-backend-status"
+                      className={`tts-backend-status ${ttsBackendStatus.isFallback ? 'is-fallback' : 'is-neural'}`}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <span className="mono" style={{ fontWeight: 600 }}>
+                          {ttsBackendStatus.isFallback
+                            ? zh
+                              ? `已回退: ${ttsBackendStatus.engineUsed}`
+                              : `Fallback: ${ttsBackendStatus.engineUsed}`
+                            : zh
+                              ? `神经引擎: ${ttsBackendStatus.engineUsed}`
+                              : `Neural: ${ttsBackendStatus.engineUsed}`}
+                        </span>
+                        {ttsBackendStatus.isFallback && onOpenModelManager && (
+                          <button
+                            type="button"
+                            className="tool-btn"
+                            style={{ height: 18, fontSize: 9.5, padding: '0 6px' }}
+                            onClick={onOpenModelManager}
+                          >
+                            {zh ? '下载模型' : 'Models'}
+                          </button>
+                        )}
+                      </div>
+                      {ttsBackendStatus.backendNote && (
+                        <div className="mono" style={{ fontSize: 9.5, opacity: 0.85, marginTop: 2, wordBreak: 'break-word' }}>
+                          {ttsBackendStatus.backendNote}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {ttsLastWavPath && (
+                    <div className="mono" style={{ fontSize: 9.5, color: 'var(--text-dim)', wordBreak: 'break-all' }}>
+                      {ttsLastWavPath.split(/[\\/]/).pop()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {dockTab === 'audio' && audioSubTab === 'sfx' && (
                 <div className="dock-card-grid">
                   {filteredAudio.map((it) => {
                     const isPlay = playingId === it.id
@@ -481,11 +922,22 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                   <button
                     type="button"
                     className="pill-btn prominent"
-                    style={{ width: '100%', justifyContent: 'center', marginBottom: 8 }}
+                    style={{ width: '100%', justifyContent: 'center', marginBottom: 6 }}
                     onClick={onAddPlainTitle}
                   >
                     {zh ? '＋ 添加默认字幕 / 标题' : '＋ Add Title Overlay'}
                   </button>
+                  {onOneClickAutoCaptions && (
+                    <button
+                      type="button"
+                      data-testid="dock-auto-captions-btn"
+                      className="tool-btn active"
+                      style={{ width: '100%', justifyContent: 'center', marginBottom: 8, height: 28 }}
+                      onClick={onOneClickAutoCaptions}
+                    >
+                      {zh ? '✨ 一键自动识别字幕' : '✨ One-Click Auto Captions'}
+                    </button>
+                  )}
 
                   {filteredTitleLangPresets.length > 0 && (
                     <div style={{ marginBottom: 10 }}>
@@ -577,75 +1029,245 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
               )}
 
               {dockTab === 'fx' && (
-                <div className="dock-card-grid">
-                  {filteredFx.map((fx) => {
-                    const active = activeFxSet.has(fx.id)
-                    const catAccent = FX_CAT_COLOR[fx.category] ?? '#ff4a1c'
-                    return (
+                <>
+                  <div className="fx-packages-section" data-testid="fx-packages-section">
+                    <div className="fx-packages-header">
+                      <span className="fx-packages-title">
+                        {zh
+                          ? `🧩 扩展特效包 (${filteredFxPackages.length})`
+                          : `🧩 Declarative FX Packages (${filteredFxPackages.length})`}
+                      </span>
+                      <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          data-testid="fx-packages-reload-btn"
+                          className="tool-btn"
+                          style={{ height: 20, fontSize: 9.5, padding: '0 6px' }}
+                          disabled={fxPackagesLoading}
+                          onClick={() => void onReloadFxPackages?.()}
+                          title={zh ? '重新扫描 resources/fx-packages 与用户扩展目录' : 'Reload declarative FX packages'}
+                        >
+                          {fxPackagesLoading ? '…' : zh ? '刷新重载' : 'Reload'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="fx-packages-test-btn"
+                          className="tool-btn"
+                          style={{ height: 20, fontSize: 9.5, padding: '0 6px' }}
+                          disabled={fxPkgTestBusy}
+                          onClick={() => void handleRunFxPackageFixtures()}
+                          title={zh ? '执行全部声明式特效包黄金像素与滤镜自检' : 'Run FX package fixtures'}
+                        >
+                          {fxPkgTestBusy ? '…' : zh ? '运行自检' : 'Run Tests'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {fxPkgTestSummary && (
+                      <div
+                        data-testid="fx-packages-test-summary"
+                        className={`fx-pkg-test-summary mono ${
+                          fxPkgTestSummary.ok && fxPkgTestSummary.allPassed ? 'is-ok' : 'is-fail'
+                        }`}
+                      >
+                        {fxPkgTestSummary.error
+                          ? fxPkgTestSummary.error
+                          : zh
+                            ? `自检完成：${fxPkgTestSummary.passed}/${fxPkgTestSummary.total} 夹具通过 (${
+                                fxPkgTestSummary.allPassed ? 'ALL PASS' : 'HAS FAILURES'
+                              })`
+                            : `Fixtures: ${fxPkgTestSummary.passed}/${fxPkgTestSummary.total} passed (${
+                                fxPkgTestSummary.allPassed ? 'ALL PASS' : 'HAS FAILURES'
+                              })`}
+                      </div>
+                    )}
+
+                    {filteredFxPackages.length === 0 ? (
+                      <div style={{ fontSize: 10, color: 'var(--text-faint)', padding: '4px 2px' }}>
+                        {zh
+                          ? '未找到声明式特效包，点击「刷新重载」扫描。'
+                          : 'No declarative FX packages found. Click Reload to scan.'}
+                      </div>
+                    ) : (
+                      <div className="dock-card-grid">
+                        {filteredFxPackages.map((pkg) => {
+                          const active = activeFxSet.has(pkg.id) || activeFxSet.has(`pkg:${pkg.id}`)
+                          const isAudioPkg = pkg.kind === 'audio'
+                          const rep = fxPkgTestSummary?.byId[pkg.id]
+                          const title = zh ? pkg.nameZh || pkg.name : pkg.name
+                          const desc = zh ? pkg.descriptionZh || pkg.description : pkg.description
+                          return (
+                            <button
+                              key={pkg.id}
+                              type="button"
+                              data-testid={`fx-package-card-${pkg.id}`}
+                              className={`dock-card${active ? ' active' : ''}`}
+                              title={`${title} (${pkg.id})\n${desc}`}
+                              onClick={() => onApplyFxPackage?.(pkg)}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 4
+                                }}
+                              >
+                                <span className={`fx-pkg-kind-badge mono ${isAudioPkg ? 'is-audio' : 'is-wgsl'}`}>
+                                  {isAudioPkg ? 'AUDIO' : 'WGSL'}
+                                </span>
+                                <span className="mono" style={{ fontSize: 9, color: 'var(--text-faint)' }}>
+                                  {rep ? (rep.ok ? `✓ ${rep.passedCount}/${rep.totalCount}` : '✕ FAIL') : pkg.category}
+                                </span>
+                              </div>
+                              <span className="dock-card-title">{title}</span>
+                              <span className="fx-pkg-card-desc">{desc}</span>
+                              <span className="dock-card-sub mono">{pkg.id}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="dock-card-grid">
+                    {filteredFx.map((fx) => {
+                      const active = activeFxSet.has(fx.id)
+                      const catAccent = FX_CAT_COLOR[fx.category] ?? '#ff4a1c'
+                      return (
+                        <button
+                          key={fx.id}
+                          type="button"
+                          data-testid={`dock-fx-${fx.id}`}
+                          className={`dock-card${active ? ' active' : ''}`}
+                          onClick={() => onApplyFx(fx.id)}
+                        >
+                          <div
+                            style={{
+                              height: 32,
+                              borderRadius: 5,
+                              background: `linear-gradient(135deg, ${catAccent}33, #12151f)`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 10.5,
+                              fontWeight: 600,
+                              color: catAccent
+                            }}
+                          >
+                            {active ? (zh ? '已启用' : 'ON') : fx.category.toUpperCase()}
+                          </div>
+                          <span className="dock-card-title">{zh ? fx.nameZh : fx.nameEn}</span>
+                          <span className="dock-card-sub mono">{fx.id}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+
+              {dockTab === 'transitions' && (
+                <>
+                  <div className="fx-packages-section" data-testid="transition-packages-section">
+                    <div className="fx-packages-header">
+                      <span className="fx-packages-title">
+                        {zh
+                          ? `✨ 扩展转场包 (${filteredTransitionPackages.length})`
+                          : `✨ Extension Transition Packages (${filteredTransitionPackages.length})`}
+                      </span>
                       <button
-                        key={fx.id}
                         type="button"
-                        data-testid={`dock-fx-${fx.id}`}
-                        className={`dock-card${active ? ' active' : ''}`}
-                        onClick={() => onApplyFx(fx.id)}
+                        className="tool-btn"
+                        style={{ height: 20, fontSize: 9.5, padding: '0 6px', flexShrink: 0 }}
+                        disabled={fxPackagesLoading}
+                        onClick={() => void onReloadFxPackages?.()}
+                        title={zh ? '重新扫描声明式转场包目录' : 'Reload declarative transition packages'}
+                      >
+                        {fxPackagesLoading ? '…' : zh ? '刷新重载' : 'Reload'}
+                      </button>
+                    </div>
+                    {filteredTransitionPackages.length === 0 ? (
+                      <div style={{ fontSize: 10, color: 'var(--text-faint)', padding: '4px 2px' }}>
+                        {zh
+                          ? '未找到声明式转场包，点击「刷新重载」扫描。'
+                          : 'No declarative transition packages found. Click Reload to scan.'}
+                      </div>
+                    ) : (
+                      <div className="dock-card-grid">
+                        {filteredTransitionPackages.map((pkg) => {
+                          const activePkgId =
+                            selectedClip?.kind === 'transition'
+                              ? selectedClip.transitionClip?.packageId
+                              : selectedClip?.transitionIn?.packageId
+                          const active = activePkgId === pkg.id
+                          const title = zh ? pkg.nameZh || pkg.name : pkg.name
+                          const desc = zh ? pkg.descriptionZh || pkg.description : pkg.description
+                          return (
+                            <button
+                              key={pkg.id}
+                              type="button"
+                              data-testid={`transition-package-card-${pkg.id}`}
+                              className={`dock-card${active ? ' active' : ''}`}
+                              title={`${title} (${pkg.id})\n${desc}`}
+                              onClick={() => onApplyTransitionPackage?.(pkg)}
+                            >
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 4
+                                }}
+                              >
+                                <span className="fx-pkg-kind-badge mono is-trans">WGSL TRANS</span>
+                                <span className="mono" style={{ fontSize: 9, color: 'var(--text-faint)' }}>
+                                  {pkg.params.length}p
+                                </span>
+                              </div>
+                              <span className="dock-card-title">{title}</span>
+                              <span className="fx-pkg-card-desc">{desc}</span>
+                              <span className="dock-card-sub mono">{pkg.id}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="dock-card-grid">
+                    {filteredTr.map((tr) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        data-testid={`dock-tr-${tr.id}`}
+                        className="dock-card"
+                        onClick={() =>
+                          trMode === 'clip'
+                            ? onAddTransitionClip(tr.id, tr.defaultDuration)
+                            : onApplyTransition(tr.id, tr.defaultDuration)
+                        }
                       >
                         <div
                           style={{
                             height: 32,
                             borderRadius: 5,
-                            background: `linear-gradient(135deg, ${catAccent}33, #12151f)`,
+                            background: `linear-gradient(90deg, ${tr.accent}28, #141722, ${tr.accent}44)`,
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: 600,
-                            color: catAccent
+                            color: tr.accent
                           }}
                         >
-                          {active ? (zh ? '已启用' : 'ON') : fx.category.toUpperCase()}
+                          ⇄ {tr.defaultDuration.toFixed(2)}s
                         </div>
-                        <span className="dock-card-title">{zh ? fx.nameZh : fx.nameEn}</span>
-                        <span className="dock-card-sub mono">{fx.id}</span>
+                        <span className="dock-card-title">{zh ? tr.nameZh : tr.nameEn}</span>
+                        <span className="dock-card-sub mono">{tr.id}</span>
                       </button>
-                    )
-                  })}
-                </div>
-              )}
-
-              {dockTab === 'transitions' && (
-                <div className="dock-card-grid">
-                  {filteredTr.map((tr) => (
-                    <button
-                      key={tr.id}
-                      type="button"
-                      data-testid={`dock-tr-${tr.id}`}
-                      className="dock-card"
-                      onClick={() =>
-                        trMode === 'clip'
-                          ? onAddTransitionClip(tr.id, tr.defaultDuration)
-                          : onApplyTransition(tr.id, tr.defaultDuration)
-                      }
-                    >
-                      <div
-                        style={{
-                          height: 32,
-                          borderRadius: 5,
-                          background: `linear-gradient(90deg, ${tr.accent}28, #141722, ${tr.accent}44)`,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 11,
-                          fontWeight: 600,
-                          color: tr.accent
-                        }}
-                      >
-                        ⇄ {tr.defaultDuration.toFixed(2)}s
-                      </div>
-                      <span className="dock-card-title">{zh ? tr.nameZh : tr.nameEn}</span>
-                      <span className="dock-card-sub mono">{tr.id}</span>
-                    </button>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </>
               )}
 
               {dockTab === 'looks' && (

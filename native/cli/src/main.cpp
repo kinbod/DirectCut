@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <sstream>
@@ -44,19 +45,25 @@
 #include "directcut/editor_model.hpp"
 #include "directcut/fcpxml_exporter.hpp"
 #include "directcut/ffmpeg_filter.hpp"
+#include "directcut/fx_package_loader.hpp"
 #include "directcut/gpu_compositor.hpp"
 #include "directcut/keyframes.hpp"
 #include "directcut/magic_fastpath.hpp"
 #include "directcut/clip_motion.hpp"
 #include "directcut/mcp_engine.hpp"
+#include "directcut/mcp_generated_catalog.hpp"
 #include "directcut/media_engine.hpp"
 #include "directcut/project_health.hpp"
+#include "directcut/proxy_manager.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/script_edit.hpp"
 #include "directcut/shape_renderer.hpp"
 #include "directcut/shared_frame_ring.hpp"
+#include "directcut/speech_synthesizer.hpp"
 #include "directcut/text_renderer.hpp"
+#include "directcut/video_enhance_stabilize.hpp"
 #include "directcut/vision_multicam.hpp"
+#include "directcut/voiceover_recorder.hpp"
 #include "property_tests.hpp"
 
 namespace fs = std::filesystem;
@@ -832,7 +839,10 @@ void test_audio_mastering_and_voice_isolation() {
         noisy[i * 2] = std::clamp(speech + hum + hiss, -0.95f, 0.95f);
         noisy[i * 2 + 1] = noisy[i * 2];
     }
-    const auto stems = build_voice_isolation_stems(noisy);
+    VoiceEnhanceOptions dsp_snr_opts;
+    dsp_snr_opts.use_disk_cache = false;
+    dsp_snr_opts.stem_engine = "dsp";
+    const auto stems = build_voice_isolation_stems_ex(noisy, dsp_snr_opts);
     const auto isolated_full = mix_voice_isolation_stems(stems, 100.0);
 
     auto rms_range = [](const std::vector<float>& buf, size_t a, size_t b) -> double {
@@ -1151,7 +1161,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
         auto j = nlohmann::json::parse(list_resp.body);
         tool_count = static_cast<int>(j["result"]["tools"].size());
     }
-    check("MCP_TOOLS.exact_89", tool_count == 89, "count=" + std::to_string(tool_count));
+    check("MCP_TOOLS.exact_97", tool_count == 97, "count=" + std::to_string(tool_count));
 
     auto rpc_tool = [&](const std::string& name, const nlohmann::json& args, const std::string& draft_tok = "") -> nlohmann::json {
         const std::string p = draft_tok.empty() ? "/mcp" : ("/mcp?draft=" + draft_tok);
@@ -1327,7 +1337,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     check("MCP_TOOLS.ui_and_workspace_state",
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
-          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 89 &&
+          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 97 &&
           ws_j.value("version", "") == "1.5.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
@@ -1985,7 +1995,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 89 &&
+              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 97 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -5591,6 +5601,7 @@ void test_v140_deep_parity_suite(WgpuCompositor& gpu) {
         VoiceEnhanceOptions po;
         po.asset_id = "V140_LATEST_CHK";
         po.use_disk_cache = false;
+        po.stem_engine = "dsp";
         po.on_progress = [&](double, const std::string&) { ++cb_hits; };
         (void)build_voice_isolation_stems_ex(short_v, po);
         const auto latest_p = get_voice_enhance_progress("");
@@ -6084,7 +6095,7 @@ void test_v150_deep_magic_stability_models_suite(WgpuCompositor& gpu) {
         bool has_modnet = false;
         bool has_sherpa = false;
         bool models_licensed = ls_ok && ls_j.contains("models_license_notice") &&
-                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 11;
+                               ls_j.contains("models") && ls_j["models"].is_array() && ls_j["models"].size() == 23;
         if (models_licensed) {
             for (const auto& m : ls_j["models"]) {
                 if (m.value("license", "").empty() || m.value("license_url", "").empty()) {
@@ -7114,8 +7125,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("get_telemetry") && names.count("quick_timeline_ops") &&
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
-              names.size() == 89 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.5.0" && inst.find("89 MCP tools") != std::string::npos && has_new6,
+              names.size() == 97 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
+              ver == "1.5.0" && inst.find("97 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7356,7 +7367,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
               u1_j.value("current_version", "") == "1.5.0" &&
               u2_j.value("auto_check", true) == false &&
               u6_j.value("version", "") == "1.5.0" &&
-              u6_j.value("mcp_tools", 0) == 89 &&
+              u6_j.value("mcp_tools", 0) == 97 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
@@ -7644,11 +7655,11 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() == 89 && has_new5 &&
+              names.size() == 97 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.5.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
-              mm_ok && mm_j["models"].size() == 11 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
+              mm_ok && mm_j["models"].size() == 23 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
               "tools=" + std::to_string(names.size()) + " models=" + std::to_string(mm_j.contains("models") ? mm_j["models"].size() : 0));
     }
 
@@ -8416,10 +8427,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() == 89 && has_new5 &&
+              names.size() == 97 && has_new5 &&
               init["result"]["serverInfo"].value("version", "") == "1.5.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 89 &&
+              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 97 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -12505,10 +12516,2446 @@ void test_wave4_phase_c_suite(WgpuCompositor& gpu) {
     }
 }
 
+int run_cli_rpc_command(const std::vector<std::string>& cli_args, const fs::path& exe_dir) {
+    std::string input_spec;
+    std::string project_path;
+    for (size_t i = 2; i < cli_args.size(); ++i) {
+        const std::string& a = cli_args[i];
+        if ((a == "--project" || a == "-p") && i + 1 < cli_args.size()) {
+            project_path = cli_args[++i];
+        } else if (input_spec.empty()) {
+            input_spec = a;
+        }
+    }
+    if (input_spec.empty()) {
+        std::cerr << "Usage: directcut-cli rpc <json_file_or_dash_or_inline_json> [--project <path.dcut>]\n";
+        return 1;
+    }
+
+    std::string raw_json;
+    if (input_spec == "-") {
+        std::ostringstream ss;
+        ss << std::cin.rdbuf();
+        raw_json = ss.str();
+    } else {
+        const std::string trimmed = [&]() {
+            size_t a = input_spec.find_first_not_of(" \t\r\n");
+            return (a == std::string::npos) ? "" : input_spec.substr(a);
+        }();
+        if (!trimmed.empty() && (trimmed[0] == '{' || trimmed[0] == '[')) {
+            raw_json = input_spec;
+        } else {
+            std::ifstream ifs(utf8_to_path(input_spec), std::ios::binary);
+            if (!ifs.is_open()) {
+                std::cerr << "Failed to open RPC JSON file: " << input_spec << "\n";
+                return 1;
+            }
+            std::ostringstream ss;
+            ss << ifs.rdbuf();
+            raw_json = ss.str();
+        }
+    }
+
+    nlohmann::json parsed;
+    try {
+        parsed = nlohmann::json::parse(raw_json);
+    } catch (const std::exception& ex) {
+        std::cerr << "Invalid JSON input: " << ex.what() << "\n";
+        return 1;
+    }
+
+    WgpuCompositor gpu;
+    gpu.initialize(path_to_utf8(exe_dir / "shaders"));
+    DecoderPool decoders(8);
+    McpEngine engine(decoders, gpu);
+    if (const fs::path samples = find_samples_media_dir(exe_dir); !samples.empty()) {
+        engine.set_samples_dir(path_to_generic_utf8(samples));
+    }
+
+    SavedDocument loaded_doc;
+    loaded_doc.version = 1;
+    if (!project_path.empty()) {
+        std::error_code ec;
+        if (fs::exists(utf8_to_path(project_path), ec)) {
+            try {
+                loaded_doc = load_room_file(project_path);
+                const std::string title = utf8_to_path(project_path).stem().string();
+                engine.load_project(loaded_doc.project, title.empty() ? "Untitled" : title, project_path);
+            } catch (const std::exception& ex) {
+                std::cerr << "Failed to load project '" << project_path << "': " << ex.what() << "\n";
+                return 1;
+            }
+        }
+    }
+
+    bool any_mutated = false;
+    auto dispatch_one = [&](nlohmann::json req) -> nlohmann::json {
+        if (req.is_object() && req.contains("method") && !req.contains("id")) {
+            req["id"] = 1;
+        }
+        auto dr = engine.dispatch_jsonrpc(req, "directcut-cli");
+        if (dr.live_project_mutated) any_mutated = true;
+        return dr.response;
+    };
+
+    nlohmann::json out_json;
+    if (parsed.is_array()) {
+        out_json = nlohmann::json::array();
+        for (const auto& item : parsed) {
+            out_json.push_back(dispatch_one(item));
+        }
+    } else if (parsed.is_object()) {
+        out_json = dispatch_one(parsed);
+    } else {
+        std::cerr << "RPC JSON must be an object or array of JSON-RPC requests.\n";
+        return 1;
+    }
+
+    if (any_mutated && !project_path.empty()) {
+        loaded_doc.project = engine.snapshot_project();
+        save_room_file(project_path, loaded_doc);
+    }
+
+    std::cout << out_json.dump(2) << "\n";
+    return 0;
+}
+
+int run_cli_export_command(const std::vector<std::string>& cli_args, const fs::path& exe_dir) {
+    std::string project_path;
+    std::string out_path;
+    std::string codec_str = "h264";
+    std::string res_str;
+    double fps_override = 0.0;
+    bool no_audio = false;
+    std::optional<double> target_lufs;
+
+    for (size_t i = 2; i < cli_args.size(); ++i) {
+        const std::string& a = cli_args[i];
+        if ((a == "-o" || a == "--output") && i + 1 < cli_args.size()) {
+            out_path = cli_args[++i];
+        } else if (a == "--codec" && i + 1 < cli_args.size()) {
+            codec_str = cli_args[++i];
+        } else if (a == "--res" && i + 1 < cli_args.size()) {
+            res_str = cli_args[++i];
+        } else if (a == "--fps" && i + 1 < cli_args.size()) {
+            fps_override = std::stod(cli_args[++i]);
+        } else if (a == "--loudness" && i + 1 < cli_args.size()) {
+            target_lufs = std::stod(cli_args[++i]);
+        } else if (a == "--no-audio") {
+            no_audio = true;
+        } else if (!a.empty() && a[0] != '-' && project_path.empty()) {
+            project_path = a;
+        }
+    }
+
+    if (project_path.empty() || out_path.empty()) {
+        std::cerr << "Usage: directcut-cli export <project.dcut> -o <out.mp4> [--codec h264|hevc|hevc10|av1|av1_10bit|prores_422_hq] [--res 4k|1080p|720p] [--fps 60|30]\n";
+        return 1;
+    }
+
+    SavedDocument doc;
+    try {
+        doc = load_room_file(project_path);
+    } catch (const std::exception& ex) {
+        std::cerr << "Failed to load project '" << project_path << "': " << ex.what() << "\n";
+        return 1;
+    }
+
+    auto to_low = [](std::string s) {
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+
+    ExportOptions opts;
+    opts.output_path = out_path;
+    const std::string clow = to_low(codec_str);
+    if (clow == "prores4444" || clow == "prores_4444") opts.codec = ExportCodec::ProRes4444;
+    else if (clow == "prores422hq" || clow == "prores_422_hq" || clow == "prores") opts.codec = ExportCodec::ProRes422HQ;
+    else if (clow == "av1_10bit" || clow == "av110") opts.codec = ExportCodec::Av110;
+    else if (clow == "av1") opts.codec = ExportCodec::Av1;
+    else if (clow == "hevc10" || clow == "hevc_10bit") opts.codec = ExportCodec::Hevc10;
+    else if (clow == "hevc" || clow == "h265") opts.codec = ExportCodec::Hevc;
+    else opts.codec = ExportCodec::H264;
+
+    const std::string ext_low = to_low(utf8_to_path(out_path).extension().string());
+    if (ext_low == ".wav") opts.format = ExportFormat::Wav;
+    else if (ext_low == ".mov" || opts.codec == ExportCodec::ProRes422HQ || opts.codec == ExportCodec::ProRes4444) opts.format = ExportFormat::Mov;
+    else opts.format = ExportFormat::Mp4;
+
+    uint32_t out_w = static_cast<uint32_t>(std::max(16, doc.project.width));
+    uint32_t out_h = static_cast<uint32_t>(std::max(16, doc.project.height));
+    const bool portrait = out_h > out_w;
+    if (!res_str.empty()) {
+        const std::string rl = to_low(res_str);
+        if (rl == "4k" || rl == "2160p") {
+            out_w = portrait ? 2160 : 3840;
+            out_h = portrait ? 3840 : 2160;
+        } else if (rl == "1080p" || rl == "fhd") {
+            out_w = portrait ? 1080 : 1920;
+            out_h = portrait ? 1920 : 1080;
+        } else if (rl == "720p" || rl == "hd") {
+            out_w = portrait ? 720 : 1280;
+            out_h = portrait ? 1280 : 720;
+        } else if (auto xpos = rl.find('x'); xpos != std::string::npos) {
+            out_w = static_cast<uint32_t>(std::max(16, std::stoi(rl.substr(0, xpos))));
+            out_h = static_cast<uint32_t>(std::max(16, std::stoi(rl.substr(xpos + 1))));
+        }
+    }
+    opts.width = (out_w / 2u) * 2u;
+    opts.height = (out_h / 2u) * 2u;
+    opts.fps = (fps_override > 0.0) ? fps_override : doc.project.fps;
+    opts.include_audio = !no_audio;
+    if (target_lufs.has_value()) opts.target_lufs = std::clamp(*target_lufs, -40.0, -5.0);
+    if (doc.project.hdr.value_or(false)) opts.color_space = ExportColorSpace::HdrHlg;
+
+    WgpuCompositor gpu;
+    gpu.initialize(path_to_utf8(exe_dir / "shaders"));
+    const ExportResult res = export_project(doc.project, gpu, opts);
+    if (!res.ok) {
+        std::cerr << "Export failed: " << res.error << "\n";
+        return 1;
+    }
+
+    nlohmann::json summary = {
+        {"ok", true},
+        {"output_path", out_path},
+        {"width", opts.width},
+        {"height", opts.height},
+        {"fps", opts.fps},
+        {"encoder", res.video_encoder_used},
+        {"frames_written", res.frames_written},
+        {"duration_sec", res.duration_sec}
+    };
+    if (res.measured_lufs.has_value()) summary["measured_lufs"] = *res.measured_lufs;
+    std::cout << summary.dump(2) << "\n";
+    return 0;
+}
+
+bool write_solid_or_pattern_bmp(const fs::path& path, uint32_t w, uint32_t h, const std::vector<uint8_t>& rgba) {
+    if (rgba.size() < static_cast<size_t>(w) * h * 4u) return false;
+    const uint32_t row_stride = ((w * 3u + 3u) / 4u) * 4u;
+    const uint32_t pixel_bytes = row_stride * h;
+    const uint32_t file_size = 54u + pixel_bytes;
+    std::vector<uint8_t> bmp(file_size, 0);
+    bmp[0] = 'B'; bmp[1] = 'M';
+    auto put32 = [&](size_t off, uint32_t v) {
+        bmp[off] = static_cast<uint8_t>(v & 0xFFu);
+        bmp[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        bmp[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        bmp[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    auto put16 = [&](size_t off, uint16_t v) {
+        bmp[off] = static_cast<uint8_t>(v & 0xFFu);
+        bmp[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+    };
+    put32(2, file_size);
+    put32(10, 54);
+    put32(14, 40);
+    put32(18, w);
+    put32(22, h);
+    put16(26, 1);
+    put16(28, 24);
+    put32(34, pixel_bytes);
+    for (uint32_t y = 0; y < h; ++y) {
+        const uint32_t src_y = h - 1u - y;
+        uint8_t* dst_row = bmp.data() + 54u + static_cast<size_t>(y) * row_stride;
+        for (uint32_t x = 0; x < w; ++x) {
+            const size_t si = (static_cast<size_t>(src_y) * w + x) * 4u;
+            dst_row[x * 3u + 0] = rgba[si + 2];
+            dst_row[x * 3u + 1] = rgba[si + 1];
+            dst_row[x * 3u + 2] = rgba[si + 0];
+        }
+    }
+    std::ofstream ofs(path, std::ios::binary);
+    ofs.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
+    return ofs.good();
+}
+
+void test_wave5_suite(WgpuCompositor& gpu, const fs::path& self_exe_path) {
+    const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave5_" + generate_uuid().substr(0, 8));
+    std::error_code ec;
+    fs::create_directories(tmp_dir, ec);
+
+    auto parse_tool_json = [](const nlohmann::json& res) -> nlohmann::json {
+        if (!res.is_object() || !res.contains("content") || !res["content"].is_array() || res["content"].empty()) {
+            return nlohmann::json::object();
+        }
+        try {
+            return nlohmann::json::parse(res["content"][0].value("text", "{}"));
+        } catch (...) {
+            return nlohmann::json::object();
+        }
+    };
+    auto is_tool_err = [](const nlohmann::json& res) -> bool {
+        return !res.is_object() || res.value("isError", false);
+    };
+    auto first_imported_id = [](const nlohmann::json& j) -> std::string {
+        if (j.is_object() && j.contains("imported") && j["imported"].is_array() && !j["imported"].empty() && j["imported"][0].is_object()) {
+            return j["imported"][0].value("id", "");
+        }
+        return "";
+    };
+    auto first_added_id = [](const nlohmann::json& j) -> std::string {
+        if (j.is_object() && j.contains("added") && j["added"].is_array() && !j["added"].empty() && j["added"][0].is_object()) {
+            return j["added"][0].value("id", "");
+        }
+        return "";
+    };
+    auto first_array_id = [](const nlohmann::json& j) -> std::string {
+        if (j.is_array() && !j.empty() && j[0].is_object()) return j[0].value("id", "");
+        if (j.is_object()) return j.value("id", "");
+        return "";
+    };
+
+    // 1. WAVE5.FX_MASK_KEYFRAMES
+    {
+        const std::string kf_mp4 = path_to_generic_utf8(tmp_dir / "kf_src.mp4");
+        const bool made_kf = generate_synthetic_test_mp4(kf_mp4, 160, 90, 30.0, 4.0, 440.0);
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {kf_mp4}}}, "Wave5")));
+        const std::string cid = first_added_id(parse_tool_json(eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "V1"}, {"start", 0.0}}, "Wave5")));
+
+        auto fx_res = eng.call_tool("set_fx_stack", {
+            {"action", "add"}, {"clip_id", cid}, {"fx_id", "fx_b"}, {"kind", "gaussian_blur"}, {"intensity", 0.2}
+        }, "Wave5");
+        auto mk_res = eng.call_tool("manage_masks", {
+            {"action", "add"}, {"clip_id", cid}, {"mask_id", "m_c"}, {"shape", "circle"}, {"x", 0.2}, {"y", 0.5}, {"width", 0.35}, {"height", 0.35}, {"feather", 0.0}
+        }, "Wave5");
+
+        auto kf1 = eng.call_tool("manage_keyframes", {
+            {"action", "set"}, {"clip_id", cid}, {"property", "fx:fx_b.intensity"},
+            {"points", {{{"time", 0.0}, {"value", 0.1}, {"easing", "linear"}}, {{"time", 4.0}, {"value", 0.9}, {"easing", "linear"}}}}
+        }, "Wave5");
+        auto kf2 = eng.call_tool("manage_keyframes", {
+            {"action", "set"}, {"clip_id", cid}, {"property", "mask:m_c.x"},
+            {"points", {{{"time", 0.0}, {"value", 0.2}, {"easing", "ease_in_out"}}, {{"time", 4.0}, {"value", 0.8}, {"easing", "linear"}}}}
+        }, "Wave5");
+        auto kf3 = eng.call_tool("manage_keyframes", {
+            {"action", "set"}, {"clip_id", cid}, {"property", "mask:m_c.feather"},
+            {"points", {{{"time", 0.0}, {"value", 0.0}}, {{"time", 4.0}, {"value", 40.0}}}}
+        }, "Wave5");
+
+        const auto eval_fx = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", cid}, {"property", "fx:fx_b.intensity"}, {"time", 2.0}
+        }, "Wave5"));
+        const auto eval_mx = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", cid}, {"property", "mask:m_c.x"}, {"time", 2.0}
+        }, "Wave5"));
+
+        // Frame pixel difference across time due to dynamic mask+fx keyframes
+        const Project proj_before_split = eng.snapshot_project();
+        const auto f_early = render_project_frame(proj_before_split, 0.2, 160, 90, decoders, gpu);
+        const auto f_late  = render_project_frame(proj_before_split, 3.8, 160, 90, decoders, gpu);
+        uint64_t diff_sum = 0;
+        for (size_t i = 0; i < f_early.size() && i < f_late.size(); ++i) {
+            diff_sum += static_cast<uint64_t>(std::abs(static_cast<int>(f_early[i]) - static_cast<int>(f_late[i])));
+        }
+
+        // Split at 2.0s and verify continuity across de Casteljau trim
+        auto sp_res = eng.call_tool("split_clip", {{"clip_id", cid}, {"at", 2.0}}, "Wave5");
+        const auto sp_j = parse_tool_json(sp_res);
+        auto pick_video_id = [&](const nlohmann::json& arr) -> std::string {
+            if (!arr.is_array()) return "";
+            for (const auto& item : arr) {
+                if (item.is_object() && item.value("kind", "") == "video") return item.value("id", "");
+            }
+            return (!arr.empty() && arr[0].is_object()) ? arr[0].value("id", "") : "";
+        };
+        const std::string left_id = pick_video_id(sp_j.value("left", nlohmann::json::array()));
+        const std::string right_id = pick_video_id(sp_j.value("right", nlohmann::json::array()));
+        const auto el = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", left_id}, {"property", "mask:m_c.x"}, {"time", 2.0}
+        }, "Wave5"));
+        const auto er = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", right_id}, {"property", "mask:m_c.x"}, {"time", 0.0}
+        }, "Wave5"));
+
+        // Mirror keyframes via reverse_copy
+        auto rev_res = eng.call_tool("quick_timeline_ops", {{"action", "reverse_copy"}, {"clip_id", left_id}}, "Wave5");
+        const auto rev_j = parse_tool_json(rev_res);
+        const std::string rev_id = rev_j.value("new_clip_id", "");
+        const auto rev_0 = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", rev_id}, {"property", "fx:fx_b.intensity"}, {"time", 0.0}
+        }, "Wave5"));
+        const auto rev_2 = parse_tool_json(eng.call_tool("manage_keyframes", {
+            {"action", "evaluate"}, {"clip_id", rev_id}, {"property", "fx:fx_b.intensity"}, {"time", 2.0}
+        }, "Wave5"));
+
+        const bool ok_kf = made_kf && !cid.empty() && !is_tool_err(fx_res) && !is_tool_err(mk_res) &&
+                           !is_tool_err(kf1) && !is_tool_err(kf2) && !is_tool_err(kf3) &&
+                           std::abs(eval_fx.value("value", -1.0) - 0.5) < 1e-3 &&
+                           std::abs(eval_mx.value("value", -1.0) - 0.5) < 1e-3 &&
+                           diff_sum > 2000 &&
+                           !left_id.empty() && !right_id.empty() &&
+                           std::abs(el.value("value", -1.0) - er.value("value", -2.0)) < 1e-3 &&
+                           !rev_id.empty() &&
+                           std::abs(rev_0.value("value", -1.0) - 0.5) < 2e-2 &&
+                           std::abs(rev_2.value("value", -1.0) - 0.1) < 2e-2;
+        check("WAVE5.FX_MASK_KEYFRAMES", ok_kf,
+              "fx=" + std::to_string(eval_fx.value("value", -1.0)) +
+              " mx=" + std::to_string(eval_mx.value("value", -1.0)) +
+              " diff=" + std::to_string(diff_sum));
+    }
+
+    // 2. WAVE5.SPEED_CURVE_PRESETS
+    {
+        const std::string mp4_path = path_to_generic_utf8(tmp_dir / "speed_src.mp4");
+        const bool made = generate_synthetic_test_mp4(mp4_path, 160, 90, 30.0, 2.0, 440.0);
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {mp4_path}}}, "Wave5")));
+        const std::string cid = first_added_id(parse_tool_json(eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "V1"}, {"start", 0.0}}, "Wave5")));
+
+        bool presets_ok = made && !cid.empty();
+        for (const std::string& p_name : SpeedRamp::preset_names()) {
+            auto sr = eng.call_tool("set_speed_ramp", {{"clip_id", cid}, {"preset", p_name}}, "Wave5");
+            if (is_tool_err(sr)) presets_ok = false;
+            const auto proj = eng.snapshot_project();
+            const Clip* cl = proj.find_clip(cid);
+            if (!cl || !cl->ramp.has_value() || !cl->ramp->has_curve()) {
+                presets_ok = false;
+                continue;
+            }
+            const auto& r = *cl->ramp;
+            double prev_t = -1.0;
+            for (int k = 0; k <= 8; ++k) {
+                const double s = cl->source_start + (cl->source_length() * k / 8.0);
+                const double dt = r.span(cl->source_start, s, cl->speed);
+                if (dt <= prev_t && k > 0) presets_ok = false;
+                prev_t = dt;
+                const double s_back = r.source(cl->source_start, dt, cl->speed);
+                if (std::abs(s_back - s) > 1e-3) presets_ok = false;
+            }
+        }
+
+        // Custom hand-drawn multi-point curve + .room roundtrip
+        auto custom_sr = eng.call_tool("set_speed_ramp", {
+            {"clip_id", cid},
+            {"curve_points", {
+                {{"time_norm", 0.0}, {"speed", 0.5}, {"smooth", true}},
+                {{"time_norm", 0.45}, {"speed", 3.5}, {"smooth", false}},
+                {{"time_norm", 1.0}, {"speed", 1.0}, {"smooth", true}}
+            }}
+        }, "Wave5");
+        const std::string room_txt = eng.serialize_project_json();
+        const SavedDocument doc_rt = parse_room(room_txt);
+        const Clip* rt_clip = doc_rt.project.find_clip(cid);
+        const bool curve_rt_ok = !is_tool_err(custom_sr) && rt_clip && rt_clip->ramp.has_value() &&
+                                 rt_clip->ramp->curve_points.has_value() && rt_clip->ramp->curve_points->size() == 3 &&
+                                 std::abs((*rt_clip->ramp->curve_points)[1].speed - 3.5) < 1e-4 &&
+                                 (*rt_clip->ramp->curve_points)[1].smooth == false;
+        check("WAVE5.SPEED_CURVE_PRESETS", presets_ok && curve_rt_ok);
+    }
+
+    // 3. WAVE5.MULTI_MASK_SDF_BOOL
+    {
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string cid = first_array_id(parse_tool_json(eng.call_tool("add_solid", {{"color", "#FF4020"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}}, "Wave5")));
+
+        auto count_lit_pixels = [](const std::vector<uint8_t>& frame) -> size_t {
+            size_t cnt = 0;
+            for (size_t i = 0; i + 3 < frame.size(); i += 4) {
+                if (frame[i] > 100) ++cnt;
+            }
+            return cnt;
+        };
+
+        std::vector<size_t> shape_counts;
+        for (const std::string& sh : {"rectangle", "circle", "linear", "mirror", "heart", "star"}) {
+            eng.call_tool("manage_masks", {{"action", "clear"}, {"clip_id", cid}}, "Wave5");
+            eng.call_tool("manage_masks", {
+                {"action", "add"}, {"clip_id", cid}, {"shape", sh},
+                {"x", 0.5}, {"y", 0.5}, {"width", 0.5}, {"height", 0.5}
+            }, "Wave5");
+            const auto frame = render_project_frame(eng.snapshot_project(), 0.5, 160, 120, decoders, gpu);
+            shape_counts.push_back(count_lit_pixels(frame));
+        }
+        bool all_shapes_valid = (shape_counts.size() == 6);
+        for (size_t c : shape_counts) {
+            if (c < 400 || c > 18800) all_shapes_valid = false;
+        }
+
+        // Boolean modes: add / subtract / intersect
+        eng.call_tool("manage_masks", {{"action", "clear"}, {"clip_id", cid}}, "Wave5");
+        eng.call_tool("manage_masks", {
+            {"action", "add"}, {"clip_id", cid}, {"mask_id", "m1"}, {"shape", "rectangle"}, {"mode", "add"},
+            {"x", 0.35}, {"y", 0.5}, {"width", 0.4}, {"height", 0.6}
+        }, "Wave5");
+        const size_t cnt1 = count_lit_pixels(render_project_frame(eng.snapshot_project(), 0.5, 160, 120, decoders, gpu));
+
+        eng.call_tool("manage_masks", {
+            {"action", "add"}, {"clip_id", cid}, {"mask_id", "m2"}, {"shape", "rectangle"}, {"mode", "add"},
+            {"x", 0.65}, {"y", 0.5}, {"width", 0.4}, {"height", 0.6}
+        }, "Wave5");
+        const size_t cnt_add = count_lit_pixels(render_project_frame(eng.snapshot_project(), 0.5, 160, 120, decoders, gpu));
+
+        eng.call_tool("manage_masks", {{"action", "update"}, {"clip_id", cid}, {"mask_id", "m2"}, {"mode", "subtract"}}, "Wave5");
+        const size_t cnt_sub = count_lit_pixels(render_project_frame(eng.snapshot_project(), 0.5, 160, 120, decoders, gpu));
+
+        eng.call_tool("manage_masks", {{"action", "update"}, {"clip_id", cid}, {"mask_id", "m2"}, {"mode", "intersect"}}, "Wave5");
+        const size_t cnt_int = count_lit_pixels(render_project_frame(eng.snapshot_project(), 0.5, 160, 120, decoders, gpu));
+
+        const bool bool_ok = all_shapes_valid && cnt1 > 1000 && cnt_add > cnt1 && cnt_sub < cnt1 && cnt_int > 100 && cnt_int < cnt1;
+        check("WAVE5.MULTI_MASK_SDF_BOOL", bool_ok,
+              "cnt1=" + std::to_string(cnt1) + " add=" + std::to_string(cnt_add) +
+              " sub=" + std::to_string(cnt_sub) + " int=" + std::to_string(cnt_int));
+    }
+
+    // 4. WAVE5.CHROMA_KEY_V2
+    {
+        // 160x120 synthetic foreground: magenta (#FF00FF) border + pure blue (#0040FF) center 48x48
+        const uint32_t IW = 160, IH = 120;
+        std::vector<uint8_t> img(static_cast<size_t>(IW) * IH * 4u, 255);
+        for (uint32_t y = 0; y < IH; ++y) {
+            for (uint32_t x = 0; x < IW; ++x) {
+                const size_t idx = (static_cast<size_t>(y) * IW + x) * 4u;
+                const bool center = (x >= 56 && x < 104 && y >= 36 && y < 84);
+                img[idx + 0] = center ? 0 : 255;
+                img[idx + 1] = center ? 64 : 0;
+                img[idx + 2] = 255;
+                img[idx + 3] = 255;
+            }
+        }
+        const fs::path bmp_path = tmp_dir / "chroma_magenta.bmp";
+        const bool bmp_ok = write_solid_or_pattern_bmp(bmp_path, IW, IH, img);
+
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        eng.call_tool("add_solid", {{"color", "#00FF00"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}}, "Wave5");
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {path_to_generic_utf8(bmp_path)}}}, "Wave5")));
+        const std::string cid = first_added_id(parse_tool_json(eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "V2"}, {"start", 0.0}, {"duration", 2.0}}, "Wave5")));
+
+        // Custom key_color #FF00FF
+        auto ck1 = eng.call_tool("manage_masks", {
+            {"action", "set_chroma_key_v2"}, {"clip_id", cid},
+            {"chroma_key", {
+                {"on", true}, {"key_color", "#FF00FF"}, {"threshold", 45.0}, {"feather", 10.0},
+                {"spill", 65.0}, {"clip_black", 10.0}, {"clip_white", 90.0}, {"shadows", 15.0}, {"restore", 35.0}, {"view_matte", false}
+            }}
+        }, "Wave5");
+        const auto f_keyed = render_project_frame(eng.snapshot_project(), 0.5, IW, IH, decoders, gpu);
+        const size_t corner_i = (5 * IW + 5) * 4u;
+        const size_t center_i = (60 * IW + 80) * 4u;
+        // Background solid (#00FF00) should show through at corner, center stays blue
+        const bool corner_is_green = f_keyed[corner_i + 1] > 180 && f_keyed[corner_i + 0] < 80;
+        const bool center_is_blue = f_keyed[center_i + 2] > 180 && f_keyed[center_i + 0] < 80;
+
+        // Auto-pick + view_matte diagnostic view
+        auto ck2 = eng.call_tool("manage_masks", {
+            {"action", "set_chroma_key_v2"}, {"clip_id", cid},
+            {"chroma_key", {{"on", true}, {"auto_pick", true}, {"threshold", 45.0}, {"view_matte", true}}}
+        }, "Wave5");
+        const auto f_matte = render_project_frame(eng.snapshot_project(), 0.5, IW, IH, decoders, gpu);
+        const bool matte_corner_dark = f_matte[corner_i + 0] < 40 && f_matte[corner_i + 1] < 40 && f_matte[corner_i + 2] < 40;
+        const bool matte_center_bright = f_matte[center_i + 0] > 200 && f_matte[center_i + 1] > 200 && f_matte[center_i + 2] > 200;
+
+        check("WAVE5.CHROMA_KEY_V2",
+              bmp_ok && !is_tool_err(ck1) && !is_tool_err(ck2) &&
+              corner_is_green && center_is_blue && matte_corner_dark && matte_center_bright,
+              "green=" + std::to_string(f_keyed[corner_i + 1]) + " matte_c=" + std::to_string(f_matte[center_i]));
+    }
+
+    // 5. WAVE5.STABILIZE_AND_ENHANCE_2K
+    {
+        // Pure LK+RANSAC motion estimation check on textured grayscale pair with known shift (dx=6, dy=-4)
+        const uint32_t GW = 160, GH = 120;
+        std::vector<uint8_t> g0(GW * GH, 20), g1(GW * GH, 20);
+        auto draw_pattern = [&](std::vector<uint8_t>& g, int ox, int oy) {
+            for (int y = 0; y < static_cast<int>(GH); ++y) {
+                for (int x = 0; x < static_cast<int>(GW); ++x) {
+                    const int px = x - ox;
+                    const int py = y - oy;
+                    if (px >= 16 && px < 144 && py >= 16 && py < 104) {
+                        const int tx = (px / 8) % 2;
+                        const int ty = (py / 8) % 2;
+                        const int fine = ((px % 8) == 0 || (py % 8) == 0) ? 230 : 40;
+                        g[static_cast<size_t>(y) * GW + x] = static_cast<uint8_t>((tx ^ ty) ? std::max(fine, 190) : fine);
+                    }
+                }
+            }
+        };
+        draw_pattern(g0, 0, 0);
+        draw_pattern(g1, 6, -4);
+        const StabilizeFrameMotion mot = estimate_frame_motion_lk_ransac(g0.data(), g1.data(), GW, GH, 0.033);
+        const bool lk_ok = (mot.inliers >= 4) && std::abs(mot.dx - 6.0) < 2.0 && std::abs(mot.dy - (-4.0)) < 2.0;
+
+        // End-to-end stabilize_analyze + set_enhance via MCP + 2K enhance_frame_2k_rgba
+        const std::string stab_mp4 = path_to_generic_utf8(tmp_dir / "stab_src.mp4");
+        const bool made = generate_synthetic_test_mp4(stab_mp4, 320, 180, 30.0, 1.0, 440.0);
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {stab_mp4}}}, "Wave5")));
+        const std::string cid = first_added_id(parse_tool_json(eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "V1"}, {"start", 0.0}}, "Wave5")));
+
+        auto st_res = eng.call_tool("enhance_and_stabilize", {
+            {"action", "stabilize_analyze"}, {"clip_id", cid},
+            {"stabilize", {{"smoothness", 0.65}, {"max_zoom", 1.25}, {"method", "similarity"}}}
+        }, "Wave5");
+        const auto st_j = parse_tool_json(st_res);
+        const bool stab_mcp_ok = made && !is_tool_err(st_res) && st_j.value("ok", false) &&
+                                 !st_j.value("cache_key", "").empty() &&
+                                 st_j.value("required_zoom", 0.0) >= 1.0;
+
+        // 2K Enhance check
+        std::vector<uint8_t> low_res(320 * 180 * 4u, 0);
+        for (uint32_t y = 0; y < 180; ++y) {
+            for (uint32_t x = 0; x < 320; ++x) {
+                const size_t i = (static_cast<size_t>(y) * 320 + x) * 4u;
+                low_res[i + 0] = static_cast<uint8_t>((x * 2) & 255);
+                low_res[i + 1] = static_cast<uint8_t>((y * 3) & 255);
+                low_res[i + 2] = 140;
+                low_res[i + 3] = 255;
+            }
+        }
+        EnhanceConfig ecfg;
+        ecfg.enabled = true;
+        ecfg.strength = 0.75;
+        ecfg.max_long_edge = 2560;
+        ecfg.max_short_edge = 1440;
+        const EnhanceResult er = enhance_frame_2k_rgba(low_res.data(), 320, 180, ecfg);
+        std::vector<uint8_t> hd_res(1920 * 1080 * 4u, 128);
+        const EnhanceResult er_2k = enhance_frame_2k_rgba(hd_res.data(), 1920, 1080, ecfg);
+        auto eh_res = eng.call_tool("enhance_and_stabilize", {
+            {"action", "set_enhance"}, {"clip_id", cid},
+            {"enhance", {{"enabled", true}, {"strength", 0.7}, {"max_long_edge", 2560}, {"max_short_edge", 1440}}}
+        }, "Wave5");
+        const auto rendered = render_project_frame(eng.snapshot_project(), 0.2, 640, 360, decoders, gpu);
+
+        check("WAVE5.STABILIZE_AND_ENHANCE_2K",
+              lk_ok && stab_mcp_ok && er.ok && er.out_width == 640 && er.out_height == 360 &&
+              er_2k.ok && er_2k.out_width == 2560 && er_2k.out_height == 1440 &&
+              !is_tool_err(eh_res) && rendered.size() == 640u * 360u * 4u,
+              "lk=(" + std::to_string(mot.dx) + "," + std::to_string(mot.dy) + ",inl=" + std::to_string(mot.inliers) + ") enh=" + std::to_string(er.out_width) + "x" + std::to_string(er.out_height) + " enh2k=" + std::to_string(er_2k.out_width) + "x" + std::to_string(er_2k.out_height));
+    }
+
+    // 6. WAVE5.VOCAL_SEPARATION_AND_VOICE_FX
+    {
+        const int sr = 48000;
+        const double dur_s = 1.2;
+        const size_t nframes = static_cast<size_t>(sr * dur_s);
+        std::vector<float> mix_pcm(nframes * 2, 0.0f);
+        std::vector<float> dry_vocal(nframes * 2, 0.0f);
+        for (size_t i = 0; i < nframes; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            // Center vocal harmonic complex (220Hz + 440Hz + 880Hz)
+            const float v = static_cast<float>(0.32 * std::sin(2.0 * kPi * 220.0 * t) +
+                                               0.18 * std::sin(2.0 * kPi * 440.0 * t) +
+                                               0.10 * std::sin(2.0 * kPi * 880.0 * t));
+            // Out-of-phase stereo accompaniment (110Hz + 1500Hz)
+            const float bg = static_cast<float>(0.20 * std::sin(2.0 * kPi * 110.0 * t) +
+                                                0.12 * std::sin(2.0 * kPi * 1500.0 * t));
+            dry_vocal[i * 2 + 0] = v;
+            dry_vocal[i * 2 + 1] = v;
+            mix_pcm[i * 2 + 0] = v + bg;
+            mix_pcm[i * 2 + 1] = v - bg;
+        }
+        const std::string src_wav = path_to_generic_utf8(tmp_dir / "vocal_mix.wav");
+        const std::string out_v = path_to_generic_utf8(tmp_dir / "stem_vocals.wav");
+        const std::string out_b = path_to_generic_utf8(tmp_dir / "stem_bg.wav");
+        const bool wrote_wav = write_wav_pcm16_atomic(src_wav, mix_pcm);
+
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {src_wav}}}, "Wave5")));
+        const std::string cid = first_added_id(parse_tool_json(eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "A1"}, {"start", 0.0}}, "Wave5")));
+
+        auto sv1 = eng.call_tool("separate_vocals", {
+            {"action", "set_mix"}, {"clip_id", cid}, {"sep_mode", "custom"}, {"vocal_gain", 160.0}, {"background_gain", 25.0}
+        }, "Wave5");
+        auto sv2 = eng.call_tool("separate_vocals", {
+            {"action", "export_stems"}, {"clip_id", cid},
+            {"out_vocals_path", out_v}, {"out_background_path", out_b}, {"import_to_timeline", true}
+        }, "Wave5");
+        const auto sv2_j = parse_tool_json(sv2);
+
+        const auto v_pcm = decode_audio_file_48k_stereo(out_v);
+        const auto b_pcm = decode_audio_file_48k_stereo(out_b);
+        double stem_diff = 0.0;
+        for (size_t i = 0; i < std::min(v_pcm.size(), b_pcm.size()); ++i) {
+            stem_diff += std::abs(v_pcm[i] - b_pcm[i]);
+        }
+        stem_diff /= std::max<size_t>(1, std::min(v_pcm.size(), b_pcm.size()));
+
+        // Test all 8 voice FX presets + one_click_clean
+        bool all_vfx_ok = true;
+        for (const std::string& preset : {"chipmunk", "robot", "telephone", "radio", "megaphone", "deep", "echo", "cathedral"}) {
+            std::vector<float> buf = dry_vocal;
+            VoiceFxConfig vcfg;
+            vcfg.enabled = true;
+            vcfg.preset = preset;
+            vcfg.intensity = 1.0;
+            vcfg.one_click_clean = (preset == "chipmunk" || preset == "deep");
+            apply_voice_fx(buf, vcfg);
+            double sum_sq = 0.0;
+            bool has_nan = false;
+            for (size_t i = 0; i < buf.size(); ++i) {
+                if (!std::isfinite(buf[i])) has_nan = true;
+                const double d = buf[i] - dry_vocal[i];
+                sum_sq += d * d;
+            }
+            const double rms_diff = std::sqrt(sum_sq / std::max<size_t>(1, buf.size()));
+            if (has_nan || buf.size() != dry_vocal.size() || rms_diff < 1e-3) all_vfx_ok = false;
+            if (vcfg.one_click_clean) {
+                const auto lres = measure_loudness_bs1770(buf.data(), buf.size() / 2);
+                if (!lres.valid || lres.true_peak_dbtp > 0.0) all_vfx_ok = false;
+            }
+        }
+        auto vfx_mcp = eng.call_tool("record_voiceover", {
+            {"action", "set_voice_fx"}, {"clip_id", cid},
+            {"voice_fx", {{"enabled", true}, {"preset", "robot"}, {"intensity", 1.2}, {"one_click_clean", true}}}
+        }, "Wave5");
+
+        check("WAVE5.VOCAL_SEPARATION_AND_VOICE_FX",
+              wrote_wav && !is_tool_err(sv1) && !is_tool_err(sv2) &&
+              sv2_j.value("imported_clips", nlohmann::json::array()).size() == 2 &&
+              !v_pcm.empty() && !b_pcm.empty() && stem_diff > 1e-3 &&
+              all_vfx_ok && !is_tool_err(vfx_mcp),
+              "stem_diff=" + std::to_string(stem_diff));
+    }
+
+    // 7. WAVE5.VOICEOVER_AND_TTS_CLONE
+    {
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        auto devs_j = parse_tool_json(eng.call_tool("record_voiceover", {{"action", "list_devices"}}, "Wave5"));
+
+        const std::string vo_wav = path_to_generic_utf8(tmp_dir / "voiceover_synth.wav");
+        auto vo_start = eng.call_tool("record_voiceover", {
+            {"action", "start"}, {"out_wav_path", vo_wav}, {"synthetic_test_mode", true}
+        }, "Wave5");
+        std::this_thread::sleep_for(std::chrono::milliseconds(180));
+        const auto vo_meter = parse_tool_json(eng.call_tool("record_voiceover", {{"action", "meter"}}, "Wave5"));
+        auto vo_pause = eng.call_tool("record_voiceover", {{"action", "pause"}}, "Wave5");
+        auto vo_resume = eng.call_tool("record_voiceover", {{"action", "resume"}}, "Wave5");
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        auto vo_stop = eng.call_tool("record_voiceover", {
+            {"action", "stop"}, {"add_to_timeline", true}, {"timeline_start", 0.0}
+        }, "Wave5");
+        const auto vo_stop_j = parse_tool_json(vo_stop);
+
+        // Verify valid 48kHz stereo 16-bit PCM WAV header on disk
+        bool wav_header_ok = false;
+        {
+            std::ifstream ifs(utf8_to_path(vo_wav), std::ios::binary);
+            std::vector<uint8_t> hdr(44, 0);
+            if (ifs.read(reinterpret_cast<char*>(hdr.data()), 44)) {
+                const uint16_t ch = static_cast<uint16_t>(hdr[22] | (hdr[23] << 8));
+                const uint32_t srate = static_cast<uint32_t>(hdr[24] | (hdr[25] << 8) | (hdr[26] << 16) | (hdr[27] << 24));
+                const uint16_t bps = static_cast<uint16_t>(hdr[34] | (hdr[35] << 8));
+                wav_header_ok = (hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F' &&
+                                 hdr[8] == 'W' && hdr[9] == 'A' && hdr[10] == 'V' && hdr[11] == 'E' &&
+                                 ch == 2 && srate == 48000 && bps == 16);
+            }
+        }
+
+        // TTS + Few-shot voice cloning
+        const auto voices_j = parse_tool_json(eng.call_tool("generate_speech", {{"action", "list_voices"}}, "Wave5"));
+        const std::string tts_wav = path_to_generic_utf8(tmp_dir / "tts_cloned.wav");
+        auto tts_res = eng.call_tool("generate_speech", {
+            {"action", "synthesize"},
+            {"text", "Hello DirectCut Wave Five."},
+            {"language", "en-US"},
+            {"speed", 1.1},
+            {"pitch_semitones", 1.5},
+            {"clone_ref_audio_path", vo_wav},
+            {"out_wav_path", tts_wav},
+            {"add_to_timeline", true},
+            {"timeline_start", 1.0}
+        }, "Wave5");
+        const auto tts_j = parse_tool_json(tts_res);
+
+        check("WAVE5.VOICEOVER_AND_TTS_CLONE",
+              devs_j.contains("devices") &&
+              !is_tool_err(vo_start) && !is_tool_err(vo_pause) && !is_tool_err(vo_resume) && !is_tool_err(vo_stop) &&
+              vo_meter.value("meter", nlohmann::json::object()).value("active", false) &&
+              vo_stop_j.value("samples_written", uint64_t{0}) > 0 &&
+              !vo_stop_j.value("clip_id", "").empty() &&
+              wav_header_ok &&
+              voices_j.value("count", 0) >= 1 &&
+              !is_tool_err(tts_res) && tts_j.value("ok", false) &&
+              tts_j.value("voice_cloned", false) &&
+              tts_j.value("sample_rate", 0) == 48000 &&
+              !tts_j.value("clip_id", "").empty() &&
+              fs::exists(utf8_to_path(tts_wav), ec));
+    }
+
+    // 8. WAVE5.AV1_AND_PROXY
+    {
+        const std::string src_mp4 = path_to_generic_utf8(tmp_dir / "av1_src.mp4");
+        const bool made = generate_synthetic_test_mp4(src_mp4, 320, 180, 30.0, 0.5, 440.0);
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+        const std::string aid = first_imported_id(parse_tool_json(eng.call_tool("import_media", {{"paths", {src_mp4}}}, "Wave5")));
+        eng.call_tool("add_clip", {{"asset_id", aid}, {"track", "V1"}, {"start", 0.0}}, "Wave5");
+
+        auto p_on = eng.call_tool("manage_proxies", {{"action", "set_enabled"}, {"enabled", true}}, "Wave5");
+        auto p_bld = eng.call_tool("manage_proxies", {{"action", "build"}, {"asset_id", aid}, {"async", false}}, "Wave5");
+        const auto p_st = parse_tool_json(eng.call_tool("manage_proxies", {{"action", "status"}, {"asset_id", aid}}, "Wave5"));
+        const std::string proxy_file = p_st.value("item", nlohmann::json::object()).value("proxy_path", "");
+        const bool proxy_ready = !is_tool_err(p_on) && !is_tool_err(p_bld) &&
+                                 p_st.value("item", nlohmann::json::object()).value("state", "") == "ready" &&
+                                 !proxy_file.empty() && fs::exists(utf8_to_path(proxy_file), ec);
+
+        // Preview render uses proxy transparently without failing
+        const auto preview_f = render_project_frame(eng.snapshot_project(), 0.1, 320, 180, decoders, gpu);
+
+        // Export AV1 8-bit & AV1 10-bit
+        const std::string out_av1 = path_to_generic_utf8(tmp_dir / "out_av1.mp4");
+        const std::string out_av10 = path_to_generic_utf8(tmp_dir / "out_av1_10.mp4");
+        auto e8 = eng.call_tool("export", {{"output_path", out_av1}, {"codec", "av1"}, {"height", 180}, {"wait", true}}, "Wave5");
+        auto e10 = eng.call_tool("export", {{"output_path", out_av10}, {"codec", "av1_10bit"}, {"height", 180}, {"wait", true}}, "Wave5");
+        const auto pr8 = probe_media_file(out_av1);
+        const auto pr10 = probe_media_file(out_av10);
+
+        // Purge proxies & verify cleanup
+        auto p_prg = eng.call_tool("manage_proxies", {{"action", "purge"}, {"asset_id", aid}}, "Wave5");
+        const bool purged = !is_tool_err(p_prg) && !fs::exists(utf8_to_path(proxy_file), ec);
+
+        check("WAVE5.AV1_AND_PROXY",
+              made && proxy_ready && preview_f.size() == 320u * 180u * 4u &&
+              !is_tool_err(e8) && !is_tool_err(e10) &&
+              pr8.ok && pr10.ok && purged,
+              "proxy=" + std::to_string(proxy_ready) + " prg=" + std::to_string(purged) +
+              " enc8=" + pr8.video_codec + " enc10=" + pr10.video_codec);
+    }
+
+    // 9. WAVE5.CLI_RPC_AND_ROOM_ROUNDTRIP
+    {
+        // Pure .room 0-pollution check when Wave 5 features are untouched
+        const std::string clean_room = R"({
+  "version": 1,
+  "project": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "videoTracks": [{ "id": "V1-UUID", "kind": "video" }],
+    "audioTracks": [{ "id": "A1-UUID", "kind": "audio" }],
+    "assets": [{ "id": "AST-1", "path": "C:/demo/a.mp4", "name": "a.mp4", "kind": "video", "duration": 5.0 }],
+    "clips": [{ "id": "CLP-1", "trackID": "V1-UUID", "kind": "video", "assetID": "AST-1", "start": 0.0, "duration": 2.0 }]
+  }
+})";
+        const SavedDocument clean_doc = parse_room(clean_room);
+        const std::string clean_out = serialize_room(clean_doc);
+        bool zero_pollution = true;
+        for (const char* forbidden : {
+            "\"masks\"", "\"stabilize\"", "\"enhance\"", "\"voiceFx\"",
+            "\"vocalGain\"", "\"backgroundGain\"", "\"sepMode\"", "\"proxyEnabled\"",
+            "\"proxyPath\"", "\"curvePoints\"", "\"autoPick\"", "\"keyColor\"", "\"subjectType\""
+        }) {
+            if (clean_out.find(forbidden) != std::string::npos) {
+                zero_pollution = false;
+                break;
+            }
+        }
+
+        // CLI rpc subprocess execution against .dcut project file
+        const fs::path dcut_path = tmp_dir / "cli_test.dcut";
+        const fs::path req_path = tmp_dir / "rpc_batch.json";
+        save_room_file(path_to_utf8(dcut_path), clean_doc);
+        {
+            nlohmann::json batch = nlohmann::json::array({
+                {{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", {{"name", "manage_proxies"}, {"arguments", {{"action", "set_enabled"}, {"enabled", true}}}}}},
+                {{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/call"}, {"params", {{"name", "get_project"}, {"arguments", nlohmann::json::object()}}}}
+            });
+            std::ofstream ofs(req_path, std::ios::binary);
+            ofs << batch.dump(2);
+        }
+
+        bool cli_rpc_ok = false;
+        std::string rpc_stdout;
+#ifdef _WIN32
+        if (!self_exe_path.empty() && fs::exists(self_exe_path, ec)) {
+            SECURITY_ATTRIBUTES sa{};
+            sa.nLength = sizeof(sa);
+            sa.bInheritHandle = TRUE;
+            HANDLE hRead = nullptr, hWrite = nullptr;
+            if (CreatePipe(&hRead, &hWrite, &sa, 0)) {
+                SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+                STARTUPINFOW si{};
+                si.cb = sizeof(si);
+                si.dwFlags = STARTF_USESTDHANDLES;
+                si.hStdOutput = hWrite;
+                si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+                PROCESS_INFORMATION pi{};
+                std::wstring cmd = L"\"" + self_exe_path.wstring() + L"\" rpc \"" + req_path.wstring() + L"\" --project \"" + dcut_path.wstring() + L"\"";
+                std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
+                cmd_buf.push_back(L'\0');
+                if (CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
+                    CloseHandle(hWrite);
+                    hWrite = nullptr;
+                    char buf[4096];
+                    DWORD nread = 0;
+                    while (ReadFile(hRead, buf, sizeof(buf), &nread, nullptr) && nread > 0) {
+                        rpc_stdout.append(buf, nread);
+                    }
+                    WaitForSingleObject(pi.hProcess, 30000);
+                    DWORD exit_code = 1;
+                    GetExitCodeProcess(pi.hProcess, &exit_code);
+                    CloseHandle(pi.hProcess);
+                    CloseHandle(pi.hThread);
+                    if (exit_code == 0) {
+                        try {
+                            const auto rarr = nlohmann::json::parse(rpc_stdout);
+                            const auto proj_j = parse_tool_json(rarr.at(1).at("result"));
+                            const SavedDocument reloaded = load_room_file(path_to_utf8(dcut_path));
+                            cli_rpc_ok = rarr.is_array() && rarr.size() == 2 &&
+                                         proj_j.value("proxy_enabled", false) &&
+                                         reloaded.project.is_proxy_enabled();
+                        } catch (...) {}
+                    }
+                }
+                if (hWrite) CloseHandle(hWrite);
+                CloseHandle(hRead);
+            }
+        }
+#else
+        if (!self_exe_path.empty()) {
+            const std::string cmd = "\"" + path_to_utf8(self_exe_path) + "\" rpc \"" + path_to_utf8(req_path) + "\" --project \"" + path_to_utf8(dcut_path) + "\"";
+            if (FILE* fp = popen(cmd.c_str(), "r")) {
+                char buf[4096];
+                while (fgets(buf, sizeof(buf), fp)) rpc_stdout += buf;
+                const int rc = pclose(fp);
+                if (rc == 0) {
+                    try {
+                        const auto rarr = nlohmann::json::parse(rpc_stdout);
+                        const auto proj_j = parse_tool_json(rarr.at(1).at("result"));
+                        const SavedDocument reloaded = load_room_file(path_to_utf8(dcut_path));
+                        cli_rpc_ok = rarr.is_array() && rarr.size() == 2 &&
+                                     proj_j.value("proxy_enabled", false) &&
+                                     reloaded.project.is_proxy_enabled();
+                    } catch (...) {}
+                }
+            }
+        }
+#endif
+        check("WAVE5.CLI_RPC_AND_ROOM_ROUNDTRIP", zero_pollution && cli_rpc_ok);
+    }
+
+    if (shared_voiceover_recorder().get_meter().active) {
+        shared_voiceover_recorder().stop();
+    }
+    wait_proxies_idle(2000);
+    ScrubCache::clear_shared_pool();
+    fs::remove_all(tmp_dir, ec);
+}
+
+bool mock_wave6_neural_stem_separator(
+    const std::vector<float>& original_48k_stereo,
+    std::vector<float>& out_vocals_48k_stereo,
+    std::vector<float>& out_accompaniment_48k_stereo,
+    std::string* out_backend,
+    std::string* /*out_error*/
+) {
+    out_vocals_48k_stereo.resize(original_48k_stereo.size());
+    out_accompaniment_48k_stereo.resize(original_48k_stereo.size());
+    for (size_t i = 0; i < original_48k_stereo.size(); ++i) {
+        const float v = original_48k_stereo[i] * 0.65f;
+        out_vocals_48k_stereo[i] = v;
+        out_accompaniment_48k_stereo[i] = original_48k_stereo[i] - v;
+    }
+    if (out_backend) *out_backend = "mock_spleeter_onnx";
+    return true;
+}
+
+void test_wave6_suite(WgpuCompositor& gpu) {
+    const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave6_" + generate_uuid().substr(0, 8));
+    std::error_code ec;
+    fs::create_directories(tmp_dir, ec);
+
+    auto parse_tool_json = [](const nlohmann::json& res) -> nlohmann::json {
+        if (!res.is_object() || !res.contains("content") || !res["content"].is_array() || res["content"].empty()) {
+            return nlohmann::json::object();
+        }
+        try {
+            return nlohmann::json::parse(res["content"][0].value("text", "{}"));
+        } catch (...) {
+            return nlohmann::json::object();
+        }
+    };
+    auto is_tool_err = [](const nlohmann::json& res) -> bool {
+        return !res.is_object() || res.value("isError", true);
+    };
+
+    // 1. WAVE6.SPLEETER_STFT_AND_INJECTION
+    {
+        const double stft_err = spleeter_stft_roundtrip_error();
+        const bool stft_ok = std::isfinite(stft_err) && stft_err < 1e-4;
+
+        // IEEE-754 float32 <-> float16 exact roundtrip across special values
+        const uint16_t h_p0 = float32_to_fp16(0.0f);
+        const uint16_t h_n0 = float32_to_fp16(-0.0f);
+        const uint16_t h_1 = float32_to_fp16(1.0f);
+        const uint16_t h_m35 = float32_to_fp16(-3.5f);
+        const float f_sub1 = fp16_to_float32(0x0001u); // smallest positive subnormal (2^-24)
+        const float f_sub2 = fp16_to_float32(0x0200u); // mid subnormal (2^-15)
+        const float f_nsub = fp16_to_float32(0x8001u); // negative subnormal
+        const uint16_t h_sub1 = float32_to_fp16(f_sub1);
+        const uint16_t h_sub2 = float32_to_fp16(f_sub2);
+        const uint16_t h_nsub = float32_to_fp16(f_nsub);
+        const uint16_t h_pinf = float32_to_fp16(std::numeric_limits<float>::infinity());
+        const uint16_t h_ninf = float32_to_fp16(-std::numeric_limits<float>::infinity());
+        const uint16_t h_nan = float32_to_fp16(std::numeric_limits<float>::quiet_NaN());
+
+        const float r_p0 = fp16_to_float32(h_p0);
+        const float r_n0 = fp16_to_float32(h_n0);
+        const float r_1 = fp16_to_float32(h_1);
+        const float r_m35 = fp16_to_float32(h_m35);
+        const float r_pinf = fp16_to_float32(h_pinf);
+        const float r_ninf = fp16_to_float32(h_ninf);
+        const float r_nan = fp16_to_float32(h_nan);
+
+        const bool fp16_ok =
+            h_p0 == 0x0000u && r_p0 == 0.0f && !std::signbit(r_p0) &&
+            h_n0 == 0x8000u && r_n0 == 0.0f && std::signbit(r_n0) &&
+            h_1 == 0x3C00u && r_1 == 1.0f &&
+            h_m35 == 0xC300u && r_m35 == -3.5f &&
+            h_sub1 == 0x0001u && h_sub2 == 0x0200u && h_nsub == 0x8001u &&
+            f_sub1 > 0.0f && f_sub1 < 1e-6f && f_nsub < 0.0f &&
+            h_pinf == 0x7C00u && std::isinf(r_pinf) && r_pinf > 0.0f &&
+            h_ninf == 0xFC00u && std::isinf(r_ninf) && r_ninf < 0.0f &&
+            (h_nan & 0x7C00u) == 0x7C00u && (h_nan & 0x03FFu) != 0u && std::isnan(r_nan);
+
+        const bool hook_reg_ok = has_neural_stem_separator();
+
+        // Low-level signal tests native_7stage fallback & exact vocals+rest == original identity
+        constexpr size_t kFrames = 24000; // 0.5s @ 48kHz
+        std::vector<float> pcm(kFrames * 2u, 0.0f);
+        std::vector<float> quiet_pcm(kFrames * 2u, 0.0f);
+        for (size_t i = 0; i < kFrames; ++i) {
+            const double t = static_cast<double>(i) / 48000.0;
+            const float s = static_cast<float>(0.25 * std::sin(2.0 * kPi * 320.0 * t) +
+                                               0.15 * std::sin(2.0 * kPi * 1100.0 * t));
+            pcm[i * 2u + 0u] = s;
+            pcm[i * 2u + 1u] = s * 0.8f;
+            const float q = static_cast<float>(1e-5 * std::sin(2.0 * kPi * 440.0 * t));
+            quiet_pcm[i * 2u + 0u] = q;
+            quiet_pcm[i * 2u + 1u] = q;
+        }
+
+        VoiceEnhanceOptions auto_opts;
+        auto_opts.use_disk_cache = false;
+        auto_opts.stem_engine = "auto";
+        const auto stems_auto_quiet = build_voice_isolation_stems_ex(quiet_pcm, auto_opts);
+        double quiet_recon_err = 0.0;
+        for (size_t i = 0; i < quiet_pcm.size() && i < stems_auto_quiet.voice.size() && i < stems_auto_quiet.rest.size(); ++i) {
+            quiet_recon_err = std::max(quiet_recon_err,
+                static_cast<double>(std::abs((stems_auto_quiet.voice[i] + stems_auto_quiet.rest[i]) - quiet_pcm[i])));
+        }
+        const bool fallback_ok =
+            (stems_auto_quiet.backend_used == "native_7stage" ||
+             stems_auto_quiet.backend_used == "spleeter_2stems_fp16_onnx" ||
+             stems_auto_quiet.backend_used == "spleeter_fp16_onnx") &&
+            stems_auto_quiet.voice.size() == quiet_pcm.size() &&
+            stems_auto_quiet.rest.size() == quiet_pcm.size() &&
+            quiet_recon_err < 1e-5;
+
+        // Inject custom NeuralStemSeparatorFn and verify "auto" hits mock while "dsp" forces native_7stage
+        struct StemHookGuard {
+            ~StemHookGuard() { register_neural_stem_separator(&run_spleeter_2stems_48k); }
+        } stem_guard;
+
+        register_neural_stem_separator(&mock_wave6_neural_stem_separator);
+        const auto stems_mock = build_voice_isolation_stems_ex(pcm, auto_opts);
+        double mock_recon_err = 0.0;
+        for (size_t i = 0; i < pcm.size() && i < stems_mock.voice.size() && i < stems_mock.rest.size(); ++i) {
+            mock_recon_err = std::max(mock_recon_err,
+                static_cast<double>(std::abs((stems_mock.voice[i] + stems_mock.rest[i]) - pcm[i])));
+        }
+
+        VoiceEnhanceOptions dsp_opts;
+        dsp_opts.use_disk_cache = false;
+        dsp_opts.stem_engine = "dsp";
+        const auto stems_dsp = build_voice_isolation_stems_ex(pcm, dsp_opts);
+
+        const bool inject_ok =
+            stems_mock.backend_used == "mock_spleeter_onnx" &&
+            stems_mock.used_external_neural &&
+            stems_mock.voice.size() == pcm.size() &&
+            stems_mock.rest.size() == pcm.size() &&
+            mock_recon_err < 1e-5 &&
+            stems_dsp.backend_used == "native_7stage" &&
+            !stems_dsp.used_external_neural;
+
+        check("WAVE6.SPLEETER_STFT_AND_INJECTION",
+              stft_ok && fp16_ok && hook_reg_ok && fallback_ok && inject_ok,
+              "stft_err=" + std::to_string(stft_err) +
+              " fp16=" + std::to_string(fp16_ok) +
+              " fb=" + stems_auto_quiet.backend_used +
+              " mock=" + stems_mock.backend_used +
+              " dsp=" + stems_dsp.backend_used);
+    }
+
+    // 2. WAVE6.NEURAL_TTS_KOKORO_G2P_AND_CLONE
+    {
+        auto valid_toks = [](const std::vector<int64_t>& toks) -> bool {
+            if (toks.size() < 3u || toks.size() > 510u) return false;
+            if (toks.front() != 0 || toks.back() != 0) return false;
+            bool any_nonzero = false;
+            for (size_t i = 1; i + 1 < toks.size(); ++i) {
+                if (toks[i] > 0) any_nonzero = true;
+            }
+            return any_nonzero;
+        };
+
+        const auto toks_en = kokoro_text_to_tokens("Hello DirectCut 2026!", "en-US");
+        const auto toks_zh = kokoro_text_to_tokens("\xE4\xBD\xA0\xE5\xA5\xBD\xEF\xBC\x8C\xE6\xAC\xA2\xE8\xBF\x8E\xE4\xBD\xBF\xE7\x94\xA8 DirectCut\xE3\x80\x82", "zh-CN");
+        const auto toks_ja = kokoro_text_to_tokens("\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF\xE3\x80\x81\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88\xE3\x81\xA7\xE3\x81\x99\xE3\x80\x82", "ja-JP");
+        const bool g2p_ok = valid_toks(toks_en) && valid_toks(toks_zh) && valid_toks(toks_ja);
+
+        const auto kokoro_voices = list_kokoro_voices();
+        const auto all_voices = list_tts_voices();
+        size_t kokoro_in_all = 0;
+        for (const auto& v : all_voices) {
+            if (v.engine == "kokoro_onnx") ++kokoro_in_all;
+        }
+        const bool voices_ok = (kokoro_voices.size() == 54u) && (kokoro_in_all >= 54u);
+
+        auto verify_wav_48k = [&](const std::string& p) -> bool {
+            std::ifstream ifs(utf8_to_path(p), std::ios::binary);
+            std::vector<uint8_t> hdr(44, 0);
+            if (!ifs.read(reinterpret_cast<char*>(hdr.data()), 44)) return false;
+            const uint16_t ch = static_cast<uint16_t>(hdr[22] | (hdr[23] << 8));
+            const uint32_t srate = static_cast<uint32_t>(hdr[24] | (hdr[25] << 8) | (hdr[26] << 16) | (hdr[27] << 24));
+            const uint16_t bps = static_cast<uint16_t>(hdr[34] | (hdr[35] << 8));
+            return hdr[0] == 'R' && hdr[1] == 'I' && hdr[2] == 'F' && hdr[3] == 'F' &&
+                   hdr[8] == 'W' && hdr[9] == 'A' && hdr[10] == 'V' && hdr[11] == 'E' &&
+                   ch == 2u && srate == 48000u && bps == 16u;
+        };
+
+        SpeechSynthesisRequest req_kokoro;
+        req_kokoro.text = "Hello DirectCut neural TTS fallback.";
+        req_kokoro.language = "en-US";
+        req_kokoro.engine = "kokoro";
+        req_kokoro.out_wav_path = path_to_generic_utf8(tmp_dir / "w6_kokoro_fb.wav");
+        const auto res_kokoro = synthesize_speech(req_kokoro);
+
+        SpeechSynthesisRequest req_cb;
+        req_cb.text = "Chatterbox zero shot fallback check.";
+        req_cb.language = "en-US";
+        req_cb.engine = "chatterbox";
+        req_cb.out_wav_path = path_to_generic_utf8(tmp_dir / "w6_chatterbox_fb.wav");
+        const auto res_cb = synthesize_speech(req_cb);
+
+        const bool synth_ok =
+            res_kokoro.ok && res_kokoro.sample_rate == 48000 && res_kokoro.channels == 2 &&
+            !res_kokoro.backend_note.empty() && verify_wav_48k(req_kokoro.out_wav_path) &&
+            res_cb.ok && res_cb.sample_rate == 48000 && res_cb.channels == 2 &&
+            !res_cb.backend_note.empty() && verify_wav_48k(req_cb.out_wav_path);
+
+        check("WAVE6.NEURAL_TTS_KOKORO_G2P_AND_CLONE",
+              g2p_ok && voices_ok && synth_ok,
+              "en=" + std::to_string(toks_en.size()) +
+              " zh=" + std::to_string(toks_zh.size()) +
+              " ja=" + std::to_string(toks_ja.size()) +
+              " kv=" + std::to_string(kokoro_voices.size()) +
+              " knote=" + res_kokoro.backend_note);
+    }
+
+    // 3. WAVE6.SLIMSAM_INTERACTIVE_MATTE
+    {
+        constexpr uint32_t IW = 128u, IH = 128u;
+        std::vector<uint8_t> img(static_cast<size_t>(IW) * IH * 4u, 255u);
+        for (uint32_t y = 0; y < IH; ++y) {
+            for (uint32_t x = 0; x < IW; ++x) {
+                const size_t o = (static_cast<size_t>(y) * IW + x) * 4u;
+                const bool fg_box = (x >= 32u && x < 96u && y >= 32u && y < 96u);
+                img[o + 0u] = fg_box ? 235u : 15u;
+                img[o + 1u] = fg_box ? 25u  : 35u;
+                img[o + 2u] = fg_box ? 25u  : 220u;
+                img[o + 3u] = 255u;
+            }
+        }
+
+        InteractiveMatteConfig im_cfg;
+        im_cfg.enabled = true;
+        im_cfg.engine = "auto";
+        im_cfg.feather = 2.0;
+        im_cfg.erode = 0.0;
+        im_cfg.invert = false;
+        im_cfg.points = {
+            MattePointPrompt{0.5, 0.5, true},
+            MattePointPrompt{0.06, 0.06, false}
+        };
+
+        std::vector<uint8_t> alpha;
+        std::string backend;
+        const bool seg_ok = compute_interactive_matte_alpha(
+            96001ULL, img.data(), IW, IH, im_cfg, alpha, &backend);
+        const uint8_t center_a = (alpha.size() == IW * IH) ? alpha[64u * IW + 64u] : 0u;
+        const uint8_t corner_a = (alpha.size() == IW * IH) ? alpha[6u * IW + 6u] : 255u;
+        const bool alpha_ok = seg_ok && center_a > 200u && corner_a < 55u;
+
+        // Invert flips foreground and background alpha
+        InteractiveMatteConfig im_inv = im_cfg;
+        im_inv.invert = true;
+        std::vector<uint8_t> alpha_inv;
+        const bool inv_call_ok = compute_interactive_matte_alpha(
+            96002ULL, img.data(), IW, IH, im_inv, alpha_inv, nullptr);
+        const uint8_t inv_center_a = (alpha_inv.size() == IW * IH) ? alpha_inv[64u * IW + 64u] : 255u;
+        const uint8_t inv_corner_a = (alpha_inv.size() == IW * IH) ? alpha_inv[6u * IW + 6u] : 0u;
+        const bool invert_ok = inv_call_ok && inv_center_a < 55u && inv_corner_a > 200u;
+
+        // .room roundtrip + live GPU render via build_project_layers + WgpuCompositor
+        const fs::path bmp_path = tmp_dir / "w6_red_on_blue.bmp";
+        const bool bmp_ok = write_solid_or_pattern_bmp(bmp_path, IW, IH, img);
+
+        Project proj = Project::make_default();
+        proj.width = static_cast<int>(IW);
+        proj.height = static_cast<int>(IH);
+        proj.fps = 30.0;
+        Track v2 = Track::make(TrackKind::Video);
+        proj.video_tracks.push_back(v2);
+
+        MediaAsset ast;
+        ast.id = generate_uuid();
+        ast.path = path_to_generic_utf8(bmp_path);
+        ast.name = "w6_red_on_blue.bmp";
+        ast.kind = MediaKind::Image;
+        ast.width = static_cast<int>(IW);
+        ast.height = static_cast<int>(IH);
+        ast.duration = 2.0;
+        proj.assets.push_back(ast);
+
+        // V1: bright green background solid
+        Clip bg_clip;
+        bg_clip.id = generate_uuid();
+        bg_clip.track_id = proj.video_tracks[0].id;
+        bg_clip.kind = ClipKind::Solid;
+        bg_clip.color = RGBA{0.0, 1.0, 0.0, 1.0};
+        bg_clip.start = 0.0;
+        bg_clip.duration = 2.0;
+        proj.clips.push_back(bg_clip);
+
+        // V2: red-square-on-blue-bg image clip
+        Clip fg_clip;
+        fg_clip.id = generate_uuid();
+        fg_clip.track_id = v2.id;
+        fg_clip.kind = ClipKind::Image;
+        fg_clip.asset_id = ast.id;
+        fg_clip.start = 0.0;
+        fg_clip.duration = 2.0;
+        proj.clips.push_back(fg_clip);
+
+        DecoderPool decoders(4);
+        const auto frame_off = render_project_frame(proj, 0.5, IW, IH, decoders, gpu);
+
+        proj.clips[1].interactive_matte = im_cfg;
+        SavedDocument doc;
+        doc.version = 1;
+        doc.project = proj;
+        const std::string room_json = serialize_room(doc);
+        const SavedDocument doc_rt = parse_room(room_json);
+        const bool room_rt_ok =
+            room_json.find("\"interactiveMatte\"") != std::string::npos &&
+            doc_rt.project.clips.size() == 2u &&
+            doc_rt.project.clips[1].interactive_matte.has_value() &&
+            *doc_rt.project.clips[1].interactive_matte == im_cfg;
+
+        invalidate_interactive_matte_cache();
+        const auto frame_on = render_project_frame(doc_rt.project, 0.5, IW, IH, decoders, gpu);
+        const size_t corner_o = (6u * IW + 6u) * 4u;
+        const size_t center_o = (64u * IW + 64u) * 4u;
+        const bool render_ok =
+            bmp_ok &&
+            frame_off.size() == IW * IH * 4u &&
+            frame_on.size() == IW * IH * 4u &&
+            frame_off[corner_o + 2u] > 180u && frame_off[corner_o + 1u] < 80u &&
+            frame_on[corner_o + 1u] > 180u && frame_on[corner_o + 2u] < 80u &&
+            frame_on[center_o + 0u] > 180u && frame_on[center_o + 1u] < 80u;
+
+        check("WAVE6.SLIMSAM_INTERACTIVE_MATTE",
+              alpha_ok && invert_ok && room_rt_ok && render_ok,
+              "backend=" + backend +
+              " a_c=" + std::to_string(center_a) +
+              " a_bg=" + std::to_string(corner_a) +
+              " on_bg_g=" + std::to_string(frame_on.size() > corner_o + 1u ? frame_on[corner_o + 1u] : 0u));
+    }
+
+    // 4. WAVE6.DECLARATIVE_FX_PACKAGES
+    {
+        auto& reg = FxPackageRegistry::instance();
+        const size_t discovered = reg.discover_and_reload();
+        const auto pkgs = reg.list_packages();
+        int video_cnt = 0, audio_cnt = 0, trans_cnt = 0;
+        for (const auto& pk : pkgs) {
+            if (pk.kind == "video") ++video_cnt;
+            else if (pk.kind == "audio") ++audio_cnt;
+            else if (pk.kind == "transition") ++trans_cnt;
+        }
+        const bool discover_ok = (discovered >= 12u && pkgs.size() == 12u && video_cnt == 6 && audio_cnt == 2 && trans_cnt == 4);
+
+        const auto reports = run_fx_package_fixtures("", &gpu);
+        int passed_pkgs = 0;
+        int total_cases = 0;
+        int passed_cases = 0;
+        for (const auto& rep : reports) {
+            total_cases += rep.total_count;
+            passed_cases += rep.passed_count;
+            if (rep.ok && rep.total_count >= 2 && rep.passed_count == rep.total_count) {
+                ++passed_pkgs;
+            }
+        }
+        const bool fixtures_ok = (reports.size() == 12u && passed_pkgs == 12 && passed_cases == total_cases && total_cases == 28);
+
+        // Malformed package rejection (illegal id) + bad WGSL safe passthrough
+        const fs::path bad_root = tmp_dir / "bad_fx_pkgs";
+        const fs::path bad_id_dir = bad_root / "evil_pkg";
+        const fs::path bad_wgsl_dir = bad_root / "test.bad-wgsl";
+        fs::create_directories(bad_id_dir, ec);
+        fs::create_directories(bad_wgsl_dir, ec);
+        {
+            std::ofstream ofs(bad_id_dir / "effect.toml", std::ios::binary | std::ios::trunc);
+            ofs << "[package]\n"
+                << "id = \"../evil\"\n"
+                << "name = \"Evil\"\n"
+                << "version = \"1.0.0\"\n"
+                << "kind = \"video\"\n"
+                << "format = 2\n"
+                << "[shader]\n"
+                << "wgsl = \"effect.wgsl\"\n";
+            std::ofstream wfs(bad_id_dir / "effect.wgsl", std::ios::binary | std::ios::trunc);
+            wfs << "@vertex fn vs_main() {}\n@fragment fn fs_main() {}\n";
+        }
+        {
+            std::ofstream ofs(bad_wgsl_dir / "effect.toml", std::ios::binary | std::ios::trunc);
+            ofs << "[package]\n"
+                << "id = \"test.bad-wgsl\"\n"
+                << "name = \"Broken WGSL\"\n"
+                << "version = \"1.0.0\"\n"
+                << "kind = \"video\"\n"
+                << "format = 2\n"
+                << "[shader]\n"
+                << "wgsl = \"effect.wgsl\"\n";
+            std::ofstream wfs(bad_wgsl_dir / "effect.wgsl", std::ios::binary | std::ios::trunc);
+            wfs << "@vertex fn vs_main(@builtin(vertex_index) v : u32) -> @builtin(position) vec4<f32> { BROKEN_SYNTAX ??? }\n"
+                << "@fragment fn fs_main() -> @location(0) vec4<f32> { NOT_VALID_WGSL !!! }\n";
+        }
+
+        FxPackageManifest bad_manifest;
+        std::string bad_err;
+        const bool rejected_bad_id = !reg.validate_package_dir(path_to_generic_utf8(bad_id_dir), bad_manifest, &bad_err);
+
+        struct FxRegRestoreGuard {
+            ~FxRegRestoreGuard() { FxPackageRegistry::instance().discover_and_reload(); }
+        } reg_restore;
+
+        reg.discover_and_reload({path_to_generic_utf8(bad_root)});
+        CompositeLayer base_layer;
+        base_layer.is_solid = true;
+        base_layer.solid_color = RGBA{0.2, 0.5, 0.85, 1.0};
+        const auto ref_px = gpu.compose_frame({base_layer}, 64u, 64u);
+
+        CompositeLayer bad_layer = base_layer;
+        ClipFxItem bad_fx;
+        bad_fx.id = "bad-wgsl-test";
+        bad_fx.kind = "pkg:test.bad-wgsl";
+        bad_fx.enabled = true;
+        bad_fx.intensity = 1.0;
+        bad_layer.fx_stack.push_back(bad_fx);
+        const auto safe_px = gpu.compose_frame({bad_layer}, 64u, 64u);
+        const bool safe_passthrough_ok = !ref_px.empty() && safe_px == ref_px;
+
+        // .room roundtrip of declarative FX package on a clip
+        Project p_fx = Project::make_default();
+        Clip c_fx;
+        c_fx.id = generate_uuid();
+        c_fx.track_id = p_fx.video_tracks[0].id;
+        c_fx.kind = ClipKind::Solid;
+        c_fx.start = 0.0;
+        c_fx.duration = 2.0;
+        ClipFxItem pkg_fx;
+        pkg_fx.id = "fx-crt-01";
+        pkg_fx.kind = "directcut.crt-phosphor";
+        pkg_fx.enabled = true;
+        pkg_fx.intensity = 0.75;
+        pkg_fx.params = {{"scanlines", 0.65}, {"curvature", 0.25}, {"glow", 0.45}};
+        c_fx.fx_stack = std::vector<ClipFxItem>{pkg_fx};
+        p_fx.clips.push_back(c_fx);
+        SavedDocument fx_doc;
+        fx_doc.version = 1;
+        fx_doc.project = p_fx;
+        const SavedDocument fx_rt = parse_room(serialize_room(fx_doc));
+        const bool fx_room_rt_ok =
+            fx_rt.project.clips.size() == 1u &&
+            fx_rt.project.clips[0].fx_stack.has_value() &&
+            fx_rt.project.clips[0].fx_stack->size() == 1u &&
+            (*fx_rt.project.clips[0].fx_stack)[0] == pkg_fx;
+
+        check("WAVE6.DECLARATIVE_FX_PACKAGES",
+              discover_ok && fixtures_ok && rejected_bad_id && safe_passthrough_ok && fx_room_rt_ok,
+              "pkgs=" + std::to_string(pkgs.size()) +
+              " (v=" + std::to_string(video_cnt) + ",a=" + std::to_string(audio_cnt) + ",t=" + std::to_string(trans_cnt) + ")" +
+              " fix=" + std::to_string(passed_cases) + "/" + std::to_string(total_cases));
+    }
+
+    // 5. WAVE6.MCP_97_SSOT_PARITY
+    {
+        DecoderPool decoders(4);
+        McpEngine eng(decoders, gpu);
+
+        auto rpc_req = [&](int id, const std::string& method, const nlohmann::json& params) {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", id}, {"method", method}, {"params", params}};
+            return eng.dispatch_jsonrpc(req, "Wave6Selftest", "").response;
+        };
+        auto rpc_call = [&](int id, const std::string& tool, const nlohmann::json& args) {
+            return rpc_req(id, "tools/call", {{"name", tool}, {"arguments", args}}).value("result", nlohmann::json::object());
+        };
+
+        const auto list_resp = rpc_req(1, "tools/list", nlohmann::json::object());
+        const auto& tools_arr = list_resp["result"]["tools"];
+        std::set<std::string> actual_names;
+        if (tools_arr.is_array()) {
+            for (const auto& t : tools_arr) {
+                if (t.is_object() && t.contains("name") && t["name"].is_string()) {
+                    actual_names.insert(t["name"].get<std::string>());
+                }
+            }
+        }
+        std::set<std::string> ssot_names;
+        for (const auto& sv : mcp_ssot::kSsotToolNames) {
+            ssot_names.emplace(sv);
+        }
+        const bool parity_ok =
+            tools_arr.is_array() &&
+            tools_arr.size() == mcp_ssot::kSsotMcpToolCount &&
+            actual_names == ssot_names;
+
+        // End-to-end JSON-RPC calls to interactive_matte (#96) and manage_fx_packages (#97)
+        const auto solid_res = rpc_call(2, "add_solid", {{"color", "#3366CC"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}});
+        const auto solid_j = parse_tool_json(solid_res);
+        std::string cid;
+        if (solid_j.is_array() && !solid_j.empty() && solid_j[0].is_object()) {
+            cid = solid_j[0].value("id", "");
+        } else if (solid_j.is_object() && solid_j.contains("added") && solid_j["added"].is_object()) {
+            cid = solid_j["added"].value("id", "");
+        } else if (solid_j.is_object() && solid_j.contains("clips") && solid_j["clips"].is_array() && !solid_j["clips"].empty()) {
+            cid = solid_j["clips"][0].value("id", "");
+        } else if (solid_j.is_object()) {
+            cid = solid_j.value("id", "");
+        }
+
+        const auto im_add1 = rpc_call(3, "interactive_matte", {{"action", "add_point"}, {"clip_id", cid}, {"x", 0.5}, {"y", 0.5}, {"positive", true}});
+        const auto im_add2 = rpc_call(4, "interactive_matte", {{"action", "add_point"}, {"clip_id", cid}, {"x", 0.1}, {"y", 0.1}, {"positive", false}});
+        const auto im_par = rpc_call(5, "interactive_matte", {{"action", "set_params"}, {"clip_id", cid}, {"feather", 6.0}, {"erode", 2.0}, {"invert", true}, {"engine", "geodesic"}});
+        const auto im_st = rpc_call(6, "interactive_matte", {{"action", "status"}, {"clip_id", cid}});
+        const auto im_st_j = parse_tool_json(im_st);
+        const auto im_prev = rpc_call(15, "interactive_matte", {{"action", "preview"}, {"clip_id", cid}});
+        const auto im_prev_j = parse_tool_json(im_prev);
+        const auto im_rm = rpc_call(7, "interactive_matte", {{"action", "remove_point"}, {"clip_id", cid}, {"index", 1}});
+        const auto im_clr = rpc_call(8, "interactive_matte", {{"action", "clear"}, {"clip_id", cid}});
+
+        const bool im_rpc_ok =
+            !cid.empty() &&
+            !is_tool_err(im_add1) && !is_tool_err(im_add2) && !is_tool_err(im_par) &&
+            !is_tool_err(im_st) && !is_tool_err(im_prev) && !is_tool_err(im_rm) && !is_tool_err(im_clr) &&
+            im_st_j.value("point_count", 0) == 2 &&
+            im_st_j.value("engine", "") == "geodesic" &&
+            im_st_j.value("invert", false) == true &&
+            !im_prev_j.value("backend", "").empty() &&
+            parse_tool_json(im_rm).value("point_count", -1) == 1 &&
+            parse_tool_json(im_clr).value("point_count", -1) == 0;
+
+        const auto fx_list = rpc_call(9, "manage_fx_packages", {{"action", "list"}});
+        const auto fx_list_j = parse_tool_json(fx_list);
+        const auto fx_insp = rpc_call(10, "manage_fx_packages", {{"action", "inspect"}, {"package_id", "directcut.crt-phosphor"}});
+        const auto fx_app = rpc_call(11, "manage_fx_packages", {
+            {"action", "apply"}, {"clip_id", cid}, {"package_id", "directcut.crt-phosphor"},
+            {"intensity", 0.8}, {"params", {{"scanlines", 0.6}}}
+        });
+        const auto fx_app_j = parse_tool_json(fx_app);
+        const auto fx_fix = rpc_call(12, "manage_fx_packages", {{"action", "run_fixtures"}, {"package_id", "directcut.crt-phosphor"}});
+        const auto fx_fix_j = parse_tool_json(fx_fix);
+        const auto fx_rm = rpc_call(13, "manage_fx_packages", {{"action", "remove"}, {"clip_id", cid}, {"package_id", "directcut.crt-phosphor"}});
+        const auto fx_rld = rpc_call(14, "manage_fx_packages", {{"action", "reload"}});
+
+        const bool fx_rpc_ok =
+            !is_tool_err(fx_list) && fx_list_j.value("count", 0) == 12 &&
+            !is_tool_err(fx_insp) && parse_tool_json(fx_insp)["package"].value("id", "") == "directcut.crt-phosphor" &&
+            !is_tool_err(fx_app) && !fx_app_j.value("fx_id", "").empty() &&
+            !is_tool_err(fx_fix) && fx_fix_j.value("all_passed", false) &&
+            !is_tool_err(fx_rm) && parse_tool_json(fx_rm).value("removed_count", 0) == 1 &&
+            !is_tool_err(fx_rld) && parse_tool_json(fx_rld).value("loaded_count", 0) >= 12;
+
+        check("WAVE6.MCP_97_SSOT_PARITY",
+              parity_ok && im_rpc_ok && fx_rpc_ok,
+              "tools=" + std::to_string(actual_names.size()) + "/" + std::to_string(mcp_ssot::kSsotMcpToolCount) +
+              " im=" + std::to_string(im_rpc_ok) + " fx=" + std::to_string(fx_rpc_ok));
+    }
+
+    fs::remove_all(tmp_dir, ec);
+}
+
+// ============================================================================
+// Wave 7 Self-Test Suite (DirectML GPU EP, Real Weights, KV-Cache, Tracking,
+// Declarative Transitions & 100% SSOT Schema Parity)
+// ============================================================================
+
+std::vector<uint8_t> build_wave7_kv_cache_onnx_bytes() {
+    auto pb_varint = [](std::vector<uint8_t>& buf, uint64_t v) {
+        while (v >= 0x80ULL) {
+            buf.push_back(static_cast<uint8_t>((v & 0x7FULL) | 0x80ULL));
+            v >>= 7;
+        }
+        buf.push_back(static_cast<uint8_t>(v));
+    };
+    auto pb_tag = [&](std::vector<uint8_t>& buf, uint32_t field, uint32_t wire) {
+        pb_varint(buf, (static_cast<uint64_t>(field) << 3) | wire);
+    };
+    auto pb_int64 = [&](std::vector<uint8_t>& buf, uint32_t field, int64_t v) {
+        pb_tag(buf, field, 0);
+        pb_varint(buf, static_cast<uint64_t>(v));
+    };
+    auto pb_bytes = [&](std::vector<uint8_t>& buf, uint32_t field, const uint8_t* p, size_t n) {
+        pb_tag(buf, field, 2);
+        pb_varint(buf, n);
+        buf.insert(buf.end(), p, p + n);
+    };
+    auto pb_str = [&](std::vector<uint8_t>& buf, uint32_t field, const std::string& s) {
+        pb_bytes(buf, field, reinterpret_cast<const uint8_t*>(s.data()), s.size());
+    };
+    auto pb_f32 = [&](std::vector<uint8_t>& buf, uint32_t field, float f) {
+        pb_tag(buf, field, 5);
+        uint32_t bits = 0;
+        std::memcpy(&bits, &f, 4);
+        for (int i = 0; i < 4; ++i) buf.push_back(static_cast<uint8_t>((bits >> (i * 8)) & 0xFFu));
+    };
+
+    auto make_vi = [&](const std::string& name, int32_t elem_type,
+                       const std::vector<std::pair<int64_t, std::string>>& dims) {
+        std::vector<uint8_t> shape_pb;
+        for (const auto& [dv, dp] : dims) {
+            std::vector<uint8_t> dim_pb;
+            if (!dp.empty()) pb_str(dim_pb, 2, dp);
+            else pb_int64(dim_pb, 1, dv);
+            pb_bytes(shape_pb, 1, dim_pb.data(), dim_pb.size());
+        }
+        std::vector<uint8_t> tt_pb;
+        pb_int64(tt_pb, 1, elem_type);
+        pb_bytes(tt_pb, 2, shape_pb.data(), shape_pb.size());
+        std::vector<uint8_t> type_pb;
+        pb_bytes(type_pb, 1, tt_pb.data(), tt_pb.size());
+        std::vector<uint8_t> vi;
+        pb_str(vi, 1, name);
+        pb_bytes(vi, 2, type_pb.data(), type_pb.size());
+        return vi;
+    };
+
+    auto make_init_f32 = [&](const std::string& name, const std::vector<int64_t>& dims, const std::vector<float>& vals) {
+        std::vector<uint8_t> tp;
+        for (int64_t d : dims) pb_int64(tp, 1, d);
+        pb_int64(tp, 2, 1); // FLOAT
+        for (float f : vals) pb_f32(tp, 4, f);
+        pb_str(tp, 8, name);
+        return tp;
+    };
+
+    auto make_init_i64 = [&](const std::string& name, const std::vector<int64_t>& dims, const std::vector<int64_t>& vals) {
+        std::vector<uint8_t> tp;
+        for (int64_t d : dims) pb_int64(tp, 1, d);
+        pb_int64(tp, 2, 7); // INT64
+        for (int64_t v : vals) pb_int64(tp, 7, v);
+        pb_str(tp, 8, name);
+        return tp;
+    };
+
+    auto make_attr_int = [&](const std::string& name, int64_t val) {
+        std::vector<uint8_t> ap;
+        pb_str(ap, 1, name);
+        pb_int64(ap, 3, val);
+        pb_int64(ap, 20, 2); // AttributeType::INT
+        return ap;
+    };
+
+    auto make_node = [&](const std::string& op,
+                         const std::vector<std::string>& ins,
+                         const std::vector<std::string>& outs,
+                         const std::vector<std::vector<uint8_t>>& attrs = {}) {
+        std::vector<uint8_t> np;
+        for (const auto& s : ins) pb_str(np, 1, s);
+        for (const auto& s : outs) pb_str(np, 2, s);
+        pb_str(np, 4, op);
+        for (const auto& a : attrs) pb_bytes(np, 5, a.data(), a.size());
+        return np;
+    };
+
+    // Standard ONNX IR v7 / Opset 13 minimal autoregressive KV-Cache model:
+    //   Inputs : input_ids: INT64[1,1], past_key_values.0: FLOAT[1,1,past_seq,2]
+    //   Outputs: logits: FLOAT[1,1,8], present.0: FLOAT[1,1,total_seq,2]
+    // Each step appends one [1,1,1,2] KV vector along axis=2, inspects seq_len = Shape(present.0)[2],
+    // and gathers row `seq_len` from an 8x8 logits table -> emits tokens [3, 4, 5] then EOS=2 on step 4.
+    std::vector<float> logits_table(64u, 0.0f);
+    logits_table[0u * 8u + 1u] = 10.0f;
+    logits_table[1u * 8u + 3u] = 10.0f; // Step 1 (present_seq=1) -> token 3
+    logits_table[2u * 8u + 4u] = 10.0f; // Step 2 (present_seq=2) -> token 4
+    logits_table[3u * 8u + 5u] = 10.0f; // Step 3 (present_seq=3) -> token 5
+    logits_table[4u * 8u + 2u] = 10.0f; // Step 4 (present_seq=4) -> EOS (2)
+    logits_table[5u * 8u + 2u] = 10.0f;
+    logits_table[6u * 8u + 2u] = 10.0f;
+    logits_table[7u * 8u + 2u] = 10.0f;
+
+    const auto n_cast   = make_node("Cast",    {"input_ids"},                   {"tok_f"},      {make_attr_int("to", 1)});
+    const auto n_rsh1   = make_node("Reshape", {"tok_f", "c_shape_1111"},       {"tok_4d"});
+    const auto n_mul    = make_node("Mul",     {"tok_4d", "c_scale"},           {"kv_scaled"});
+    const auto n_add    = make_node("Add",     {"kv_scaled", "c_bias"},         {"new_kv"});
+    const auto n_concat = make_node("Concat",  {"past_key_values.0", "new_kv"}, {"present.0"},  {make_attr_int("axis", 2)});
+    const auto n_shape  = make_node("Shape",   {"present.0"},                   {"kv_shape"});
+    const auto n_g_seq  = make_node("Gather",  {"kv_shape", "c_idx_axis2"},     {"seq_len_1d"}, {make_attr_int("axis", 0)});
+    const auto n_g_log  = make_node("Gather",  {"c_logits_tbl", "seq_len_1d"},  {"raw_logits"}, {make_attr_int("axis", 0)});
+    const auto n_rsh2   = make_node("Reshape", {"raw_logits", "c_shape_118"},   {"logits"});
+
+    const auto init_s1111 = make_init_i64("c_shape_1111", {4}, {1, 1, 1, 1});
+    const auto init_scale = make_init_f32("c_scale",      {1, 1, 1, 2}, {0.01f, 0.02f});
+    const auto init_bias  = make_init_f32("c_bias",       {1, 1, 1, 2}, {1.0f, 1.0f});
+    const auto init_idx2  = make_init_i64("c_idx_axis2",  {1}, {2});
+    const auto init_tbl   = make_init_f32("c_logits_tbl", {8, 8}, logits_table);
+    const auto init_s118  = make_init_i64("c_shape_118",  {3}, {1, 1, 8});
+
+    const auto vi_ids   = make_vi("input_ids",         7, {{1, ""}, {1, ""}});
+    const auto vi_past  = make_vi("past_key_values.0", 1, {{1, ""}, {1, ""}, {-1, "past_seq"}, {2, ""}});
+    const auto vi_log   = make_vi("logits",            1, {{1, ""}, {1, ""}, {8, ""}});
+    const auto vi_pres  = make_vi("present.0",         1, {{1, ""}, {1, ""}, {-1, "total_seq"}, {2, ""}});
+
+    std::vector<uint8_t> graph;
+    for (const auto& nd : {n_cast, n_rsh1, n_mul, n_add, n_concat, n_shape, n_g_seq, n_g_log, n_rsh2}) {
+        pb_bytes(graph, 1, nd.data(), nd.size());
+    }
+    pb_str(graph, 2, "directcut_wave7_kv_cache_lm");
+    for (const auto& ini : {init_s1111, init_scale, init_bias, init_idx2, init_tbl, init_s118}) {
+        pb_bytes(graph, 5, ini.data(), ini.size());
+    }
+    pb_bytes(graph, 11, vi_ids.data(),  vi_ids.size());
+    pb_bytes(graph, 11, vi_past.data(), vi_past.size());
+    pb_bytes(graph, 12, vi_log.data(),  vi_log.size());
+    pb_bytes(graph, 12, vi_pres.data(), vi_pres.size());
+
+    std::vector<uint8_t> opset;
+    pb_str(opset, 1, "");
+    pb_int64(opset, 2, 13);
+
+    std::vector<uint8_t> model;
+    pb_int64(model, 1, 7);
+    pb_str(model, 2, "DirectCut");
+    pb_bytes(model, 7, graph.data(), graph.size());
+    pb_bytes(model, 8, opset.data(), opset.size());
+    return model;
+}
+
+void test_wave7_suite(WgpuCompositor& gpu) {
+    const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave7_" + generate_uuid().substr(0, 8));
+    std::error_code ec;
+    fs::create_directories(tmp_dir, ec);
+
+    struct EpRestoreGuard {
+        std::string orig_pref = get_onnx_execution_provider_preference();
+        ~EpRestoreGuard() {
+            set_onnx_execution_provider_preference(orig_pref.empty() ? "auto" : orig_pref);
+        }
+    } ep_restore_guard;
+
+    auto fmt2 = [](double v) -> std::string {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << v;
+        return oss.str();
+    };
+    auto fmt4 = [](double v) -> std::string {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(4) << v;
+        return oss.str();
+    };
+    auto lower_ascii = [](std::string s) -> std::string {
+        for (char& ch : s) {
+            if (ch == '\\') ch = '/';
+            if (static_cast<unsigned char>(ch) < 0x80u) {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+        }
+        return s;
+    };
+
+    // ------------------------------------------------------------------------
+    // 1. WAVE7.ONNX_DIRECTML_EP_AND_BUNDLE_REGISTRY
+    // ------------------------------------------------------------------------
+    {
+        set_onnx_execution_provider_preference("auto");
+        const auto st_auto = get_onnx_runtime_status();
+        const std::string low_path = lower_ascii(st_auto.path);
+        const bool dml_detected =
+            st_auto.available &&
+            st_auto.dml_available &&
+            st_auto.execution_provider == "directml" &&
+            low_path.find("runtime-dml/onnxruntime") != std::string::npos &&
+            std::find(st_auto.available_providers.begin(), st_auto.available_providers.end(), "directml") != st_auto.available_providers.end() &&
+            std::find(st_auto.available_providers.begin(), st_auto.available_providers.end(), "cpu") != st_auto.available_providers.end();
+
+        set_onnx_execution_provider_preference("cpu");
+        const auto st_cpu = get_onnx_runtime_status();
+        const bool sw_cpu_ok = (get_onnx_execution_provider_preference() == "cpu" && st_cpu.execution_provider == "cpu");
+
+        set_onnx_execution_provider_preference("directml");
+        const auto st_dml = get_onnx_runtime_status();
+        const bool sw_dml_ok = (get_onnx_execution_provider_preference() == "directml" && st_dml.execution_provider == "directml");
+
+        set_onnx_execution_provider_preference("auto");
+        const auto st_back = get_onnx_runtime_status();
+        const bool sw_auto_ok = (get_onnx_execution_provider_preference() == "auto" && st_back.execution_provider == "directml");
+
+        const auto& catalog = builtin_model_catalog();
+        int bundle_cnt = 0;
+        for (const auto& sp : catalog) {
+            if (!sp.bundle_files.empty()) ++bundle_cnt;
+        }
+        const bool catalog_ok = (catalog.size() == 23u && bundle_cnt == 4);
+
+        std::string p_sp, p_sam, p_kok, p_voi;
+        const bool r_sp  = resolve_installed_model_path("spleeter-2stems-vocals.fp16.onnx", p_sp);
+        const bool r_sam = resolve_installed_model_path("slimsam-77-encoder.onnx", p_sam);
+        const bool r_kok = resolve_installed_model_path("kokoro-v1.0.onnx", p_kok);
+        const bool r_voi = resolve_installed_model_path("voices-v1.0.bin", p_voi);
+        const int resolved_cnt = (r_sp ? 1 : 0) + (r_sam ? 1 : 0) + (r_kok ? 1 : 0) + (r_voi ? 1 : 0);
+
+        check("WAVE7.ONNX_DIRECTML_EP_AND_BUNDLE_REGISTRY",
+              dml_detected && sw_cpu_ok && sw_dml_ok && sw_auto_ok && catalog_ok && resolved_cnt == 4,
+              "ep=" + st_auto.execution_provider +
+              " api=v" + std::to_string(st_auto.api_version) +
+              " ver=" + st_auto.version_string +
+              " catalog=" + std::to_string(catalog.size()) +
+              " bundles=" + std::to_string(bundle_cnt) +
+              " resolved=" + std::to_string(resolved_cnt) + "/4");
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. WAVE7.REAL_WEIGHTS_SPLEETER_AND_SLIMSAM_GPU_VS_CPU
+    // ------------------------------------------------------------------------
+    {
+        // A. Spleeter 2-stems FP16 on 2s 48kHz stereo synthetic vocal + accompaniment signal
+        constexpr size_t kFrames = 96000u; // 2.0s @ 48kHz
+        std::vector<float> orig(kFrames * 2u, 0.0f);
+        for (size_t i = 0; i < kFrames; ++i) {
+            const double t = static_cast<double>(i) / 48000.0;
+            const double env = 0.5 + 0.5 * std::sin(2.0 * kPi * 3.0 * t);
+            const double voc = env * (0.22 * std::sin(2.0 * kPi * 300.0 * t) +
+                                      0.14 * std::sin(2.0 * kPi * 600.0 * t) +
+                                      0.08 * std::sin(2.0 * kPi * 900.0 * t));
+            const double acc_l = 0.16 * std::sin(2.0 * kPi * 110.0 * t) + 0.08 * std::sin(2.0 * kPi * 2200.0 * t);
+            const double acc_r = 0.16 * std::sin(2.0 * kPi * 110.0 * t + 0.7) + 0.08 * std::sin(2.0 * kPi * 1800.0 * t);
+            orig[i * 2u + 0u] = static_cast<float>(voc + acc_l);
+            orig[i * 2u + 1u] = static_cast<float>(voc + acc_r);
+        }
+
+        auto check_stems = [&](const std::vector<float>& v, const std::vector<float>& a, double& out_max_err) -> bool {
+            if (v.size() != orig.size() || a.size() != orig.size()) return false;
+            out_max_err = 0.0;
+            double v_sq = 0.0, a_sq = 0.0;
+            for (size_t i = 0; i < orig.size(); ++i) {
+                if (!std::isfinite(v[i]) || !std::isfinite(a[i])) return false;
+                out_max_err = std::max(out_max_err, static_cast<double>(std::abs((v[i] + a[i]) - orig[i])));
+                v_sq += static_cast<double>(v[i]) * static_cast<double>(v[i]);
+                a_sq += static_cast<double>(a[i]) * static_cast<double>(a[i]);
+            }
+            const double v_rms = std::sqrt(v_sq / static_cast<double>(orig.size()));
+            const double a_rms = std::sqrt(a_sq / static_cast<double>(orig.size()));
+            return out_max_err < 1e-5 && (v_rms > 1e-4 || a_rms > 1e-4);
+        };
+
+        std::vector<float> sp_v_cpu, sp_a_cpu, sp_v_dml, sp_a_dml;
+        std::string sp_be_cpu, sp_be_dml, sp_err_cpu, sp_err_dml;
+        double sp_cpu_ms = 0.0, sp_dml_ms = 0.0;
+        double sp_err_max_cpu = 1.0, sp_err_max_dml = 1.0;
+
+        // CPU EP: 1 warmup + 1 steady-state timed run
+        set_onnx_execution_provider_preference("cpu");
+        (void)run_spleeter_2stems_48k(orig, sp_v_cpu, sp_a_cpu, &sp_be_cpu, &sp_err_cpu);
+        const auto t_sp_cpu0 = std::chrono::steady_clock::now();
+        const bool sp_cpu_run = run_spleeter_2stems_48k(orig, sp_v_cpu, sp_a_cpu, &sp_be_cpu, &sp_err_cpu);
+        sp_cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_sp_cpu0).count();
+        const std::string sp_cpu_ep = get_last_onnx_session_ep();
+        const bool sp_be_cpu_ok = (sp_be_cpu == "spleeter_2stems_fp16_onnx" || sp_be_cpu == "spleeter_fp16_onnx");
+        const bool sp_cpu_ok = sp_cpu_run && sp_be_cpu_ok && sp_cpu_ep == "cpu" &&
+                               check_stems(sp_v_cpu, sp_a_cpu, sp_err_max_cpu);
+
+        // DirectML GPU EP: 1 warmup + 1 steady-state timed run
+        set_onnx_execution_provider_preference("directml");
+        (void)run_spleeter_2stems_48k(orig, sp_v_dml, sp_a_dml, &sp_be_dml, &sp_err_dml);
+        const auto t_sp_dml0 = std::chrono::steady_clock::now();
+        const bool sp_dml_run = run_spleeter_2stems_48k(orig, sp_v_dml, sp_a_dml, &sp_be_dml, &sp_err_dml);
+        sp_dml_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_sp_dml0).count();
+        const std::string sp_dml_ep = get_last_onnx_session_ep();
+        const bool sp_be_dml_ok = (sp_be_dml == "spleeter_2stems_fp16_onnx" || sp_be_dml == "spleeter_fp16_onnx");
+        const bool sp_dml_ok = sp_dml_run && sp_be_dml_ok && sp_dml_ep == "directml" &&
+                               check_stems(sp_v_dml, sp_a_dml, sp_err_max_dml);
+
+        const double sp_speedup = sp_cpu_ms / std::max(0.01, sp_dml_ms);
+
+        // B. SlimSAM-77 on 256x256 high-contrast object image (deep blue bg + central red-yellow square)
+        constexpr uint32_t SW = 256u, SH = 256u;
+        std::vector<uint8_t> sam_img(static_cast<size_t>(SW) * SH * 4u, 255u);
+        for (uint32_t y = 0; y < SH; ++y) {
+            for (uint32_t x = 0; x < SW; ++x) {
+                const size_t o = (static_cast<size_t>(y) * SW + x) * 4u;
+                const bool in_box = (x >= 64u && x < 192u && y >= 64u && y < 192u);
+                sam_img[o + 0u] = in_box ? 242u : 18u;
+                sam_img[o + 1u] = in_box ? 178u : 34u;
+                sam_img[o + 2u] = in_box ? 26u  : 165u;
+                sam_img[o + 3u] = 255u;
+            }
+        }
+        InteractiveMatteConfig sam_cfg;
+        sam_cfg.enabled = true;
+        sam_cfg.engine = "slimsam";
+        sam_cfg.feather = 2.0;
+        sam_cfg.erode = 0.0;
+        sam_cfg.invert = false;
+        sam_cfg.points = {
+            MattePointPrompt{0.50, 0.50, true},
+            MattePointPrompt{0.06, 0.06, false}
+        };
+
+        std::vector<uint8_t> sam_a_cpu, sam_a_dml, sam_a_lru;
+        std::string sam_be_cpu, sam_be_dml, sam_be_lru;
+
+        // CPU EP: warmup + full Encoder+Decoder timed run
+        set_onnx_execution_provider_preference("cpu");
+        clear_slimsam_embedding_cache();
+        (void)compute_interactive_matte_alpha(77001ULL, sam_img.data(), SW, SH, sam_cfg, sam_a_cpu, &sam_be_cpu);
+        clear_slimsam_embedding_cache();
+        const auto t_sam_cpu0 = std::chrono::steady_clock::now();
+        const bool sam_cpu_run = compute_interactive_matte_alpha(77002ULL, sam_img.data(), SW, SH, sam_cfg, sam_a_cpu, &sam_be_cpu);
+        const double sam_cpu_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_sam_cpu0).count();
+        const std::string sam_cpu_ep = get_last_onnx_session_ep();
+        const uint8_t cpu_c = (sam_a_cpu.size() == SW * SH) ? sam_a_cpu[128u * SW + 128u] : 0u;
+        const uint8_t cpu_bg = (sam_a_cpu.size() == SW * SH) ? sam_a_cpu[12u * SW + 12u] : 255u;
+        const bool sam_cpu_ok = sam_cpu_run && sam_be_cpu == "slimsam_77_onnx" && sam_cpu_ep == "cpu" &&
+                                cpu_c > 200u && cpu_bg < 55u;
+
+        // DirectML GPU EP: warmup + full Encoder+Decoder timed run + same-frame LRU hit Decoder-only timed run
+        set_onnx_execution_provider_preference("directml");
+        clear_slimsam_embedding_cache();
+        (void)compute_interactive_matte_alpha(77003ULL, sam_img.data(), SW, SH, sam_cfg, sam_a_dml, &sam_be_dml);
+        clear_slimsam_embedding_cache();
+        const auto t_sam_dml0 = std::chrono::steady_clock::now();
+        const bool sam_dml_run = compute_interactive_matte_alpha(77004ULL, sam_img.data(), SW, SH, sam_cfg, sam_a_dml, &sam_be_dml);
+        const double sam_dml_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_sam_dml0).count();
+        const std::string sam_dml_ep = get_last_onnx_session_ep();
+        const uint8_t dml_c = (sam_a_dml.size() == SW * SH) ? sam_a_dml[128u * SW + 128u] : 0u;
+        const uint8_t dml_bg = (sam_a_dml.size() == SW * SH) ? sam_a_dml[12u * SW + 12u] : 255u;
+
+        InteractiveMatteConfig sam_cfg_lru = sam_cfg;
+        sam_cfg_lru.points.push_back(MattePointPrompt{0.44, 0.48, true});
+        const auto t_sam_lru0 = std::chrono::steady_clock::now();
+        const bool sam_lru_run = compute_interactive_matte_alpha(77004ULL, sam_img.data(), SW, SH, sam_cfg_lru, sam_a_lru, &sam_be_lru);
+        const double sam_lru_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_sam_lru0).count();
+        const uint8_t lru_c = (sam_a_lru.size() == SW * SH) ? sam_a_lru[128u * SW + 128u] : 0u;
+        const uint8_t lru_bg = (sam_a_lru.size() == SW * SH) ? sam_a_lru[12u * SW + 12u] : 255u;
+
+        const bool sam_dml_ok = sam_dml_run && sam_be_dml == "slimsam_77_onnx" && sam_dml_ep == "directml" &&
+                                dml_c > 200u && dml_bg < 55u &&
+                                sam_lru_run && sam_be_lru == "slimsam_77_onnx" &&
+                                lru_c > 200u && lru_bg < 55u;
+
+        const double sam_speedup = sam_cpu_ms / std::max(0.01, sam_dml_ms);
+
+        set_onnx_execution_provider_preference("auto");
+
+        check("WAVE7.REAL_WEIGHTS_SPLEETER_AND_SLIMSAM_GPU_VS_CPU",
+              sp_cpu_ok && sp_dml_ok && sam_cpu_ok && sam_dml_ok,
+              "spleeter_cpu_ms=" + fmt2(sp_cpu_ms) +
+              " spleeter_dml_ms=" + fmt2(sp_dml_ms) +
+              " sp_speedup=" + fmt2(sp_speedup) + "x" +
+              " | sam_cpu_ms=" + fmt2(sam_cpu_ms) +
+              " sam_dml_ms=" + fmt2(sam_dml_ms) +
+              " sam_lru_ms=" + fmt2(sam_lru_ms) +
+              " sam_speedup=" + fmt2(sam_speedup) + "x" +
+              " (c=" + std::to_string(dml_c) + ",bg=" + std::to_string(dml_bg) + ")");
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. WAVE7.REAL_WEIGHTS_KOKORO_82M_ZIP64_AND_LEXICON
+    // ------------------------------------------------------------------------
+    {
+        auto valid_kokoro_toks = [](const std::vector<int64_t>& toks) -> bool {
+            if (toks.size() < 3u || toks.size() > 510u) return false;
+            if (toks.front() != 0 || toks.back() != 0) return false;
+            bool any_pos = false;
+            for (size_t i = 1u; i + 1u < toks.size(); ++i) {
+                if (toks[i] > 0) any_pos = true;
+            }
+            return any_pos;
+        };
+
+        // Polyphone disambiguation: 重要 vs 重新, 银行 vs 行走, 音乐 vs 快乐
+        const auto t_zhongyao = kokoro_text_to_tokens("\xE9\x87\x8D\xE8\xA6\x81", "zh-CN");
+        const auto t_chongxin = kokoro_text_to_tokens("\xE9\x87\x8D\xE6\x96\xB0", "zh-CN");
+        const auto t_yinhang  = kokoro_text_to_tokens("\xE9\x93\xB6\xE8\xA1\x8C", "zh-CN");
+        const auto t_xingzou  = kokoro_text_to_tokens("\xE8\xA1\x8C\xE8\xB5\xB0", "zh-CN");
+        const auto t_yinyue   = kokoro_text_to_tokens("\xE9\x9F\xB3\xE4\xB9\x90", "zh-CN");
+        const auto t_kuaile   = kokoro_text_to_tokens("\xE5\xBF\xAB\xE4\xB9\x90", "zh-CN");
+        const bool poly_ok =
+            valid_kokoro_toks(t_zhongyao) && valid_kokoro_toks(t_chongxin) && (t_zhongyao != t_chongxin) &&
+            valid_kokoro_toks(t_yinhang)  && valid_kokoro_toks(t_xingzou)  && (t_yinhang != t_xingzou) &&
+            valid_kokoro_toks(t_yinyue)   && valid_kokoro_toks(t_kuaile)   && (t_yinyue != t_kuaile);
+
+        const auto t_en = kokoro_text_to_tokens("DirectCut renders smooth timeline edits with GPU acceleration.", "en-US");
+        const auto t_zh = kokoro_text_to_tokens("\xE8\xBF\x99\xE6\x98\xAF\xE6\x9C\xAC\xE5\x9C\xB0\xE7\xA5\x9E\xE7\xBB\x8F\xE7\xBD\x91\xE7\xBB\x9C\xE8\xAF\xAD\xE9\x9F\xB3\xE5\x90\x88\xE6\x88\x90\xE6\xB5\x8B\xE8\xAF\x95\xE3\x80\x82", "zh-CN");
+        const auto t_ja = kokoro_text_to_tokens("\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF\xE3\x80\x81\xE3\x81\xB5\xE3\x81\x98\xE3\x81\x95\xE3\x82\x93\xE3\x81\xA7\xE3\x81\x99\xE3\x80\x82", "ja-JP");
+        const bool lex_ok = poly_ok && valid_kokoro_toks(t_en) && valid_kokoro_toks(t_zh) && valid_kokoro_toks(t_ja);
+
+        struct WavStats {
+            bool valid = false;
+            uint32_t sample_rate = 0;
+            uint16_t channels = 0;
+            double duration_sec = 0.0;
+            double rms = 0.0;
+            bool all_finite = true;
+        };
+        auto inspect_wav = [](const std::string& wav_path) -> WavStats {
+            WavStats st;
+            std::ifstream ifs(utf8_to_path(wav_path), std::ios::binary);
+            if (!ifs) return st;
+            std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (bytes.size() < 44u) return st;
+            if (std::memcmp(bytes.data(), "RIFF", 4) != 0 || std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) return st;
+            auto rd_u16 = [&](size_t off) -> uint16_t {
+                return static_cast<uint16_t>(bytes[off] | (static_cast<uint16_t>(bytes[off + 1u]) << 8));
+            };
+            auto rd_u32 = [&](size_t off) -> uint32_t {
+                return static_cast<uint32_t>(bytes[off]) |
+                       (static_cast<uint32_t>(bytes[off + 1u]) << 8) |
+                       (static_cast<uint32_t>(bytes[off + 2u]) << 16) |
+                       (static_cast<uint32_t>(bytes[off + 3u]) << 24);
+            };
+            uint16_t bits_per_sample = 0;
+            size_t data_off = 0, data_size = 0;
+            size_t pos = 12u;
+            while (pos + 8u <= bytes.size()) {
+                const uint32_t csz = rd_u32(pos + 4u);
+                if (pos + 8u + csz > bytes.size()) break;
+                if (std::memcmp(bytes.data() + pos, "fmt ", 4) == 0 && csz >= 16u) {
+                    st.channels = rd_u16(pos + 10u);
+                    st.sample_rate = rd_u32(pos + 12u);
+                    bits_per_sample = rd_u16(pos + 22u);
+                } else if (std::memcmp(bytes.data() + pos, "data", 4) == 0) {
+                    data_off = pos + 8u;
+                    data_size = csz;
+                }
+                pos += 8u + csz + (csz & 1u);
+            }
+            if (st.sample_rate == 0u || st.channels == 0u || bits_per_sample != 16u || data_size < 4u) return st;
+            const size_t total_samples = data_size / 2u;
+            const size_t total_frames = total_samples / st.channels;
+            st.duration_sec = static_cast<double>(total_frames) / static_cast<double>(st.sample_rate);
+            double sum_sq = 0.0;
+            for (size_t i = 0; i < total_samples; ++i) {
+                int16_t s = 0;
+                std::memcpy(&s, bytes.data() + data_off + i * 2u, 2);
+                const double f = static_cast<double>(s) / 32768.0;
+                if (!std::isfinite(f)) st.all_finite = false;
+                sum_sq += f * f;
+            }
+            st.rms = std::sqrt(sum_sq / static_cast<double>(std::max<size_t>(1u, total_samples)));
+            st.valid = std::isfinite(st.rms);
+            return st;
+        };
+
+        // Under ep="auto" (default DirectML), verify zero-crash Run-stage fallback to CPU EP + ZIP64 voices-v1.0.bin
+        set_onnx_execution_provider_preference("auto");
+        clear_onnx_session_cache();
+
+        SpeechSynthesisRequest req_en;
+        req_en.text = "DirectCut renders smooth timeline edits directly on your local GPU.";
+        req_en.language = "en-US";
+        req_en.engine = "kokoro";
+        req_en.voice_id = "af_heart";
+        req_en.out_wav_path = path_to_generic_utf8(tmp_dir / "w7_kokoro_en.wav");
+        const auto res_en = synthesize_speech(req_en);
+        const std::string ep_en = get_last_onnx_session_ep();
+        const auto wav_en = inspect_wav(req_en.out_wav_path);
+
+        SpeechSynthesisRequest req_zh;
+        req_zh.text = "\xE4\xBD\xA0\xE5\xA5\xBD\xEF\xBC\x8C\xE6\xAC\xA2\xE8\xBF\x8E\xE4\xBD\xBF\xE7\x94\xA8\xE6\x9C\xAC\xE5\x9C\xB0\xE8\xAF\xAD\xE9\x9F\xB3\xE5\x90\x88\xE6\x88\x90\xE5\xBC\x95\xE6\x93\x8E\xE3\x80\x82";
+        req_zh.language = "zh-CN";
+        req_zh.engine = "kokoro";
+        req_zh.voice_id = "zf_xiaobei";
+        req_zh.out_wav_path = path_to_generic_utf8(tmp_dir / "w7_kokoro_zh.wav");
+        const auto res_zh = synthesize_speech(req_zh);
+        const std::string ep_zh = get_last_onnx_session_ep();
+        const auto wav_zh = inspect_wav(req_zh.out_wav_path);
+
+        const bool en_ok =
+            res_en.ok && res_en.engine_used == "kokoro_onnx" && ep_en == "cpu" &&
+            wav_en.valid && wav_en.sample_rate == 48000u && wav_en.channels == 2u &&
+            wav_en.duration_sec > 0.5 && wav_en.rms > 0.01 && wav_en.all_finite;
+        const bool zh_ok =
+            res_zh.ok && res_zh.engine_used == "kokoro_onnx" && ep_zh == "cpu" &&
+            wav_zh.valid && wav_zh.sample_rate == 48000u && wav_zh.channels == 2u &&
+            wav_zh.duration_sec > 0.5 && wav_zh.rms > 0.01 && wav_zh.all_finite;
+
+        check("WAVE7.REAL_WEIGHTS_KOKORO_82M_ZIP64_AND_LEXICON",
+              lex_ok && en_ok && zh_ok,
+              "poly=" + std::to_string(poly_ok ? 3 : 0) + "/3" +
+              " en_dur=" + fmt2(wav_en.duration_sec) + "s en_rms=" + fmt4(wav_en.rms) + " ep_en=" + ep_en +
+              " zh_dur=" + fmt2(wav_zh.duration_sec) + "s zh_rms=" + fmt4(wav_zh.rms) + " ep_zh=" + ep_zh);
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. WAVE7.CHATTERBOX_KV_CACHE_AND_BPE_AUTOREGRESSIVE
+    // ------------------------------------------------------------------------
+    {
+        // A. Real kokoro-82m-v1.0/tokenizer.json + synthetic GPT-2 ByteLevel BPE tokenizer.json
+        std::string kok_model_path;
+        bool real_tok_ok = false;
+        size_t real_tok_len = 0;
+        if (resolve_installed_model_path("kokoro-v1.0.onnx", kok_model_path)) {
+            const fs::path real_tok_path = utf8_to_path(kok_model_path).parent_path() / "tokenizer.json";
+            if (fs::exists(real_tok_path, ec)) {
+                const auto rtoks = tokenize_bpe_json_text("hello world", path_to_generic_utf8(real_tok_path), 128);
+                real_tok_len = rtoks.size();
+                real_tok_ok = !rtoks.empty();
+            }
+        }
+
+        const fs::path bpe_json_path = tmp_dir / "w7_gpt2_bpe_tokenizer.json";
+        {
+            const nlohmann::json bpe_doc = {
+                {"version", "1.0"},
+                {"pre_tokenizer", {{"type", "ByteLevel"}, {"add_prefix_space", false}}},
+                {"added_tokens", nlohmann::json::array({
+                    {{"id", 99}, {"content", "<|eot|>"}, {"special", true}}
+                })},
+                {"model", {
+                    {"type", "BPE"},
+                    {"unk_token", "<unk>"},
+                    {"vocab", {
+                        {"<unk>", 0},
+                        {"h", 3}, {"e", 4}, {"l", 5}, {"o", 6}, {"w", 7}, {"r", 8}, {"d", 9},
+                        {"he", 10}, {"hel", 11}, {"lo", 12}, {"hello", 14},
+                        {"\xC4\xA0", 15}, {"\xC4\xA0w", 16}, {"\xC4\xA0wo", 17},
+                        {"\xC4\xA0wor", 18}, {"\xC4\xA0worl", 19}, {"\xC4\xA0world", 21}
+                    }},
+                    {"merges", nlohmann::json::array({
+                        "h e", "he l", "l o", "hel lo",
+                        "\xC4\xA0 w", "\xC4\xA0w o", "\xC4\xA0wo r", "\xC4\xA0wor l", "\xC4\xA0worl d"
+                    })}
+                }}
+            };
+            std::ofstream ofs(bpe_json_path, std::ios::binary | std::ios::trunc);
+            ofs << bpe_doc.dump();
+        }
+        const auto bpe_toks = tokenize_bpe_json_text("hello world<|eot|>", path_to_generic_utf8(bpe_json_path), 64);
+        const bool bpe_ok = real_tok_ok && (bpe_toks == std::vector<int64_t>{14, 21, 99});
+
+        // B. sample_next_token_logits: argmax (temp=0), repetition_penalty, top-p nucleus & determinism
+        AutoregressiveSampleConfig sc_arg;
+        sc_arg.temperature = 0.0f;
+        sc_arg.top_p = 1.0f;
+        sc_arg.repetition_penalty = 1.0f;
+        uint64_t rng1 = 12345ULL;
+        const std::vector<float> test_logits = {0.1f, 3.5f, 2.0f, -1.0f};
+        const int64_t pick_arg = sample_next_token_logits(test_logits, {}, sc_arg, rng1);
+
+        AutoregressiveSampleConfig sc_rep = sc_arg;
+        sc_rep.repetition_penalty = 3.0f; // 3.5 / 3.0 = 1.167 < 2.0 -> switches from token 1 to token 2
+        const int64_t pick_rep = sample_next_token_logits(test_logits, {1}, sc_rep, rng1);
+
+        AutoregressiveSampleConfig sc_topp;
+        sc_topp.temperature = 0.8f;
+        sc_topp.top_p = 0.55f;
+        sc_topp.repetition_penalty = 1.0f;
+        const std::vector<float> nuc_logits = {10.0f, 9.9f, -6.0f, -6.0f, -6.0f, -6.0f};
+        uint64_t rng_a = 7777ULL, rng_b = 7777ULL;
+        bool topp_bounded = true;
+        bool topp_deterministic = true;
+        for (int k = 0; k < 32; ++k) {
+            const int64_t ta = sample_next_token_logits(nuc_logits, {}, sc_topp, rng_a);
+            const int64_t tb = sample_next_token_logits(nuc_logits, {}, sc_topp, rng_b);
+            if (ta != 0 && ta != 1) topp_bounded = false;
+            if (ta != tb) topp_deterministic = false;
+        }
+        const bool sampler_ok = (pick_arg == 1 && pick_rep == 2 && topp_bounded && topp_deterministic);
+
+        // C. Self-contained ONNX IR v7 / Opset 13 KV-Cache model -> real multi-step autoregressive loop + EOS
+        const fs::path kv_onnx_path = tmp_dir / "w7_tiny_kv_lm.onnx";
+        {
+            const auto bytes = build_wave7_kv_cache_onnx_bytes();
+            std::ofstream ofs(kv_onnx_path, std::ios::binary | std::ios::trunc);
+            ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+        const std::string kv_path_str = path_to_generic_utf8(kv_onnx_path);
+
+        // Direct 2-step shape growth check via run_onnx_session_multi: seq 0 -> 1 -> 2
+        OnnxTensorData in_ids;
+        in_ids.name = "input_ids";
+        in_ids.dtype = OnnxDType::Int64;
+        in_ids.shape = {1, 1};
+        in_ids.i64 = {1};
+
+        OnnxTensorData empty_kv;
+        empty_kv.name = "past_key_values.0";
+        empty_kv.dtype = OnnxDType::Float32;
+        empty_kv.shape = {1, 1, 0, 2};
+
+        std::vector<OnnxTensorData> outs1, outs2;
+        std::string kv_err;
+        bool kv_grow_ok = false;
+        if (run_onnx_session_multi(kv_path_str, {in_ids, empty_kv}, {}, outs1, &kv_err) && outs1.size() >= 2u) {
+            OnnxTensorData step2_kv = outs1[1];
+            step2_kv.name = "past_key_values.0";
+            if (run_onnx_session_multi(kv_path_str, {in_ids, step2_kv}, {}, outs2, &kv_err) && outs2.size() >= 2u) {
+                kv_grow_ok =
+                    outs1[1].shape == std::vector<int64_t>{1, 1, 1, 2} &&
+                    outs2[1].shape == std::vector<int64_t>{1, 1, 2, 2};
+            }
+        }
+
+        AutoregressiveSampleConfig ar_cfg;
+        ar_cfg.max_new_tokens = 12;
+        ar_cfg.eos_token_id = 2;
+        ar_cfg.temperature = 0.0f;
+        ar_cfg.top_p = 1.0f;
+        ar_cfg.repetition_penalty = 1.0f;
+        ar_cfg.seed = 42u;
+        const auto ar_res = run_autoregressive_kv_decode_loop(kv_path_str, {in_ids}, "input_ids", "", ar_cfg);
+        const bool ar_ok =
+            kv_grow_ok &&
+            ar_res.ok &&
+            ar_res.stopped_by_eos &&
+            ar_res.steps_executed == 4 &&
+            ar_res.generated_tokens == std::vector<int64_t>{3, 4, 5};
+
+        check("WAVE7.CHATTERBOX_KV_CACHE_AND_BPE_AUTOREGRESSIVE",
+              bpe_ok && sampler_ok && ar_ok,
+              "real_tok=" + std::to_string(real_tok_len) +
+              " bpe_n=" + std::to_string(bpe_toks.size()) +
+              " steps=" + std::to_string(ar_res.steps_executed) +
+              " eos=" + std::to_string(ar_res.stopped_by_eos ? 1 : 0) +
+              " kv_grow=" + std::to_string(kv_grow_ok ? 1 : 0) +
+              (ar_res.error.empty() ? "" : (" err=" + ar_res.error)));
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. WAVE7.INTERACTIVE_MATTE_TRACKING_POINTS
+    // ------------------------------------------------------------------------
+    {
+        constexpr uint32_t TW = 160u, TH = 120u;
+        constexpr int kNumFrames = 6;
+        std::vector<std::pair<double, VideoFrameRGBA>> frames;
+        frames.reserve(kNumFrames);
+
+        for (int fi = 0; fi < kNumFrames; ++fi) {
+            const double t = static_cast<double>(fi) * 0.2;
+            const double cx = 0.25 + (0.70 - 0.25) * (static_cast<double>(fi) / static_cast<double>(kNumFrames - 1));
+            const double cy = 0.50;
+            const int cx_px = static_cast<int>(std::lround(cx * static_cast<double>(TW)));
+            const int cy_px = static_cast<int>(std::lround(cy * static_cast<double>(TH)));
+
+            VideoFrameRGBA vf;
+            vf.width = TW;
+            vf.height = TH;
+            vf.frame_uid = 77500ULL + static_cast<uint64_t>(fi);
+            vf.rgba.resize(static_cast<size_t>(TW) * TH * 4u, 255u);
+            for (uint32_t y = 0; y < TH; ++y) {
+                for (uint32_t x = 0; x < TW; ++x) {
+                    const size_t o = (static_cast<size_t>(y) * TW + x) * 4u;
+                    const int dx = static_cast<int>(x) - cx_px;
+                    const int dy = static_cast<int>(y) - cy_px;
+                    const bool in_target = (std::abs(dx) <= 16 && std::abs(dy) <= 16);
+                    if (in_target) {
+                        const bool inner_cross = (std::abs(dx) <= 3 || std::abs(dy) <= 3);
+                        vf.rgba[o + 0u] = 240u;
+                        vf.rgba[o + 1u] = inner_cross ? 225u : 35u;
+                        vf.rgba[o + 2u] = inner_cross ? 45u  : 28u;
+                    } else {
+                        vf.rgba[o + 0u] = 18u;
+                        vf.rgba[o + 1u] = 32u;
+                        vf.rgba[o + 2u] = static_cast<uint8_t>(110u + ((x + y) % 24u));
+                    }
+                    vf.rgba[o + 3u] = 255u;
+                }
+            }
+            frames.emplace_back(t, std::move(vf));
+        }
+
+        const std::vector<MattePointPrompt> init_pts = {MattePointPrompt{0.25, 0.50, true}};
+        const auto tr = track_interactive_matte_points_frames(frames, init_pts, 0.15);
+
+        double end_err_x = 1.0, end_err_y = 1.0, mid_err_x = 1.0, mid_err_y = 1.0;
+        bool track_ok = tr.ok && tr.point_tracks.size() == 1u && tr.point_tracks[0].keyframes.size() == static_cast<size_t>(kNumFrames);
+        if (track_ok) {
+            const auto& last_kf = tr.point_tracks[0].keyframes.back();
+            end_err_x = std::abs(last_kf.x - 0.70);
+            end_err_y = std::abs(last_kf.y - 0.50);
+            track_ok = (end_err_x < 0.05 && end_err_y < 0.05 && tr.mean_confidence > 0.70);
+        }
+
+        InteractiveMatteConfig im_cfg;
+        im_cfg.enabled = true;
+        im_cfg.points = init_pts;
+        im_cfg.point_tracks = tr.point_tracks;
+        const auto mid_pts = im_cfg.evaluate_points_at(0.5);
+        bool interp_ok = false;
+        if (mid_pts.size() == 1u) {
+            mid_err_x = std::abs(mid_pts[0].x - 0.475);
+            mid_err_y = std::abs(mid_pts[0].y - 0.50);
+            interp_ok = (mid_err_x < 0.05 && mid_err_y < 0.05 && mid_pts[0].positive);
+        }
+
+        Project tp = Project::make_default();
+        Clip tc;
+        tc.id = generate_uuid();
+        tc.track_id = tp.video_tracks[0].id;
+        tc.kind = ClipKind::Solid;
+        tc.start = 0.0;
+        tc.duration = 2.0;
+        tc.interactive_matte = im_cfg;
+        tp.clips.push_back(tc);
+
+        SavedDocument doc;
+        doc.version = 1;
+        doc.project = tp;
+        const std::string room_json = serialize_room(doc);
+        const SavedDocument doc_rt = parse_room(room_json);
+        const bool rt_ok =
+            room_json.find("\"pointTracks\"") != std::string::npos &&
+            doc_rt.project.clips.size() == 1u &&
+            doc_rt.project.clips[0].interactive_matte.has_value() &&
+            *doc_rt.project.clips[0].interactive_matte == im_cfg;
+
+        check("WAVE7.INTERACTIVE_MATTE_TRACKING_POINTS",
+              track_ok && interp_ok && rt_ok,
+              "end_err=(" + fmt4(end_err_x) + "," + fmt4(end_err_y) + ")" +
+              " mid_err=(" + fmt4(mid_err_x) + "," + fmt4(mid_err_y) + ")" +
+              " conf=" + fmt4(tr.mean_confidence) +
+              " rt=" + std::to_string(rt_ok ? 1 : 0));
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. WAVE7.DECLARATIVE_TRANSITIONS_AND_100PCT_SSOT
+    // ------------------------------------------------------------------------
+    {
+        auto& reg = FxPackageRegistry::instance();
+        const size_t disc = reg.discover_and_reload();
+        const auto pkgs = reg.list_packages();
+        int v_cnt = 0, a_cnt = 0, t_cnt = 0;
+        for (const auto& pk : pkgs) {
+            if (pk.kind == "video") ++v_cnt;
+            else if (pk.kind == "audio") ++a_cnt;
+            else if (pk.kind == "transition") ++t_cnt;
+        }
+        const bool pkg12_ok = (disc == 12u && pkgs.size() == 12u && v_cnt == 6 && a_cnt == 2 && t_cnt == 4);
+
+        const auto reps = run_fx_package_fixtures("", &gpu);
+        int pass_pkgs = 0, pass_cases = 0, tot_cases = 0;
+        for (const auto& r : reps) {
+            tot_cases += r.total_count;
+            pass_cases += r.passed_count;
+            if (r.ok && r.total_count > 0 && r.passed_count == r.total_count) ++pass_pkgs;
+        }
+        const bool fix28_ok = (reps.size() == 12u && pass_pkgs == 12 && pass_cases == 28 && tot_cases == 28);
+
+        // Two-clip WgpuCompositor render with directcut.trans-glitch-slice + .room roundtrip
+        constexpr uint32_t RW = 128u, RH = 128u;
+        Project trp = Project::make_default();
+        trp.width = static_cast<int>(RW);
+        trp.height = static_cast<int>(RH);
+        trp.fps = 30.0;
+
+        Clip ca;
+        ca.id = generate_uuid();
+        ca.track_id = trp.video_tracks[0].id;
+        ca.kind = ClipKind::Solid;
+        ca.color = RGBA{0.92, 0.10, 0.10, 1.0};
+        ca.start = 0.0;
+        ca.duration = 2.0;
+
+        Clip cb;
+        cb.id = generate_uuid();
+        cb.track_id = trp.video_tracks[0].id;
+        cb.kind = ClipKind::Solid;
+        cb.color = RGBA{0.10, 0.20, 0.92, 1.0};
+        cb.start = 2.0;
+        cb.duration = 2.0;
+        Transition tr_in;
+        tr_in.kind = TransitionKind::Dissolve;
+        tr_in.duration = 1.0;
+        tr_in.package_id = "directcut.trans-glitch-slice";
+        tr_in.params = {{"slices", 10.0}, {"jitter", 0.06}, {"rgb_split", 0.02}};
+        cb.transition_in = tr_in;
+
+        trp.clips.push_back(ca);
+        trp.clips.push_back(cb);
+
+        SavedDocument tr_doc;
+        tr_doc.version = 1;
+        tr_doc.project = trp;
+        const std::string tr_room = serialize_room(tr_doc);
+        const SavedDocument tr_rt = parse_room(tr_room);
+        const bool tr_rt_ok =
+            tr_room.find("\"packageId\"") != std::string::npos &&
+            tr_rt.project.clips.size() == 2u &&
+            tr_rt.project.clips[1].transition_in.has_value() &&
+            *tr_rt.project.clips[1].transition_in == tr_in;
+
+        DecoderPool dp(2);
+        // For Solid clips (infinite head_room), transition_in of duration 1.0 at cut=2.0 spans [1.0, 2.0], so p=0.5 is t=1.5.
+        const auto frame_a   = render_project_frame(tr_rt.project, 0.5, RW, RH, dp, gpu);
+        const auto frame_mid = render_project_frame(tr_rt.project, 1.5, RW, RH, dp, gpu);
+        const auto frame_b   = render_project_frame(tr_rt.project, 3.5, RW, RH, dp, gpu);
+
+        auto mean_rgb_diff = [](const std::vector<uint8_t>& x, const std::vector<uint8_t>& y) -> double {
+            if (x.size() != y.size() || x.empty()) return 0.0;
+            double acc = 0.0;
+            const size_t px_n = x.size() / 4u;
+            for (size_t i = 0; i < px_n; ++i) {
+                acc += std::abs(static_cast<int>(x[i * 4u + 0u]) - static_cast<int>(y[i * 4u + 0u]));
+                acc += std::abs(static_cast<int>(x[i * 4u + 1u]) - static_cast<int>(y[i * 4u + 1u]));
+                acc += std::abs(static_cast<int>(x[i * 4u + 2u]) - static_cast<int>(y[i * 4u + 2u]));
+            }
+            return acc / (static_cast<double>(px_n) * 3.0 * 255.0);
+        };
+        const double diff_a = mean_rgb_diff(frame_mid, frame_a);
+        const double diff_b = mean_rgb_diff(frame_mid, frame_b);
+        const bool gpu_blend_ok = (diff_a > 0.05 && diff_b > 0.05);
+
+        // 100% SSOT exact JSON equality across all 97 tools + end-to-end MCP Wave 7 tool dispatch
+        const auto tool_defs = McpEngine::tool_definitions();
+        bool ssot_exact_ok = tool_defs.is_array() && tool_defs.size() == mcp_ssot::kSsotMcpToolCount;
+        if (ssot_exact_ok) {
+            for (size_t i = 0; i < mcp_ssot::kSsotMcpToolCount; ++i) {
+                const auto expected = nlohmann::json::parse(
+                    mcp_ssot::kSsotAllToolDefinitionJsons[i].begin(),
+                    mcp_ssot::kSsotAllToolDefinitionJsons[i].end());
+                if (tool_defs[i] != expected) {
+                    ssot_exact_ok = false;
+                    break;
+                }
+            }
+        }
+
+        McpEngine eng(dp, gpu);
+        auto rpc_call = [&](int id, const std::string& tool, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {
+                {"jsonrpc", "2.0"}, {"id", id}, {"method", "tools/call"},
+                {"params", {{"name", tool}, {"arguments", args}}}
+            };
+            const auto resp = eng.dispatch_jsonrpc(req, "Wave7Selftest", "").response;
+            const auto res = resp.value("result", nlohmann::json::object());
+            if (!res.is_object() || res.value("isError", true)) return {false, nlohmann::json::object()};
+            try {
+                return {true, nlohmann::json::parse(res["content"][0].value("text", "{}"))};
+            } catch (...) {
+                return {false, nlohmann::json::object()};
+            }
+        };
+
+        const auto [ep1_ok, ep1_j] = rpc_call(1, "model_manager", {{"action", "set_ep"}, {"execution_provider", "cpu"}});
+        const auto [ep2_ok, ep2_j] = rpc_call(2, "model_manager", {{"action", "set_ep"}, {"execution_provider", "auto"}});
+        const auto [mml_ok, mml_j] = rpc_call(3, "model_manager", {{"action", "list"}});
+        const bool mcp_ep_ok =
+            ep1_ok && ep1_j.value("ep_preference", "") == "cpu" && ep1_j.value("execution_provider", "") == "cpu" &&
+            ep2_ok && ep2_j.value("ep_preference", "") == "auto" && ep2_j.value("execution_provider", "") == "directml" &&
+            mml_ok && mml_j.contains("onnx_runtime") && mml_j["models"].size() == 23u;
+
+        const auto [s1_ok, s1_j] = rpc_call(4, "add_solid", {{"color", "#E02020"}, {"start", 0.0}, {"duration", 2.0}, {"track", "V1"}});
+        const auto [s2_ok, s2_j] = rpc_call(5, "add_solid", {{"color", "#2040E0"}, {"start", 2.0}, {"duration", 2.0}, {"track", "V1"}});
+        auto extract_cid = [](const nlohmann::json& j) -> std::string {
+            if (j.is_array() && !j.empty() && j[0].is_object()) return j[0].value("id", "");
+            if (j.is_object() && j.contains("added") && j["added"].is_array() && !j["added"].empty() && j["added"][0].is_object()) {
+                for (const auto& item : j["added"]) {
+                    if (item.is_object() && item.value("kind", "") == "video") return item.value("id", "");
+                }
+                return j["added"][0].value("id", "");
+            }
+            if (j.is_object() && j.contains("added") && j["added"].is_object()) return j["added"].value("id", "");
+            if (j.is_object() && j.contains("clips") && j["clips"].is_array() && !j["clips"].empty()) return j["clips"][0].value("id", "");
+            return j.is_object() ? j.value("id", "") : std::string{};
+        };
+        const std::string c1_id = extract_cid(s1_j);
+        const std::string c2_id = extract_cid(s2_j);
+
+        // #22 set_transition with ONLY clip_id + package_id (no legacy kind)
+        const auto [st_ok, st_j] = rpc_call(6, "set_transition", {
+            {"clip_id", c2_id},
+            {"package_id", "directcut.trans-glitch-slice"},
+            {"duration", 0.8},
+            {"params", {{"slices", 12.0}}}
+        });
+        const bool mcp_st_ok =
+            s1_ok && s2_ok && !c1_id.empty() && !c2_id.empty() &&
+            st_ok && st_j.is_array() && !st_j.empty() &&
+            st_j[0].contains("transition_in") &&
+            st_j[0]["transition_in"].value("package_id", "") == "directcut.trans-glitch-slice";
+
+        // #86 manage_transition_clip with package_id
+        const auto [mtc_ok, mtc_j] = rpc_call(7, "manage_transition_clip", {
+            {"action", "add"},
+            {"at_cut", 2.0},
+            {"duration", 0.8},
+            {"package_id", "directcut.trans-radial-wipe"},
+            {"params", {{"softness", 0.15}}}
+        });
+        const bool mcp_mtc_ok =
+            mtc_ok && mtc_j.contains("added") && mtc_j["added"].contains("transition_clip") &&
+            mtc_j["added"]["transition_clip"].value("package_id", "") == "directcut.trans-radial-wipe";
+
+        // #96 interactive_matte add_point + track_points on a media-backed video clip
+        const std::string track_mp4 = path_to_generic_utf8(tmp_dir / "w7_mcp_track.mp4");
+        const bool made_track_mp4 = generate_synthetic_test_mp4(track_mp4, 160, 120, 15.0, 1.0, 440.0);
+        const auto [imp_ok, imp_j] = rpc_call(80, "import_media", {{"paths", {track_mp4}}});
+        std::string track_aid;
+        if (imp_j.is_object() && imp_j.contains("imported") && imp_j["imported"].is_array() && !imp_j["imported"].empty()) {
+            track_aid = imp_j["imported"][0].value("id", "");
+        } else if (imp_j.is_array() && !imp_j.empty()) {
+            track_aid = imp_j[0].value("id", "");
+        }
+        const auto [addm_ok, addm_j] = rpc_call(81, "add_clip", {{"asset_id", track_aid}, {"track", "V1"}, {"start", 4.0}});
+        const std::string cm_id = extract_cid(addm_j);
+        const auto [ima_ok, ima_j] = rpc_call(8, "interactive_matte", {
+            {"action", "add_point"}, {"clip_id", cm_id}, {"x", 0.5}, {"y", 0.5}, {"positive", true}
+        });
+        const auto [imt_ok, imt_j] = rpc_call(9, "interactive_matte", {
+            {"action", "track_points"}, {"clip_id", cm_id}, {"sample_step_sec", 0.25}, {"window_radius", 0.10}
+        });
+        const bool mcp_im_ok =
+            made_track_mp4 && imp_ok && !track_aid.empty() && addm_ok && !cm_id.empty() &&
+            ima_ok && imt_ok && imt_j.value("ok", false) &&
+            imt_j.value("track_count", 0) == 1 &&
+            imt_j.value("samples_analyzed", 0) >= 2 &&
+            imt_j.contains("point_tracks") && imt_j["point_tracks"].is_array() && !imt_j["point_tracks"].empty();
+        (void)ima_j;
+
+        // #97 manage_fx_packages list (12 pkgs, transition_count=4) + apply transition package auto-routing
+        const auto [fxl_ok, fxl_j] = rpc_call(10, "manage_fx_packages", {{"action", "list"}});
+        const auto [fxa_ok, fxa_j] = rpc_call(11, "manage_fx_packages", {
+            {"action", "apply"}, {"clip_id", c1_id}, {"package_id", "directcut.trans-ink-bleed"}
+        });
+        const bool mcp_fx_ok =
+            fxl_ok && fxl_j.value("count", 0) == 12 && fxl_j.value("transition_count", 0) == 4 &&
+            fxa_ok && fxa_j.value("applied_to", "") == "transition_in" &&
+            fxa_j.value("package_id", "") == "directcut.trans-ink-bleed";
+
+        check("WAVE7.DECLARATIVE_TRANSITIONS_AND_100PCT_SSOT",
+              pkg12_ok && fix28_ok && tr_rt_ok && gpu_blend_ok && ssot_exact_ok &&
+              mcp_ep_ok && mcp_st_ok && mcp_mtc_ok && mcp_im_ok && mcp_fx_ok,
+              "pkgs=" + std::to_string(pkgs.size()) + " (6v+2a+4t)" +
+              " fix=" + std::to_string(pass_cases) + "/" + std::to_string(tot_cases) +
+              " diffA=" + fmt4(diff_a) + " diffB=" + fmt4(diff_b) +
+              " ssot=" + std::to_string(ssot_exact_ok ? 1 : 0) +
+              " mcp=" + std::to_string(mcp_ep_ok ? 1 : 0) +
+              std::to_string(mcp_st_ok ? 1 : 0) +
+              std::to_string(mcp_mtc_ok ? 1 : 0) +
+              std::to_string(mcp_im_ok ? 1 : 0) +
+              std::to_string(mcp_fx_ok ? 1 : 0));
+    }
+
+    fs::remove_all(tmp_dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     directcut::register_ai_portrait_matte_provider();
+    directcut::register_wave6_ai_providers();
     std::vector<std::string> cli_args;
 #ifdef _WIN32
     {
@@ -12535,6 +14982,21 @@ int main(int argc, char** argv) {
     }
 
     const fs::path exe_dir = current_exe_dir(cli_args.empty() ? "" : cli_args[0].c_str());
+    fs::path self_exe_path = exe_dir / "directcut-cli";
+#ifdef _WIN32
+    {
+        wchar_t buf[MAX_PATH * 4]{};
+        if (GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf))) > 0) {
+            self_exe_path = fs::path(buf);
+        }
+    }
+#endif
+    if (cli_args.size() >= 2 && cli_args[1] == "rpc") {
+        return run_cli_rpc_command(cli_args, exe_dir);
+    }
+    if (cli_args.size() >= 2 && cli_args[1] == "export") {
+        return run_cli_export_command(cli_args, exe_dir);
+    }
     bool do_selftest = false;
     bool do_format_check = false;
     bool do_bench = false;
@@ -12554,7 +15016,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.5.0 (89 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 30 Offline AI Audio Assets, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.5.0 (97 MCP Tools, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte + Cross-Frame Tracking, LK+RANSAC Stabilize & 2K AI Enhance, Spleeter/DSP Dual-Stem Vocal Sep + 8 Voice FX, Kokoro/Chatterbox/Pocket/SAPI5 TTS & Few-Shot Clone, Live Voiceover, DirectML GPU EP, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -12694,6 +15156,9 @@ int main(int argc, char** argv) {
         test_wave4_phase_a_suite(gpu);
         test_wave4_phase_b_suite(gpu);
         test_wave4_phase_c_suite(gpu);
+        test_wave5_suite(gpu, self_exe_path);
+        test_wave6_suite(gpu);
+        test_wave7_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";
@@ -12713,6 +15178,8 @@ int main(int argc, char** argv) {
               << "  directcut-cli --bench [--allow-no-gpu]\n"
               << "  directcut-cli --bench-files <file>...\n"
               << "  directcut-cli --enhance-check <file>\n"
+              << "  directcut-cli rpc <json_file_or_dash_or_inline_json> [--project <path.dcut>]\n"
+              << "  directcut-cli export <project.dcut> -o <out.mp4> [--codec h264|hevc|hevc10|av1|av1_10bit|prores_422_hq] [--res 4k|1080p|720p] [--fps 60|30]\n"
               << "  directcut-cli --mcp [--port 47920] [--from <client>] [--launch <cmd>]\n"
               << "  directcut-cli --mcp-serve [--port 47920]\n"
               << "  directcut-cli --version\n";

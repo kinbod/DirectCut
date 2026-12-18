@@ -1,0 +1,51 @@
+format = 2
+
+[effect]
+id = "directcut.ink-wash"
+name = "Ink Wash"
+name_zh = "东方水墨晕染"
+kind = "video"
+category = "stylize"
+version = "1.0.0"
+description = "East Asian sumi-e ink wash with Sobel brush contours and warm rice-paper texture."
+description_zh = "东方水墨宣纸纹理与 Sobel 笔触轮廓晕染。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "edge_strength"
+label = "Edge Strength"
+label_zh = "笔触浓度"
+slot = 0
+min = 0.0
+max = 3.0
+default = 1.4
+step = 0.1
+unit = ""
+
+[[param]]
+key = "paper_warmth"
+label = "Paper Warmth"
+label_zh = "宣纸暖度"
+slot = 1
+min = 0.0
+max = 1.0
+default = 0.45
+step = 0.05
+unit = ""
+
+[[param]]
+key = "wash_softness"
+label = "Wash Softness"
+label_zh = "晕染柔度"
+slot = 2
+min = 0.0
+max = 1.0
+default = 0.5
+step = 0.05
+unit = ""

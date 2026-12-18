@@ -32,8 +32,9 @@ import {
 import type { SettingsTabId, TimeDisplayStyle } from './components/SettingsModal'
 import { TimelineCanvas } from './components/TimelineCanvas'
 import { RowScaleBar, ZoomScrollBar } from './components/TimelineScrollBars'
-import { paintPerTrackLedMeters, TimelineTabsBar, TimelineToolbar, TrackHeaders } from './components/TimelineToolbarAndHeaders'
+import { TimelineToolbar, TrackHeaders, TimelineTabsBar, paintPerTrackLedMeters } from './components/TimelineToolbarAndHeaders'
 import { TopTitleBar, type ResolvedTheme, type ThemeMode } from './components/TopTitleBar'
+import { VoiceoverBar } from './components/VoiceoverBar'
 import type { GalleryTab } from './components/VisualGalleryModal'
 import type { ActiveCanvasCaption, SafeZoneRect, SlipPreviewState } from './components/ViewerOverlay'
 import { videoScopeBus } from './components/VideoScopesPanel'
@@ -83,6 +84,7 @@ import {
   splitProjectAt,
   switchTimelineInProject,
   syncActiveTimelineIntoProject,
+  type FxPackageManifest,
   type MagicHistoryEntry,
   type MediaAsset,
   type MediaFolder,
@@ -102,6 +104,7 @@ import {
   type ShortcutActionId
 } from './utils/shortcuts'
 import { mapProviderToMagicEngine, resolveShortcutActionId } from '../../shared/mcpBridgeHelpers'
+import { MCP_SSOT_TOOL_COUNT } from '../../shared/mcpGeneratedCatalog'
 import {
   computeFollowScrollX,
   computeFollowTrackScrollTop,
@@ -316,6 +319,7 @@ export function App(): React.ReactElement {
   const [showGalleryModal, setShowGalleryModal] = useState(false)
   const [galleryInitialTab, setGalleryInitialTab] = useState<GalleryTab>('fx')
   const [showMulticamModal, setShowMulticamModal] = useState(false)
+  const [voiceoverOpen, setVoiceoverOpen] = useState(false)
   const [showSafeZones, setShowSafeZones] = useState(false)
   const [safeZones, setSafeZones] = useState<SafeZoneRect[]>([])
   const [slipPreview, setSlipPreview] = useState<SlipPreviewState | null>(null)
@@ -358,6 +362,10 @@ export function App(): React.ReactElement {
     assetNames: string[]
     clipCount: number
   } | null>(null)
+  const [interactiveMattePickMode, setInteractiveMattePickMode] = useState(false)
+  const [interactiveMattePositive, setInteractiveMattePositive] = useState(true)
+  const [fxPackages, setFxPackages] = useState<FxPackageManifest[]>([])
+  const [fxPackagesLoading, setFxPackagesLoading] = useState(false)
 
   // Undo/Redo & live-drag throttle refs (with 1.2s amendLastStep coalescing)
   const undoStackRef = useRef<Project[]>([])
@@ -3028,6 +3036,54 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener('keydown', onKey)
   }, [pendingDeleteMedia])
 
+  useEffect(() => {
+    if (!interactiveMattePickMode) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setInteractiveMattePickMode(false)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [interactiveMattePickMode])
+
+  useEffect(() => {
+    if (!interactiveMattePickMode) return
+    if (!selectedClip || (selectedClip.kind !== 'video' && selectedClip.kind !== 'image')) {
+      setInteractiveMattePickMode(false)
+    }
+  }, [interactiveMattePickMode, selectedClip])
+
+  const loadFxPackages = useCallback(async (forceReload = false): Promise<void> => {
+    const fn = forceReload ? window.directCut?.reloadFxPackages : window.directCut?.listFxPackages
+    if (!fn) return
+    setFxPackagesLoading(true)
+    try {
+      const res = await fn()
+      if (res && Array.isArray(res.packages)) {
+        setFxPackages(res.packages)
+        if (forceReload) {
+          showToast(
+            language === 'zh-CN'
+              ? `已重载 ${res.packages.length} 个声明式特效包`
+              : `Reloaded ${res.packages.length} declarative FX packages`,
+            2200
+          )
+        }
+      }
+    } catch {
+      // ignore optional fx package bridge error
+    } finally {
+      setFxPackagesLoading(false)
+    }
+  }, [language, showToast])
+
+  useEffect(() => {
+    void loadFxPackages(false)
+  }, [loadFxPackages])
+
   const captionsVisibleOnCanvas = Boolean(project.captions && !project.captions.hidden && (project.captions.overrides?.length ?? 0) > 0)
   const needsReactivePlayhead = showGalleryModal || showMulticamModal || captionsVisibleOnCanvas
 
@@ -3198,6 +3254,135 @@ export function App(): React.ReactElement {
           }
         })
       }))
+    },
+    [language, mutateProject, showToast]
+  )
+
+  const handleApplyFxPackage = useCallback(
+    (pkg: FxPackageManifest): void => {
+      const sid = selectedClipIdRef.current
+      const curClip = sid ? projectRef.current.clips.find((c) => c.id === sid) : undefined
+      const isAudioPkg = pkg.kind === 'audio'
+      if (!curClip) {
+        showToast(
+          language === 'zh-CN'
+            ? isAudioPkg
+              ? '请先选中时间轴音频或视频片段'
+              : '请先选中时间轴视频/图片片段'
+            : isAudioPkg
+              ? 'Select an audio or video clip first'
+              : 'Select a video or image clip first',
+          2200
+        )
+        return
+      }
+      if (isAudioPkg && curClip.kind !== 'audio' && curClip.kind !== 'video') {
+        showToast(
+          language === 'zh-CN' ? '音频扩展包只能添加到音频或视频片段' : 'Audio FX packages require an audio or video clip',
+          2200
+        )
+        return
+      }
+      if (!isAudioPkg && curClip.kind === 'audio') {
+        showToast(
+          language === 'zh-CN' ? '视觉扩展包只能添加到视频/图片片段' : 'Video FX packages require a video or image clip',
+          2200
+        )
+        return
+      }
+      const defaultParams: Record<string, number> = {}
+      for (const p of pkg.params ?? []) {
+        defaultParams[p.id] = p.defaultValue
+      }
+      mutateProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== curClip.id) return c
+          return {
+            ...c,
+            fxStack: [
+              ...(c.fxStack ?? []),
+              {
+                id: makeUuid(),
+                kind: pkg.id,
+                enabled: true,
+                intensity: 1.0,
+                ...(Object.keys(defaultParams).length > 0 ? { params: defaultParams } : {})
+              }
+            ]
+          }
+        })
+      }))
+      const pkgLabel = language === 'zh-CN' ? pkg.nameZh || pkg.name : pkg.name
+      showToast(
+        language === 'zh-CN' ? `已添加扩展特效包：${pkgLabel}` : `Applied FX Package: ${pkgLabel}`,
+        2000
+      )
+    },
+    [language, mutateProject, showToast]
+  )
+
+  const handleApplyTransitionPackage = useCallback(
+    (pkg: FxPackageManifest): void => {
+      const sid = selectedClipIdRef.current
+      const curClip = sid ? projectRef.current.clips.find((c) => c.id === sid) : undefined
+      if (!curClip) {
+        showToast(
+          language === 'zh-CN'
+            ? '请先选中视频片段或独立转场片段再应用扩展转场包'
+            : 'Select a video clip or transition clip first to apply a transition package',
+          2200
+        )
+        return
+      }
+      if (curClip.kind === 'audio') {
+        showToast(
+          language === 'zh-CN'
+            ? '声明式转场包仅适用于视频/图片/形状或独立转场片段'
+            : 'Transition packages apply to visual clips or transition clips only',
+          2200
+        )
+        return
+      }
+      const defaultParams: Record<string, number> = {}
+      for (const p of pkg.params ?? []) {
+        defaultParams[p.id] = p.defaultValue
+      }
+      const hasParams = Object.keys(defaultParams).length > 0
+      mutateProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== curClip.id) return c
+          if (c.kind === 'transition') {
+            return {
+              ...c,
+              transitionClip: {
+                kind: c.transitionClip?.kind ?? 'dissolve',
+                intensity: c.transitionClip?.intensity ?? 1.0,
+                ...(c.transitionClip?.targetTrackID ? { targetTrackID: c.transitionClip.targetTrackID } : {}),
+                packageId: pkg.id,
+                ...(hasParams ? { params: defaultParams } : {})
+              }
+            }
+          }
+          const maxDur = Math.max(0.1, Math.min(3.0, c.duration * 0.45))
+          const nextDur = Math.min(maxDur, Math.max(0.1, c.transitionIn?.duration ?? 0.6))
+          return {
+            ...c,
+            transitionIn: {
+              kind: c.transitionIn?.kind ?? 'dissolve',
+              duration: nextDur,
+              packageId: pkg.id,
+              ...(hasParams ? { params: defaultParams } : {})
+            }
+          }
+        })
+      }))
+      const pkgLabel = language === 'zh-CN' ? pkg.nameZh || pkg.name : pkg.name
+      showToast(
+        language === 'zh-CN' ? `✨ 已应用扩展转场包：${pkgLabel}` : `✨ Applied Transition Package: ${pkgLabel}`,
+        2200
+      )
     },
     [language, mutateProject, showToast]
   )
@@ -3576,6 +3761,63 @@ export function App(): React.ReactElement {
     showToast(res?.error || (language === 'zh-CN' ? '目标追踪未检测到足够运动目标' : 'Object tracker finished'), 2400)
   }, [applyReturnedRoomJson, language, showToast])
 
+  const handleToggleProxy = useCallback(async (): Promise<void> => {
+    const nextEnabled = !projectRef.current.proxyEnabled
+    mutateProject((prev) => ({
+      ...prev,
+      proxyEnabled: nextEnabled ? true : undefined
+    }))
+    await flushSyncProjectToNative()
+    const res = await window.directCut?.callMcpTool?.('manage_proxies', {
+      action: 'set_enabled',
+      enabled: nextEnabled
+    })
+    if (res?.ok && res.updatedRoomJson) {
+      applyReturnedRoomJson(res.updatedRoomJson)
+    }
+    if (nextEnabled) {
+      void window.directCut?.callMcpTool?.('manage_proxies', { action: 'build', async: true })
+    }
+    showToast(
+      nextEnabled
+        ? language === 'zh-CN'
+          ? '已开启媒体代理 (4K 流畅拖动)'
+          : 'Media Proxy enabled (smooth 4K scrubbing)'
+        : language === 'zh-CN'
+          ? '已关闭媒体代理'
+          : 'Media Proxy disabled',
+      2200
+    )
+  }, [applyReturnedRoomJson, flushSyncProjectToNative, language, mutateProject, showToast])
+
+  const handleOneClickAutoCaptions = useCallback(async (): Promise<void> => {
+    if (!window.directCut?.transcribeMedia) return
+    const preset = projectRef.current.captions?.style?.preset || 'bold_pop'
+    showToast(language === 'zh-CN' ? '正在自动识别并生成样式字幕…' : 'Generating one-click styled captions…', 3000)
+    const roomJson = serializeRoomDocument(projectRef.current)
+    const res = await window.directCut.transcribeMedia(roomJson, {
+      language: 'auto',
+      vadFallback: true,
+      applyToCaptions: true,
+      replaceExisting: true,
+      oneClickStyled: true,
+      preset
+    })
+    if (res?.ok && res.roomJson) {
+      applyReturnedRoomJson(
+        res.roomJson,
+        language === 'zh-CN'
+          ? `一键智能字幕完成：${res.cueCount ?? 0} 条`
+          : `Auto captions ready: ${res.cueCount ?? 0} cues`
+      )
+      return
+    }
+    showToast(
+      res?.error || res?.note || (language === 'zh-CN' ? '未检测到语音内容' : 'No speech detected'),
+      2600
+    )
+  }, [applyReturnedRoomJson, language, showToast])
+
   return (
     <div
       className="app-shell"
@@ -3696,6 +3938,9 @@ export function App(): React.ReactElement {
         }}
         hideMagic={hideMagic}
         autoSaveEnabled={autoSaveEnabled}
+        proxyEnabled={Boolean(project.proxyEnabled)}
+        onToggleProxy={() => void handleToggleProxy()}
+        onOneClickAutoCaptions={() => void handleOneClickAutoCaptions()}
       />
 
       {statusToast && (
@@ -3711,7 +3956,20 @@ export function App(): React.ReactElement {
           dragHover={dragHover}
           selectedClip={selectedClip}
           activeLookId={grade.look}
+          playheadSec={playheadRef.current}
+          onApplyRoomJson={applyReturnedRoomJson}
+          onOneClickAutoCaptions={() => void handleOneClickAutoCaptions()}
+          onToast={showToast}
           onApplyFx={handleApplyGalleryFx}
+          fxPackages={fxPackages}
+          fxPackagesLoading={fxPackagesLoading}
+          onReloadFxPackages={() => loadFxPackages(true)}
+          onApplyFxPackage={handleApplyFxPackage}
+          onApplyTransitionPackage={handleApplyTransitionPackage}
+          onOpenModelManager={() => {
+            setSettingsInitialTab('models')
+            setShowSettings(true)
+          }}
           onApplyTransition={handleApplyGalleryTransition}
           onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
           onApplyLook={handleApplyGalleryLook}
@@ -3798,6 +4056,12 @@ export function App(): React.ReactElement {
           safeZones={safeZones}
           slipPreview={slipPreview}
           activeCaption={activeCanvasCaption}
+          interactiveMattePickMode={interactiveMattePickMode}
+          interactiveMattePositive={interactiveMattePositive}
+          playheadRef={playheadRef}
+          playheadSec={uiPlayhead}
+          onInteractiveMattePositiveChange={setInteractiveMattePositive}
+          onExitInteractiveMattePickMode={() => setInteractiveMattePickMode(false)}
           overlayEnabled={overlayEnabled}
           isPlaying={isPlaying}
           isLooping={isLooping}
@@ -3863,6 +4127,7 @@ export function App(): React.ReactElement {
           onRetimeClips={retimeSelectedClips}
           onMutateProject={mutateProject}
           onLiveProject={liveProject}
+          onApplyRoomJson={applyReturnedRoomJson}
           onCommit={handleCommitInspectorEdit}
           onSeek={(t) => seekTo(t)}
           onToast={(msg) => showToast(msg, 2600)}
@@ -3882,6 +4147,13 @@ export function App(): React.ReactElement {
           onRunAutoReframe={() => void handleRunAutoReframe()}
           onRunObjectTrack={() => void handleRunObjectTrack()}
           onCenterTransitionClipAtNearestCut={handleCenterTransitionClipAtNearestCut}
+          interactiveMattePickMode={interactiveMattePickMode}
+          interactiveMattePositive={interactiveMattePositive}
+          onToggleInteractiveMattePickMode={(next) =>
+            setInteractiveMattePickMode((cur) => (typeof next === 'boolean' ? next : !cur))
+          }
+          onInteractiveMattePositiveChange={setInteractiveMattePositive}
+          fxPackages={fxPackages}
         />
       </div>
 
@@ -3963,11 +4235,23 @@ export function App(): React.ReactElement {
           onToggleAudioScrub={toggleAudioScrubbing}
           onToggleSafeZones={handleToggleSafeZones}
           onSeekTo={(sec) => seekTo(sec)}
+          voiceoverOpen={voiceoverOpen}
+          onToggleVoiceover={() => setVoiceoverOpen((v) => !v)}
           onClearInOut={() => {
             mutateProject((prev) => ({ ...prev, inPoint: undefined, outPoint: undefined }))
             showToast(ex.scInOutClear, 1600)
           }}
         />
+
+        {voiceoverOpen && (
+          <VoiceoverBar
+            language={language}
+            playheadSec={playheadRef.current}
+            onApplyRoomJson={applyReturnedRoomJson}
+            onToast={showToast}
+            onClose={() => setVoiceoverOpen(false)}
+          />
+        )}
 
         <div
           ref={timelineBodyRef}
@@ -4105,14 +4389,16 @@ export function App(): React.ReactElement {
             timeStyle={timeStyle}
             autoSaveEnabled={autoSaveEnabled}
             hideMagic={hideMagic}
+            proxyEnabled={Boolean(project.proxyEnabled)}
             swarmEnabled={swarmEnabled}
             mcpPort={mcpStatus?.port || 47920}
-            mcpToolCount={mcpStatus?.toolCount ?? 82}
+            mcpToolCount={mcpStatus?.toolCount ?? MCP_SSOT_TOOL_COUNT}
             onChangeLanguage={(lang) => handleChangeLanguage(lang, false)}
             onChangeTheme={handleChangeTheme}
             onChangeTimeStyle={handleChangeTimeStyle}
             onToggleAutoSave={handleToggleAutoSave}
             onToggleHideMagic={handleToggleHideMagic}
+            onToggleProxy={() => void handleToggleProxy()}
             onToggleSwarm={(next) => {
               setSwarmEnabled(next)
               void window.directCut?.setMagicConfig?.({ swarmEnabled: next })

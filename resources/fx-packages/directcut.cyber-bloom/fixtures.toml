@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Balanced cyberpunk neon bloom with cyan/magenta tinting"
+intensity = 0.65
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.008
+
+[fixture.params]
+threshold = 0.52
+radius = 16.0
+tint_mix = 0.55
+
+[[fixture]]
+name = "high_intensity"
+description = "Intense low-threshold neon overdrive glow"
+intensity = 0.95
+time = 1.5
+expect_nonzero_diff = true
+min_luma_diff = 0.020
+
+[fixture.params]
+threshold = 0.25
+radius = 32.0
+tint_mix = 0.90

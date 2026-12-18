@@ -33,14 +33,20 @@
 #include "directcut/editor_model.hpp"
 #include "directcut/fcpxml_exporter.hpp"
 #include "directcut/ffmpeg_filter.hpp"
+#include "directcut/fx_package_loader.hpp"
 #include "directcut/gpu_compositor.hpp"
 #include "directcut/magic_fastpath.hpp"
 #include "directcut/mcp_engine.hpp"
 #include "directcut/media_engine.hpp"
 #include "directcut/project_health.hpp"
+#include "directcut/proxy_manager.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/shared_frame_ring.hpp"
+#include "directcut/slimsam_segmenter.hpp"
+#include "directcut/speech_synthesizer.hpp"
 #include "directcut/text_renderer.hpp"
+#include "directcut/video_enhance_stabilize.hpp"
+#include "directcut/voiceover_recorder.hpp"
 
 namespace {
 
@@ -366,6 +372,8 @@ bool is_readonly_mcp_tool(const std::string& name, const nlohmann::json& args) {
     if (name == "track_and_safe_zones" && (act == "analyze_safe_zones" || ((act == "apply_caption_avoidance" || act == "place_in_safe_zone" || act == "track_object") && args.value("dry_run", false)))) return true;
     if (name == "multicam_edit" && act == "list_groups") return true;
     if (name == "ffmpeg_filter" && (act == "inspect_capabilities" || act == "list_presets")) return true;
+    if (name == "interactive_matte" && (act == "status" || act == "preview")) return true;
+    if (name == "manage_fx_packages" && (act == "list" || act == "inspect" || act == "run_fixtures")) return true;
     return false;
 }
 
@@ -518,6 +526,8 @@ Napi::Value GetCoreInfo(const Napi::CallbackInfo& info) {
 
 Napi::Value InitEngine(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
+    directcut::register_ai_portrait_matte_provider();
+    directcut::register_wave6_ai_providers();
     std::string shader_dir = (info.Length() >= 1 && info[0].IsString())
         ? info[0].As<Napi::String>().Utf8Value()
         : "shaders";
@@ -528,6 +538,9 @@ Napi::Value InitEngine(const Napi::CallbackInfo& info) {
     auto summary = st.gpu.is_ready() ? st.gpu.summary() : st.gpu.initialize(shader_dir);
     const bool audio_ok = st.audio.is_initialized() ? true : st.audio.initialize();
     st.initialized = true;
+    if (st.gpu.is_ready()) {
+        st.gpu.warmup_pipelines_async();
+    }
 
     Napi::Object obj = Napi::Object::New(env);
     obj.Set("gpuAvailable", summary.available);
@@ -556,6 +569,8 @@ Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
         std::function<Napi::Value(Napi::Env, InitAsyncResult&&)>>(
         env,
         [shader_dir](EngineState& st) {
+            directcut::register_ai_portrait_matte_provider();
+            directcut::register_wave6_ai_providers();
             InitAsyncResult out;
             st.shutting_down.store(false, std::memory_order_release);
             {
@@ -563,6 +578,9 @@ Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
                 out.summary = st.gpu.is_ready() ? st.gpu.summary() : st.gpu.initialize(shader_dir);
                 out.audio_ok = st.audio.is_initialized() ? true : st.audio.initialize();
                 st.initialized = true;
+                if (st.gpu.is_ready()) {
+                    st.gpu.warmup_pipelines_async();
+                }
             }
             out.ff = directcut::inspect_ffmpeg_capabilities();
             out.ort = directcut::get_onnx_runtime_status();
@@ -597,6 +615,10 @@ Napi::Value ShutdownEngine(const Napi::CallbackInfo& info) {
     auto& st = state();
     st.shutting_down.store(true, std::memory_order_release);
     st.cancel_all_exports();
+    if (directcut::shared_voiceover_recorder().get_meter().active) {
+        directcut::shared_voiceover_recorder().stop();
+    }
+    directcut::wait_proxies_idle(500);
     st.stop_audio_loader();
     st.preloader.shutdown();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(800);
@@ -744,6 +766,14 @@ Napi::Value SetProjectJson(const Napi::CallbackInfo& info) {
 
         auto& st = state();
         std::lock_guard<std::mutex> lk(st.mu);
+        if (doc.project.is_proxy_enabled()) {
+            for (auto& a : doc.project.assets) {
+                if (a.kind == directcut::MediaKind::Video && (!a.proxy_path.has_value() || a.proxy_path->empty())) {
+                    const std::string resolved = directcut::try_resolve_proxy_path(a.path, true);
+                    if (!resolved.empty()) a.proxy_path = resolved;
+                }
+            }
+        }
         st.project = std::move(doc.project);
         st.preloader.clear();
         st.audio.mixer().set_project(st.project);
@@ -2090,24 +2120,184 @@ Napi::Value CompileIntentSlotsNative(const Napi::CallbackInfo& info) {
     return Napi::String::New(env, out.dump());
 }
 
-Napi::Object ort_status_to_js(Napi::Env env, const directcut::OnnxRuntimeStatus& s) {
-    Napi::Object obj = Napi::Object::New(env);
-    obj.Set("available", s.available);
-    obj.Set("path", s.path);
-    obj.Set("apiVersion", s.api_version);
-    obj.Set("version", s.version_string);
-    return obj;
+std::string ort_status_to_json_string(const directcut::OnnxRuntimeStatus& s) {
+    nlohmann::json providers = nlohmann::json::array();
+    for (const auto& pv : s.available_providers) providers.push_back(pv);
+    const std::string last_ep = directcut::get_last_onnx_session_ep();
+    const nlohmann::json out = {
+        {"ok", true},
+        {"available", s.available},
+        {"path", s.path},
+        {"apiVersion", s.api_version},
+        {"version", s.version_string},
+        {"versionString", s.version_string},
+        {"executionProvider", s.execution_provider},
+        {"epPreference", s.ep_preference},
+        {"dmlAvailable", s.dml_available},
+        {"cudaAvailable", s.cuda_available},
+        {"availableProviders", std::move(providers)},
+        {"lastSessionEp", last_ep}
+    };
+    return out.dump();
 }
 
 Napi::Value GetOnnxRuntimeStatusNative(const Napi::CallbackInfo& info) {
-    return ort_status_to_js(info.Env(), directcut::get_onnx_runtime_status());
+    return Napi::String::New(info.Env(), ort_status_to_json_string(directcut::get_onnx_runtime_status()));
+}
+
+Napi::Value SetOnnxExecutionProviderNative(const Napi::CallbackInfo& info) {
+    std::string pref = "auto";
+    if (info.Length() >= 1 && info[0].IsString()) {
+        pref = info[0].As<Napi::String>().Utf8Value();
+    }
+    directcut::set_onnx_execution_provider_preference(pref);
+    return Napi::String::New(info.Env(), ort_status_to_json_string(directcut::get_onnx_runtime_status()));
 }
 
 Napi::Value SetOnnxRuntimeDllNative(const Napi::CallbackInfo& info) {
     if (info.Length() >= 1 && info[0].IsString()) {
         directcut::set_onnx_runtime_dll_override(info[0].As<Napi::String>().Utf8Value());
     }
-    return ort_status_to_js(info.Env(), directcut::get_onnx_runtime_status());
+    return Napi::String::New(info.Env(), ort_status_to_json_string(directcut::get_onnx_runtime_status()));
+}
+
+Napi::Value TrackInteractiveMattePointsAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string clip_id_arg = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "";
+    double sample_step_sec = 0.25;
+    double window_radius = 0.08;
+    if (info.Length() >= 2 && info[1].IsString()) {
+        const std::string opts_s = info[1].As<Napi::String>().Utf8Value();
+        if (!opts_s.empty()) {
+            try {
+                const auto oj = nlohmann::json::parse(opts_s);
+                if (oj.is_object()) {
+                    if (oj.contains("sampleStepSec") && oj["sampleStepSec"].is_number()) {
+                        sample_step_sec = std::clamp(oj["sampleStepSec"].get<double>(), 0.05, 5.0);
+                    } else if (oj.contains("sample_step_sec") && oj["sample_step_sec"].is_number()) {
+                        sample_step_sec = std::clamp(oj["sample_step_sec"].get<double>(), 0.05, 5.0);
+                    }
+                    if (oj.contains("windowRadius") && oj["windowRadius"].is_number()) {
+                        window_radius = std::clamp(oj["windowRadius"].get<double>(), 0.01, 0.25);
+                    } else if (oj.contains("window_radius") && oj["window_radius"].is_number()) {
+                        window_radius = std::clamp(oj["window_radius"].get<double>(), 0.01, 0.25);
+                    }
+                }
+            } catch (...) {}
+        }
+    }
+
+    return queue_async_worker<std::string>(
+        env,
+        [clip_id_arg, sample_step_sec, window_radius](EngineState& st) -> std::string {
+            auto round3 = [](double v) { return std::round(v * 1000.0) / 1000.0; };
+            auto to_up = [](std::string s) {
+                for (char& ch : s) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                return s;
+            };
+            if (clip_id_arg.empty()) {
+                return nlohmann::json{{"ok", false}, {"error", "clipId is required."}}.dump();
+            }
+
+            directcut::Project proj_copy;
+            directcut::Clip clip_copy;
+            bool found = false;
+            const std::string want_up = to_up(clip_id_arg);
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                proj_copy = st.project;
+                for (const auto& c : proj_copy.clips) {
+                    if (to_up(c.id) == want_up) {
+                        clip_copy = c;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                return nlohmann::json{
+                    {"ok", false},
+                    {"clipId", clip_id_arg},
+                    {"error", "Clip not found: " + clip_id_arg}
+                }.dump();
+            }
+            if (!clip_copy.interactive_matte.has_value() || clip_copy.interactive_matte->points.empty()) {
+                return nlohmann::json{
+                    {"ok", false},
+                    {"clipId", clip_copy.id},
+                    {"error", "Interactive matte has no initial prompt points on clip " + clip_copy.id}
+                }.dump();
+            }
+
+            const auto tr = directcut::track_interactive_matte_points(
+                proj_copy, clip_copy, st.decoders, sample_step_sec, window_radius);
+            if (!tr.ok) {
+                return nlohmann::json{
+                    {"ok", false},
+                    {"clipId", clip_copy.id},
+                    {"error", tr.error.empty() ? "Interactive matte point tracking failed." : tr.error}
+                }.dump();
+            }
+
+            std::string updated_room_json;
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                if (auto* mc = st.project.find_clip_mut(clip_copy.id)) {
+                    if (!mc->interactive_matte.has_value()) {
+                        mc->interactive_matte = directcut::InteractiveMatteConfig{};
+                    }
+                    mc->interactive_matte->point_tracks = tr.point_tracks;
+                    if (!tr.point_tracks.empty()) {
+                        mc->interactive_matte->enabled = true;
+                    }
+                    st.mcp.load_project(st.project, st.mcp.project_title(), st.mcp.project_file_path());
+                    directcut::invalidate_interactive_matte_cache();
+                    directcut::SavedDocument doc;
+                    doc.version = 1;
+                    doc.project = st.project;
+                    updated_room_json = directcut::serialize_room(doc);
+                }
+            }
+
+            nlohmann::json tracks_arr = nlohmann::json::array();
+            size_t total_kfs = 0;
+            for (const auto& pt_tr : tr.point_tracks) {
+                nlohmann::json kfs = nlohmann::json::array();
+                for (const auto& kf : pt_tr.keyframes) {
+                    kfs.push_back({
+                        {"time", round3(kf.time)},
+                        {"x", round3(kf.x)},
+                        {"y", round3(kf.y)}
+                    });
+                    ++total_kfs;
+                }
+                tracks_arr.push_back({
+                    {"positive", pt_tr.positive},
+                    {"keyframes", std::move(kfs)}
+                });
+            }
+
+            nlohmann::json res = {
+                {"ok", true},
+                {"clipId", clip_copy.id},
+                {"trackCount", tr.point_tracks.size()},
+                {"trackedPoints", tr.point_tracks.size()},
+                {"totalKeyframes", total_kfs},
+                {"samplesAnalyzed", tr.samples_analyzed},
+                {"meanConfidence", round3(tr.mean_confidence)},
+                {"pointTracks", std::move(tracks_arr)}
+            };
+            if (!updated_room_json.empty()) {
+                res["updatedRoomJson"] = std::move(updated_room_json);
+            }
+            return res.dump();
+        },
+        [](Napi::Env e, std::string&& json_s) -> Napi::Value {
+            return Napi::String::New(e, json_s);
+        }
+    );
 }
 
 Napi::Value OpenDraftNative(const Napi::CallbackInfo& info) {
@@ -2693,8 +2883,574 @@ Napi::Value BuildMagicShowDiffNative(const Napi::CallbackInfo& info) {
     }
 }
 
+namespace {
+
+nlohmann::json parse_js_json_arg(Napi::Env env, const Napi::Value& val) {
+    if (val.IsString()) {
+        const std::string s = val.As<Napi::String>().Utf8Value();
+        if (s.empty()) return nlohmann::json::object();
+        return nlohmann::json::parse(s);
+    }
+    if (val.IsObject() && !val.IsNull()) {
+        Napi::Object json_cls = env.Global().Get("JSON").As<Napi::Object>();
+        Napi::Function stringify = json_cls.Get("stringify").As<Napi::Function>();
+        Napi::Value str_val = stringify.Call(json_cls, {val});
+        if (str_val.IsString()) {
+            return nlohmann::json::parse(str_val.As<Napi::String>().Utf8Value());
+        }
+    }
+    return nlohmann::json::object();
+}
+
+std::string proxy_state_str(directcut::ProxyState st) {
+    switch (st) {
+        case directcut::ProxyState::None:     return "none";
+        case directcut::ProxyState::Building: return "building";
+        case directcut::ProxyState::Ready:    return "ready";
+        case directcut::ProxyState::Failed:   return "failed";
+    }
+    return "none";
+}
+
+Napi::Object proxy_status_to_js(Napi::Env env, const directcut::ProxyStatus& pst, const std::string& asset_id = "", const std::string& name = "") {
+    Napi::Object obj = Napi::Object::New(env);
+    obj.Set("assetPath", pst.asset_path);
+    obj.Set("proxyPath", pst.proxy_path);
+    obj.Set("stampKey", pst.stamp_key);
+    obj.Set("state", proxy_state_str(pst.state));
+    obj.Set("progress", pst.progress);
+    obj.Set("proxyWidth", pst.proxy_width);
+    obj.Set("proxyHeight", pst.proxy_height);
+    obj.Set("fileBytes", static_cast<double>(pst.file_bytes));
+    obj.Set("error", pst.error);
+    if (!asset_id.empty()) obj.Set("assetId", asset_id);
+    if (!name.empty()) obj.Set("name", name);
+    return obj;
+}
+
+Napi::Object voiceover_meter_to_js(Napi::Env env, const directcut::VoiceoverMeter& m) {
+    Napi::Object obj = Napi::Object::New(env);
+    obj.Set("active", m.active);
+    obj.Set("paused", m.paused);
+    obj.Set("recording", m.recording);
+    obj.Set("elapsedSec", m.elapsed_sec);
+    obj.Set("rmsDb", static_cast<double>(m.rms_db));
+    obj.Set("peakDb", static_cast<double>(m.peak_db));
+    obj.Set("clipping", m.clipping);
+    obj.Set("samplesWritten", static_cast<double>(m.samples_written));
+    obj.Set("outputPath", m.output_path);
+    return obj;
+}
+
+} // namespace
+
+Napi::Value WarmupGpuPipelinesAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    return queue_async_worker<bool>(
+        env,
+        [](EngineState& st) -> bool {
+            return st.gpu.warmup_pipelines();
+        },
+        [](Napi::Env e, bool&& ok) -> Napi::Value {
+            return Napi::Boolean::New(e, ok);
+        }
+    );
+}
+
+Napi::Value GetProxyStatusNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string asset_path = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "";
+    if (!asset_path.empty()) {
+        return proxy_status_to_js(env, directcut::get_proxy_status(asset_path));
+    }
+    auto& st = state();
+    directcut::Project proj_copy;
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        proj_copy = st.project;
+    }
+    Napi::Object res = Napi::Object::New(env);
+    res.Set("proxyEnabled", proj_copy.is_proxy_enabled());
+    res.Set("cacheDir", directcut::proxy_cache_dir());
+    Napi::Array items = Napi::Array::New(env);
+    uint32_t idx = 0;
+    for (const auto& a : proj_copy.assets) {
+        if (a.kind != directcut::MediaKind::Video) continue;
+        items.Set(idx++, proxy_status_to_js(env, directcut::get_proxy_status(a.path), a.id, a.name));
+    }
+    res.Set("items", items);
+    return res;
+}
+
+Napi::Value BuildProxiesAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string room_json = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "";
+    const std::string asset_id = (info.Length() >= 2 && info[1].IsString())
+        ? info[1].As<Napi::String>().Utf8Value()
+        : "";
+
+    struct BuildProxiesOutcome {
+        bool ok = true;
+        std::string error;
+        std::vector<std::tuple<std::string, std::string, directcut::ProxyStatus>> items;
+    };
+
+    return queue_async_worker<BuildProxiesOutcome>(
+        env,
+        [room_json, asset_id](EngineState& st) -> BuildProxiesOutcome {
+            BuildProxiesOutcome out;
+            try {
+                directcut::Project proj;
+                if (!room_json.empty()) {
+                    proj = directcut::parse_room(room_json).project;
+                } else {
+                    std::lock_guard<std::mutex> lk(st.mu);
+                    proj = st.project;
+                }
+                for (const auto& a : proj.assets) {
+                    if (a.kind != directcut::MediaKind::Video) continue;
+                    if (!asset_id.empty() && a.id != asset_id && a.name != asset_id) continue;
+                    out.items.emplace_back(a.id, a.name, directcut::build_proxy(a.path));
+                }
+            } catch (const std::exception& ex) {
+                out.ok = false;
+                out.error = ex.what();
+            }
+            return out;
+        },
+        [](Napi::Env e, BuildProxiesOutcome&& o) -> Napi::Value {
+            Napi::Object res = Napi::Object::New(e);
+            res.Set("ok", o.ok);
+            if (!o.error.empty()) res.Set("error", o.error);
+            Napi::Array arr = Napi::Array::New(e, o.items.size());
+            for (size_t i = 0; i < o.items.size(); ++i) {
+                arr.Set(static_cast<uint32_t>(i), proxy_status_to_js(e, std::get<2>(o.items[i]), std::get<0>(o.items[i]), std::get<1>(o.items[i])));
+            }
+            res.Set("items", arr);
+            return res;
+        }
+    );
+}
+
+Napi::Value PurgeProxiesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string asset_path = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "";
+    auto& st = state();
+    directcut::wait_proxies_idle(2000);
+    st.preloader.clear();
+    st.decoders.clear();
+    directcut::ScrubCache::clear_shared_pool();
+    const size_t removed = directcut::purge_proxies(asset_path);
+    Napi::Object obj = Napi::Object::New(env);
+    obj.Set("ok", true);
+    obj.Set("removed", static_cast<double>(removed));
+    return obj;
+}
+
+Napi::Value StabilizeAnalyzeAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string video_path = (info.Length() >= 1 && info[0].IsString())
+        ? info[0].As<Napi::String>().Utf8Value()
+        : "";
+    const uint32_t max_edge = (info.Length() >= 2 && info[1].IsNumber())
+        ? std::clamp<uint32_t>(info[1].As<Napi::Number>().Uint32Value(), 120u, 960u)
+        : 480u;
+
+    return queue_async_worker<directcut::StabilizeCacheData>(
+        env,
+        [video_path, max_edge](EngineState&) -> directcut::StabilizeCacheData {
+            return directcut::stabilize_analyze_video(video_path, true, max_edge);
+        },
+        [](Napi::Env e, directcut::StabilizeCacheData&& d) -> Napi::Value {
+            Napi::Object obj = Napi::Object::New(e);
+            obj.Set("ok", d.ok);
+            obj.Set("cacheKey", d.stamp_key.empty() ? d.cache_path : d.stamp_key);
+            obj.Set("cachePath", d.cache_path);
+            obj.Set("analysisWidth", d.analysis_width);
+            obj.Set("analysisHeight", d.analysis_height);
+            obj.Set("fps", d.fps);
+            obj.Set("durationSec", d.duration_sec);
+            obj.Set("frameCount", static_cast<double>(d.motions.size()));
+            obj.Set("error", d.error);
+            return obj;
+        }
+    );
+}
+
+Napi::Value ListVoiceoverDevicesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const auto devs = directcut::VoiceoverRecorder::enumerate_input_devices();
+    Napi::Array arr = Napi::Array::New(env, devs.size());
+    for (size_t i = 0; i < devs.size(); ++i) {
+        Napi::Object d = Napi::Object::New(env);
+        d.Set("id", devs[i].id);
+        d.Set("name", devs[i].name);
+        d.Set("isDefault", devs[i].is_default);
+        arr.Set(static_cast<uint32_t>(i), d);
+    }
+    return arr;
+}
+
+Napi::Value VoiceoverControlNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    Napi::Object res = Napi::Object::New(env);
+    try {
+        const nlohmann::json cmd = (info.Length() >= 1) ? parse_js_json_arg(env, info[0]) : nlohmann::json::object();
+        const std::string action = cmd.value("action", "meter");
+        auto& rec = directcut::shared_voiceover_recorder();
+        if (action == "list_devices") {
+            res.Set("ok", true);
+            res.Set("devices", ListVoiceoverDevicesNative(info));
+            return res;
+        }
+        if (action == "start") {
+            std::string out_wav = cmd.value("out_wav_path", cmd.value("outWavPath", ""));
+            if (out_wav.empty()) {
+                const auto vo_dir = directcut::utf8_to_path(directcut::media_cache_root()) / "voiceover";
+                std::error_code ec;
+                std::filesystem::create_directories(vo_dir, ec);
+                out_wav = directcut::path_to_generic_utf8(vo_dir / ("vo_" + directcut::generate_uuid().substr(0, 8) + ".wav"));
+            }
+            const std::string dev = cmd.value("device_name", cmd.value("deviceName", ""));
+            const bool synth = cmd.value("synthetic_test_mode", cmd.value("syntheticTestMode", false));
+            const bool ok = rec.start(out_wav, dev, synth);
+            res.Set("ok", ok);
+            if (!ok) res.Set("error", rec.last_error());
+            res.Set("outputPath", out_wav);
+            res.Set("meter", voiceover_meter_to_js(env, rec.get_meter()));
+            return res;
+        }
+        if (action == "pause") {
+            const bool ok = rec.pause();
+            res.Set("ok", ok);
+            if (!ok) res.Set("error", rec.last_error());
+            res.Set("meter", voiceover_meter_to_js(env, rec.get_meter()));
+            return res;
+        }
+        if (action == "resume") {
+            const bool ok = rec.resume();
+            res.Set("ok", ok);
+            if (!ok) res.Set("error", rec.last_error());
+            res.Set("meter", voiceover_meter_to_js(env, rec.get_meter()));
+            return res;
+        }
+        if (action == "stop") {
+            const auto meter = rec.stop();
+            res.Set("ok", true);
+            res.Set("outputPath", meter.output_path);
+            res.Set("samplesWritten", static_cast<double>(meter.samples_written));
+            res.Set("elapsedSec", meter.elapsed_sec);
+            res.Set("meter", voiceover_meter_to_js(env, meter));
+            return res;
+        }
+        res.Set("ok", true);
+        res.Set("meter", voiceover_meter_to_js(env, rec.get_meter()));
+        return res;
+    } catch (const std::exception& ex) {
+        res.Set("ok", false);
+        res.Set("error", ex.what());
+        return res;
+    }
+}
+
+Napi::Value GetVoiceoverMeterNative(const Napi::CallbackInfo& info) {
+    return voiceover_meter_to_js(info.Env(), directcut::shared_voiceover_recorder().get_meter());
+}
+
+Napi::Value ListTtsVoicesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const auto voices = directcut::list_tts_voices();
+    Napi::Array arr = Napi::Array::New(env, voices.size());
+    for (size_t i = 0; i < voices.size(); ++i) {
+        Napi::Object v = Napi::Object::New(env);
+        v.Set("id", voices[i].id);
+        v.Set("name", voices[i].name);
+        v.Set("language", voices[i].language);
+        v.Set("gender", voices[i].gender);
+        v.Set("engine", voices[i].engine);
+        arr.Set(static_cast<uint32_t>(i), v);
+    }
+    return arr;
+}
+
+Napi::Value SynthesizeSpeechAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    directcut::SpeechSynthesisRequest req;
+    std::string parse_err;
+    try {
+        const nlohmann::json rj = (info.Length() >= 1) ? parse_js_json_arg(env, info[0]) : nlohmann::json::object();
+        req.text = rj.value("text", "");
+        req.language = rj.value("language", "zh-CN");
+        req.voice_id = rj.value("voice_id", rj.value("voiceId", ""));
+        req.engine = rj.value("engine", "auto");
+        if (req.engine.empty()) req.engine = "auto";
+        req.speed = std::clamp(rj.value("speed", 1.0), 0.5, 2.0);
+        req.pitch_semitones = std::clamp(rj.value("pitch_semitones", rj.value("pitchSemitones", 0.0)), -12.0, 12.0);
+        req.out_wav_path = rj.value("out_wav_path", rj.value("outWavPath", ""));
+        req.clone_ref_audio_path = rj.value("clone_ref_audio_path", rj.value("cloneRefAudioPath", ""));
+        if (req.out_wav_path.empty()) {
+            const auto tts_dir = directcut::utf8_to_path(directcut::media_cache_root()) / "tts";
+            std::error_code ec;
+            std::filesystem::create_directories(tts_dir, ec);
+            req.out_wav_path = directcut::path_to_generic_utf8(tts_dir / ("tts_" + directcut::generate_uuid().substr(0, 8) + ".wav"));
+        }
+    } catch (const std::exception& ex) {
+        parse_err = ex.what();
+    }
+
+    const std::string engine_requested = req.engine;
+    return queue_async_worker<directcut::SpeechSynthesisResult>(
+        env,
+        [req, parse_err](EngineState&) -> directcut::SpeechSynthesisResult {
+            if (!parse_err.empty()) {
+                directcut::SpeechSynthesisResult err;
+                err.error = parse_err;
+                return err;
+            }
+            return directcut::synthesize_speech(req);
+        },
+        [engine_requested](Napi::Env e, directcut::SpeechSynthesisResult&& r) -> Napi::Value {
+            Napi::Object obj = Napi::Object::New(e);
+            obj.Set("ok", r.ok);
+            obj.Set("outWavPath", r.out_wav_path);
+            obj.Set("voiceUsed", r.voice_used);
+            obj.Set("engineRequested", engine_requested);
+            obj.Set("engineUsed", r.engine_used);
+            obj.Set("backendNote", r.backend_note);
+            obj.Set("voiceCloned", r.voice_cloned);
+            obj.Set("durationSec", r.duration_sec);
+            obj.Set("refF0Hz", r.ref_f0_hz);
+            obj.Set("synF0Hz", r.syn_f0_hz);
+            obj.Set("sampleRate", r.sample_rate);
+            obj.Set("channels", r.channels);
+            obj.Set("error", r.error);
+            return obj;
+        }
+    );
+}
+
+Napi::Value SeparateVocalsAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const std::string src_path = (info.Length() >= 1 && info[0].IsString()) ? info[0].As<Napi::String>().Utf8Value() : "";
+    const std::string out_vocals = (info.Length() >= 2 && info[1].IsString()) ? info[1].As<Napi::String>().Utf8Value() : "";
+    const std::string out_bg = (info.Length() >= 3 && info[2].IsString()) ? info[2].As<Napi::String>().Utf8Value() : "";
+    std::string stem_engine = "auto";
+    if (info.Length() >= 4 && !info[3].IsUndefined() && !info[3].IsNull()) {
+        try {
+            if (info[3].IsString()) {
+                const std::string raw = info[3].As<Napi::String>().Utf8Value();
+                if (raw == "auto" || raw == "spleeter" || raw == "dsp") {
+                    stem_engine = raw;
+                } else if (!raw.empty() && raw[0] == '{') {
+                    const auto oj = nlohmann::json::parse(raw);
+                    stem_engine = oj.value("stemEngine", oj.value("stem_engine", "auto"));
+                }
+            } else if (info[3].IsObject()) {
+                const auto oj = parse_js_json_arg(env, info[3]);
+                stem_engine = oj.value("stemEngine", oj.value("stem_engine", "auto"));
+            }
+        } catch (...) {}
+    }
+    if (stem_engine.empty()) stem_engine = "auto";
+
+    return queue_async_worker<directcut::StemExportResult>(
+        env,
+        [src_path, out_vocals, out_bg, stem_engine](EngineState&) -> directcut::StemExportResult {
+            return directcut::export_separated_stems(src_path, out_vocals, out_bg, stem_engine);
+        },
+        [stem_engine](Napi::Env e, directcut::StemExportResult&& r) -> Napi::Value {
+            Napi::Object obj = Napi::Object::New(e);
+            obj.Set("ok", r.ok);
+            obj.Set("vocalsWavPath", r.vocals_wav_path);
+            obj.Set("bgWavPath", r.bg_wav_path);
+            obj.Set("durationSec", r.duration_sec);
+            obj.Set("sampleRate", r.sample_rate);
+            obj.Set("channels", r.channels);
+            obj.Set("stemEngine", stem_engine);
+            obj.Set("usedOnnx", r.used_onnx);
+            obj.Set("engine", r.engine);
+            obj.Set("backendUsed", r.engine);
+            obj.Set("error", r.error);
+            return obj;
+        }
+    );
+}
+
+namespace {
+
+nlohmann::json fx_package_to_camel_json(const directcut::FxPackageManifest& pkg) {
+    nlohmann::json params_arr = nlohmann::json::array();
+    for (const auto& pr : pkg.params) {
+        params_arr.push_back({
+            {"id", pr.id},
+            {"label", pr.label},
+            {"type", pr.type},
+            {"defaultValue", pr.default_value},
+            {"minValue", pr.min_value},
+            {"maxValue", pr.max_value},
+            {"step", pr.step},
+            {"slot", pr.slot}
+        });
+    }
+    nlohmann::json j = {
+        {"id", pkg.id},
+        {"name", pkg.name},
+        {"version", pkg.version},
+        {"author", pkg.author},
+        {"license", pkg.license},
+        {"category", pkg.category},
+        {"kind", pkg.kind},
+        {"format", pkg.format},
+        {"description", pkg.description},
+        {"packageDir", pkg.package_dir},
+        {"fixtureCount", pkg.fixtures.size()},
+        {"params", std::move(params_arr)}
+    };
+    if (!pkg.validation_error.empty()) {
+        j["validationError"] = pkg.validation_error;
+    }
+    return j;
+}
+
+nlohmann::json build_fx_packages_payload_camel(directcut::FxPackageRegistry& registry) {
+    const auto pkgs = registry.list_packages();
+    const auto invalid_pkgs = registry.list_invalid_packages();
+    nlohmann::json pkg_arr = nlohmann::json::array();
+    size_t video_cnt = 0;
+    size_t audio_cnt = 0;
+    size_t transition_cnt = 0;
+    for (const auto& pkg : pkgs) {
+        if (pkg.kind == "video") ++video_cnt;
+        else if (pkg.kind == "audio") ++audio_cnt;
+        else if (pkg.kind == "transition") ++transition_cnt;
+        pkg_arr.push_back(fx_package_to_camel_json(pkg));
+    }
+    nlohmann::json inv_arr = nlohmann::json::array();
+    for (const auto& pkg : invalid_pkgs) inv_arr.push_back(fx_package_to_camel_json(pkg));
+    return {
+        {"ok", true},
+        {"generation", registry.generation()},
+        {"searchDirs", registry.search_dirs()},
+        {"count", pkg_arr.size()},
+        {"videoCount", video_cnt},
+        {"audioCount", audio_cnt},
+        {"transitionCount", transition_cnt},
+        {"packages", std::move(pkg_arr)},
+        {"invalidPackages", std::move(inv_arr)}
+    };
+}
+
+} // namespace
+
+Napi::Value ListFxPackagesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    try {
+        auto& reg = directcut::FxPackageRegistry::instance();
+        return Napi::String::New(env, build_fx_packages_payload_camel(reg).dump());
+    } catch (const std::exception& ex) {
+        return Napi::String::New(env, nlohmann::json{{"ok", false}, {"error", ex.what()}}.dump());
+    }
+}
+
+Napi::Value ReloadFxPackagesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    try {
+        std::vector<std::string> extra_dirs;
+        if (info.Length() >= 1 && !info[0].IsUndefined() && !info[0].IsNull()) {
+            if (info[0].IsString()) {
+                const std::string raw = info[0].As<Napi::String>().Utf8Value();
+                if (!raw.empty()) {
+                    if (raw[0] == '[') {
+                        const auto arr = nlohmann::json::parse(raw);
+                        if (arr.is_array()) {
+                            for (const auto& item : arr) {
+                                if (item.is_string() && !item.get<std::string>().empty()) {
+                                    extra_dirs.push_back(item.get<std::string>());
+                                }
+                            }
+                        }
+                    } else {
+                        extra_dirs.push_back(raw);
+                    }
+                }
+            } else if (info[0].IsArray()) {
+                const auto arr = info[0].As<Napi::Array>();
+                for (uint32_t i = 0; i < arr.Length(); ++i) {
+                    const auto v = arr.Get(i);
+                    if (v.IsString()) {
+                        const std::string s = v.As<Napi::String>().Utf8Value();
+                        if (!s.empty()) extra_dirs.push_back(s);
+                    }
+                }
+            }
+        }
+        auto& reg = directcut::FxPackageRegistry::instance();
+        const size_t loaded = reg.discover_and_reload(extra_dirs);
+        nlohmann::json payload = build_fx_packages_payload_camel(reg);
+        payload["loadedCount"] = loaded;
+        return Napi::String::New(env, payload.dump());
+    } catch (const std::exception& ex) {
+        return Napi::String::New(env, nlohmann::json{{"ok", false}, {"error", ex.what()}}.dump());
+    }
+}
+
+Napi::Value RunFxPackageFixturesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    try {
+        const std::string pkg_id = (info.Length() >= 1 && info[0].IsString())
+            ? info[0].As<Napi::String>().Utf8Value()
+            : "";
+        auto& st = state();
+        std::vector<directcut::FxPackageFixtureRunReport> reports;
+        {
+            std::lock_guard<std::mutex> lk(st.mu);
+            reports = directcut::run_fx_package_fixtures(pkg_id, st.gpu.is_ready() ? &st.gpu : nullptr);
+        }
+        bool all_passed = !reports.empty();
+        nlohmann::json reports_arr = nlohmann::json::array();
+        for (const auto& rep : reports) {
+            if (!rep.ok || rep.total_count <= 0 || rep.passed_count != rep.total_count) {
+                all_passed = false;
+            }
+            nlohmann::json cases_arr = nlohmann::json::array();
+            for (const auto& cs : rep.cases) {
+                cases_arr.push_back({
+                    {"fixtureName", cs.fixture_name},
+                    {"passed", cs.passed},
+                    {"meanAbsDiff", cs.mean_abs_diff},
+                    {"maxAbsDiff", cs.max_abs_diff},
+                    {"detail", cs.detail}
+                });
+            }
+            reports_arr.push_back({
+                {"packageId", rep.package_id},
+                {"kind", rep.kind},
+                {"ok", rep.ok},
+                {"passedCount", rep.passed_count},
+                {"totalCount", rep.total_count},
+                {"error", rep.error},
+                {"cases", std::move(cases_arr)}
+            });
+        }
+        return Napi::String::New(env, nlohmann::json{
+            {"ok", true},
+            {"allPassed", all_passed},
+            {"reports", std::move(reports_arr)}
+        }.dump());
+    } catch (const std::exception& ex) {
+        return Napi::String::New(env, nlohmann::json{{"ok", false}, {"error", ex.what()}}.dump());
+    }
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
     directcut::register_ai_portrait_matte_provider();
+    directcut::register_wave6_ai_providers();
     exports.Set("getCoreInfo", Napi::Function::New(env, GetCoreInfo));
     exports.Set("initEngine", Napi::Function::New(env, InitEngine));
     exports.Set("initEngineAsync", Napi::Function::New(env, InitEngineAsync));
@@ -2709,6 +3465,10 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     env.AddCleanupHook([]() {
         auto& st = state();
         st.cancel_all_exports();
+        if (directcut::shared_voiceover_recorder().get_meter().active) {
+            directcut::shared_voiceover_recorder().stop();
+        }
+        directcut::wait_proxies_idle(500);
         st.stop_audio_loader();
         st.preloader.shutdown();
         if (st.playback_gate_held.exchange(false, std::memory_order_acq_rel)) {
@@ -2751,8 +3511,10 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("planMagicFastPath", Napi::Function::New(env, PlanMagicFastPathNative));
     exports.Set("compileIntentSlots", Napi::Function::New(env, CompileIntentSlotsNative));
     exports.Set("getOnnxRuntimeStatus", Napi::Function::New(env, GetOnnxRuntimeStatusNative));
+    exports.Set("setOnnxExecutionProvider", Napi::Function::New(env, SetOnnxExecutionProviderNative));
     exports.Set("setOnnxRuntimePath", Napi::Function::New(env, SetOnnxRuntimeDllNative));
     exports.Set("setOnnxRuntimeDll", Napi::Function::New(env, SetOnnxRuntimeDllNative));
+    exports.Set("trackInteractiveMattePointsAsync", Napi::Function::New(env, TrackInteractiveMattePointsAsyncNative));
     exports.Set("openDraft", Napi::Function::New(env, OpenDraftNative));
     exports.Set("computeDraftDiff", Napi::Function::New(env, ComputeDraftDiffNative));
     exports.Set("commitDraft", Napi::Function::New(env, CommitDraftNative));
@@ -2768,6 +3530,20 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("transcribeMedia", Napi::Function::New(env, TranscribeMediaNative));
     exports.Set("transcribeMediaAsync", Napi::Function::New(env, TranscribeMediaAsyncNative));
     exports.Set("buildMagicShowDiff", Napi::Function::New(env, BuildMagicShowDiffNative));
+    exports.Set("warmupGpuPipelinesAsync", Napi::Function::New(env, WarmupGpuPipelinesAsyncNative));
+    exports.Set("getProxyStatus", Napi::Function::New(env, GetProxyStatusNative));
+    exports.Set("buildProxiesAsync", Napi::Function::New(env, BuildProxiesAsyncNative));
+    exports.Set("purgeProxies", Napi::Function::New(env, PurgeProxiesNative));
+    exports.Set("stabilizeAnalyzeAsync", Napi::Function::New(env, StabilizeAnalyzeAsyncNative));
+    exports.Set("listVoiceoverDevices", Napi::Function::New(env, ListVoiceoverDevicesNative));
+    exports.Set("voiceoverControl", Napi::Function::New(env, VoiceoverControlNative));
+    exports.Set("getVoiceoverMeter", Napi::Function::New(env, GetVoiceoverMeterNative));
+    exports.Set("listTtsVoices", Napi::Function::New(env, ListTtsVoicesNative));
+    exports.Set("synthesizeSpeechAsync", Napi::Function::New(env, SynthesizeSpeechAsyncNative));
+    exports.Set("separateVocalsAsync", Napi::Function::New(env, SeparateVocalsAsyncNative));
+    exports.Set("listFxPackages", Napi::Function::New(env, ListFxPackagesNative));
+    exports.Set("reloadFxPackages", Napi::Function::New(env, ReloadFxPackagesNative));
+    exports.Set("runFxPackageFixtures", Napi::Function::New(env, RunFxPackageFixturesNative));
     return exports;
 }
 

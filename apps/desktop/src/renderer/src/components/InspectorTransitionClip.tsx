@@ -4,13 +4,14 @@
 import React from 'react'
 import { TRANSITION_PRESETS } from '../../../shared/wave2Catalog'
 import type { AppLanguage } from '../i18n'
-import type { Clip, Project, TransitionClipStyle, TransitionKind } from '../types/project'
+import type { Clip, FxPackageManifest, Project, TransitionClipStyle, TransitionKind } from '../types/project'
 import { CollapsibleSection, ParamValueInput } from './InspectorPrimitives'
 
 interface InspectorTransitionClipProps {
   clip: Clip
   project: Project
   language: AppLanguage
+  fxPackages?: FxPackageManifest[]
   onUpdateClip: (patch: Partial<Clip>) => void
   onUpdateClipLive: (patch: Partial<Clip>) => void
   onCommit: () => void
@@ -22,6 +23,7 @@ export const InspectorTransitionClipSection: React.FC<InspectorTransitionClipPro
   clip,
   project,
   language,
+  fxPackages = [],
   onUpdateClip,
   onUpdateClipLive,
   onCommit,
@@ -33,9 +35,16 @@ export const InspectorTransitionClipSection: React.FC<InspectorTransitionClipPro
     kind: 'dissolve',
     intensity: 1.0
   }
+  const activePkg = tc.packageId
+    ? fxPackages.find((p) => p.kind === 'transition' && p.id === tc.packageId)
+    : undefined
 
   const updateTc = (patch: Partial<TransitionClipStyle>, commit = true) => {
     const next: TransitionClipStyle = { ...tc, ...patch }
+    if (!next.packageId) {
+      delete next.packageId
+      delete next.params
+    }
     if (commit) onUpdateClip({ transitionClip: next })
     else onUpdateClipLive({ transitionClip: next })
   }
@@ -46,7 +55,12 @@ export const InspectorTransitionClipSection: React.FC<InspectorTransitionClipPro
       title={zh ? '独立转场片段 (可拖动/可修剪)' : 'Transition Clip (Movable / Trimmable)'}
       language={language}
       defaultOpen
-      modified={tc.kind !== 'dissolve' || Math.abs(tc.intensity - 1.0) > 0.01 || Boolean(tc.targetTrackID)}
+      modified={
+        tc.kind !== 'dissolve' ||
+        Math.abs(tc.intensity - 1.0) > 0.01 ||
+        Boolean(tc.targetTrackID) ||
+        Boolean(tc.packageId)
+      }
       onResetSection={() =>
         onUpdateClip({
           duration: 0.8,
@@ -73,7 +87,9 @@ export const InspectorTransitionClipSection: React.FC<InspectorTransitionClipPro
           style={{ margin: 0, height: 24, fontSize: 11 }}
           data-testid="inspector-transition-clip-kind"
           value={tc.kind}
-          onChange={(e) => updateTc({ kind: e.target.value as TransitionKind }, true)}
+          onChange={(e) =>
+            updateTc({ kind: e.target.value as TransitionKind, packageId: undefined, params: undefined }, true)
+          }
         >
           {TRANSITION_PRESETS.map((tp) => (
             <option key={tp.id} value={tp.id}>
@@ -82,6 +98,66 @@ export const InspectorTransitionClipSection: React.FC<InspectorTransitionClipPro
           ))}
         </select>
       </div>
+
+      {activePkg && (
+        <div
+          className="fx-pkg-dynamic-params transition-pkg-params-box"
+          data-testid={`transition-pkg-params-${activePkg.id}`}
+          style={{ marginTop: 6, marginBottom: 6 }}
+        >
+          <div className="transition-pkg-params-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+              <span className="fx-pkg-kind-badge mono is-trans">WGSL TRANS</span>
+              <span className="transition-pkg-params-name" title={activePkg.id}>
+                {zh ? activePkg.nameZh || activePkg.name : activePkg.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="tool-btn"
+              style={{ height: 18, fontSize: 9.5, padding: '0 5px', flexShrink: 0 }}
+              onClick={() => updateTc({ packageId: undefined, params: undefined }, true)}
+              title={zh ? '移除扩展转场包，回退内置转场' : 'Clear transition package'}
+            >
+              ×
+            </button>
+          </div>
+          {activePkg.params.map((param) => {
+            const rawVal = tc.params?.[param.id]
+            const curVal = typeof rawVal === 'number' && Number.isFinite(rawVal) ? rawVal : param.defaultValue
+            const pLabel = zh ? param.labelZh || param.label : param.label
+            const decimals = param.step >= 1 ? 0 : param.step >= 0.1 ? 1 : 2
+            return (
+              <div key={param.id} className="param-row" style={{ gridTemplateColumns: '64px 1fr 44px' }}>
+                <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>{pLabel}</span>
+                <input
+                  type="range"
+                  data-testid={`transition-pkg-param-${activePkg.id}-${param.id}`}
+                  min={param.minValue}
+                  max={param.maxValue}
+                  step={param.step > 0 ? param.step : 0.01}
+                  value={curVal}
+                  onChange={(e) =>
+                    updateTc(
+                      {
+                        params: {
+                          ...(tc.params ?? {}),
+                          [param.id]: Number(e.target.value)
+                        }
+                      },
+                      false
+                    )
+                  }
+                  onMouseUp={onCommit}
+                />
+                <span className="param-val mono" style={{ fontSize: 10 }}>
+                  {curVal.toFixed(decimals)}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       <div className="param-row">
         <span style={{ color: 'var(--text-dim)' }}>{zh ? '持续时长' : 'Duration'}</span>

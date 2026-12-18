@@ -1,0 +1,38 @@
+format = 1
+
+[effect]
+id = "directcut.vinyl-crackle-audio"
+name = "Vinyl Crackle Warmth"
+name_zh = "黑胶温暖染色"
+kind = "audio"
+category = "retro"
+version = "1.0.0"
+description = "Warm analog vinyl tonal shaping, gentle high-frequency rolloff, and soft saturation compression."
+description_zh = "黑胶温暖频段染色、柔和极高频滚降与柔和复古压缩。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[ffmpeg]
+chain = "highpass=f=65:p=2,lowpass=f=9500:p=2,bass=g={warmth}:f=180:t=q:w=0.85,treble=g=-2.5:f=6500:t=q:w=0.8,acompressor=threshold=-20dB:ratio={drive}:attack=12:release=150:makeup=1.6,alimiter=level_in=1:level_out=1:limit=0.92:attack=5:release=50:level=disabled"
+
+[[param]]
+key = "warmth"
+label = "Analog Warmth"
+label_zh = "温暖染色"
+slot = 0
+min = 0.0
+max = 10.0
+default = 4.0
+step = 0.5
+unit = "dB"
+
+[[param]]
+key = "drive"
+label = "Compression Drive"
+label_zh = "柔和压缩"
+slot = 1
+min = 1.0
+max = 8.0
+default = 3.0
+step = 0.25
+unit = ":1"

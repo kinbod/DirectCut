@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Subtle cinema lens radial dispersion and directional prism split"
+intensity = 0.65
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.005
+
+[fixture.params]
+dispersion = 0.018
+falloff = 1.2
+angle_deg = 25.0
+
+[[fixture]]
+name = "high_intensity"
+description = "Wide spectral prism refraction across frame edges"
+intensity = 0.95
+time = 1.0
+expect_nonzero_diff = true
+min_luma_diff = 0.014
+
+[fixture.params]
+dispersion = 0.048
+falloff = 0.8
+angle_deg = -45.0

@@ -427,8 +427,25 @@ ModelRegistrySnapshot load_registry_unlocked() {
                     if (entry.kind.empty()) entry.kind = spec->kind;
                     if (entry.filename.empty()) entry.filename = spec->filename;
                 }
-                if (!entry.path.empty() && fs::exists(utf8_to_path(entry.path), ec)) {
-                    if (entry.bytes == 0) entry.bytes = fs::file_size(utf8_to_path(entry.path), ec);
+                const fs::path ep = utf8_to_path(entry.path);
+                if (!entry.path.empty() && fs::exists(ep, ec)) {
+                    if (entry.bytes == 0) {
+                        if (fs::is_regular_file(ep, ec)) {
+                            const auto sz = fs::file_size(ep, ec);
+                            if (!ec) entry.bytes = sz;
+                        } else if (fs::is_directory(ep, ec)) {
+                            uint64_t total_sz = 0;
+                            for (const auto& de : fs::directory_iterator(ep, ec)) {
+                                if (ec) break;
+                                std::error_code fec;
+                                if (de.is_regular_file(fec)) {
+                                    const auto sz = de.file_size(fec);
+                                    if (!fec) total_sz += sz;
+                                }
+                            }
+                            entry.bytes = total_sz;
+                        }
+                    }
                     snap.installed[entry.id] = std::move(entry);
                 }
             }
@@ -461,7 +478,11 @@ bool save_registry_unlocked(const ModelRegistrySnapshot& snap) {
         {"vision_onnx", ""},
         {"aesthetic_onnx", ""},
         {"vad_onnx", ""},
-        {"matting_onnx", ""}
+        {"matting_onnx", ""},
+        {"interactive_matte_onnx", ""},
+        {"stem_onnx", ""},
+        {"tts_onnx", ""},
+        {"tts_clone_onnx", ""}
     };
     for (const auto& [k, v] : snap.active) {
         active_j[k] = v;
@@ -622,6 +643,182 @@ const std::vector<BuiltinModelSpec>& builtin_model_catalog() {
             "Xenova/modnet/resolve/main/onnx/model.onnx",
             25888640ULL, true,
             "Apache-2.0", "https://huggingface.co/Xenova/modnet"
+        },
+        {
+            "slimsam-77-encoder", "interactive_matte_onnx", "slimsam-77-encoder.onnx",
+            "SlimSAM-77 Vision Encoder (ONNX, Interactive Matting)",
+            "Xenova/slimsam-77-uniform/resolve/main/onnx/vision_encoder.onnx",
+            23276014ULL, true,
+            "Apache-2.0", "https://huggingface.co/Xenova/slimsam-77-uniform"
+        },
+        {
+            "slimsam-77-decoder", "interactive_matte_onnx", "slimsam-77-decoder.onnx",
+            "SlimSAM-77 Prompt & Mask Decoder (ONNX, Interactive Matting)",
+            "Xenova/slimsam-77-uniform/resolve/main/onnx/prompt_encoder_mask_decoder.onnx",
+            16557892ULL, true,
+            "Apache-2.0", "https://huggingface.co/Xenova/slimsam-77-uniform"
+        },
+        {
+            "spleeter-2stems-vocals", "stem_onnx", "spleeter-2stems-vocals.fp16.onnx",
+            "Spleeter 2-Stems Vocals FP16 (ONNX)",
+            "csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/vocals.fp16.onnx",
+            19681017ULL, true,
+            "MIT", "https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16"
+        },
+        {
+            "spleeter-2stems-accompaniment", "stem_onnx", "spleeter-2stems-accompaniment.fp16.onnx",
+            "Spleeter 2-Stems Accompaniment FP16 (ONNX)",
+            "csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/accompaniment.fp16.onnx",
+            19681024ULL, true,
+            "MIT", "https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16"
+        },
+        {
+            "kokoro-82m-v1.0", "tts_onnx", "kokoro-v1.0.onnx",
+            "Kokoro 82M v1.0 Multilingual Neural TTS (ONNX)",
+            "onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model.onnx",
+            325532387ULL, true,
+            "Apache-2.0", "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX"
+        },
+        {
+            "kokoro-82m-voices", "tts_onnx", "voices-v1.0.bin",
+            "Kokoro 82M v1.0 54-Voice Embeddings (voices-v1.0.bin)",
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+            28214398ULL, true,
+            "Apache-2.0", "https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0",
+            {},
+            "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+        },
+        {
+            "chatterbox-turbo-onnx", "tts_clone_onnx", "chatterbox-turbo-speech-encoder.onnx",
+            "Chatterbox Turbo Zero-Shot Voice Cloning (ONNX)",
+            "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/speech_encoder.onnx",
+            120000000ULL, false,
+            "MIT", "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX"
+        },
+        {
+            "pocket-tts-onnx", "tts_clone_onnx", "pocket-tts-flow-lm-main.onnx",
+            "Pocket TTS Neural Speech & Cloning (ONNX)",
+            "KevinAHM/pocket-tts-onnx/resolve/main/onnx/flow_lm_main.onnx",
+            95000000ULL, false,
+            "CC-BY-4.0", "https://huggingface.co/KevinAHM/pocket-tts-onnx"
+        },
+        {
+            "slimsam-77-bundle", "interactive_matte_onnx", "slimsam-77-bundle",
+            "SlimSAM-77 Complete Bundle (Encoder + Prompt/Mask Decoder, ONNX)",
+            "Xenova/slimsam-77-uniform/resolve/main/onnx/vision_encoder.onnx",
+            39833906ULL, true,
+            "Apache-2.0", "https://huggingface.co/Xenova/slimsam-77-uniform",
+            {
+                {
+                    "slimsam-77-encoder.onnx",
+                    "Xenova/slimsam-77-uniform/resolve/main/onnx/vision_encoder.onnx",
+                    23276014ULL,
+                    "9f8433273a6750b587779baa0cf5508111001bf7e7acfcf585d370139fd366d0"
+                },
+                {
+                    "slimsam-77-decoder.onnx",
+                    "Xenova/slimsam-77-uniform/resolve/main/onnx/prompt_encoder_mask_decoder.onnx",
+                    16557892ULL,
+                    "f4514391764fbd56e08e119060d874ecd7d52994bfb1968af159e12d4943b5bb"
+                }
+            },
+            ""
+        },
+        {
+            "spleeter-2stems-bundle", "stem_onnx", "spleeter-2stems-bundle",
+            "Spleeter 2-Stems Complete Bundle (Vocals + Accompaniment FP16, ONNX)",
+            "csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/vocals.fp16.onnx",
+            39362041ULL, true,
+            "MIT", "https://huggingface.co/csukuangfj/sherpa-onnx-spleeter-2stems-fp16",
+            {
+                {
+                    "spleeter-2stems-vocals.fp16.onnx",
+                    "csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/vocals.fp16.onnx",
+                    19681017ULL,
+                    "24cef84aedcd1fe87c0b743ef3370ad34dc1fabf6c9014d6128a75a538c7b668"
+                },
+                {
+                    "spleeter-2stems-accompaniment.fp16.onnx",
+                    "csukuangfj/sherpa-onnx-spleeter-2stems-fp16/resolve/main/accompaniment.fp16.onnx",
+                    19681024ULL,
+                    "d14cea55793cc531a5875f5f4da08207d1c5ab9292e8e0099a104eecb014fcc0"
+                }
+            },
+            ""
+        },
+        {
+            "chatterbox-turbo-bundle", "tts_clone_onnx", "chatterbox-turbo-bundle",
+            "Chatterbox Turbo Complete Bundle (5-File Zero-Shot Voice Cloning, ONNX)",
+            "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/speech_encoder.onnx",
+            580000000ULL, false,
+            "MIT", "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX",
+            {
+                {
+                    "speech_encoder.onnx",
+                    "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/speech_encoder.onnx",
+                    120000000ULL,
+                    ""
+                },
+                {
+                    "embed_tokens.onnx",
+                    "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/embed_tokens.onnx",
+                    40000000ULL,
+                    ""
+                },
+                {
+                    "language_model.onnx",
+                    "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/language_model.onnx",
+                    280000000ULL,
+                    ""
+                },
+                {
+                    "conditional_decoder.onnx",
+                    "ResembleAI/chatterbox-turbo-ONNX/resolve/main/onnx/conditional_decoder.onnx",
+                    138000000ULL,
+                    ""
+                },
+                {
+                    "tokenizer.json",
+                    "ResembleAI/chatterbox-turbo-ONNX/resolve/main/tokenizer.json",
+                    2000000ULL,
+                    ""
+                }
+            },
+            ""
+        },
+        {
+            "pocket-tts-bundle", "tts_clone_onnx", "pocket-tts-bundle",
+            "Pocket TTS Complete Bundle (4-File Neural Speech & Cloning, ONNX)",
+            "KevinAHM/pocket-tts-onnx/resolve/main/onnx/flow_lm_main.onnx",
+            220000000ULL, false,
+            "CC-BY-4.0", "https://huggingface.co/KevinAHM/pocket-tts-onnx",
+            {
+                {
+                    "mimi_encoder.onnx",
+                    "KevinAHM/pocket-tts-onnx/resolve/main/onnx/mimi_encoder.onnx",
+                    45000000ULL,
+                    ""
+                },
+                {
+                    "flow_lm_main.onnx",
+                    "KevinAHM/pocket-tts-onnx/resolve/main/onnx/flow_lm_main.onnx",
+                    95000000ULL,
+                    ""
+                },
+                {
+                    "mimi_decoder.onnx",
+                    "KevinAHM/pocket-tts-onnx/resolve/main/onnx/mimi_decoder.onnx",
+                    78000000ULL,
+                    ""
+                },
+                {
+                    "tokenizer.model",
+                    "KevinAHM/pocket-tts-onnx/resolve/main/tokenizer.model",
+                    2000000ULL,
+                    ""
+                }
+            },
+            ""
         }
     };
     return kCatalog;
@@ -768,6 +965,9 @@ ModelOperationResult register_local_model(
 
     if (spec->kind == "matting_onnx") {
         invalidate_portrait_matte_cache();
+    } else if (spec->kind == "interactive_matte_onnx") {
+        clear_slimsam_embedding_cache();
+        invalidate_interactive_matte_cache();
     }
     res.ok = true;
     res.path = final_utf8;
@@ -793,6 +993,9 @@ ModelOperationResult activate_installed_model(const std::string& model_id) {
     }
     if (it->second.kind == "matting_onnx") {
         invalidate_portrait_matte_cache();
+    } else if (it->second.kind == "interactive_matte_onnx") {
+        clear_slimsam_embedding_cache();
+        invalidate_interactive_matte_cache();
     }
     res.ok = true;
     res.path = it->second.path;
@@ -833,11 +1036,14 @@ ModelOperationResult delete_installed_model(const std::string& model_id, bool re
         if (!ec && !fp.empty() && !md.empty()) {
             const fs::path rel = fs::relative(fp, md, ec);
             const std::string rel_s = path_to_generic_utf8(rel);
-            // Only unlink regular files strictly inside our managed Models/ directory (blocks `..` & symlink escapes).
+            // Only unlink regular files or non-symlink subdirectories strictly inside our managed Models/ directory (blocks `..` & symlink escapes).
             if (!ec && !rel.empty() && !rel.is_absolute() && rel_s != "." &&
-                rel_s.rfind("..", 0) != 0 && rel_s.find("/../") == std::string::npos &&
-                fs::is_regular_file(fp, ec)) {
-                fs::remove(fp, ec);
+                rel_s.rfind("..", 0) != 0 && rel_s.find("/../") == std::string::npos) {
+                if (fs::is_regular_file(fp, ec)) {
+                    fs::remove(fp, ec);
+                } else if (fs::is_directory(fp, ec) && !fs::is_symlink(fp, ec)) {
+                    fs::remove_all(fp, ec);
+                }
             }
         }
     }
@@ -848,6 +1054,9 @@ ModelOperationResult delete_installed_model(const std::string& model_id, bool re
     }
     if (kind == "matting_onnx") {
         invalidate_portrait_matte_cache();
+    } else if (kind == "interactive_matte_onnx") {
+        clear_slimsam_embedding_cache();
+        invalidate_interactive_matte_cache();
     }
     res.ok = true;
     res.path = mpath;
@@ -892,35 +1101,203 @@ ModelOperationResult download_builtin_model(
         eff_mirror = load_model_registry().mirror;
     }
 
-    const bool is_direct_url = (spec->hf_path.rfind("https://", 0) == 0 || spec->hf_path.rfind("http://", 0) == 0);
-    std::vector<std::string> candidate_urls;
-    if (const std::string env_base = get_env_directcut("MODEL_BASE_URL"); !env_base.empty()) {
-        std::string base = trim_ascii(env_base);
-        while (!base.empty() && base.back() == '/') base.pop_back();
-        const std::string low_b = to_lower_ascii(base);
-        const bool is_hf_host = (low_b.find("huggingface.co") != std::string::npos || low_b.find("hf-mirror.com") != std::string::npos);
-        if (is_direct_url) {
-            candidate_urls.push_back(spec->hf_path);
-        } else if (is_hf_host) {
-            candidate_urls.push_back(base + "/" + spec->hf_path);
+    auto build_candidate_urls = [&](
+        const std::string& filename,
+        const std::string& hf_path,
+        const std::string& bundle_subdir
+    ) -> std::vector<std::string> {
+        const bool is_direct_url = (hf_path.rfind("https://", 0) == 0 || hf_path.rfind("http://", 0) == 0);
+        std::vector<std::string> urls;
+        if (const std::string env_base = get_env_directcut("MODEL_BASE_URL"); !env_base.empty()) {
+            std::string base = trim_ascii(env_base);
+            while (!base.empty() && base.back() == '/') base.pop_back();
+            const std::string low_b = to_lower_ascii(base);
+            const bool is_hf_host = (low_b.find("huggingface.co") != std::string::npos || low_b.find("hf-mirror.com") != std::string::npos);
+            if (is_direct_url) {
+                urls.push_back(hf_path);
+            } else if (is_hf_host) {
+                urls.push_back(base + "/" + hf_path);
+            } else {
+                if (!bundle_subdir.empty()) {
+                    urls.push_back(base + "/" + bundle_subdir + "/" + filename);
+                }
+                urls.push_back(base + "/" + filename);
+                urls.push_back(base + "/" + hf_path);
+            }
+        } else if (is_direct_url) {
+            urls.push_back(hf_path);
         } else {
-            candidate_urls.push_back(base + "/" + spec->filename);
-            candidate_urls.push_back(base + "/" + spec->hf_path);
+            const std::string host = (eff_mirror == "hf-mirror" || eff_mirror == "mirror" || eff_mirror == "china")
+                ? "https://hf-mirror.com"
+                : "https://huggingface.co";
+            urls.push_back(host + "/" + hf_path);
         }
-    } else if (is_direct_url) {
-        candidate_urls.push_back(spec->hf_path);
-    } else {
-        const std::string host = (eff_mirror == "hf-mirror" || eff_mirror == "mirror" || eff_mirror == "china")
-            ? "https://hf-mirror.com"
-            : "https://huggingface.co";
-        candidate_urls.push_back(host + "/" + spec->hf_path);
-    }
+        return urls;
+    };
 
     std::error_code ec;
     const fs::path mdir = utf8_to_path(models_cache_dir());
+    static std::atomic<uint64_t> dl_seq{0};
+
+    // Multi-file atomic bundle download path (<Models>/<spec->id>/<file.filename>).
+    if (!spec->bundle_files.empty()) {
+        const std::string seq_s = std::to_string(dl_seq.fetch_add(1, std::memory_order_relaxed));
+        struct StagedBundleFile {
+            std::string filename;
+            fs::path part_path;
+            fs::path hdr_path;
+            std::string sha256;
+            uint64_t bytes = 0;
+        };
+        std::vector<StagedBundleFile> staged;
+        staged.reserve(spec->bundle_files.size());
+
+        struct BundleCleanup {
+            std::vector<StagedBundleFile>& files;
+            bool committed = false;
+            ~BundleCleanup() {
+                std::error_code e;
+                for (const auto& sf : files) {
+                    if (!committed && !sf.part_path.empty()) fs::remove(sf.part_path, e);
+                    if (!sf.hdr_path.empty()) fs::remove(sf.hdr_path, e);
+                }
+            }
+        } bguard{staged, false};
+
+        std::string first_url;
+        uint64_t total_bytes = 0;
+        std::ostringstream manifest_ss;
+
+        for (size_t idx = 0; idx < spec->bundle_files.size(); ++idx) {
+            const auto& bf = spec->bundle_files[idx];
+            if (bf.filename.empty() || bf.filename.find("..") != std::string::npos ||
+                bf.filename.find('/') != std::string::npos || bf.filename.find('\\') != std::string::npos) {
+                res.error = "Invalid bundle filename in spec " + model_id + ": " + bf.filename;
+                return res;
+            }
+            const auto urls = build_candidate_urls(bf.filename, bf.hf_path, spec->id);
+            const std::string tag = spec->id + "." + std::to_string(idx);
+            StagedBundleFile sf;
+            sf.filename = bf.filename;
+            sf.part_path = mdir / utf8_to_path(tag + ".part." + seq_s);
+            sf.hdr_path = mdir / utf8_to_path(tag + ".hdr." + seq_s);
+            staged.push_back(sf);
+            auto& cur = staged.back();
+
+            bool downloaded = false;
+            bool had_safe_url = false;
+            std::string used_url;
+            for (const auto& u : urls) {
+                if (!url_is_safe_http(u)) continue;
+                had_safe_url = true;
+                fs::remove(cur.part_path, ec);
+                fs::remove(cur.hdr_path, ec);
+                const int rc = run_curl_download(u, cur.part_path, cur.hdr_path, 600);
+                if (rc == 0 && fs::exists(cur.part_path, ec) && fs::file_size(cur.part_path, ec) > 0 &&
+                    !headers_indicate_html_error(cur.hdr_path)) {
+                    downloaded = true;
+                    used_url = u;
+                    break;
+                }
+                fs::remove(cur.part_path, ec);
+                fs::remove(cur.hdr_path, ec);
+            }
+            if (first_url.empty() && !used_url.empty()) first_url = used_url;
+            res.url = first_url;
+            if (!downloaded) {
+                res.error = had_safe_url
+                    ? ("Failed to download bundle file " + bf.filename + " for " + model_id + " (cleaned up .part files).")
+                    : ("Rejected unsafe model download URL for " + model_id + "/" + bf.filename + " (HTTPS or strict loopback HTTP required).");
+                return res;
+            }
+
+            cur.sha256 = compute_file_sha256_hex(path_to_generic_utf8(cur.part_path));
+            const std::string exp_file_sha = to_lower_ascii(trim_ascii(bf.sha256));
+            if (!exp_file_sha.empty() && cur.sha256 != exp_file_sha) {
+                res.error = "SHA-256 mismatch for " + model_id + "/" + bf.filename +
+                            " (expected " + exp_file_sha + ", got " + cur.sha256 + ").";
+                return res; // BundleCleanup removes all .part files automatically
+            }
+            cur.bytes = fs::file_size(cur.part_path, ec);
+            total_bytes += cur.bytes;
+            manifest_ss << cur.filename << ":" << cur.sha256 << "\n";
+        }
+
+        const std::string manifest_str = manifest_ss.str();
+        const std::string bundle_sha = compute_bytes_sha256_hex(
+            reinterpret_cast<const uint8_t*>(manifest_str.data()), manifest_str.size()
+        );
+        const std::string exp_bundle_sha = to_lower_ascii(trim_ascii(
+            !expected_sha256.empty() ? expected_sha256 : spec->expected_sha256
+        ));
+        if (!exp_bundle_sha.empty() && bundle_sha != exp_bundle_sha) {
+            res.error = "Bundle SHA-256 mismatch for " + model_id +
+                        " (expected " + exp_bundle_sha + ", got " + bundle_sha + ").";
+            return res;
+        }
+
+        const fs::path bundle_dir = mdir / utf8_to_path(spec->id);
+        fs::create_directories(bundle_dir, ec);
+        if (ec) {
+            res.error = "Failed to create bundle directory for " + model_id + ".";
+            return res;
+        }
+
+        for (const auto& sf : staged) {
+            const fs::path dst = bundle_dir / utf8_to_path(sf.filename);
+            fs::remove(dst, ec);
+            ec.clear();
+            fs::rename(sf.part_path, dst, ec);
+            if (ec) {
+                ec.clear();
+                fs::copy_file(sf.part_path, dst, fs::copy_options::overwrite_existing, ec);
+                if (ec) {
+                    res.error = "Failed to commit bundle file " + sf.filename + " for " + model_id + ".";
+                    return res;
+                }
+                fs::remove(sf.part_path, ec);
+            }
+        }
+        bguard.committed = true;
+
+        const std::string bundle_utf8 = path_to_generic_utf8(bundle_dir);
+        {
+            std::lock_guard<std::mutex> lk(registry_mutex());
+            auto snap = load_registry_unlocked();
+            InstalledModelEntry entry;
+            entry.id = spec->id;
+            entry.kind = spec->kind;
+            entry.filename = spec->filename;
+            entry.path = bundle_utf8;
+            entry.bytes = total_bytes;
+            entry.sha256 = bundle_sha;
+            entry.installed_at = utc_now_iso8601();
+            snap.installed[spec->id] = entry;
+            if (activate || snap.active[spec->kind].empty()) {
+                snap.active[spec->kind] = spec->id;
+            }
+            if (!save_registry_unlocked(snap)) {
+                res.error = "Downloaded model bundle saved, but failed to update registry.json.";
+                return res;
+            }
+        }
+
+        if (spec->kind == "matting_onnx") {
+            invalidate_portrait_matte_cache();
+        } else if (spec->kind == "interactive_matte_onnx") {
+            clear_slimsam_embedding_cache();
+            invalidate_interactive_matte_cache();
+        }
+        res.ok = true;
+        res.path = bundle_utf8;
+        res.sha256 = bundle_sha;
+        res.bytes = total_bytes;
+        return res;
+    }
+
+    const std::vector<std::string> candidate_urls = build_candidate_urls(spec->filename, spec->hf_path, "");
     const fs::path final_dst = mdir / utf8_to_path(spec->filename);
     fs::create_directories(final_dst.parent_path(), ec);
-    static std::atomic<uint64_t> dl_seq{0};
     const std::string seq_s = std::to_string(dl_seq.fetch_add(1, std::memory_order_relaxed));
     const std::string safe_tag = spec->id;
     const fs::path part_dst = mdir / utf8_to_path(safe_tag + ".part." + seq_s);
@@ -963,7 +1340,9 @@ ModelOperationResult download_builtin_model(
     }
 
     const std::string actual_sha = compute_file_sha256_hex(path_to_generic_utf8(part_dst));
-    const std::string exp_sha = to_lower_ascii(trim_ascii(expected_sha256));
+    const std::string exp_sha = to_lower_ascii(trim_ascii(
+        !expected_sha256.empty() ? expected_sha256 : spec->expected_sha256
+    ));
     if (!exp_sha.empty() && actual_sha != exp_sha) {
         res.error = "SHA-256 mismatch for " + model_id + " (expected " + exp_sha + ", got " + actual_sha + ").";
         return res; // PartCleanup removes .part automatically
@@ -1031,6 +1410,9 @@ ModelOperationResult download_builtin_model(
 
     if (spec->kind == "matting_onnx") {
         invalidate_portrait_matte_cache();
+    } else if (spec->kind == "interactive_matte_onnx") {
+        clear_slimsam_embedding_cache();
+        invalidate_interactive_matte_cache();
     }
     res.ok = true;
     res.path = final_utf8;

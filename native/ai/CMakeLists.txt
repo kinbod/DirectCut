@@ -11,6 +11,10 @@ add_library(directcut_ai STATIC
     src/silence_cutter.cpp
     src/script_transcript_edit.cpp
     src/vision_multicam.cpp
+    src/video_enhance_stabilize.cpp
+    src/spleeter_separator.cpp
+    src/neural_tts.cpp
+    src/slimsam_segmenter.cpp
 )
 
 target_include_directories(directcut_ai PUBLIC

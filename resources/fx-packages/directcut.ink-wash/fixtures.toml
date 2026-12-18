@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Classic sumi-e ink wash with warm xuan paper and Sobel brush edges"
+intensity = 0.70
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.010
+
+[fixture.params]
+edge_strength = 1.4
+paper_warmth = 0.45
+wash_softness = 0.50
+
+[[fixture]]
+name = "high_intensity"
+description = "Heavy charcoal ink strokes on warm aged rice paper"
+intensity = 0.95
+time = 1.0
+expect_nonzero_diff = true
+min_luma_diff = 0.025
+
+[fixture.params]
+edge_strength = 2.6
+paper_warmth = 0.85
+wash_softness = 0.75

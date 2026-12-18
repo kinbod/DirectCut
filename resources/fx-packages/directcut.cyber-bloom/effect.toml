@@ -1,0 +1,51 @@
+format = 2
+
+[effect]
+id = "directcut.cyber-bloom"
+name = "Cyber Bloom"
+name_zh = "赛博霓虹泛光"
+kind = "video"
+category = "stylize"
+version = "1.0.0"
+description = "Thresholded neon highlight bloom with dual-tone cyan and magenta cyberpunk tinting."
+description_zh = "赛博高光阈值泛光与青/洋红霓虹色调融合。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "threshold"
+label = "Threshold"
+label_zh = "高光阈值"
+slot = 0
+min = 0.1
+max = 0.95
+default = 0.52
+step = 0.02
+unit = ""
+
+[[param]]
+key = "radius"
+label = "Bloom Radius"
+label_zh = "泛光半径"
+slot = 1
+min = 2.0
+max = 48.0
+default = 16.0
+step = 1.0
+unit = "px"
+
+[[param]]
+key = "tint_mix"
+label = "Neon Tint Mix"
+label_zh = "霓虹色调混合"
+slot = 2
+min = 0.0
+max = 1.0
+default = 0.55
+step = 0.05
+unit = ""

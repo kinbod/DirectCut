@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -33,6 +34,14 @@
 #include <sys/wait.h>
 extern char** environ;
 #endif
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/opt.h>
+#include <libswresample/swresample.h>
+}
 
 namespace directcut {
 
@@ -64,6 +73,38 @@ struct BiquadD {
         f.b2 = f.b0;
         f.a1 = (-2.0 * cw) / a0;
         f.a2 = (1.0 - alpha) / a0;
+        return f;
+    }
+
+    static BiquadD lowpass(double freq_hz, double q, double sr = kMasterRate) {
+        const double w = 2.0 * kPiD * freq_hz / sr;
+        const double cw = std::cos(w);
+        const double sw = std::sin(w);
+        const double alpha = sw / (2.0 * q);
+        const double a0 = 1.0 + alpha;
+        BiquadD f;
+        f.b0 = ((1.0 - cw) * 0.5) / a0;
+        f.b1 = (1.0 - cw) / a0;
+        f.b2 = f.b0;
+        f.a1 = (-2.0 * cw) / a0;
+        f.a2 = (1.0 - alpha) / a0;
+        return f;
+    }
+
+    static BiquadD lowshelf(double freq_hz, double slope, double gain_db, double sr = kMasterRate) {
+        const double A = std::pow(10.0, gain_db / 40.0);
+        const double w = 2.0 * kPiD * freq_hz / sr;
+        const double cw = std::cos(w);
+        const double sw = std::sin(w);
+        const double alpha = sw * 0.5 * std::sqrt(std::max(1e-6, (A + 1.0 / A) * (1.0 / slope - 1.0) + 2.0));
+        const double two_sqrt_a_alpha = 2.0 * std::sqrt(A) * alpha;
+        const double a0 = (A + 1.0) + (A - 1.0) * cw + two_sqrt_a_alpha;
+        BiquadD f;
+        f.b0 = (A * ((A + 1.0) - (A - 1.0) * cw + two_sqrt_a_alpha)) / a0;
+        f.b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * cw)) / a0;
+        f.b2 = (A * ((A + 1.0) - (A - 1.0) * cw - two_sqrt_a_alpha)) / a0;
+        f.a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * cw)) / a0;
+        f.a2 = ((A + 1.0) + (A - 1.0) * cw - two_sqrt_a_alpha) / a0;
         return f;
     }
 
@@ -1030,6 +1071,59 @@ std::mutex g_enhance_prog_mu;
 std::unordered_map<std::string, VoiceEnhanceProgress> g_enhance_progress;
 std::string g_last_enhance_asset_id;
 std::atomic<uint64_t> g_enhance_tmp_seq{0};
+std::atomic<NeuralStemSeparatorFn> g_neural_stem_separator{nullptr};
+
+std::string normalize_stem_engine(const std::string& raw) {
+    std::string low;
+    low.reserve(raw.size());
+    for (unsigned char c : raw) {
+        low.push_back(static_cast<char>(std::tolower(c)));
+    }
+    if (low == "dsp" || low == "spleeter") return low;
+    return "auto";
+}
+
+bool write_text_atomic(const std::filesystem::path& path, const std::string& text) {
+    std::error_code ec;
+    if (!path.parent_path().empty()) {
+        std::filesystem::create_directories(path.parent_path(), ec);
+    }
+    const uint64_t seq = g_enhance_tmp_seq.fetch_add(1, std::memory_order_relaxed);
+    const size_t tid_h = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    std::filesystem::path tmp = path;
+    tmp += ".tmp." + std::to_string(seq) + "." + std::to_string(tid_h);
+    {
+        std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+        if (!ofs) return false;
+        ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+        ofs.flush();
+        if (!ofs) {
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+    }
+    std::filesystem::remove(path, ec);
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+std::string read_text_trimmed(const std::filesystem::path& path) {
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) return {};
+    std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    while (!content.empty() && (content.back() == '\r' || content.back() == '\n' || content.back() == ' ' || content.back() == '\t')) {
+        content.pop_back();
+    }
+    size_t start = 0;
+    while (start < content.size() && (content[start] == ' ' || content[start] == '\t' || content[start] == '\r' || content[start] == '\n')) {
+        ++start;
+    }
+    return content.substr(start);
+}
 
 void update_enhance_progress(
     const std::string& asset_id,
@@ -1173,6 +1267,14 @@ VoiceEnhanceProgress get_voice_enhance_progress(const std::string& asset_id) {
     return {};
 }
 
+void register_neural_stem_separator(NeuralStemSeparatorFn fn) {
+    g_neural_stem_separator.store(fn, std::memory_order_release);
+}
+
+bool has_neural_stem_separator() {
+    return g_neural_stem_separator.load(std::memory_order_acquire) != nullptr;
+}
+
 VoiceIsolationStems build_voice_isolation_stems_ex(
     const std::vector<float>& original_48k_stereo,
     const VoiceEnhanceOptions& opts
@@ -1189,21 +1291,90 @@ VoiceIsolationStems build_voice_isolation_stems_ex(
         if (opts.on_progress) opts.on_progress(std::clamp(prog, 0.0, 1.0), stage);
     };
 
-    const std::string key_sanitized = !opts.cache_key.empty() ? sanitize_cache_key(opts.cache_key) : "";
-    const std::filesystem::path cache_dir = opts.use_disk_cache && !key_sanitized.empty()
+    const std::string req_engine = normalize_stem_engine(opts.stem_engine);
+    const bool has_cache_key = opts.use_disk_cache && !opts.cache_key.empty();
+    const std::filesystem::path cache_dir = has_cache_key
         ? utf8_to_path(voice_enhance_cache_dir())
         : std::filesystem::path{};
+
+    // 0A. Try registered neural 2-stem separator (Spleeter FP16 ONNX) when stem_engine != "dsp".
+    if (req_engine != "dsp") {
+        const NeuralStemSeparatorFn neural_fn = g_neural_stem_separator.load(std::memory_order_acquire);
+        if (neural_fn != nullptr) {
+            const std::string spleeter_key = has_cache_key ? sanitize_cache_key(opts.cache_key + "_spleeter") : "";
+            const auto sp_voice_path = !cache_dir.empty() ? (cache_dir / (spleeter_key + "-voice.wav")) : std::filesystem::path{};
+            const auto sp_rest_path  = !cache_dir.empty() ? (cache_dir / (spleeter_key + "-rest.wav"))  : std::filesystem::path{};
+            const auto sp_meta_path  = !cache_dir.empty() ? (cache_dir / (spleeter_key + "-backend.txt")) : std::filesystem::path{};
+
+            if (!cache_dir.empty()) {
+                std::vector<float> cached_voice, cached_rest;
+                if (read_wav_f32(sp_voice_path, cached_voice, original_48k_stereo.size()) &&
+                    read_wav_f32(sp_rest_path, cached_rest, original_48k_stereo.size())) {
+                    const std::string meta_backend = read_text_trimmed(sp_meta_path);
+                    out.voice = std::move(cached_voice);
+                    out.rest = std::move(cached_rest);
+                    out.used_external_neural = true;
+                    out.loaded_from_cache = true;
+                    out.backend_used = meta_backend.empty() ? std::string("spleeter_fp16_onnx") : meta_backend;
+                    report(1.0, "cached", false, true, true, false);
+                    return out;
+                }
+            }
+
+            if (is_cancelled()) {
+                out.cancelled = true;
+                report(0.0, "cancelled", false, false, false, true);
+                return out;
+            }
+            report(0.05, "denoise", true, false, false, false);
+
+            std::vector<float> neural_v;
+            std::vector<float> neural_a;
+            std::string backend;
+            std::string neural_err;
+            if (neural_fn(original_48k_stereo, neural_v, neural_a, &backend, &neural_err) &&
+                neural_v.size() == original_48k_stereo.size() &&
+                neural_a.size() == original_48k_stereo.size()) {
+                if (is_cancelled()) {
+                    out.cancelled = true;
+                    report(0.95, "cancelled", false, false, false, true);
+                    return out;
+                }
+                out.voice = std::move(neural_v);
+                out.rest = std::move(neural_a);
+                out.used_external_neural = true;
+                out.backend_used = backend.empty() ? std::string("spleeter_fp16_onnx") : backend;
+                if (!cache_dir.empty()) {
+                    write_wav_f32_atomic(sp_voice_path, out.voice);
+                    write_wav_f32_atomic(sp_rest_path, out.rest);
+                    write_text_atomic(sp_meta_path, out.backend_used);
+                }
+                report(1.0, "done", false, true, false, false);
+                return out;
+            }
+        }
+    }
+
+    // Separate disk cache namespace by stem_engine so "dsp" and "spleeter" never cross-contaminate,
+    // while keeping "auto" DSP fallback compatible with `<key>-voice.wav` / `<key>-rest.wav`.
+    const std::string key_sanitized = !has_cache_key
+        ? std::string{}
+        : (req_engine == "auto" ? sanitize_cache_key(opts.cache_key) : sanitize_cache_key(opts.cache_key + "_dsp"));
     const auto voice_path = !cache_dir.empty() ? (cache_dir / (key_sanitized + "-voice.wav")) : std::filesystem::path{};
     const auto rest_path  = !cache_dir.empty() ? (cache_dir / (key_sanitized + "-rest.wav"))  : std::filesystem::path{};
+    const auto meta_path  = !cache_dir.empty() ? (cache_dir / (key_sanitized + "-backend.txt")) : std::filesystem::path{};
 
-    // 0. Check persistent disk stem cache (`<key>-voice.wav` & `<key>-rest.wav`).
+    // 0B. Check persistent disk stem cache (`<key>-voice.wav` & `<key>-rest.wav`).
     if (!cache_dir.empty()) {
         std::vector<float> cached_voice, cached_rest;
         if (read_wav_f32(voice_path, cached_voice, original_48k_stereo.size()) &&
             read_wav_f32(rest_path, cached_rest, original_48k_stereo.size())) {
+            const std::string meta_backend = read_text_trimmed(meta_path);
             out.voice = std::move(cached_voice);
             out.rest = std::move(cached_rest);
             out.loaded_from_cache = true;
+            out.backend_used = meta_backend.empty() ? std::string("native_7stage") : meta_backend;
+            out.used_external_neural = (out.backend_used != "native_7stage");
             report(1.0, "cached", false, true, true, false);
             return out;
         }
@@ -1221,8 +1392,10 @@ VoiceIsolationStems build_voice_isolation_stems_ex(
     if (auto neural = try_external_neural_denoise(original_48k_stereo)) {
         unaligned = std::move(*neural);
         out.used_external_neural = true;
+        out.backend_used = "deepfilter_cli";
     } else {
         unaligned = native_spectral_voice_isolation(original_48k_stereo);
+        out.backend_used = "native_7stage";
     }
 
     if (is_cancelled()) {
@@ -1299,6 +1472,9 @@ VoiceIsolationStems build_voice_isolation_stems_ex(
     if (!cache_dir.empty() && !is_cancelled()) {
         write_wav_f32_atomic(voice_path, out.voice);
         write_wav_f32_atomic(rest_path, out.rest);
+        if (out.backend_used != "native_7stage") {
+            write_text_atomic(meta_path, out.backend_used);
+        }
     }
     report(1.0, "done", false, true, false, false);
     return out;
@@ -1319,10 +1495,813 @@ std::vector<float> mix_voice_isolation_stems(const VoiceIsolationStems& stems, d
     return out;
 }
 
+std::vector<float> mix_voice_isolation_stems_dual(
+    const VoiceIsolationStems& stems,
+    double vocal_gain_0_200,
+    double background_gain_0_200
+) {
+    const size_t n = std::min(stems.voice.size(), stems.rest.size());
+    std::vector<float> out(n, 0.0f);
+    const float vg = static_cast<float>(std::clamp(vocal_gain_0_200 / 100.0, 0.0, 2.0));
+    const float bg = static_cast<float>(std::clamp(background_gain_0_200 / 100.0, 0.0, 2.0));
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = std::clamp(stems.voice[i] * vg + stems.rest[i] * bg, -1.0f, 1.0f);
+    }
+    return out;
+}
+
+std::pair<float, float> resolve_voice_isolation_gains(const VoiceIsolation& vi) {
+    if (!vi.on) return {1.0f, 1.0f};
+    const std::string mode = vi.sep_mode.value_or("");
+    auto norm_gain = [](double raw, double fallback) -> float {
+        if (!std::isfinite(raw)) return static_cast<float>(fallback);
+        // Core/room_io stores linear multiplier in [0.0, 4.0]; if a caller passes >4.0 treat as 0..200 percent.
+        const double lin = (raw > 4.0) ? (raw / 100.0) : raw;
+        return static_cast<float>(std::clamp(lin, 0.0, 4.0));
+    };
+    const float default_bg = static_cast<float>(1.0 - std::clamp(vi.amount / 100.0, 0.0, 1.0));
+    if (mode == "vocals_only") {
+        const float vg = vi.vocal_gain.has_value() ? norm_gain(*vi.vocal_gain, 1.0) : 1.0f;
+        return {vg, 0.0f};
+    }
+    if (mode == "remove_vocals") {
+        const float bg = vi.background_gain.has_value() ? norm_gain(*vi.background_gain, 1.0) : 1.0f;
+        return {0.0f, bg};
+    }
+    if (mode == "custom" || vi.vocal_gain.has_value() || vi.background_gain.has_value()) {
+        const float vg = vi.vocal_gain.has_value() ? norm_gain(*vi.vocal_gain, 1.0) : 1.0f;
+        const float bg = vi.background_gain.has_value() ? norm_gain(*vi.background_gain, default_bg) : default_bg;
+        return {vg, bg};
+    }
+    return {1.0f, default_bg};
+}
+
+bool is_voice_isolation_active(const VoiceIsolation& vi) {
+    if (!vi.on) return false;
+    if (vi.sep_mode.has_value() &&
+        (*vi.sep_mode == "vocals_only" || *vi.sep_mode == "remove_vocals" || *vi.sep_mode == "custom")) {
+        return true;
+    }
+    if (vi.vocal_gain.has_value() || vi.background_gain.has_value()) {
+        return true;
+    }
+    return vi.amount > 0.5;
+}
+
+std::vector<float> mix_voice_isolation_stems_config(const VoiceIsolationStems& stems, const VoiceIsolation& vi) {
+    const auto [vg, bg] = resolve_voice_isolation_gains(vi);
+    const size_t n = std::min(stems.voice.size(), stems.rest.size());
+    std::vector<float> out(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = std::clamp(stems.voice[i] * vg + stems.rest[i] * bg, -1.0f, 1.0f);
+    }
+    return out;
+}
+
+bool write_wav_pcm16_atomic(const std::string& wav_path, const std::vector<float>& interleaved_48k_stereo) {
+    if (wav_path.empty() || interleaved_48k_stereo.empty() || (interleaved_48k_stereo.size() % 2) != 0) {
+        return false;
+    }
+    const std::filesystem::path target = utf8_to_path(wav_path);
+    std::error_code ec;
+    if (!target.parent_path().empty()) {
+        std::filesystem::create_directories(target.parent_path(), ec);
+    }
+    const uint64_t seq = g_enhance_tmp_seq.fetch_add(1, std::memory_order_relaxed);
+    const size_t tid_h = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    std::filesystem::path tmp = target;
+    tmp += ".tmp." + std::to_string(seq) + "." + std::to_string(tid_h);
+
+    const size_t n_samples = interleaved_48k_stereo.size();
+    if (n_samples > (0xFFFFFFFFULL - 36ULL) / sizeof(int16_t)) {
+        return false;
+    }
+    const uint32_t data_bytes = static_cast<uint32_t>(n_samples * sizeof(int16_t));
+    const uint32_t riff_size = 36u + data_bytes;
+    const uint32_t sr = 48000u;
+    const uint32_t byte_rate = 48000u * 2u * 2u;
+    const uint32_t fmt_sz = 16u;
+    const uint16_t pcm_fmt = 1u;
+    const uint16_t ch = 2u;
+    const uint16_t align = 4u;
+    const uint16_t bits = 16u;
+
+    {
+        std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+        if (!ofs) return false;
+        ofs.write("RIFF", 4);
+        ofs.write(reinterpret_cast<const char*>(&riff_size), 4);
+        ofs.write("WAVE", 4);
+        ofs.write("fmt ", 4);
+        ofs.write(reinterpret_cast<const char*>(&fmt_sz), 4);
+        ofs.write(reinterpret_cast<const char*>(&pcm_fmt), 2);
+        ofs.write(reinterpret_cast<const char*>(&ch), 2);
+        ofs.write(reinterpret_cast<const char*>(&sr), 4);
+        ofs.write(reinterpret_cast<const char*>(&byte_rate), 4);
+        ofs.write(reinterpret_cast<const char*>(&align), 2);
+        ofs.write(reinterpret_cast<const char*>(&bits), 2);
+        ofs.write("data", 4);
+        ofs.write(reinterpret_cast<const char*>(&data_bytes), 4);
+
+        constexpr size_t kChunk = 16384;
+        std::vector<int16_t> buf(std::min(kChunk, n_samples));
+        size_t pos = 0;
+        while (pos < n_samples) {
+            const size_t take = std::min(kChunk, n_samples - pos);
+            for (size_t i = 0; i < take; ++i) {
+                const double s = std::clamp(static_cast<double>(interleaved_48k_stereo[pos + i]), -1.0, 1.0);
+                buf[i] = static_cast<int16_t>(std::lround(s * 32767.0));
+            }
+            ofs.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(take * sizeof(int16_t)));
+            pos += take;
+        }
+        ofs.flush();
+        if (!ofs) {
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+    }
+    std::filesystem::remove(target, ec);
+    std::filesystem::rename(tmp, target, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+std::vector<float> decode_audio_file_48k_stereo(const std::string& file_path, double max_seconds) {
+    std::vector<float> pcm;
+    if (file_path.empty()) return pcm;
+
+    // Fast path for standard 48kHz WAV files (PCM16 or float32, mono or stereo) without FFmpeg overhead.
+    {
+        const auto p = utf8_to_path(file_path);
+        std::ifstream ifs(p, std::ios::binary);
+        if (ifs) {
+            char hdr12[12]{};
+            ifs.read(hdr12, 12);
+            if (ifs && std::memcmp(hdr12, "RIFF", 4) == 0 && std::memcmp(hdr12 + 8, "WAVE", 4) == 0) {
+                uint16_t fmt = 0, ch = 0, bits = 0;
+                uint32_t sr = 0;
+                bool found_fmt = false;
+                while (ifs) {
+                    char chdr[8]{};
+                    ifs.read(chdr, 8);
+                    if (!ifs) break;
+                    const uint32_t csz = static_cast<uint32_t>(static_cast<unsigned char>(chdr[4])) |
+                                         (static_cast<uint32_t>(static_cast<unsigned char>(chdr[5])) << 8) |
+                                         (static_cast<uint32_t>(static_cast<unsigned char>(chdr[6])) << 16) |
+                                         (static_cast<uint32_t>(static_cast<unsigned char>(chdr[7])) << 24);
+                    if (std::memcmp(chdr, "fmt ", 4) == 0 && csz >= 16) {
+                        std::vector<uint8_t> fbuf(csz);
+                        ifs.read(reinterpret_cast<char*>(fbuf.data()), csz);
+                        if (!ifs) break;
+                        fmt = static_cast<uint16_t>(fbuf[0] | (fbuf[1] << 8));
+                        ch = static_cast<uint16_t>(fbuf[2] | (fbuf[3] << 8));
+                        sr = static_cast<uint32_t>(fbuf[4]) |
+                             (static_cast<uint32_t>(fbuf[5]) << 8) |
+                             (static_cast<uint32_t>(fbuf[6]) << 16) |
+                             (static_cast<uint32_t>(fbuf[7]) << 24);
+                        bits = static_cast<uint16_t>(fbuf[14] | (fbuf[15] << 8));
+                        found_fmt = true;
+                        if (csz & 1u) ifs.seekg(1, std::ios::cur);
+                    } else if (std::memcmp(chdr, "data", 4) == 0 && found_fmt && sr == 48000u &&
+                               (ch == 1u || ch == 2u) && ((fmt == 1u && bits == 16u) || (fmt == 3u && bits == 32u))) {
+                        const size_t bpf = (bits / 8u) * ch;
+                        const size_t max_frames = static_cast<size_t>(std::max(1.0, max_seconds) * 48000.0);
+                        const size_t total_frames = std::min(max_frames, static_cast<size_t>(csz) / bpf);
+                        if (total_frames > 0) {
+                            pcm.resize(total_frames * 2);
+                            if (fmt == 1u) {
+                                std::vector<int16_t> s16(total_frames * ch);
+                                ifs.read(reinterpret_cast<char*>(s16.data()), static_cast<std::streamsize>(s16.size() * 2));
+                                const size_t got_frames = static_cast<size_t>(ifs.gcount()) / bpf;
+                                pcm.resize(got_frames * 2);
+                                for (size_t i = 0; i < got_frames; ++i) {
+                                    if (ch == 2) {
+                                        pcm[i * 2] = static_cast<float>(s16[i * 2]) / 32768.0f;
+                                        pcm[i * 2 + 1] = static_cast<float>(s16[i * 2 + 1]) / 32768.0f;
+                                    } else {
+                                        const float m = static_cast<float>(s16[i]) / 32768.0f;
+                                        pcm[i * 2] = m;
+                                        pcm[i * 2 + 1] = m;
+                                    }
+                                }
+                            } else {
+                                std::vector<float> f32(total_frames * ch);
+                                ifs.read(reinterpret_cast<char*>(f32.data()), static_cast<std::streamsize>(f32.size() * sizeof(float)));
+                                const size_t got_frames = static_cast<size_t>(ifs.gcount()) / bpf;
+                                pcm.resize(got_frames * 2);
+                                for (size_t i = 0; i < got_frames; ++i) {
+                                    if (ch == 2) {
+                                        pcm[i * 2] = f32[i * 2];
+                                        pcm[i * 2 + 1] = f32[i * 2 + 1];
+                                    } else {
+                                        pcm[i * 2] = f32[i];
+                                        pcm[i * 2 + 1] = f32[i];
+                                    }
+                                }
+                            }
+                            if (!pcm.empty()) return pcm;
+                        }
+                        break;
+                    } else {
+                        ifs.seekg(static_cast<std::streamoff>(csz + (csz & 1u)), std::ios::cur);
+                    }
+                }
+            }
+        }
+    }
+
+    // General FFmpeg 9.1 LGPL decoder (handles MP4/MOV/MKV/MP3/AAC/FLAC/OGG/arbitrary sample-rate WAV).
+    AVFormatContext* fmt = nullptr;
+    if (avformat_open_input(&fmt, file_path.c_str(), nullptr, nullptr) < 0 || !fmt) {
+        return {};
+    }
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        avformat_close_input(&fmt);
+        return {};
+    }
+    const int a_idx = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (a_idx < 0) {
+        avformat_close_input(&fmt);
+        return {};
+    }
+    AVStream* as = fmt->streams[a_idx];
+    const AVCodec* dec = avcodec_find_decoder(as->codecpar->codec_id);
+    if (!dec) {
+        avformat_close_input(&fmt);
+        return {};
+    }
+    AVCodecContext* ctx = avcodec_alloc_context3(dec);
+    if (!ctx || avcodec_parameters_to_context(ctx, as->codecpar) < 0 || avcodec_open2(ctx, dec, nullptr) < 0) {
+        if (ctx) avcodec_free_context(&ctx);
+        avformat_close_input(&fmt);
+        return {};
+    }
+
+    SwrContext* swr = nullptr;
+    AVChannelLayout out_ch = AV_CHANNEL_LAYOUT_STEREO;
+    AVChannelLayout in_ch = ctx->ch_layout;
+    if (in_ch.nb_channels <= 0) {
+        av_channel_layout_default(&in_ch, 2);
+    }
+    if (swr_alloc_set_opts2(&swr, &out_ch, AV_SAMPLE_FMT_FLT, 48000,
+                            &in_ch, ctx->sample_fmt, ctx->sample_rate, 0, nullptr) < 0 ||
+        swr_init(swr) < 0) {
+        if (swr) swr_free(&swr);
+        avcodec_free_context(&ctx);
+        avformat_close_input(&fmt);
+        return {};
+    }
+
+    const size_t max_frames = static_cast<size_t>(std::max(1.0, max_seconds) * 48000.0);
+    if (fmt->duration != AV_NOPTS_VALUE && fmt->duration > 0) {
+        const double est_sec = std::min(max_seconds, static_cast<double>(fmt->duration) / AV_TIME_BASE);
+        pcm.reserve(static_cast<size_t>(std::max(1.0, est_sec) * 48000.0) * 2 + 4096);
+    }
+
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* frame = av_frame_alloc();
+    std::vector<float> tmp;
+
+    auto drain_frame = [&](AVFrame* f) {
+        const int out_cap = swr_get_out_samples(swr, f ? f->nb_samples : 0) + 64;
+        if (out_cap <= 0) return;
+        tmp.resize(static_cast<size_t>(out_cap) * 2);
+        uint8_t* out_ptrs[1] = {reinterpret_cast<uint8_t*>(tmp.data())};
+        const uint8_t** in_ptrs = f ? const_cast<const uint8_t**>(f->extended_data) : nullptr;
+        const int got = swr_convert(swr, out_ptrs, out_cap, in_ptrs, f ? f->nb_samples : 0);
+        if (got > 0) {
+            const size_t cur_frames = pcm.size() / 2;
+            const size_t take = std::min(static_cast<size_t>(got), max_frames > cur_frames ? max_frames - cur_frames : 0);
+            pcm.insert(pcm.end(), tmp.begin(), tmp.begin() + static_cast<ptrdiff_t>(take * 2));
+        }
+    };
+
+    while (av_read_frame(fmt, pkt) >= 0) {
+        if (pkt->stream_index == a_idx) {
+            if (avcodec_send_packet(ctx, pkt) >= 0) {
+                while (avcodec_receive_frame(ctx, frame) >= 0) {
+                    drain_frame(frame);
+                    av_frame_unref(frame);
+                }
+            }
+        }
+        av_packet_unref(pkt);
+        if (pcm.size() / 2 >= max_frames) break;
+    }
+    avcodec_send_packet(ctx, nullptr);
+    while (avcodec_receive_frame(ctx, frame) >= 0) {
+        drain_frame(frame);
+        av_frame_unref(frame);
+    }
+    drain_frame(nullptr);
+
+    av_frame_free(&frame);
+    av_packet_free(&pkt);
+    swr_free(&swr);
+    avcodec_free_context(&ctx);
+    avformat_close_input(&fmt);
+    return pcm;
+}
+
+namespace {
+
+// Optional 2-stem ONNX / external CLI hook (`DIRECTCUT_STEM_ONNX_EXE` or `DIRECTCUT_STEM_ONNX_MODEL`).
+std::optional<VoiceIsolationStems> try_external_2stem_onnx(const std::vector<float>& original_48k_stereo) {
+    if (original_48k_stereo.empty()) return std::nullopt;
+
+    const std::string exe_env = get_env_directcut("STEM_ONNX_EXE");
+    const std::string model_env = get_env_directcut("STEM_ONNX_MODEL");
+    std::error_code ec;
+
+    if (!exe_env.empty() && std::filesystem::exists(utf8_to_path(exe_env), ec)) {
+        const auto tmp_dir = std::filesystem::temp_directory_path(ec) / "directcut_stem_onnx";
+        std::filesystem::create_directories(tmp_dir, ec);
+        const uint64_t seq = g_enhance_tmp_seq.fetch_add(1, std::memory_order_relaxed);
+        const auto in_wav = tmp_dir / ("in_" + std::to_string(seq) + ".wav");
+        const auto voc_wav = tmp_dir / ("voc_" + std::to_string(seq) + ".wav");
+        const auto bg_wav = tmp_dir / ("bg_" + std::to_string(seq) + ".wav");
+        if (write_wav_pcm16_atomic(path_to_utf8(in_wav), original_48k_stereo)) {
+            int rc = -1;
+#ifdef _WIN32
+            auto quote_warg = [](const std::wstring& s) -> std::wstring {
+                std::wstring out = L"\"";
+                for (wchar_t ch : s) {
+                    if (ch == L'"') out += L"\\\"";
+                    else out.push_back(ch);
+                }
+                out += L"\"";
+                return out;
+            };
+            std::wstring cmdline = quote_warg(utf8_to_path(exe_env).wstring()) + L" " +
+                                   quote_warg(in_wav.wstring()) + L" " +
+                                   quote_warg(voc_wav.wstring()) + L" " +
+                                   quote_warg(bg_wav.wstring());
+            if (!model_env.empty()) {
+                cmdline += L" " + quote_warg(utf8_to_path(model_env).wstring());
+            }
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            PROCESS_INFORMATION pi{};
+            if (CreateProcessW(utf8_to_path(exe_env).wstring().c_str(), cmdline.data(),
+                               nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+                WaitForSingleObject(pi.hProcess, 180000);
+                DWORD exit_code = 1;
+                if (GetExitCodeProcess(pi.hProcess, &exit_code)) rc = static_cast<int>(exit_code);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+#else
+            std::string exe_s = exe_env;
+            std::string in_s = path_to_utf8(in_wav);
+            std::string voc_s = path_to_utf8(voc_wav);
+            std::string bg_s = path_to_utf8(bg_wav);
+            std::string mod_s = model_env;
+            char* argv[] = {
+                exe_s.data(), in_s.data(), voc_s.data(), bg_s.data(),
+                mod_s.empty() ? nullptr : mod_s.data(), nullptr
+            };
+            pid_t pid = 0;
+            if (posix_spawn(&pid, exe_s.c_str(), nullptr, nullptr, argv, environ) == 0) {
+                int status = 0;
+                if (waitpid(pid, &status, 0) >= 0 && WIFEXITED(status)) rc = WEXITSTATUS(status);
+            }
+#endif
+            std::filesystem::remove(in_wav, ec);
+            if (rc == 0 && std::filesystem::exists(voc_wav, ec) && std::filesystem::exists(bg_wav, ec)) {
+                auto v = decode_audio_file_48k_stereo(path_to_utf8(voc_wav));
+                auto b = decode_audio_file_48k_stereo(path_to_utf8(bg_wav));
+                std::filesystem::remove(voc_wav, ec);
+                std::filesystem::remove(bg_wav, ec);
+                if (v.size() == original_48k_stereo.size() && b.size() == original_48k_stereo.size()) {
+                    VoiceIsolationStems stems;
+                    stems.voice = std::move(v);
+                    stems.rest = std::move(b);
+                    stems.used_external_neural = true;
+                    return stems;
+                }
+            }
+            std::filesystem::remove(voc_wav, ec);
+            std::filesystem::remove(bg_wav, ec);
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+StemExportResult export_separated_stems(
+    const std::string& src_audio_or_video_path,
+    const std::string& out_vocals_wav,
+    const std::string& out_bg_wav,
+    const std::string& stem_engine
+) {
+    StemExportResult res;
+    res.vocals_wav_path = out_vocals_wav;
+    res.bg_wav_path = out_bg_wav;
+
+    if (src_audio_or_video_path.empty() || out_vocals_wav.empty() || out_bg_wav.empty()) {
+        res.error = "Invalid source or output path";
+        return res;
+    }
+
+    const auto pcm = decode_audio_file_48k_stereo(src_audio_or_video_path, 1800.0);
+    if (pcm.empty()) {
+        res.error = "Failed to decode audio stream from source: " + src_audio_or_video_path;
+        return res;
+    }
+
+    const std::string eff_engine = normalize_stem_engine(stem_engine);
+    VoiceIsolationStems stems;
+    if (eff_engine != "dsp") {
+        if (auto onnx_stems = try_external_2stem_onnx(pcm)) {
+            stems = std::move(*onnx_stems);
+            stems.backend_used = "onnx_2stem";
+        }
+    }
+    if (stems.voice.empty() || stems.rest.empty()) {
+        VoiceEnhanceOptions opts;
+        uint64_t h = 14695981039346656037ULL;
+        for (unsigned char c : src_audio_or_video_path) { h ^= c; h *= 1099511628211ULL; }
+        h ^= static_cast<uint64_t>(pcm.size()) * 1099511628211ULL;
+        std::ostringstream oss;
+        oss << "stem_" << std::hex << std::setw(16) << std::setfill('0') << h;
+        opts.cache_key = oss.str();
+        opts.stem_engine = eff_engine;
+        opts.use_disk_cache = true;
+        stems = build_voice_isolation_stems_ex(pcm, opts);
+    }
+    res.used_onnx = (stems.backend_used.find("onnx") != std::string::npos ||
+                     stems.backend_used.find("spleeter") != std::string::npos);
+    res.engine = stems.backend_used;
+
+    if (stems.voice.empty() || stems.rest.empty()) {
+        res.error = "Stem separation produced empty buffers";
+        return res;
+    }
+
+    if (!write_wav_pcm16_atomic(out_vocals_wav, stems.voice)) {
+        res.error = "Failed to write vocals WAV: " + out_vocals_wav;
+        return res;
+    }
+    if (!write_wav_pcm16_atomic(out_bg_wav, stems.rest)) {
+        res.error = "Failed to write background WAV: " + out_bg_wav;
+        return res;
+    }
+
+    res.ok = true;
+    res.duration_sec = static_cast<double>(stems.voice.size() / 2) / kMasterRate;
+    res.sample_rate = 48000;
+    res.channels = 2;
+    return res;
+}
+
 std::vector<float> process_voice_isolation(const std::vector<float>& original_48k_stereo, double amount_0_100) {
     if (amount_0_100 <= 0.5 || original_48k_stereo.empty()) return original_48k_stereo;
     const auto stems = build_voice_isolation_stems(original_48k_stereo);
     return mix_voice_isolation_stems(stems, amount_0_100);
+}
+
+// ============================================================================
+// Wave 5: 8 Pure C++20 Voice FX Presets + One-Click Clean + Pitch Shifter
+// ============================================================================
+
+bool is_voice_fx_active(const VoiceFxConfig& cfg) {
+    if (cfg.one_click_clean) return true;
+    if (!cfg.enabled) return false;
+    if (!cfg.preset.empty() && cfg.preset != "none") return true;
+    return std::abs(cfg.pitch_semitones) > 1e-3;
+}
+
+std::vector<float> pitch_shift_preserve_duration(
+    const std::vector<float>& interleaved_48k_stereo,
+    double semitones,
+    int sample_rate
+) {
+    const size_t in_frames = interleaved_48k_stereo.size() / 2;
+    const double st = std::clamp(semitones, -24.0, 24.0);
+    if (in_frames < 64 || std::abs(st) < 1e-3) {
+        return interleaved_48k_stereo;
+    }
+
+    const double ratio = std::clamp(std::pow(2.0, st / 12.0), 0.25, 4.0);
+    // Stretch by `ratio` (WSOLA speed = 1 / ratio), then resample back to exact `in_frames`.
+    const std::vector<float> stretched = time_stretch_wsola(interleaved_48k_stereo, 1.0 / ratio, sample_rate);
+    const size_t s_frames = stretched.size() / 2;
+    if (s_frames < 4) return interleaved_48k_stereo;
+
+    std::vector<float> out(in_frames * 2, 0.0f);
+    const double step = static_cast<double>(s_frames - 1) / static_cast<double>(std::max<size_t>(1, in_frames - 1));
+    for (size_t i = 0; i < in_frames; ++i) {
+        const double pos = static_cast<double>(i) * step;
+        const size_t idx = std::min(s_frames - 2, static_cast<size_t>(pos));
+        const float frac = static_cast<float>(pos - static_cast<double>(idx));
+        out[i * 2] = stretched[idx * 2] * (1.0f - frac) + stretched[(idx + 1) * 2] * frac;
+        out[i * 2 + 1] = stretched[idx * 2 + 1] * (1.0f - frac) + stretched[(idx + 1) * 2 + 1] * frac;
+    }
+    return out;
+}
+
+void apply_voice_fx(std::vector<float>& interleaved_48k_stereo, const VoiceFxConfig& cfg) {
+    const size_t total_frames = interleaved_48k_stereo.size() / 2;
+    if (total_frames == 0 || !is_voice_fx_active(cfg)) return;
+
+    // 1. One-click clean: 80Hz HPF de-plosive + adaptive spectral denoise + clarity EQ + -14 LUFS / -1.0 dBTP
+    if (cfg.one_click_clean) {
+        BiquadD hp1_l = BiquadD::highpass(80.0, 0.7071);
+        BiquadD hp2_l = BiquadD::highpass(80.0, 0.7071);
+        BiquadD hp1_r = BiquadD::highpass(80.0, 0.7071);
+        BiquadD hp2_r = BiquadD::highpass(80.0, 0.7071);
+        for (size_t i = 0; i < total_frames; ++i) {
+            interleaved_48k_stereo[i * 2] = static_cast<float>(hp2_l.run(hp1_l.run(interleaved_48k_stereo[i * 2])));
+            interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(hp2_r.run(hp1_r.run(interleaved_48k_stereo[i * 2 + 1])));
+        }
+
+        if (total_frames >= 128) {
+            const auto pre_lu = measure_loudness_bs1770(interleaved_48k_stereo.data(), total_frames);
+            std::vector<float> denoised = native_spectral_voice_isolation(interleaved_48k_stereo);
+            if (pre_lu.valid) {
+                const auto den_lu = measure_loudness_bs1770(denoised.data(), total_frames);
+                if (den_lu.valid) {
+                    const float mg = static_cast<float>(std::pow(10.0, std::clamp(pre_lu.lufs - den_lu.lufs, -12.0, 12.0) / 20.0));
+                    for (float& s : denoised) s *= mg;
+                }
+            }
+            interleaved_48k_stereo = std::move(denoised);
+        }
+
+        std::array<BiquadD, 3> eq_l = {
+            BiquadD::peaking(250.0, 1.0, -2.0),
+            BiquadD::peaking(3200.0, 1.2, 3.5),
+            BiquadD::highshelf(8000.0, 0.85, 2.0)
+        };
+        std::array<BiquadD, 3> eq_r = eq_l;
+        for (size_t i = 0; i < total_frames; ++i) {
+            double l = interleaved_48k_stereo[i * 2];
+            double r = interleaved_48k_stereo[i * 2 + 1];
+            for (size_t b = 0; b < eq_l.size(); ++b) {
+                l = eq_l[b].run(l);
+                r = eq_r[b].run(r);
+            }
+            interleaved_48k_stereo[i * 2] = static_cast<float>(l);
+            interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(r);
+        }
+
+        const auto norm_res = normalize_loudness_lufs(interleaved_48k_stereo, -14.0, -1.0);
+        if (!norm_res.valid) {
+            apply_true_peak_limiter_inplace(interleaved_48k_stereo, -1.0);
+        }
+    }
+
+    if (!cfg.enabled) return;
+
+    std::string preset;
+    preset.reserve(cfg.preset.size());
+    for (unsigned char ch : cfg.preset) {
+        preset.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (preset.empty()) preset = "none";
+
+    const double intensity = std::clamp(cfg.intensity, 0.0, 2.0);
+    const float wet = static_cast<float>(std::clamp(intensity, 0.0, 1.0));
+    const double drive = std::max(0.25, intensity);
+    if (intensity <= 1e-4 && std::abs(cfg.pitch_semitones) <= 1e-3) return;
+
+    const std::vector<float> dry = interleaved_48k_stereo;
+
+    auto blend_dry_wet = [&](float wet_mix) {
+        const float w = std::clamp(wet_mix, 0.0f, 1.0f);
+        const float d = 1.0f - w;
+        for (size_t i = 0; i < interleaved_48k_stereo.size(); ++i) {
+            interleaved_48k_stereo[i] = dry[i] * d + interleaved_48k_stereo[i] * w;
+        }
+    };
+
+    if (preset == "chipmunk") {
+        const double base_st = (std::abs(cfg.pitch_semitones) > 1e-3) ? cfg.pitch_semitones : 7.0;
+        const double eff_st = std::clamp(base_st * std::clamp(intensity, 0.15, 1.6), -24.0, 24.0);
+        interleaved_48k_stereo = pitch_shift_preserve_duration(interleaved_48k_stereo, eff_st, 48000);
+        BiquadD hp_l = BiquadD::highpass(220.0, 0.7071);
+        BiquadD hp_r = BiquadD::highpass(220.0, 0.7071);
+        BiquadD pk_l = BiquadD::peaking(2800.0, 1.1, 3.0 * std::min(1.5, intensity));
+        BiquadD pk_r = pk_l;
+        for (size_t i = 0; i < total_frames; ++i) {
+            interleaved_48k_stereo[i * 2] = static_cast<float>(pk_l.run(hp_l.run(interleaved_48k_stereo[i * 2])));
+            interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(pk_r.run(hp_r.run(interleaved_48k_stereo[i * 2 + 1])));
+        }
+    } else if (preset == "deep") {
+        const double base_st = (std::abs(cfg.pitch_semitones) > 1e-3) ? cfg.pitch_semitones : -5.0;
+        const double eff_st = std::clamp(base_st * std::clamp(intensity, 0.15, 1.6), -24.0, 24.0);
+        interleaved_48k_stereo = pitch_shift_preserve_duration(interleaved_48k_stereo, eff_st, 48000);
+        BiquadD ls_l = BiquadD::lowshelf(140.0, 0.8, 5.5 * std::min(1.5, intensity));
+        BiquadD ls_r = ls_l;
+        BiquadD lp_l = BiquadD::lowpass(4800.0, 0.7071);
+        BiquadD lp_r = lp_l;
+        for (size_t i = 0; i < total_frames; ++i) {
+            interleaved_48k_stereo[i * 2] = static_cast<float>(lp_l.run(ls_l.run(interleaved_48k_stereo[i * 2])));
+            interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(lp_r.run(ls_r.run(interleaved_48k_stereo[i * 2 + 1])));
+        }
+    } else {
+        if (std::abs(cfg.pitch_semitones) > 1e-3) {
+            interleaved_48k_stereo = pitch_shift_preserve_duration(interleaved_48k_stereo, cfg.pitch_semitones, 48000);
+        }
+
+        if (preset == "robot") {
+            constexpr size_t d1 = 200, d2 = 353, d3 = 563;
+            std::vector<double> c1_l(d1, 0.0), c2_l(d2, 0.0), c3_l(d3, 0.0);
+            std::vector<double> c1_r(d1, 0.0), c2_r(d2, 0.0), c3_r(d3, 0.0);
+            size_t p1 = 0, p2 = 0, p3 = 0;
+            BiquadD mid_l = BiquadD::peaking(1150.0, 0.8, 4.0);
+            BiquadD mid_r = mid_l;
+            const double fb = 0.58;
+            for (size_t i = 0; i < total_frames; ++i) {
+                const double t = static_cast<double>(i) / kMasterRate;
+                const double mod = 0.65 * std::sin(2.0 * kPiD * 34.0 * t) + 0.35 * std::sin(2.0 * kPiD * 68.0 * t);
+                const double xl = interleaved_48k_stereo[i * 2] * (0.45 + 0.55 * mod);
+                const double xr = interleaved_48k_stereo[i * 2 + 1] * (0.45 + 0.55 * mod);
+
+                const double y1l = c1_l[p1]; c1_l[p1] = xl + y1l * fb;
+                const double y2l = c2_l[p2]; c2_l[p2] = xl + y2l * fb;
+                const double y3l = c3_l[p3]; c3_l[p3] = xl + y3l * fb;
+
+                const double y1r = c1_r[p1]; c1_r[p1] = xr + y1r * fb;
+                const double y2r = c2_r[p2]; c2_r[p2] = xr + y2r * fb;
+                const double y3r = c3_r[p3]; c3_r[p3] = xr + y3r * fb;
+
+                if (++p1 == d1) p1 = 0;
+                if (++p2 == d2) p2 = 0;
+                if (++p3 == d3) p3 = 0;
+
+                const double out_l = mid_l.run(xl * 0.55 + (y1l + y2l + y3l) * 0.25);
+                const double out_r = mid_r.run(xr * 0.55 + (y1r + y2r + y3r) * 0.25);
+                interleaved_48k_stereo[i * 2] = static_cast<float>(out_l);
+                interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(out_r);
+            }
+            blend_dry_wet(wet);
+        } else if (preset == "telephone") {
+            BiquadD hp1_l = BiquadD::highpass(300.0, 0.7071), hp2_l = BiquadD::highpass(300.0, 0.7071);
+            BiquadD lp1_l = BiquadD::lowpass(3400.0, 0.7071), lp2_l = BiquadD::lowpass(3400.0, 0.7071);
+            BiquadD pk_l = BiquadD::peaking(1600.0, 1.0, 3.5);
+            BiquadD hp1_r = hp1_l, hp2_r = hp2_l, lp1_r = lp1_l, lp2_r = lp2_l, pk_r = pk_l;
+            const double drv = 2.2 * drive;
+            const double norm = 1.0 / std::tanh(drv);
+            for (size_t i = 0; i < total_frames; ++i) {
+                double l = pk_l.run(lp2_l.run(lp1_l.run(hp2_l.run(hp1_l.run(interleaved_48k_stereo[i * 2])))));
+                double r = pk_r.run(lp2_r.run(lp1_r.run(hp2_r.run(hp1_r.run(interleaved_48k_stereo[i * 2 + 1])))));
+                l = std::tanh(l * drv) * norm;
+                r = std::tanh(r * drv) * norm;
+                interleaved_48k_stereo[i * 2] = static_cast<float>(l);
+                interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(r);
+            }
+            blend_dry_wet(wet);
+        } else if (preset == "radio") {
+            BiquadD hp1_l = BiquadD::highpass(500.0, 0.7071), lp1_l = BiquadD::lowpass(2800.0, 0.7071);
+            BiquadD hp1_r = hp1_l, lp1_r = lp1_l;
+            BiquadD n_hp = BiquadD::highpass(700.0, 0.7071), n_lp = BiquadD::lowpass(2600.0, 0.7071);
+            const double atk = std::exp(-1.0 / (0.003 * kMasterRate));
+            const double rel = std::exp(-1.0 / (0.060 * kMasterRate));
+            double env = 1e-6;
+            uint32_t rng = 0x13579BDFu;
+            const float noise_amp = static_cast<float>(0.010 * std::min(1.5, drive));
+            for (size_t i = 0; i < total_frames; ++i) {
+                double l = lp1_l.run(hp1_l.run(interleaved_48k_stereo[i * 2]));
+                double r = lp1_r.run(hp1_r.run(interleaved_48k_stereo[i * 2 + 1]));
+                const double det = std::max(std::abs(l), std::abs(r));
+                env = (det > env) ? (det + (env - det) * atk) : (det + (env - det) * rel);
+                const double env_db = 20.0 * std::log10(env + 1e-9);
+                double comp_db = 0.0;
+                if (env_db > -22.0) comp_db = -(env_db + 22.0) * 0.75; // 4:1 compression
+                const double g = std::pow(10.0, (comp_db + 4.5) / 20.0);
+
+                rng = rng * 1664525u + 1013904223u;
+                const double wn = (static_cast<double>(rng >> 8) / 8388608.0) - 1.0;
+                const float hiss = static_cast<float>(n_lp.run(n_hp.run(wn))) * noise_amp;
+
+                interleaved_48k_stereo[i * 2] = static_cast<float>(std::tanh(l * g * 1.15) + hiss);
+                interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(std::tanh(r * g * 1.15) + hiss);
+            }
+            blend_dry_wet(wet);
+        } else if (preset == "megaphone") {
+            BiquadD hp_l = BiquadD::highpass(550.0, 0.8), lp_l = BiquadD::lowpass(2800.0, 0.8);
+            BiquadD pk_l = BiquadD::peaking(1350.0, 0.9, 7.5);
+            BiquadD hp_r = hp_l, lp_r = lp_l, pk_r = pk_l;
+            const double drv = 2.8 * drive;
+            const double norm = 1.0 / std::tanh(drv);
+            for (size_t i = 0; i < total_frames; ++i) {
+                double l = pk_l.run(lp_l.run(hp_l.run(interleaved_48k_stereo[i * 2])));
+                double r = pk_r.run(lp_r.run(hp_r.run(interleaved_48k_stereo[i * 2 + 1])));
+                l = std::tanh(l * drv) * norm * 0.92;
+                r = std::tanh(r * drv) * norm * 0.92;
+                interleaved_48k_stereo[i * 2] = static_cast<float>(l);
+                interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(r);
+            }
+            blend_dry_wet(wet);
+        } else if (preset == "echo") {
+            constexpr size_t d1 = 12000; // 250ms @ 48kHz
+            constexpr size_t d2 = 24000; // 500ms
+            constexpr size_t d3 = 36000; // 750ms
+            BiquadD lp_l = BiquadD::lowpass(3200.0, 0.7071);
+            BiquadD lp_r = lp_l;
+            std::vector<float> wet_buf(interleaved_48k_stereo.size(), 0.0f);
+            for (size_t i = 0; i < total_frames; ++i) {
+                double el = 0.0, er = 0.0;
+                if (i >= d1) {
+                    el += interleaved_48k_stereo[(i - d1) * 2] * 0.48;
+                    er += interleaved_48k_stereo[(i - d1) * 2 + 1] * 0.48;
+                }
+                if (i >= d2) {
+                    // Subtle stereo ping-pong cross-feed on later taps
+                    el += (interleaved_48k_stereo[(i - d2) * 2] * 0.85 + interleaved_48k_stereo[(i - d2) * 2 + 1] * 0.15) * 0.26;
+                    er += (interleaved_48k_stereo[(i - d2) * 2 + 1] * 0.85 + interleaved_48k_stereo[(i - d2) * 2] * 0.15) * 0.26;
+                }
+                if (i >= d3) {
+                    el += interleaved_48k_stereo[(i - d3) * 2] * 0.14;
+                    er += interleaved_48k_stereo[(i - d3) * 2 + 1] * 0.14;
+                }
+                wet_buf[i * 2] = static_cast<float>(lp_l.run(el));
+                wet_buf[i * 2 + 1] = static_cast<float>(lp_r.run(er));
+            }
+            const float mix_g = static_cast<float>(std::clamp(intensity * 0.85, 0.0, 1.4));
+            for (size_t i = 0; i < interleaved_48k_stereo.size(); ++i) {
+                interleaved_48k_stereo[i] = dry[i] + wet_buf[i] * mix_g;
+            }
+        } else if (preset == "cathedral") {
+            // Schroeder reverberator: 25ms pre-delay + 4 damped parallel comb filters + 2 series all-pass diffusers.
+            constexpr size_t kPreDelay = 1200; // 25ms
+            static constexpr size_t kCombDelaysL[4] = {1426, 1781, 1973, 2098};
+            static constexpr size_t kCombDelaysR[4] = {1449, 1804, 1996, 2121};
+            static constexpr size_t kApDelaysL[2] = {240, 82};
+            static constexpr size_t kApDelaysR[2] = {251, 91};
+
+            struct CombState {
+                std::vector<double> buf;
+                size_t idx = 0;
+                double lp = 0.0;
+                double run(double x, double fb, double damp) {
+                    const double out = buf[idx];
+                    lp = out * (1.0 - damp) + lp * damp;
+                    buf[idx] = x + lp * fb;
+                    if (++idx == buf.size()) idx = 0;
+                    return out;
+                }
+            };
+            struct AllpassState {
+                std::vector<double> buf;
+                size_t idx = 0;
+                double run(double x, double g) {
+                    const double b = buf[idx];
+                    const double y = -x + b;
+                    buf[idx] = x + b * g;
+                    if (++idx == buf.size()) idx = 0;
+                    return y;
+                }
+            };
+
+            std::vector<double> pre_l(kPreDelay, 0.0), pre_r(kPreDelay, 0.0);
+            size_t pre_idx = 0;
+            std::array<CombState, 4> combs_l, combs_r;
+            for (size_t k = 0; k < 4; ++k) {
+                combs_l[k].buf.assign(kCombDelaysL[k], 0.0);
+                combs_r[k].buf.assign(kCombDelaysR[k], 0.0);
+            }
+            std::array<AllpassState, 2> aps_l, aps_r;
+            for (size_t k = 0; k < 2; ++k) {
+                aps_l[k].buf.assign(kApDelaysL[k], 0.0);
+                aps_r[k].buf.assign(kApDelaysR[k], 0.0);
+            }
+
+            const double fb = 0.84;
+            const double damp = 0.35;
+            const float rev_mix = static_cast<float>(std::clamp(intensity * 0.55, 0.0, 1.0));
+            const float dry_mix = 1.0f - rev_mix * 0.35f;
+
+            for (size_t i = 0; i < total_frames; ++i) {
+                const double in_l = interleaved_48k_stereo[i * 2];
+                const double in_r = interleaved_48k_stereo[i * 2 + 1];
+                const double dl = pre_l[pre_idx];
+                const double dr = pre_r[pre_idx];
+                pre_l[pre_idx] = in_l * 0.7 + in_r * 0.3;
+                pre_r[pre_idx] = in_r * 0.7 + in_l * 0.3;
+                if (++pre_idx == kPreDelay) pre_idx = 0;
+
+                double sum_l = 0.0, sum_r = 0.0;
+                for (size_t k = 0; k < 4; ++k) {
+                    sum_l += combs_l[k].run(dl * 0.25, fb, damp);
+                    sum_r += combs_r[k].run(dr * 0.25, fb, damp);
+                }
+                sum_l = aps_l[1].run(aps_l[0].run(sum_l, 0.70), 0.70);
+                sum_r = aps_r[1].run(aps_r[0].run(sum_r, 0.70), 0.70);
+
+                interleaved_48k_stereo[i * 2] = static_cast<float>(in_l * dry_mix + sum_l * rev_mix);
+                interleaved_48k_stereo[i * 2 + 1] = static_cast<float>(in_r * dry_mix + sum_r * rev_mix);
+            }
+        }
+    }
+
+    apply_true_peak_limiter_inplace(interleaved_48k_stereo, -1.0);
 }
 
 // ============================================================================

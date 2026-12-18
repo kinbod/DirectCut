@@ -1168,4 +1168,589 @@ std::string EditorModel::merge_clips(
     return merged_id;
 }
 
+bool EditorModel::reverse_clip(const std::string& clip_id) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        double asset_dur = 0.0;
+        if (c->asset_id.has_value()) {
+            if (const auto* asset = p.find_asset(*c->asset_id)) {
+                asset_dur = asset->duration;
+            }
+        }
+        *c = c->reversed_from(asset_dur);
+    });
+}
+
+std::string EditorModel::add_clip_mask(const std::string& clip_id, ClipMaskItem item) {
+    if (item.id.empty()) item.id = generate_uuid();
+    std::string created_id;
+    mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!c->masks.has_value()) c->masks = std::vector<ClipMaskItem>{};
+        for (const auto& existing : *c->masks) {
+            if (existing.id == item.id) {
+                item.id = generate_uuid();
+                break;
+            }
+        }
+        created_id = item.id;
+        c->masks->push_back(std::move(item));
+    });
+    return created_id;
+}
+
+bool EditorModel::update_clip_mask(
+    const std::string& clip_id,
+    const std::string& mask_id,
+    const std::function<void(ClipMaskItem&)>& fn
+) {
+    if (!fn) return false;
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id) || !c->masks.has_value()) return;
+        for (auto& m : *c->masks) {
+            if (m.id == mask_id) {
+                fn(m);
+                if (m.id.empty()) m.id = mask_id;
+                break;
+            }
+        }
+    });
+}
+
+bool EditorModel::set_clip_masks(const std::string& clip_id, std::optional<std::vector<ClipMaskItem>> masks) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!masks.has_value() || masks->empty()) {
+            c->masks.reset();
+            if (c->keyframes.has_value()) {
+                for (auto it = c->keyframes->begin(); it != c->keyframes->end(); ) {
+                    if (it->first.rfind("mask:", 0) == 0) it = c->keyframes->erase(it);
+                    else ++it;
+                }
+                if (c->keyframes->empty()) c->keyframes.reset();
+            }
+            return;
+        }
+        for (auto& m : *masks) {
+            if (m.id.empty()) m.id = generate_uuid();
+        }
+        c->masks = std::move(*masks);
+    });
+}
+
+bool EditorModel::remove_clip_mask(const std::string& clip_id, const std::string& mask_id) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id) || !c->masks.has_value()) return;
+        const size_t before = c->masks->size();
+        c->masks->erase(std::remove_if(c->masks->begin(), c->masks->end(), [&](const ClipMaskItem& m) {
+            return m.id == mask_id;
+        }), c->masks->end());
+        if (c->masks->size() == before) return;
+        if (c->masks->empty()) c->masks.reset();
+        if (c->keyframes.has_value()) {
+            const std::string prefix = "mask:" + mask_id + ".";
+            for (auto it = c->keyframes->begin(); it != c->keyframes->end(); ) {
+                if (it->first.rfind(prefix, 0) == 0) it = c->keyframes->erase(it);
+                else ++it;
+            }
+            if (c->keyframes->empty()) c->keyframes.reset();
+        }
+    });
+}
+
+bool EditorModel::clear_clip_masks(const std::string& clip_id, bool clear_legacy_mask) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        c->masks.reset();
+        if (clear_legacy_mask) c->mask.reset();
+        if (c->keyframes.has_value()) {
+            for (auto it = c->keyframes->begin(); it != c->keyframes->end(); ) {
+                if (it->first.rfind("mask:", 0) == 0) it = c->keyframes->erase(it);
+                else ++it;
+            }
+            if (c->keyframes->empty()) c->keyframes.reset();
+        }
+    });
+}
+
+bool EditorModel::reorder_clip_masks(const std::string& clip_id, const std::vector<std::string>& ordered_ids) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id) || !c->masks.has_value() || c->masks->size() < 2) return;
+        std::vector<ClipMaskItem> next;
+        next.reserve(c->masks->size());
+        std::unordered_set<std::string> placed;
+        for (const auto& id : ordered_ids) {
+            if (placed.count(id)) continue;
+            for (const auto& m : *c->masks) {
+                if (m.id == id) {
+                    next.push_back(m);
+                    placed.insert(id);
+                    break;
+                }
+            }
+        }
+        for (const auto& m : *c->masks) {
+            if (!placed.count(m.id)) next.push_back(m);
+        }
+        c->masks = std::move(next);
+    });
+}
+
+bool EditorModel::set_clip_stabilize(const std::string& clip_id, std::optional<StabilizeConfig> cfg) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!cfg.has_value() || cfg->is_default()) {
+            c->stabilize.reset();
+            return;
+        }
+        c->stabilize = std::move(*cfg);
+    });
+}
+
+bool EditorModel::set_clip_enhance(const std::string& clip_id, std::optional<EnhanceConfig> cfg) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!cfg.has_value() || cfg->is_default()) {
+            c->enhance.reset();
+            return;
+        }
+        c->enhance = std::move(*cfg);
+    });
+}
+
+bool EditorModel::set_clip_voice_isolation(const std::string& clip_id, std::optional<VoiceIsolation> vi) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!vi.has_value()) {
+            c->voice_isolation.reset();
+            return;
+        }
+        vi->amount = std::clamp(vi->amount, 0.0, 100.0);
+        c->voice_isolation = std::move(*vi);
+    });
+}
+
+bool EditorModel::set_clip_voice_fx(const std::string& clip_id, std::optional<VoiceFxConfig> cfg) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!cfg.has_value() || cfg->is_default()) {
+            c->voice_fx.reset();
+            return;
+        }
+        c->voice_fx = std::move(*cfg);
+    });
+}
+
+bool EditorModel::set_clip_speed_ramp(const std::string& clip_id, std::optional<SpeedRamp> ramp) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!ramp.has_value()) {
+            c->ramp.reset();
+            return;
+        }
+        c->ramp = std::move(*ramp);
+    });
+}
+
+bool EditorModel::set_clip_chroma_key(const std::string& clip_id, std::optional<ChromaKey> key) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!key.has_value()) {
+            c->green_screen.reset();
+            return;
+        }
+        c->green_screen = std::move(*key);
+    });
+}
+
+bool EditorModel::set_clip_portrait_matte(const std::string& clip_id, std::optional<PortraitMatte> matte) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!matte.has_value()) {
+            c->portrait_matte.reset();
+            return;
+        }
+        matte->mode = (matte->mode == "text_behind") ? "text_behind" : "cutout";
+        matte->threshold = std::clamp(matte->threshold, 0.0, 100.0);
+        matte->feather = std::clamp(matte->feather, 0.0, 100.0);
+        matte->erode = std::clamp(matte->erode, -50.0, 50.0);
+        c->portrait_matte = std::move(*matte);
+    });
+}
+
+bool EditorModel::set_proxy_enabled(bool enabled) {
+    return mutate([&](Project& p) {
+        if (enabled) p.proxy_enabled = true;
+        else p.proxy_enabled.reset();
+    });
+}
+
+bool EditorModel::set_asset_proxy_path(const std::string& asset_id, std::optional<std::string> proxy_path) {
+    return mutate([&](Project& p) {
+        for (auto& a : p.assets) {
+            if (a.id == asset_id) {
+                if (proxy_path.has_value() && !proxy_path->empty()) {
+                    a.proxy_path = std::move(*proxy_path);
+                } else {
+                    a.proxy_path.reset();
+                }
+                return;
+            }
+        }
+    });
+}
+
+bool EditorModel::set_clip_interactive_matte(const std::string& clip_id, std::optional<InteractiveMatteConfig> cfg) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (cfg.has_value()) {
+            std::vector<InteractiveMattePointTrack> clean_tracks;
+            clean_tracks.reserve(cfg->point_tracks.size());
+            for (auto& tr : cfg->point_tracks) {
+                if (tr.keyframes.empty()) continue;
+                for (auto& kf : tr.keyframes) {
+                    kf.time = (std::isfinite(kf.time) && kf.time >= 0.0) ? kf.time : 0.0;
+                    kf.x = std::isfinite(kf.x) ? std::clamp(kf.x, 0.0, 1.0) : 0.5;
+                    kf.y = std::isfinite(kf.y) ? std::clamp(kf.y, 0.0, 1.0) : 0.5;
+                }
+                std::stable_sort(tr.keyframes.begin(), tr.keyframes.end(), [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) {
+                    return a.time < b.time;
+                });
+                clean_tracks.push_back(std::move(tr));
+            }
+            cfg->point_tracks = std::move(clean_tracks);
+        }
+        if (!cfg.has_value() || (!cfg->enabled && cfg->points.empty() && cfg->point_tracks.empty())) {
+            c->interactive_matte.reset();
+            return;
+        }
+        for (auto& pt : cfg->points) {
+            pt.x = std::isfinite(pt.x) ? std::clamp(pt.x, 0.0, 1.0) : 0.5;
+            pt.y = std::isfinite(pt.y) ? std::clamp(pt.y, 0.0, 1.0) : 0.5;
+        }
+        cfg->feather = std::isfinite(cfg->feather) ? std::clamp(cfg->feather, 0.0, 100.0) : 8.0;
+        cfg->erode = std::isfinite(cfg->erode) ? std::clamp(cfg->erode, -50.0, 50.0) : 0.0;
+        std::string eng = cfg->engine;
+        for (char& ch : eng) {
+            if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        cfg->engine = InteractiveMatteConfig::is_valid_engine(eng) ? eng : "auto";
+        c->interactive_matte = std::move(*cfg);
+    });
+}
+
+bool EditorModel::add_interactive_matte_point(
+    const std::string& clip_id,
+    MattePointPrompt point,
+    bool auto_enable
+) {
+    point.x = std::isfinite(point.x) ? std::clamp(point.x, 0.0, 1.0) : 0.5;
+    point.y = std::isfinite(point.y) ? std::clamp(point.y, 0.0, 1.0) : 0.5;
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!c->interactive_matte.has_value()) {
+            c->interactive_matte = InteractiveMatteConfig{};
+        }
+        if (auto_enable) {
+            c->interactive_matte->enabled = true;
+        }
+        c->interactive_matte->points.push_back(point);
+    });
+}
+
+bool EditorModel::add_interactive_matte_point(
+    const std::string& clip_id,
+    double x,
+    double y,
+    bool positive,
+    bool auto_enable
+) {
+    return add_interactive_matte_point(clip_id, MattePointPrompt{x, y, positive}, auto_enable);
+}
+
+bool EditorModel::remove_interactive_matte_point(const std::string& clip_id, size_t point_index) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id) || !c->interactive_matte.has_value()) return;
+        auto& im = *c->interactive_matte;
+        if (point_index >= im.points.size()) return;
+        im.points.erase(im.points.begin() + static_cast<ptrdiff_t>(point_index));
+        if (!im.enabled && im.points.empty() && im.point_tracks.empty()) {
+            c->interactive_matte.reset();
+        }
+    });
+}
+
+bool EditorModel::clear_interactive_matte(const std::string& clip_id) {
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        c->interactive_matte.reset();
+    });
+}
+
+bool EditorModel::set_clip_voice_stem_engine(const std::string& clip_id, const std::string& stem_engine) {
+    std::string norm;
+    norm.reserve(stem_engine.size());
+    for (unsigned char ch : stem_engine) {
+        if (std::isspace(ch)) continue;
+        norm.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (!norm.empty() && !VoiceIsolation::is_valid_stem_engine(norm)) {
+        return false;
+    }
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (norm.empty() || norm == "auto") {
+            if (c->voice_isolation.has_value()) {
+                c->voice_isolation->stem_engine.reset();
+            }
+            return;
+        }
+        if (!c->voice_isolation.has_value()) {
+            c->voice_isolation = VoiceIsolation{};
+        }
+        c->voice_isolation->stem_engine = norm;
+    });
+}
+
+std::string EditorModel::upsert_clip_fx_package(
+    const std::string& clip_id,
+    const std::string& package_kind,
+    const std::map<std::string, double>& params,
+    double intensity,
+    bool enabled,
+    const std::string& fx_id
+) {
+    auto trim_ws = [](const std::string& s) -> std::string {
+        size_t a = 0;
+        while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+        size_t b = s.size();
+        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        return s.substr(a, b - a);
+    };
+    const std::string kind = trim_ws(package_kind);
+    if (!ClipFxItem::is_package_kind(kind)) {
+        return {};
+    }
+    const std::string req_id = trim_ws(fx_id);
+    const double clean_intensity = std::isfinite(intensity) ? std::clamp(intensity, 0.0, 1.0) : 1.0;
+    std::map<std::string, double> clean_params;
+    for (const auto& [k, v] : params) {
+        if (!k.empty() && std::isfinite(v)) {
+            clean_params[k] = v;
+        }
+    }
+
+    std::string result_id;
+    mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!c->fx_stack.has_value()) {
+            c->fx_stack = std::vector<ClipFxItem>{};
+        }
+        auto& stack = *c->fx_stack;
+        ClipFxItem* target = nullptr;
+        if (!req_id.empty()) {
+            const std::string req_up = to_upper_ascii(req_id);
+            for (auto& item : stack) {
+                if (item.id == req_id || to_upper_ascii(item.id) == req_up) {
+                    target = &item;
+                    break;
+                }
+            }
+        } else {
+            for (auto& item : stack) {
+                if (item.kind == kind) {
+                    target = &item;
+                    break;
+                }
+            }
+        }
+        if (target) {
+            target->kind = kind;
+            target->enabled = enabled;
+            target->intensity = clean_intensity;
+            target->params = clean_params;
+            if (target->id.empty()) target->id = generate_uuid();
+            result_id = target->id;
+        } else {
+            ClipFxItem item;
+            item.id = req_id.empty() ? generate_uuid() : req_id;
+            item.kind = kind;
+            item.enabled = enabled;
+            item.intensity = clean_intensity;
+            item.params = clean_params;
+            result_id = item.id;
+            stack.push_back(std::move(item));
+        }
+    });
+    return result_id;
+}
+
+bool EditorModel::set_interactive_matte_point_tracks(
+    const std::string& clip_id,
+    std::vector<InteractiveMattePointTrack> tracks,
+    bool auto_enable
+) {
+    std::vector<InteractiveMattePointTrack> clean_tracks;
+    clean_tracks.reserve(tracks.size());
+    for (auto& tr : tracks) {
+        if (tr.keyframes.empty()) continue;
+        for (auto& kf : tr.keyframes) {
+            kf.time = (std::isfinite(kf.time) && kf.time >= 0.0) ? kf.time : 0.0;
+            kf.x = std::isfinite(kf.x) ? std::clamp(kf.x, 0.0, 1.0) : 0.5;
+            kf.y = std::isfinite(kf.y) ? std::clamp(kf.y, 0.0, 1.0) : 0.5;
+        }
+        std::stable_sort(tr.keyframes.begin(), tr.keyframes.end(), [](const MatteTrackKeyframe& a, const MatteTrackKeyframe& b) {
+            return a.time < b.time;
+        });
+        clean_tracks.push_back(std::move(tr));
+    }
+
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (!c->interactive_matte.has_value()) {
+            if (clean_tracks.empty()) return;
+            c->interactive_matte = InteractiveMatteConfig{};
+        }
+        c->interactive_matte->point_tracks = clean_tracks;
+        if (auto_enable && !c->interactive_matte->point_tracks.empty()) {
+            c->interactive_matte->enabled = true;
+        }
+        if (!c->interactive_matte->enabled &&
+            c->interactive_matte->points.empty() &&
+            c->interactive_matte->point_tracks.empty()) {
+            c->interactive_matte.reset();
+        }
+    });
+}
+
+bool EditorModel::set_clip_transition_package(
+    const std::string& clip_id,
+    bool is_out,
+    const std::string& package_id,
+    double duration,
+    const std::map<std::string, double>& params
+) {
+    auto trim_ws = [](const std::string& s) -> std::string {
+        size_t a = 0;
+        while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+        size_t b = s.size();
+        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        return s.substr(a, b - a);
+    };
+    const std::string pid = trim_ws(package_id);
+    if (!pid.empty() && !ClipFxItem::is_valid_package_token(pid)) {
+        return false;
+    }
+    const double clean_dur = std::isfinite(duration) ? std::clamp(duration, 0.04, 10.0) : 0.5;
+    std::map<std::string, double> clean_params;
+    for (const auto& [k, v] : params) {
+        if (!k.empty() && std::isfinite(v)) {
+            clean_params[k] = v;
+        }
+    }
+
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+
+        Clip* target = c;
+        if (is_out) {
+            // In DirectCut's timeline model, clip A's outgoing seam transition is stored on
+            // the contiguous downstream clip B's `transition_in` on the same track.
+            Clip* next_clip = nullptr;
+            double best_gap = 1e9;
+            const double seam_t = c->end();
+            for (auto& other : p.clips) {
+                if (other.id == c->id || other.track_id != c->track_id || other.kind == ClipKind::Transition) {
+                    continue;
+                }
+                const double gap = std::abs(other.start - seam_t);
+                if (gap <= 1e-2 && gap < best_gap) {
+                    best_gap = gap;
+                    next_clip = &other;
+                }
+            }
+            if (!next_clip) return;
+            target = next_clip;
+        }
+
+        if (pid.empty()) {
+            if (target->transition_in.has_value()) {
+                target->transition_in->package_id.reset();
+                target->transition_in->params.clear();
+            }
+            return;
+        }
+
+        Transition tr = target->transition_in.value_or(Transition{});
+        tr.duration = clean_dur;
+        tr.package_id = pid;
+        tr.params = clean_params;
+        target->transition_in = std::move(tr);
+    });
+}
+
+bool EditorModel::set_transition_clip_package(
+    const std::string& clip_id,
+    const std::string& package_id,
+    const std::map<std::string, double>& params,
+    double intensity
+) {
+    auto trim_ws = [](const std::string& s) -> std::string {
+        size_t a = 0;
+        while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+        size_t b = s.size();
+        while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+        return s.substr(a, b - a);
+    };
+    const std::string pid = trim_ws(package_id);
+    if (!pid.empty() && !ClipFxItem::is_valid_package_token(pid)) {
+        return false;
+    }
+    const double clean_intensity = std::isfinite(intensity) ? std::clamp(intensity, 0.0, 2.0) : 1.0;
+    std::map<std::string, double> clean_params;
+    for (const auto& [k, v] : params) {
+        if (!k.empty() && std::isfinite(v)) {
+            clean_params[k] = v;
+        }
+    }
+
+    return mutate([&](Project& p) {
+        Clip* c = p.find_clip_mut(clip_id);
+        if (!c || p.is_track_locked(c->track_id)) return;
+        if (c->kind != ClipKind::Transition && !c->transition_clip.has_value()) return;
+        TransitionClipStyle tc = c->transition_clip.value_or(TransitionClipStyle{});
+        tc.intensity = clean_intensity;
+        if (pid.empty()) {
+            tc.package_id.reset();
+            tc.params.clear();
+        } else {
+            tc.package_id = pid;
+            tc.params = clean_params;
+        }
+        c->transition_clip = std::move(tc);
+    });
+}
+
 } // namespace directcut

@@ -270,7 +270,9 @@ public:
     ~DecoderPool();
 
     bool decode_frame(const std::string& file_path, double target_sec, uint32_t max_long_edge, VideoFrameRGBA& out);
+    bool decode_frame(const std::string& file_path, double target_sec, uint32_t max_long_edge, VideoFrameRGBA& out, bool use_proxy);
     bool decode_frame_shared(const std::string& file_path, double target_sec, uint32_t max_long_edge, std::shared_ptr<const VideoFrameRGBA>& out);
+    bool decode_frame_shared(const std::string& file_path, double target_sec, uint32_t max_long_edge, std::shared_ptr<const VideoFrameRGBA>& out, bool use_proxy);
     void clear();
 
     /// Evicts streams untouched for > `max_idle_sec` seconds (default 2.0s) to free decoder handles & GOP RAM.
@@ -390,7 +392,7 @@ private:
 };
 
 enum class ExportFormat { Mp4, Mov, Wav };
-enum class ExportCodec { H264, Hevc, Hevc10, ProRes422HQ, ProRes4444 };
+enum class ExportCodec { H264, Hevc, Hevc10, ProRes422HQ, ProRes4444, Av1, Av110 };
 enum class ExportColorSpace { Sdr709, HdrHlg, HdrPq };
 
 struct ExportOptions {
@@ -600,5 +602,71 @@ using PortraitMatteProviderFn = bool (*)(
 
 void register_portrait_matte_provider(PortraitMatteProviderFn fn);
 void invalidate_portrait_matte_cache();
+
+// ============================================================================
+// Wave 5 AI Matting (Person/Object), 2K Video Enhancement & Stabilization Hooks
+// ============================================================================
+
+using SubjectMatteProviderFn = bool (*)(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    double threshold,
+    double feather,
+    double erode,
+    const char* subject_type,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend
+);
+
+void register_subject_matte_provider(SubjectMatteProviderFn fn);
+
+using VideoEnhanceProviderFn = bool (*)(
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    const EnhanceConfig& cfg,
+    std::vector<uint8_t>& out_rgba,
+    uint32_t& out_width,
+    uint32_t& out_height,
+    std::string* out_backend
+);
+
+void register_video_enhance_provider(VideoEnhanceProviderFn fn);
+void invalidate_video_enhance_cache();
+
+struct StabilizeFrameTransform {
+    bool valid = false;
+    double offset_x = 0.0;     // normalized canvas width fraction
+    double offset_y = 0.0;     // normalized canvas height fraction
+    double rotation_deg = 0.0; // clockwise degrees
+    double scale = 1.0;        // zoom compensation (>= 1.0)
+};
+
+using VideoStabilizeProviderFn = bool (*)(
+    const std::string& media_path,
+    double source_time_sec,
+    const StabilizeConfig& cfg,
+    StabilizeFrameTransform& out_transform
+);
+
+void register_video_stabilize_provider(VideoStabilizeProviderFn fn);
+
+// ============================================================================
+// Wave 6 Interactive Point-Prompt Matting Hook (SlimSAM-77 ONNX / Geodesic)
+// ============================================================================
+
+using InteractiveMatteProviderFn = bool (*)(
+    uint64_t frame_uid,
+    const uint8_t* rgba,
+    uint32_t width,
+    uint32_t height,
+    const InteractiveMatteConfig& cfg,
+    std::vector<uint8_t>& out_alpha,
+    std::string* out_backend
+);
+
+void register_interactive_matte_provider(InteractiveMatteProviderFn fn);
+void invalidate_interactive_matte_cache();
 
 } // namespace directcut

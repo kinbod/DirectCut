@@ -129,7 +129,8 @@ export function resolveShortcutActionId(rawId: string, validIds: ReadonlySet<str
 
 export function buildMcpAboutPayload(
   version: string,
-  engine: Record<string, unknown> | null
+  engine: Record<string, unknown> | null,
+  toolCount = 97
 ): Record<string, unknown> {
   return {
     ok: true,
@@ -137,7 +138,7 @@ export function buildMcpAboutPayload(
     app_name: 'DirectCut',
     name: 'DirectCut',
     version,
-    mcp_tools: 83,
+    mcp_tools: toolCount,
     license: 'GPL-3.0-or-later OR Commercial (App & Core) / GNU LGPL v3.0 (Dynamically-linked FFmpeg 9.1)',
     commercial_license: 'COMMERCIAL_LICENSE.md',
     third_party_notices: 'THIRD_PARTY_NOTICES.md',

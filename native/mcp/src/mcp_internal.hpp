@@ -9,14 +9,19 @@
 #include "directcut/color_grade.hpp"
 #include "directcut/fcpxml_exporter.hpp"
 #include "directcut/ffmpeg_filter.hpp"
+#include "directcut/fx_package_loader.hpp"
 #include "directcut/keyframes.hpp"
 #include "directcut/magic_fastpath.hpp"
 #include "directcut/mcp_engine.hpp"
 #include "directcut/project_health.hpp"
+#include "directcut/proxy_manager.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/script_edit.hpp"
+#include "directcut/speech_synthesizer.hpp"
 #include "directcut/text_renderer.hpp"
+#include "directcut/video_enhance_stabilize.hpp"
 #include "directcut/vision_multicam.hpp"
+#include "directcut/voiceover_recorder.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -256,6 +261,118 @@ inline void apply_title_backdrop_and_direction_args(const nlohmann::json& args, 
         } else {
             throw ToolError("background must be a boolean or {on, color, opacity, padding_x, padding_y, radius} object.");
         }
+    }
+}
+
+inline const Clip& find_clip_readonly(const nlohmann::json& args, const Project& p) {
+    if (!args.contains("clip_id") || !args["clip_id"].is_string()) {
+        throw ToolError("clip_id is needed (see get_project).");
+    }
+    const std::string qu = to_upper(args["clip_id"].get<std::string>());
+    for (const auto& c : p.clips) {
+        if (to_upper(c.id) == qu) return c;
+    }
+    throw ToolError("No clip with id " + args["clip_id"].get<std::string>() + ". get_project has them.");
+}
+
+inline std::optional<RGBA> parse_rgba_flexible(const nlohmann::json& v) {
+    if (v.is_string()) return parse_hex_color(v);
+    if (v.is_object() && v.contains("r") && v.contains("g") && v.contains("b")) {
+        return RGBA{
+            std::clamp(v.value("r", 0.0), 0.0, 1.0),
+            std::clamp(v.value("g", 0.0), 0.0, 1.0),
+            std::clamp(v.value("b", 0.0), 0.0, 1.0),
+            std::clamp(v.value("a", 1.0), 0.0, 1.0)
+        };
+    }
+    return std::nullopt;
+}
+
+inline void apply_chroma_key_v2_json(const nlohmann::json& gj, ChromaKey& k) {
+    if (!gj.is_object()) throw ToolError("chroma_key / green_screen must be an object.");
+    if (gj.contains("on") && gj["on"].is_boolean()) k.on = gj["on"].get<bool>();
+    else if (!gj.contains("on")) k.on = true;
+
+    if (gj.contains("blue") && gj["blue"].is_boolean()) k.blue = gj["blue"].get<bool>();
+    if (gj.contains("screen") && gj["screen"].is_string()) {
+        k.blue = (to_lower(trim_str(gj["screen"].get<std::string>())) == "blue");
+    }
+    if (auto v = opt_num(gj, "threshold")) k.threshold = std::clamp(*v, 0.0, 100.0);
+    if (auto v = opt_num(gj, "feather")) k.feather = std::clamp(*v, 0.0, 100.0);
+
+    if (gj.contains("auto_pick")) {
+        if (gj["auto_pick"].is_null()) k.auto_pick.reset();
+        else if (gj["auto_pick"].is_boolean()) k.auto_pick = gj["auto_pick"].get<bool>();
+    } else if (gj.contains("autoPick")) {
+        if (gj["autoPick"].is_null()) k.auto_pick.reset();
+        else if (gj["autoPick"].is_boolean()) k.auto_pick = gj["autoPick"].get<bool>();
+    }
+
+    if (gj.contains("key_color") || gj.contains("keyColor")) {
+        const auto& kc = gj.contains("key_color") ? gj["key_color"] : gj["keyColor"];
+        if (kc.is_null() || (kc.is_string() && trim_str(kc.get<std::string>()).empty())) {
+            k.key_color.reset();
+        } else if (auto c = parse_rgba_flexible(kc)) {
+            k.key_color = *c;
+        }
+    }
+
+    if (auto v = opt_num(gj, "spill")) k.spill = std::clamp(*v, 0.0, 100.0);
+    if (auto v = opt_num(gj, "clip_black")) k.clip_black = std::clamp(*v, 0.0, 100.0);
+    else if (auto v2 = opt_num(gj, "clipBlack")) k.clip_black = std::clamp(*v2, 0.0, 100.0);
+    if (auto v = opt_num(gj, "clip_white")) k.clip_white = std::clamp(*v, 0.0, 100.0);
+    else if (auto v2 = opt_num(gj, "clipWhite")) k.clip_white = std::clamp(*v2, 0.0, 100.0);
+    if (auto v = opt_num(gj, "shadows")) k.shadows = std::clamp(*v, 0.0, 100.0);
+    if (auto v = opt_num(gj, "restore")) k.restore = std::clamp(*v, 0.0, 100.0);
+
+    if (gj.contains("view_matte")) {
+        if (gj["view_matte"].is_null()) k.view_matte.reset();
+        else if (gj["view_matte"].is_boolean()) k.view_matte = gj["view_matte"].get<bool>();
+    } else if (gj.contains("viewMatte")) {
+        if (gj["viewMatte"].is_null()) k.view_matte.reset();
+        else if (gj["viewMatte"].is_boolean()) k.view_matte = gj["viewMatte"].get<bool>();
+    }
+}
+
+inline nlohmann::json chroma_key_to_json(const ChromaKey& k) {
+    nlohmann::json j = {
+        {"on", k.on},
+        {"blue", k.blue},
+        {"screen", k.blue ? "blue" : "green"},
+        {"threshold", round3(k.threshold)},
+        {"feather", round3(k.feather)}
+    };
+    if (k.auto_pick.has_value()) j["auto_pick"] = *k.auto_pick;
+    if (k.key_color.has_value()) j["key_color"] = rgba_to_hex(*k.key_color);
+    if (k.spill.has_value()) j["spill"] = round3(*k.spill);
+    if (k.clip_black.has_value()) j["clip_black"] = round3(*k.clip_black);
+    if (k.clip_white.has_value()) j["clip_white"] = round3(*k.clip_white);
+    if (k.shadows.has_value()) j["shadows"] = round3(*k.shadows);
+    if (k.restore.has_value()) j["restore"] = round3(*k.restore);
+    if (k.view_matte.has_value()) j["view_matte"] = *k.view_matte;
+    return j;
+}
+
+inline void apply_caption_preset_style_defaults(CaptionStyle& style, const std::string& preset_id) {
+    const std::string pv = to_lower(trim_str(preset_id));
+    if (pv.empty() || pv == "none") return;
+    if (!CaptionStyle::is_known_preset(pv)) {
+        throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 19 presets.");
+    }
+    const CaptionPresetSpec spec = resolve_caption_preset(pv);
+    style.preset = spec.id;
+    style.text_color = spec.text_color;
+    style.highlight_color = spec.highlight_color;
+    style.outline = spec.outline;
+    style.outline_width = spec.outline ? spec.outline_width : 0.0;
+    style.outline_color = spec.outline_color;
+    style.pill_bg = spec.pill_bg;
+    style.pill_color = spec.pill_color;
+    style.pill_radius = spec.pill_radius;
+    if (spec.default_motion != "none") {
+        style.motion = spec.default_motion;
+    } else {
+        style.motion.reset();
     }
 }
 

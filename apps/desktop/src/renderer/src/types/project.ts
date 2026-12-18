@@ -156,6 +156,12 @@ export interface MulticamGroup {
   angles: MulticamAngle[]
 }
 
+export interface SpeedCurvePoint {
+  timeNorm: number
+  speed: number
+  smooth: boolean
+}
+
 export interface SpeedRamp {
   inFrom: number
   inTo: number
@@ -163,6 +169,8 @@ export interface SpeedRamp {
   outTo: number
   startSpeed: number
   endSpeed: number
+  curvePoints?: SpeedCurvePoint[]
+  preset?: string
 }
 
 export interface HueSatShift {
@@ -197,6 +205,26 @@ export interface ClipMask {
   keepOutside?: boolean
 }
 
+export type MaskShape = 'rectangle' | 'circle' | 'linear' | 'mirror' | 'heart' | 'star'
+export type MaskBlendMode = 'add' | 'subtract' | 'intersect'
+
+export interface ClipMaskItem {
+  id: string
+  enabled: boolean
+  shape: MaskShape
+  mode: MaskBlendMode
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation?: number
+  feather: number
+  corners: number
+  erode?: number
+  keepOutside?: boolean
+  shadow?: number
+}
+
 export interface DropShadow {
   on: boolean
   color: RGBA
@@ -212,6 +240,14 @@ export interface ChromaKey {
   blue: boolean
   threshold: number
   feather: number
+  autoPick?: boolean
+  keyColor?: RGBA
+  spill?: number
+  clipBlack?: number
+  clipWhite?: number
+  shadows?: number
+  restore?: number
+  viewMatte?: boolean
 }
 
 export interface PortraitMatte {
@@ -220,11 +256,295 @@ export interface PortraitMatte {
   threshold: number
   feather: number
   erode: number
+  subjectType?: 'person' | 'object'
 }
+
+export interface MattePointPrompt {
+  x: number
+  y: number
+  positive: boolean
+}
+
+export interface MatteTrackKeyframe {
+  time: number
+  x: number
+  y: number
+}
+
+export interface InteractiveMattePointTrack {
+  positive: boolean
+  keyframes: MatteTrackKeyframe[]
+}
+
+export type InteractiveMatteEngine = 'auto' | 'slimsam' | 'geodesic'
+
+export interface InteractiveMatteConfig {
+  enabled: boolean
+  points: MattePointPrompt[]
+  pointTracks?: InteractiveMattePointTrack[]
+  feather: number
+  erode: number
+  invert: boolean
+  engine?: InteractiveMatteEngine
+}
+
+export interface OnnxRuntimeEpStatus {
+  ok: boolean
+  available: boolean
+  path: string
+  apiVersion: number
+  versionString: string
+  executionProvider: string
+  epPreference: string
+  dmlAvailable: boolean
+  cudaAvailable: boolean
+  availableProviders: string[]
+  lastSessionEp: string
+}
+
+export function normalizeMattePointTracks(raw: unknown): InteractiveMattePointTrack[] {
+  if (!Array.isArray(raw)) return []
+  const tracks: InteractiveMattePointTrack[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const rawKfs = Array.isArray(rec.keyframes) ? rec.keyframes : []
+    const kfs: MatteTrackKeyframe[] = []
+    for (const kf of rawKfs) {
+      if (!kf || typeof kf !== 'object') continue
+      const krec = kf as Record<string, unknown>
+      const tVal = Number(krec.time)
+      const xVal = Number(krec.x)
+      const yVal = Number(krec.y)
+      kfs.push({
+        time: Number.isFinite(tVal) ? Math.max(0, tVal) : 0,
+        x: Math.max(0, Math.min(1, Number.isFinite(xVal) ? xVal : 0.5)),
+        y: Math.max(0, Math.min(1, Number.isFinite(yVal) ? yVal : 0.5))
+      })
+    }
+    if (kfs.length === 0) continue
+    kfs.sort((a, b) => a.time - b.time)
+    tracks.push({
+      positive: rec.positive !== false,
+      keyframes: kfs
+    })
+  }
+  return tracks
+}
+
+/**
+ * Evaluates interactive matte point prompts at a given clip-local timestamp (seconds),
+ * matching C++ `InteractiveMatteConfig::evaluate_points_at` 1:1 (binary search + linear interpolation + endpoint clamping).
+ */
+export function evaluateInteractiveMattePointsAt(
+  cfg: InteractiveMatteConfig | undefined,
+  clipLocalSec: number
+): MattePointPrompt[] {
+  if (!cfg) return []
+  const tracks = Array.isArray(cfg.pointTracks) ? cfg.pointTracks : []
+  const hasTracks = tracks.some((tr) => Array.isArray(tr?.keyframes) && tr.keyframes.length > 0)
+  if (!hasTracks) {
+    return Array.isArray(cfg.points) ? cfg.points : []
+  }
+
+  const t = Number.isFinite(clipLocalSec) ? clipLocalSec : 0
+  const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5)
+  const out: MattePointPrompt[] = []
+
+  for (const tr of tracks) {
+    if (!tr || !Array.isArray(tr.keyframes) || tr.keyframes.length === 0) continue
+    let sorted = true
+    for (let i = 1; i < tr.keyframes.length; i++) {
+      if (tr.keyframes[i].time < tr.keyframes[i - 1].time) {
+        sorted = false
+        break
+      }
+    }
+    const kfs = sorted ? tr.keyframes : [...tr.keyframes].sort((a, b) => a.time - b.time)
+    const positive = tr.positive !== false
+
+    if (kfs.length === 1 || t <= kfs[0].time) {
+      out.push({ x: clamp01(kfs[0].x), y: clamp01(kfs[0].y), positive })
+      continue
+    }
+    const last = kfs[kfs.length - 1]
+    if (t >= last.time) {
+      out.push({ x: clamp01(last.x), y: clamp01(last.y), positive })
+      continue
+    }
+
+    // Binary search for first keyframe with time >= t (lower_bound)
+    let lo = 0
+    let hi = kfs.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (kfs[mid].time < t) lo = mid + 1
+      else hi = mid
+    }
+    if (lo <= 0) {
+      out.push({ x: clamp01(kfs[0].x), y: clamp01(kfs[0].y), positive })
+      continue
+    }
+    if (lo >= kfs.length) {
+      out.push({ x: clamp01(last.x), y: clamp01(last.y), positive })
+      continue
+    }
+    const prev = kfs[lo - 1]
+    const curr = kfs[lo]
+    const dt = curr.time - prev.time
+    if (dt <= 1e-12) {
+      out.push({ x: clamp01(curr.x), y: clamp01(curr.y), positive })
+      continue
+    }
+    const alpha = Math.max(0, Math.min(1, (t - prev.time) / dt))
+    const x0 = clamp01(prev.x)
+    const y0 = clamp01(prev.y)
+    const x1 = clamp01(curr.x)
+    const y1 = clamp01(curr.y)
+    out.push({
+      x: clamp01(x0 + (x1 - x0) * alpha),
+      y: clamp01(y0 + (y1 - y0) * alpha),
+      positive
+    })
+  }
+  return out
+}
+
+const VALID_PACKAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+
+export function normalizePackageId(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed || !VALID_PACKAGE_ID_RE.test(trimmed)) return undefined
+  return trimmed
+}
+
+export function normalizeNumericParams(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, number> = {}
+  let count = 0
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim()
+    const num = Number(v)
+    if (key && Number.isFinite(num)) {
+      out[key] = num
+      count += 1
+    }
+  }
+  return count > 0 ? out : undefined
+}
+
+export interface FxPackageParamSpec {
+  id: string
+  label: string
+  labelZh?: string
+  type: 'float' | 'int' | 'bool' | string
+  defaultValue: number
+  minValue: number
+  maxValue: number
+  step: number
+  slot: number
+}
+
+export interface FxPackageManifest {
+  id: string
+  name: string
+  nameZh?: string
+  version: string
+  author: string
+  license: string
+  category: string
+  kind: 'video' | 'audio' | 'transition' | string
+  format: number
+  description: string
+  descriptionZh?: string
+  packageDir: string
+  fixtureCount: number
+  params: FxPackageParamSpec[]
+  valid?: boolean
+  validationError?: string
+}
+
+export interface FxPackageListResult {
+  ok: boolean
+  generation: number
+  searchDirs: string[]
+  packages: FxPackageManifest[]
+  invalidPackages: FxPackageManifest[]
+  loadedCount?: number
+  fallback?: boolean
+  error?: string
+}
+
+export interface FxPackageFixtureCaseResult {
+  fixtureName: string
+  passed: boolean
+  meanAbsDiff: number
+  maxAbsDiff: number
+  detail: string
+}
+
+export interface FxPackageFixtureRunReport {
+  packageId: string
+  kind: string
+  ok: boolean
+  passedCount: number
+  totalCount: number
+  error: string
+  cases: FxPackageFixtureCaseResult[]
+}
+
+export interface FxPackageFixtureBatchResult {
+  ok: boolean
+  allPassed: boolean
+  reports: FxPackageFixtureRunReport[]
+  error?: string
+}
+
+export interface StabilizeConfig {
+  enabled: boolean
+  smoothness: number
+  maxZoom: number
+  method?: string
+  cacheKey?: string
+}
+
+export interface EnhanceConfig {
+  enabled: boolean
+  strength: number
+  maxLongEdge?: number
+  maxShortEdge?: number
+  mode?: string
+}
+
+export type StemEngineKind = 'auto' | 'spleeter' | 'dsp'
 
 export interface VoiceIsolation {
   on: boolean
   amount: number
+  vocalGain?: number
+  backgroundGain?: number
+  sepMode?: 'vocals_only' | 'remove_vocals' | 'custom'
+  stemEngine?: StemEngineKind
+}
+
+export type VoiceFxPreset =
+  | 'none'
+  | 'chipmunk'
+  | 'robot'
+  | 'telephone'
+  | 'radio'
+  | 'megaphone'
+  | 'deep'
+  | 'echo'
+  | 'cathedral'
+
+export interface VoiceFxConfig {
+  enabled: boolean
+  preset: VoiceFxPreset
+  intensity: number
+  pitchSemitones?: number
+  oneClickClean?: boolean
 }
 
 export type TransitionKind =
@@ -264,12 +584,16 @@ export type TransitionKind =
 export interface Transition {
   kind: TransitionKind
   duration: number
+  packageId?: string
+  params?: Record<string, number>
 }
 
 export interface TransitionClipStyle {
   kind: TransitionKind
   targetTrackID?: string
   intensity: number
+  packageId?: string
+  params?: Record<string, number>
 }
 
 export interface TextOutline {
@@ -392,6 +716,7 @@ export interface MediaAsset {
   fps: number
   hasAudio: boolean
   sourceColor?: string
+  proxyPath?: string
 }
 
 export interface Clip {
@@ -427,12 +752,17 @@ export interface Clip {
   ramp?: SpeedRamp
   captioned?: boolean
   mask?: ClipMask
+  masks?: ClipMaskItem[]
   hueSaturation?: HueSaturation
   levels?: LevelsAdjust
   dropShadow?: DropShadow
   greenScreen?: ChromaKey
   portraitMatte?: PortraitMatte
+  interactiveMatte?: InteractiveMatteConfig
+  stabilize?: StabilizeConfig
+  enhance?: EnhanceConfig
   voiceIsolation?: VoiceIsolation
+  voiceFx?: VoiceFxConfig
   /** Wave 2 (v2.0.0) optional fields (omitted when unset to keep legacy .room byte-clean) */
   fxStack?: FxEffectItem[]
   keyframes?: Record<string, KeyframePoint[]>
@@ -527,6 +857,8 @@ export interface Project {
   masterFfmpegVf?: string
   masterFfmpegAf?: string
   subtitleRenderEngine?: 'native' | 'ffmpeg_ass'
+  /** Wave 5 optional preview proxy toggle (serialized only when true) */
+  proxyEnabled?: boolean
   /** Optional source range recorded when cropped via cropProjectToRange */
   croppedTo?: [number, number]
   /** Optional multi-timeline sequences (serialized only when timelines.length >= 2) */
@@ -964,6 +1296,94 @@ function cleanClipForSerialization(c: Clip): Clip {
       changed = true
     }
   }
+  if (Array.isArray(c.masks) && c.masks.length === 0) {
+    nextClip = { ...nextClip }
+    delete nextClip.masks
+    changed = true
+  }
+  if (c.portraitMatte && c.portraitMatte.subjectType === 'person') {
+    nextClip = { ...nextClip, portraitMatte: { ...c.portraitMatte } }
+    delete nextClip.portraitMatte!.subjectType
+    changed = true
+  }
+  if (c.interactiveMatte) {
+    const pts = Array.isArray(c.interactiveMatte.points) ? c.interactiveMatte.points : []
+    const tracks = normalizeMattePointTracks(c.interactiveMatte.pointTracks)
+    if (!c.interactiveMatte.enabled && pts.length === 0 && tracks.length === 0) {
+      nextClip = { ...nextClip }
+      delete nextClip.interactiveMatte
+      changed = true
+    } else {
+      const cleanedIm: InteractiveMatteConfig = {
+        ...c.interactiveMatte,
+        points: pts.map((pt) => ({ ...pt })),
+        ...(tracks.length > 0 ? { pointTracks: tracks } : {})
+      }
+      if (tracks.length === 0) delete cleanedIm.pointTracks
+      if (cleanedIm.engine === 'auto') delete cleanedIm.engine
+      if (JSON.stringify(cleanedIm) !== JSON.stringify(c.interactiveMatte)) {
+        nextClip = { ...nextClip, interactiveMatte: cleanedIm }
+        changed = true
+      }
+    }
+  }
+  if (c.transitionIn) {
+    const pkgId = normalizePackageId(c.transitionIn.packageId)
+    const params = pkgId ? normalizeNumericParams(c.transitionIn.params) : undefined
+    const cleanedTr: Transition = {
+      kind: c.transitionIn.kind,
+      duration: c.transitionIn.duration,
+      ...(pkgId ? { packageId: pkgId } : {}),
+      ...(params ? { params } : {})
+    }
+    if (JSON.stringify(cleanedTr) !== JSON.stringify(c.transitionIn)) {
+      nextClip = { ...nextClip, transitionIn: cleanedTr }
+      changed = true
+    }
+  }
+  if (c.transitionClip) {
+    const pkgId = normalizePackageId(c.transitionClip.packageId)
+    const params = pkgId ? normalizeNumericParams(c.transitionClip.params) : undefined
+    const cleanedTc: TransitionClipStyle = {
+      kind: c.transitionClip.kind,
+      intensity: c.transitionClip.intensity,
+      ...(c.transitionClip.targetTrackID ? { targetTrackID: c.transitionClip.targetTrackID } : {}),
+      ...(pkgId ? { packageId: pkgId } : {}),
+      ...(params ? { params } : {})
+    }
+    if (JSON.stringify(cleanedTc) !== JSON.stringify(c.transitionClip)) {
+      nextClip = { ...nextClip, transitionClip: cleanedTc }
+      changed = true
+    }
+  }
+  if (c.stabilize && !c.stabilize.enabled && !c.stabilize.cacheKey) {
+    nextClip = { ...nextClip }
+    delete nextClip.stabilize
+    changed = true
+  }
+  if (c.enhance && !c.enhance.enabled) {
+    nextClip = { ...nextClip }
+    delete nextClip.enhance
+    changed = true
+  }
+  if (c.voiceFx && !c.voiceFx.enabled && !c.voiceFx.oneClickClean && c.voiceFx.preset === 'none') {
+    nextClip = { ...nextClip }
+    delete nextClip.voiceFx
+    changed = true
+  }
+  if (c.voiceIsolation) {
+    const dropSepMode =
+      c.voiceIsolation.sepMode === 'custom' &&
+      c.voiceIsolation.vocalGain === undefined &&
+      c.voiceIsolation.backgroundGain === undefined
+    const dropAutoStem = c.voiceIsolation.stemEngine === 'auto'
+    if (dropSepMode || dropAutoStem) {
+      nextClip = { ...nextClip, voiceIsolation: { ...c.voiceIsolation } }
+      if (dropSepMode) delete nextClip.voiceIsolation!.sepMode
+      if (dropAutoStem) delete nextClip.voiceIsolation!.stemEngine
+      changed = true
+    }
+  }
   return changed ? nextClip : c
 }
 
@@ -1261,6 +1681,17 @@ export function cleanProjectForSerialization(p: Project): Project {
   if (out.frameQuantize !== false) delete out.frameQuantize
   if (out.magneticTimeline !== true) delete out.magneticTimeline
   if (out.linkage !== false) delete out.linkage
+  if (out.proxyEnabled !== true) delete out.proxyEnabled
+  if (Array.isArray(out.assets) && out.assets.some((a) => a.proxyPath !== undefined && !a.proxyPath.trim())) {
+    out.assets = out.assets.map((a) => {
+      if (a.proxyPath !== undefined && !a.proxyPath.trim()) {
+        const copy = { ...a }
+        delete copy.proxyPath
+        return copy
+      }
+      return a
+    })
+  }
   if (Array.isArray(out.timelines) && out.timelines.length >= 2) {
     out.timelines = out.timelines.map(cleanSequenceForSerialization)
     if (!out.activeTimelineId || !out.timelines.some((t) => t.id === out.activeTimelineId)) {
@@ -1311,7 +1742,94 @@ function logSmoothBlend(a: number, b: number, u: number): number {
   return Math.exp(Math.log(sa) + (Math.log(sb) - Math.log(sa)) * e)
 }
 
+export function speedRampHasCurve(ramp: SpeedRamp | undefined): boolean {
+  return Boolean(ramp && Array.isArray(ramp.curvePoints) && ramp.curvePoints.length >= 2)
+}
+
+export function speedRampCurveDomain(ramp: SpeedRamp): { s0: number; span: number } {
+  const s0 = Number.isFinite(ramp.inFrom) ? ramp.inFrom : 0
+  const s1 = Number.isFinite(ramp.outTo) ? ramp.outTo : s0 + 1
+  return { s0, span: Math.max(1e-4, s1 - s0) }
+}
+
+const BUILTIN_SPEED_CURVE_PRESETS: Readonly<Record<string, ReadonlyArray<SpeedCurvePoint>>> = {
+  montage: [
+    { timeNorm: 0.0, speed: 0.6, smooth: true },
+    { timeNorm: 0.28, speed: 2.8, smooth: true },
+    { timeNorm: 0.72, speed: 2.8, smooth: true },
+    { timeNorm: 1.0, speed: 0.6, smooth: true }
+  ],
+  hero: [
+    { timeNorm: 0.0, speed: 2.5, smooth: true },
+    { timeNorm: 0.35, speed: 0.4, smooth: true },
+    { timeNorm: 0.65, speed: 0.4, smooth: true },
+    { timeNorm: 1.0, speed: 2.5, smooth: true }
+  ],
+  bullet: [
+    { timeNorm: 0.0, speed: 3.5, smooth: true },
+    { timeNorm: 0.25, speed: 0.25, smooth: true },
+    { timeNorm: 0.75, speed: 0.25, smooth: true },
+    { timeNorm: 1.0, speed: 3.5, smooth: true }
+  ],
+  jump_cut: [
+    { timeNorm: 0.0, speed: 1.0, smooth: false },
+    { timeNorm: 0.33, speed: 3.0, smooth: false },
+    { timeNorm: 0.66, speed: 0.5, smooth: false },
+    { timeNorm: 1.0, speed: 2.0, smooth: false }
+  ],
+  flash_in: [
+    { timeNorm: 0.0, speed: 4.0, smooth: true },
+    { timeNorm: 0.35, speed: 1.0, smooth: true },
+    { timeNorm: 1.0, speed: 1.0, smooth: true }
+  ],
+  flash_out: [
+    { timeNorm: 0.0, speed: 1.0, smooth: true },
+    { timeNorm: 0.65, speed: 1.0, smooth: true },
+    { timeNorm: 1.0, speed: 4.0, smooth: true }
+  ]
+}
+
+export function buildSpeedRampFromPreset(
+  preset: string,
+  sourceStart = 0,
+  sourceSpan = 1.0
+): SpeedRamp {
+  const pts = BUILTIN_SPEED_CURVE_PRESETS[preset] ?? BUILTIN_SPEED_CURVE_PRESETS.montage
+  const span = Math.max(0.1, sourceSpan)
+  return {
+    inFrom: sourceStart,
+    inTo: sourceStart + span * 0.25,
+    outFrom: sourceStart + span * 0.75,
+    outTo: sourceStart + span,
+    startSpeed: pts[0].speed,
+    endSpeed: pts[pts.length - 1].speed,
+    preset: preset in BUILTIN_SPEED_CURVE_PRESETS ? preset : 'montage',
+    curvePoints: pts.map((p) => ({ ...p }))
+  }
+}
+
 export function speedRampSpeedAt(ramp: SpeedRamp, s: number, mid: number): number {
+  if (speedRampHasCurve(ramp)) {
+    const pts = [...ramp.curvePoints!].sort((a, b) => a.timeNorm - b.timeNorm)
+    const { s0, span } = speedRampCurveDomain(ramp)
+    const u = Math.max(0, Math.min(1, (s - s0) / span))
+    if (u <= pts[0].timeNorm) return safeSpeed(pts[0].speed)
+    if (u >= pts[pts.length - 1].timeNorm) return safeSpeed(pts[pts.length - 1].speed)
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      if (u <= b.timeNorm + 1e-12) {
+        const dt = b.timeNorm - a.timeNorm
+        if (dt <= 1e-9) return safeSpeed(b.speed)
+        const frac = Math.max(0, Math.min(1, (u - a.timeNorm) / dt))
+        if (a.smooth || b.smooth) {
+          return logSmoothBlend(a.speed, b.speed, frac)
+        }
+        return safeSpeed(a.speed + (b.speed - a.speed) * frac)
+      }
+    }
+    return safeSpeed(pts[pts.length - 1].speed)
+  }
   const m = safeSpeed(mid)
   if (s < ramp.inTo) {
     if (s <= ramp.inFrom) return safeSpeed(ramp.startSpeed)
@@ -1346,9 +1864,19 @@ function speedRampPiece(ramp: SpeedRamp, a: number, b: number, mid: number): num
   return (sum * h) / 3
 }
 
+function speedRampMarks(ramp: SpeedRamp): number[] {
+  if (speedRampHasCurve(ramp)) {
+    const { s0, span } = speedRampCurveDomain(ramp)
+    return [...ramp.curvePoints!]
+      .sort((a, b) => a.timeNorm - b.timeNorm)
+      .map((p) => s0 + Math.max(0, Math.min(1, p.timeNorm)) * span)
+  }
+  return [ramp.inFrom, ramp.inTo, ramp.outFrom, ramp.outTo]
+}
+
 export function speedRampSpan(ramp: SpeedRamp, s0: number, s1: number, mid: number): number {
   if (s1 < s0) return -speedRampSpan(ramp, s1, s0, mid)
-  const marks = [ramp.inFrom, ramp.inTo, ramp.outFrom, ramp.outTo, s1].sort((x, y) => x - y)
+  const marks = [...speedRampMarks(ramp), s1].sort((x, y) => x - y)
   let total = 0
   let a = s0
   for (const m of marks) {
@@ -1377,7 +1905,7 @@ export function speedRampSourceAt(ramp: SpeedRamp, s0: number, dt: number, mid: 
   const forward = dt > 0
   let left = Math.abs(dt)
   let a = s0
-  const rawMarks = [ramp.inFrom, ramp.inTo, ramp.outFrom, ramp.outTo]
+  const rawMarks = speedRampMarks(ramp)
   const stops = forward
     ? rawMarks.filter((m) => m > s0).sort((x, y) => x - y)
     : rawMarks.filter((m) => m < s0).sort((x, y) => y - x)
@@ -1399,7 +1927,15 @@ export function speedRampMirrored(ramp: SpeedRamp, assetLength: number): SpeedRa
     outFrom: assetLength - ramp.inTo,
     outTo: assetLength - ramp.inFrom,
     startSpeed: ramp.endSpeed,
-    endSpeed: ramp.startSpeed
+    endSpeed: ramp.startSpeed,
+    ...(ramp.preset ? { preset: ramp.preset } : {}),
+    ...(ramp.curvePoints
+      ? {
+          curvePoints: [...ramp.curvePoints]
+            .map((p) => ({ ...p, timeNorm: Number(Math.max(0, Math.min(1, 1 - p.timeNorm)).toFixed(6)) }))
+            .sort((a, b) => a.timeNorm - b.timeNorm)
+        }
+      : {})
   }
 }
 
@@ -1502,8 +2038,9 @@ export function ensureUnlockedTrack(
   return { project: nextProj, trackId: created.id }
 }
 
-export function hasClipFreeCropFreedom(c: Pick<Clip, 'mask' | 'flexCrop'>): boolean {
+export function hasClipFreeCropFreedom(c: Pick<Clip, 'mask' | 'masks' | 'flexCrop'>): boolean {
   if (c.mask?.on) return true
+  if (c.masks?.some((m) => m.enabled)) return true
   const fc = c.flexCrop
   if (!fc) return false
   return fc.top > 1e-4 || fc.bottom > 1e-4 || fc.left > 1e-4 || fc.right > 1e-4 || (fc.cornerRadius ?? 0) > 1e-4
@@ -2110,9 +2647,20 @@ export function cloneClipDeep(c: Clip): Clip {
           yMove: c.transform.yMove ? { ...c.transform.yMove, mode: normalizeMoveMode(c.transform.yMove.mode) } : undefined
         }
       : undefined,
-    transitionIn: c.transitionIn ? { ...c.transitionIn } : undefined,
-    ramp: c.ramp ? { ...c.ramp } : undefined,
+    transitionIn: c.transitionIn
+      ? {
+          ...c.transitionIn,
+          ...(c.transitionIn.params ? { params: { ...c.transitionIn.params } } : {})
+        }
+      : undefined,
+    ramp: c.ramp
+      ? {
+          ...c.ramp,
+          ...(c.ramp.curvePoints ? { curvePoints: c.ramp.curvePoints.map((pt) => ({ ...pt })) } : {})
+        }
+      : undefined,
     mask: c.mask ? { ...c.mask } : undefined,
+    ...(c.masks ? { masks: c.masks.map((m) => ({ ...m })) } : {}),
     hueSaturation: c.hueSaturation
       ? {
           on: c.hueSaturation.on,
@@ -2123,9 +2671,33 @@ export function cloneClipDeep(c: Clip): Clip {
       : undefined,
     levels: c.levels ? { ...c.levels } : undefined,
     dropShadow: c.dropShadow ? { ...c.dropShadow, color: { ...c.dropShadow.color } } : undefined,
-    greenScreen: c.greenScreen ? { ...c.greenScreen } : undefined,
+    greenScreen: c.greenScreen
+      ? {
+          ...c.greenScreen,
+          ...(c.greenScreen.keyColor ? { keyColor: { ...c.greenScreen.keyColor } } : {})
+        }
+      : undefined,
     portraitMatte: c.portraitMatte ? { ...c.portraitMatte } : undefined,
+    ...(c.interactiveMatte
+      ? {
+          interactiveMatte: {
+            ...c.interactiveMatte,
+            points: (c.interactiveMatte.points ?? []).map((pt) => ({ ...pt })),
+            ...(c.interactiveMatte.pointTracks && c.interactiveMatte.pointTracks.length > 0
+              ? {
+                  pointTracks: c.interactiveMatte.pointTracks.map((tr) => ({
+                    positive: tr.positive !== false,
+                    keyframes: (tr.keyframes ?? []).map((kf) => ({ ...kf }))
+                  }))
+                }
+              : {})
+          }
+        }
+      : {}),
+    ...(c.stabilize ? { stabilize: { ...c.stabilize } } : {}),
+    ...(c.enhance ? { enhance: { ...c.enhance } } : {}),
     voiceIsolation: c.voiceIsolation ? { ...c.voiceIsolation } : undefined,
+    ...(c.voiceFx ? { voiceFx: { ...c.voiceFx } } : {}),
     ...(c.fxStack
       ? {
           fxStack: c.fxStack.map((fx) => ({
@@ -2179,7 +2751,14 @@ export function cloneClipDeep(c: Clip): Clip {
           }
         }
       : {}),
-    ...(c.transitionClip ? { transitionClip: { ...c.transitionClip } } : {})
+    ...(c.transitionClip
+      ? {
+          transitionClip: {
+            ...c.transitionClip,
+            ...(c.transitionClip.params ? { params: { ...c.transitionClip.params } } : {})
+          }
+        }
+      : {})
   }
 }
 
@@ -2547,7 +3126,20 @@ export function amendUndoStep(
   return { amended: false, nextMeta: { tag, timeMs: nowMs } }
 }
 
-export type NormalizedModelKind = 'whisper' | 'face_onnx' | 'vision_onnx' | 'aesthetic_onnx' | 'vad_onnx' | 'matting_onnx'
+export type NormalizedModelKind =
+  | 'whisper'
+  | 'sherpa_asr'
+  | 'face_onnx'
+  | 'vision_onnx'
+  | 'aesthetic_onnx'
+  | 'vad_onnx'
+  | 'matting_onnx'
+  | 'interactive_matte_onnx'
+  | 'enhance_onnx'
+  | 'audio_sep_onnx'
+  | 'stem_onnx'
+  | 'tts_onnx'
+  | 'tts_clone_onnx'
 
 export interface NormalizedModelRegistry {
   version: number
@@ -2567,7 +3159,21 @@ export interface NormalizedModelRegistry {
   >
 }
 
-const VALID_MODEL_KINDS = new Set<string>(['whisper', 'face_onnx', 'vision_onnx', 'aesthetic_onnx', 'vad_onnx', 'matting_onnx'])
+const VALID_MODEL_KINDS = new Set<string>([
+  'whisper',
+  'sherpa_asr',
+  'face_onnx',
+  'vision_onnx',
+  'aesthetic_onnx',
+  'vad_onnx',
+  'matting_onnx',
+  'interactive_matte_onnx',
+  'enhance_onnx',
+  'audio_sep_onnx',
+  'stem_onnx',
+  'tts_onnx',
+  'tts_clone_onnx'
+])
 
 export function normalizeModelRegistryData(raw: unknown): NormalizedModelRegistry {
   const out: NormalizedModelRegistry = { version: 1, mirror: 'official', active: {}, installed: {} }
@@ -3055,6 +3661,151 @@ function normalizeLoadedClips(rawClips: Clip[]): Clip[] {
         changed = true
       }
     }
+    let nextMasks = c.masks
+    if (Array.isArray(c.masks)) {
+      const normMasks: ClipMaskItem[] = c.masks.map((m) => {
+        const mr = m as unknown as Record<string, unknown>
+        const keepOutside = m.keepOutside ?? (typeof mr.keep_outside === 'boolean' ? mr.keep_outside : undefined)
+        const item: ClipMaskItem = {
+          id: typeof m.id === 'string' && m.id ? m.id : makeUuid(),
+          enabled: m.enabled !== false,
+          shape: m.shape || 'rectangle',
+          mode: m.mode || 'add',
+          x: Number.isFinite(m.x) ? m.x : 0.5,
+          y: Number.isFinite(m.y) ? m.y : 0.5,
+          width: Number.isFinite(m.width) ? m.width : 0.65,
+          height: Number.isFinite(m.height) ? m.height : 0.65,
+          feather: Number.isFinite(m.feather) ? m.feather : 12,
+          corners: Number.isFinite(m.corners) ? m.corners : 16,
+          ...(m.rotation !== undefined ? { rotation: m.rotation } : {}),
+          ...(m.erode !== undefined ? { erode: m.erode } : {}),
+          ...(keepOutside !== undefined ? { keepOutside } : {}),
+          ...(m.shadow !== undefined ? { shadow: m.shadow } : {})
+        }
+        return item
+      })
+      if (normMasks.length !== c.masks.length || normMasks.some((m, i) => 'keep_outside' in (c.masks![i] as unknown as Record<string, unknown>))) {
+        nextMasks = normMasks
+        changed = true
+      }
+    }
+    let nextRamp = c.ramp
+    if (nextRamp) {
+      const rr = nextRamp as unknown as Record<string, unknown>
+      const rawCurve = nextRamp.curvePoints ?? (Array.isArray(rr.curve_points) ? (rr.curve_points as unknown[]) : undefined)
+      if (Array.isArray(rawCurve) || 'curve_points' in rr) {
+        const normPts: SpeedCurvePoint[] = Array.isArray(rawCurve)
+          ? rawCurve.map((pt) => {
+              const pr = pt as Record<string, unknown>
+              const tRaw = typeof pr.timeNorm === 'number' ? pr.timeNorm : typeof pr.time_norm === 'number' ? pr.time_norm : typeof pr.t === 'number' ? pr.t : 0
+              const spRaw = typeof pr.speed === 'number' ? pr.speed : 1
+              return {
+                timeNorm: Math.max(0, Math.min(1, tRaw)),
+                speed: safeSpeed(spRaw),
+                smooth: pr.smooth !== false
+              }
+            })
+          : []
+        nextRamp = { ...nextRamp, ...(normPts.length > 0 ? { curvePoints: normPts } : {}) }
+        delete (nextRamp as unknown as Record<string, unknown>).curve_points
+        if (normPts.length === 0) delete nextRamp.curvePoints
+        changed = true
+      }
+    }
+    let nextGreen = c.greenScreen
+    if (nextGreen) {
+      const gr = nextGreen as unknown as Record<string, unknown>
+      if ('auto_pick' in gr || 'key_color' in gr || 'clip_black' in gr || 'clip_white' in gr || 'view_matte' in gr) {
+        nextGreen = {
+          ...nextGreen,
+          ...(nextGreen.autoPick === undefined && typeof gr.auto_pick === 'boolean' ? { autoPick: gr.auto_pick } : {}),
+          ...(nextGreen.keyColor === undefined && gr.key_color && typeof gr.key_color === 'object' ? { keyColor: gr.key_color as RGBA } : {}),
+          ...(nextGreen.clipBlack === undefined && typeof gr.clip_black === 'number' ? { clipBlack: gr.clip_black } : {}),
+          ...(nextGreen.clipWhite === undefined && typeof gr.clip_white === 'number' ? { clipWhite: gr.clip_white } : {}),
+          ...(nextGreen.viewMatte === undefined && typeof gr.view_matte === 'boolean' ? { viewMatte: gr.view_matte } : {})
+        }
+        const ngr = nextGreen as unknown as Record<string, unknown>
+        delete ngr.auto_pick
+        delete ngr.key_color
+        delete ngr.clip_black
+        delete ngr.clip_white
+        delete ngr.view_matte
+        changed = true
+      }
+    }
+    let nextMatte = c.portraitMatte
+    if (nextMatte) {
+      const pmr = nextMatte as unknown as Record<string, unknown>
+      const st = nextMatte.subjectType ?? (pmr.subject_type === 'object' || pmr.subject_type === 'person' ? pmr.subject_type : undefined)
+      if ('subject_type' in pmr || (st === 'person' && nextMatte.subjectType === 'person')) {
+        nextMatte = { ...nextMatte }
+        delete (nextMatte as unknown as Record<string, unknown>).subject_type
+        if (st === 'object') nextMatte.subjectType = 'object'
+        else delete nextMatte.subjectType
+        changed = true
+      }
+    }
+    const rawClipImRec = c as unknown as Record<string, unknown>
+    const rawInteractive = c.interactiveMatte ?? (rawClipImRec.interactive_matte as InteractiveMatteConfig | undefined)
+    let nextInteractiveMatte: InteractiveMatteConfig | undefined = c.interactiveMatte
+    let interactiveMatteChanged = 'interactive_matte' in rawClipImRec
+    if (rawInteractive && typeof rawInteractive === 'object') {
+      const rawImObj = rawInteractive as unknown as Record<string, unknown>
+      const pts = Array.isArray(rawInteractive.points)
+        ? rawInteractive.points
+            .filter((pt): pt is MattePointPrompt => Boolean(pt && typeof pt === 'object'))
+            .map((pt) => ({
+              x: Math.max(0, Math.min(1, Number.isFinite(Number(pt.x)) ? Number(pt.x) : 0.5)),
+              y: Math.max(0, Math.min(1, Number.isFinite(Number(pt.y)) ? Number(pt.y) : 0.5)),
+              positive: pt.positive !== false
+            }))
+        : []
+      const rawTracks = rawInteractive.pointTracks ?? rawImObj.point_tracks
+      const tracks = normalizeMattePointTracks(rawTracks)
+      const enabled = Boolean(rawInteractive.enabled)
+      const engRaw = String(rawInteractive.engine ?? 'auto').toLowerCase()
+      const eng: InteractiveMatteEngine =
+        engRaw === 'slimsam' || engRaw === 'geodesic' ? engRaw : 'auto'
+      const feather = Math.max(0, Math.min(40, Number.isFinite(Number(rawInteractive.feather)) ? Number(rawInteractive.feather) : 8))
+      const erode = Math.max(-20, Math.min(20, Number.isFinite(Number(rawInteractive.erode)) ? Number(rawInteractive.erode) : 0))
+      const invert = Boolean(rawInteractive.invert)
+      if (!enabled && pts.length === 0 && tracks.length === 0) {
+        nextInteractiveMatte = undefined
+        interactiveMatteChanged = true
+      } else {
+        const normalizedIm: InteractiveMatteConfig = {
+          enabled,
+          points: pts,
+          ...(tracks.length > 0 ? { pointTracks: tracks } : {}),
+          feather,
+          erode,
+          invert,
+          ...(eng !== 'auto' ? { engine: eng } : {})
+        }
+        if (
+          interactiveMatteChanged ||
+          'point_tracks' in rawImObj ||
+          JSON.stringify(normalizedIm) !== JSON.stringify(c.interactiveMatte)
+        ) {
+          nextInteractiveMatte = normalizedIm
+          interactiveMatteChanged = true
+        }
+      }
+    }
+    let nextVoiceIso = c.voiceIsolation
+    if (nextVoiceIso) {
+      const vir = nextVoiceIso as unknown as Record<string, unknown>
+      const rawEng = nextVoiceIso.stemEngine ?? (typeof vir.stem_engine === 'string' ? vir.stem_engine : undefined)
+      const normEng: StemEngineKind | undefined =
+        rawEng === 'spleeter' || rawEng === 'dsp' ? rawEng : undefined
+      if ('stem_engine' in vir || nextVoiceIso.stemEngine !== normEng) {
+        nextVoiceIso = { ...nextVoiceIso }
+        delete (nextVoiceIso as unknown as Record<string, unknown>).stem_engine
+        if (normEng) nextVoiceIso.stemEngine = normEng
+        else delete nextVoiceIso.stemEngine
+        changed = true
+      }
+    }
     let nextLevels = c.levels
     if (nextLevels && !nextLevels.on && Math.abs(nextLevels.midtones - 0.5) < 1e-6) {
       // Upgrade untouched legacy 0.5 neutral default to Editroom gamma 1.0 neutral default
@@ -3063,9 +3814,46 @@ function normalizeLoadedClips(rawClips: Clip[]): Clip[] {
     }
     let nextTrans = c.transitionIn
     if (nextTrans) {
+      const trRec = nextTrans as unknown as Record<string, unknown>
       const normKind = normalizeProjectTransitionKind(nextTrans.kind)
-      if (normKind !== nextTrans.kind) {
-        nextTrans = { ...nextTrans, kind: normKind }
+      const normPkgId = normalizePackageId(nextTrans.packageId ?? trRec.package_id)
+      const normParams = normPkgId ? normalizeNumericParams(nextTrans.params) : undefined
+      const normalizedTr: Transition = {
+        kind: normKind,
+        duration: Number.isFinite(Number(nextTrans.duration)) ? Number(nextTrans.duration) : 0.5,
+        ...(normPkgId ? { packageId: normPkgId } : {}),
+        ...(normParams ? { params: normParams } : {})
+      }
+      if ('package_id' in trRec || JSON.stringify(normalizedTr) !== JSON.stringify(nextTrans)) {
+        nextTrans = normalizedTr
+        changed = true
+      }
+    }
+    let nextTransClip = c.transitionClip
+    if (nextTransClip) {
+      const tcRec = nextTransClip as unknown as Record<string, unknown>
+      const normKind = normalizeProjectTransitionKind(nextTransClip.kind)
+      const normPkgId = normalizePackageId(nextTransClip.packageId ?? tcRec.package_id)
+      const normParams = normPkgId ? normalizeNumericParams(nextTransClip.params) : undefined
+      const normTargetTrack =
+        typeof nextTransClip.targetTrackID === 'string' && nextTransClip.targetTrackID.trim()
+          ? nextTransClip.targetTrackID.trim()
+          : typeof tcRec.target_track_id === 'string' && tcRec.target_track_id.trim()
+            ? tcRec.target_track_id.trim()
+            : undefined
+      const normalizedTc: TransitionClipStyle = {
+        kind: normKind,
+        intensity: Number.isFinite(Number(nextTransClip.intensity)) ? Number(nextTransClip.intensity) : 1.0,
+        ...(normTargetTrack ? { targetTrackID: normTargetTrack } : {}),
+        ...(normPkgId ? { packageId: normPkgId } : {}),
+        ...(normParams ? { params: normParams } : {})
+      }
+      if (
+        'package_id' in tcRec ||
+        'target_track_id' in tcRec ||
+        JSON.stringify(normalizedTc) !== JSON.stringify(nextTransClip)
+      ) {
+        nextTransClip = normalizedTc
         changed = true
       }
     }
@@ -3161,7 +3949,8 @@ function normalizeLoadedClips(rawClips: Clip[]): Clip[] {
       blendNeedsUpdate ||
       dropOffBg ||
       dropEmptyPreset ||
-      wDirNeedsUpdate
+      wDirNeedsUpdate ||
+      interactiveMatteChanged
     ) {
       changed = true
     }
@@ -3181,12 +3970,23 @@ function normalizeLoadedClips(rawClips: Clip[]): Clip[] {
       text: nextText,
       ...(nextTf ? { transform: nextTf } : {}),
       ...(nextMask ? { mask: nextMask } : {}),
+      ...(nextMasks ? { masks: nextMasks } : {}),
+      ...(nextRamp ? { ramp: nextRamp } : {}),
+      ...(nextGreen ? { greenScreen: nextGreen } : {}),
+      ...(nextMatte ? { portraitMatte: nextMatte } : {}),
+      ...(nextVoiceIso ? { voiceIsolation: nextVoiceIso } : {}),
       ...(nextLevels ? { levels: nextLevels } : {}),
       ...(nextTrans ? { transitionIn: nextTrans } : {}),
+      ...(nextTransClip ? { transitionClip: nextTransClip } : {}),
       ...(nextCrop ? { flexCrop: nextCrop } : {})
     }
     const outRec = outClip as unknown as Record<string, unknown>
     delete outRec.blend_mode
+    delete outRec.interactive_matte
+    if (interactiveMatteChanged) {
+      if (nextInteractiveMatte) outClip.interactiveMatte = nextInteractiveMatte
+      else delete outClip.interactiveMatte
+    }
     if (normBlend !== 'normal') outClip.blendMode = normBlend
     else delete outClip.blendMode
     if (dropEmptyFx) delete outClip.fxStack
@@ -3241,9 +4041,30 @@ export function normalizeLoadedProject(raw: Project): Project {
   if (outProject.activeTimelineId === undefined && typeof rawRec.active_timeline_id === 'string') {
     outProject.activeTimelineId = rawRec.active_timeline_id
   }
+  if (outProject.proxyEnabled === undefined && typeof rawRec.proxy_enabled === 'boolean') {
+    outProject.proxyEnabled = rawRec.proxy_enabled
+  }
   delete rawRec.frame_quantize
   delete rawRec.magnetic_timeline
   delete rawRec.active_timeline_id
+  delete rawRec.proxy_enabled
+  if (outProject.proxyEnabled !== true) delete outProject.proxyEnabled
+  if (Array.isArray(outProject.assets)) {
+    outProject.assets = outProject.assets.map((a) => {
+      const ar = a as unknown as Record<string, unknown>
+      if (a.proxyPath === undefined && typeof ar.proxy_path === 'string' && ar.proxy_path.trim()) {
+        const copy = { ...a, proxyPath: ar.proxy_path.trim() }
+        delete (copy as unknown as Record<string, unknown>).proxy_path
+        return copy
+      }
+      if ('proxy_path' in ar) {
+        const copy = { ...a }
+        delete (copy as unknown as Record<string, unknown>).proxy_path
+        return copy
+      }
+      return a
+    })
+  }
 
   if (Array.isArray(raw.timelines) && raw.timelines.length >= 2) {
     const normTimelines = raw.timelines.map((seq) => {
@@ -4209,8 +5030,12 @@ export interface CopiedClipAttributes {
     hueSaturation?: HueSaturation
     levels?: LevelsAdjust
     mask?: ClipMask
+    masks?: ClipMaskItem[]
     greenScreen?: ChromaKey
     portraitMatte?: PortraitMatte
+    interactiveMatte?: InteractiveMatteConfig
+    stabilize?: StabilizeConfig
+    enhance?: EnhanceConfig
     dropShadow?: DropShadow
     fxStack?: FxEffectItem[]
     flexCrop?: ClipFlexCrop
@@ -4226,6 +5051,7 @@ export interface CopiedClipAttributes {
     fadeInCurve?: Clip['fadeInCurve']
     fadeOutCurve?: Clip['fadeOutCurve']
     voiceIsolation?: VoiceIsolation
+    voiceFx?: VoiceFxConfig
     ffmpegAf?: string
   }
 }
@@ -4245,8 +5071,27 @@ export function extractClipAttributes(
       hueSaturation: clip.hueSaturation ? (JSON.parse(JSON.stringify(clip.hueSaturation)) as HueSaturation) : undefined,
       levels: clip.levels ? { ...clip.levels } : undefined,
       mask: clip.mask ? { ...clip.mask } : undefined,
-      greenScreen: clip.greenScreen ? { ...clip.greenScreen } : undefined,
+      masks: clip.masks ? clip.masks.map((m) => ({ ...m })) : undefined,
+      greenScreen: clip.greenScreen
+        ? { ...clip.greenScreen, ...(clip.greenScreen.keyColor ? { keyColor: { ...clip.greenScreen.keyColor } } : {}) }
+        : undefined,
       portraitMatte: clip.portraitMatte ? { ...clip.portraitMatte } : undefined,
+      interactiveMatte: clip.interactiveMatte
+        ? {
+            ...clip.interactiveMatte,
+            points: (clip.interactiveMatte.points ?? []).map((pt) => ({ ...pt })),
+            ...(clip.interactiveMatte.pointTracks && clip.interactiveMatte.pointTracks.length > 0
+              ? {
+                  pointTracks: clip.interactiveMatte.pointTracks.map((tr) => ({
+                    positive: tr.positive !== false,
+                    keyframes: (tr.keyframes ?? []).map((kf) => ({ ...kf }))
+                  }))
+                }
+              : {})
+          }
+        : undefined,
+      stabilize: clip.stabilize ? { ...clip.stabilize } : undefined,
+      enhance: clip.enhance ? { ...clip.enhance } : undefined,
       dropShadow: clip.dropShadow ? { ...clip.dropShadow, color: { ...clip.dropShadow.color } } : undefined,
       fxStack: clip.fxStack ? (JSON.parse(JSON.stringify(clip.fxStack)) as FxEffectItem[]) : undefined,
       flexCrop: clip.flexCrop ? { ...clip.flexCrop } : undefined,
@@ -4268,6 +5113,7 @@ export function extractClipAttributes(
       fadeInCurve: clip.fadeInCurve,
       fadeOutCurve: clip.fadeOutCurve,
       voiceIsolation: clip.voiceIsolation ? { ...clip.voiceIsolation } : undefined,
+      voiceFx: clip.voiceFx ? { ...clip.voiceFx } : undefined,
       ffmpegAf: clip.ffmpegAf
     }
   }
@@ -4306,8 +5152,30 @@ export function applyClipAttributesToProject(
         : undefined
       next.levels = copied.effects.levels ? { ...copied.effects.levels } : undefined
       next.mask = copied.effects.mask ? { ...copied.effects.mask } : undefined
-      next.greenScreen = copied.effects.greenScreen ? { ...copied.effects.greenScreen } : undefined
+      next.masks = copied.effects.masks ? copied.effects.masks.map((m) => ({ ...m })) : undefined
+      next.greenScreen = copied.effects.greenScreen
+        ? {
+            ...copied.effects.greenScreen,
+            ...(copied.effects.greenScreen.keyColor ? { keyColor: { ...copied.effects.greenScreen.keyColor } } : {})
+          }
+        : undefined
       next.portraitMatte = copied.effects.portraitMatte ? { ...copied.effects.portraitMatte } : undefined
+      next.interactiveMatte = copied.effects.interactiveMatte
+        ? {
+            ...copied.effects.interactiveMatte,
+            points: (copied.effects.interactiveMatte.points ?? []).map((pt) => ({ ...pt })),
+            ...(copied.effects.interactiveMatte.pointTracks && copied.effects.interactiveMatte.pointTracks.length > 0
+              ? {
+                  pointTracks: copied.effects.interactiveMatte.pointTracks.map((tr) => ({
+                    positive: tr.positive !== false,
+                    keyframes: (tr.keyframes ?? []).map((kf) => ({ ...kf }))
+                  }))
+                }
+              : {})
+          }
+        : undefined
+      next.stabilize = copied.effects.stabilize ? { ...copied.effects.stabilize } : undefined
+      next.enhance = copied.effects.enhance ? { ...copied.effects.enhance } : undefined
       next.dropShadow = copied.effects.dropShadow
         ? { ...copied.effects.dropShadow, color: { ...copied.effects.dropShadow.color } }
         : undefined
@@ -4343,6 +5211,7 @@ export function applyClipAttributesToProject(
         next.fadeInCurve = copied.audio.fadeInCurve
         next.fadeOutCurve = copied.audio.fadeOutCurve
         next.voiceIsolation = copied.audio.voiceIsolation ? { ...copied.audio.voiceIsolation } : undefined
+        next.voiceFx = copied.audio.voiceFx ? { ...copied.audio.voiceFx } : undefined
         next.ffmpegAf = copied.audio.ffmpegAf
         changed = true
       } else if (isVisual || c.kind === 'text') {

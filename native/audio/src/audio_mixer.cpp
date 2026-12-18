@@ -16,6 +16,7 @@
 #include <iomanip>
 #include <sstream>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -29,10 +30,56 @@ double db_to_linear(double db) {
     return std::pow(10.0, std::min(db, 24.0) / 20.0);
 }
 
-std::string make_stretch_key(const std::string& asset_id, double clip_speed, bool vi_on, double vi_amount, bool reversed) {
+std::string resolve_clip_stem_engine(const std::optional<VoiceIsolation>& vi) {
+    if (!vi.has_value() || !vi->stem_engine.has_value() || vi->stem_engine->empty()) {
+        return "auto";
+    }
+    return VoiceIsolation::is_valid_stem_engine(*vi->stem_engine) ? *vi->stem_engine : std::string("auto");
+}
+
+std::string make_voice_stems_key(const std::string& asset_id, const std::string& stem_engine) {
+    return asset_id + "|" + (stem_engine.empty() ? std::string("auto") : stem_engine);
+}
+
+std::string make_voice_fx_signature(const std::optional<VoiceFxConfig>& fx) {
+    if (!fx.has_value() || !is_voice_fx_active(*fx)) return "nofx";
+    return (fx->enabled ? "1:" : "0:") + fx->preset + ":" +
+           std::to_string(static_cast<int>(std::lround(fx->intensity * 1000.0))) + ":" +
+           std::to_string(static_cast<int>(std::lround(fx->pitch_semitones * 1000.0))) + ":" +
+           (fx->one_click_clean ? "C" : "N");
+}
+
+std::string make_voice_fx_key(
+    const std::string& asset_id,
+    bool vi_on,
+    float vi_vg,
+    float vi_bg,
+    const std::string& vi_stem_engine,
+    const std::optional<VoiceFxConfig>& fx
+) {
+    const int vg_k = vi_on ? static_cast<int>(std::lround(vi_vg * 1000.0f)) : -1;
+    const int bg_k = vi_on ? static_cast<int>(std::lround(vi_bg * 1000.0f)) : -1;
+    const std::string eng_k = vi_on ? (vi_stem_engine.empty() ? std::string("auto") : vi_stem_engine) : std::string("off");
+    return asset_id + "|" + std::to_string(vg_k) + "|" + std::to_string(bg_k) + "|" + eng_k + "|" + make_voice_fx_signature(fx);
+}
+
+std::string make_stretch_key(
+    const std::string& asset_id,
+    double clip_speed,
+    bool vi_on,
+    float vi_vg,
+    float vi_bg,
+    const std::string& vi_stem_engine,
+    const std::optional<VoiceFxConfig>& fx,
+    bool reversed
+) {
     const int sp_key = static_cast<int>(std::lround(clip_speed * 1000.0));
-    const int vi_key = vi_on ? static_cast<int>(std::lround(vi_amount)) : -1;
-    return asset_id + "|" + std::to_string(sp_key) + "|" + std::to_string(vi_key) + "|" + (reversed ? "R" : "F");
+    const int vg_key = vi_on ? static_cast<int>(std::lround(vi_vg * 1000.0f)) : -1;
+    const int bg_key = vi_on ? static_cast<int>(std::lround(vi_bg * 1000.0f)) : -1;
+    const std::string eng_k = vi_on ? (vi_stem_engine.empty() ? std::string("auto") : vi_stem_engine) : std::string("off");
+    return asset_id + "|" + std::to_string(sp_key) + "|" +
+           std::to_string(vg_key) + "|" + std::to_string(bg_key) + "|" + eng_k + "|" +
+           make_voice_fx_signature(fx) + "|" + (reversed ? "R" : "F");
 }
 
 std::vector<float> reverse_interleaved_stereo_pcm(const std::vector<float>& pcm) {
@@ -159,6 +206,7 @@ size_t AudioMixerCore::total_cache_bytes_locked() const {
     size_t total = 0;
     for (const auto& [_, e] : pcm_cache_) total += e.bytes;
     for (const auto& [_, e] : voice_stems_cache_) total += e.bytes;
+    for (const auto& [_, e] : voice_fx_cache_) total += e.bytes;
     for (const auto& [_, e] : stretched_cache_) total += e.bytes;
     return total;
 }
@@ -178,8 +226,9 @@ void AudioMixerCore::enforce_cache_budget_locked() const {
         }
     };
 
-    // Evict derived caches first (stretched WSOLA, then voice stems), then raw PCM.
+    // Evict derived caches first (stretched WSOLA, voice FX, then voice stems), then raw PCM.
     evict_oldest(stretched_cache_, 0);
+    evict_oldest(voice_fx_cache_, 0);
     evict_oldest(voice_stems_cache_, 0);
     evict_oldest(pcm_cache_, 1);
 }
@@ -201,7 +250,15 @@ void AudioMixerCore::set_project(const Project& project) {
             else ++it;
         }
         for (auto it = voice_stems_cache_.begin(); it != voice_stems_cache_.end(); ) {
-            if (keep_assets.find(it->first) == keep_assets.end()) it = voice_stems_cache_.erase(it);
+            const auto bar = it->first.find('|');
+            const std::string aid = (bar == std::string::npos) ? it->first : it->first.substr(0, bar);
+            if (keep_assets.find(aid) == keep_assets.end()) it = voice_stems_cache_.erase(it);
+            else ++it;
+        }
+        for (auto it = voice_fx_cache_.begin(); it != voice_fx_cache_.end(); ) {
+            const auto bar = it->first.find('|');
+            const std::string aid = (bar == std::string::npos) ? it->first : it->first.substr(0, bar);
+            if (keep_assets.find(aid) == keep_assets.end()) it = voice_fx_cache_.erase(it);
             else ++it;
         }
         for (auto it = stretched_cache_.begin(); it != stretched_cache_.end(); ) {
@@ -462,7 +519,14 @@ void AudioMixerCore::register_pcm_asset(const std::string& asset_id, std::vector
         bytes,
         ++lru_tick_
     };
-    voice_stems_cache_.erase(asset_id);
+    for (auto it = voice_stems_cache_.begin(); it != voice_stems_cache_.end(); ) {
+        if (it->first == asset_id || it->first.rfind(asset_id + "|", 0) == 0) it = voice_stems_cache_.erase(it);
+        else ++it;
+    }
+    for (auto it = voice_fx_cache_.begin(); it != voice_fx_cache_.end(); ) {
+        if (it->first.rfind(asset_id + "|", 0) == 0) it = voice_fx_cache_.erase(it);
+        else ++it;
+    }
     for (auto it = stretched_cache_.begin(); it != stretched_cache_.end(); ) {
         if (it->first.rfind(asset_id + "|", 0) == 0) it = stretched_cache_.erase(it);
         else ++it;
@@ -477,6 +541,7 @@ void AudioMixerCore::clear_assets() {
     std::lock_guard<std::mutex> lk(mu_);
     pcm_cache_.clear();
     voice_stems_cache_.clear();
+    voice_fx_cache_.clear();
     stretched_cache_.clear();
     activity_cache_.clear();
     publish_realtime_snapshot_locked();
@@ -583,18 +648,33 @@ void AudioMixerCore::publish_realtime_snapshot_locked() const {
             rc.track_meter_slot = sit_slot->second;
         }
         // Reversed clips automatically bypass voice isolation (matches Editroom: prevents inverted-spectrum artifacts).
-        rc.vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() && mc.clip.voice_isolation->on && mc.clip.voice_isolation->amount > 0.5;
+        rc.vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() &&
+                   is_voice_isolation_active(*mc.clip.voice_isolation);
+        const std::string vi_stem_engine = rc.vi_on ? resolve_clip_stem_engine(mc.clip.voice_isolation) : std::string();
         if (rc.vi_on) {
-            auto vit = voice_stems_cache_.find(*mc.clip.asset_id);
+            const std::string stems_key = make_voice_stems_key(*mc.clip.asset_id, vi_stem_engine);
+            auto vit = voice_stems_cache_.find(stems_key);
             if (vit != voice_stems_cache_.end()) {
                 rc.vi_stems = vit->second.value;
             }
-            rc.vi_bg_gain = static_cast<float>(1.0 - std::clamp(mc.clip.voice_isolation->amount / 100.0, 0.0, 1.0));
+            const auto [vg, bg] = resolve_voice_isolation_gains(*mc.clip.voice_isolation);
+            rc.vi_voice_gain = vg;
+            rc.vi_bg_gain = bg;
+        }
+        const bool fx_on = mc.clip.voice_fx.has_value() && is_voice_fx_active(*mc.clip.voice_fx);
+        if (fx_on) {
+            const std::string fkey = make_voice_fx_key(
+                *mc.clip.asset_id, rc.vi_on, rc.vi_voice_gain, rc.vi_bg_gain, vi_stem_engine, mc.clip.voice_fx
+            );
+            auto fit = voice_fx_cache_.find(fkey);
+            if (fit != voice_fx_cache_.end()) {
+                rc.fx_pcm = fit->second.value;
+            }
         }
         const bool use_wsola = mc.clip.preserve_pitch && !mc.clip.ramp.has_value() && std::abs(rc.clip_speed - 1.0) > 0.01;
         if (use_wsola) {
             const std::string skey = make_stretch_key(
-                *mc.clip.asset_id, rc.clip_speed, rc.vi_on, rc.vi_on ? mc.clip.voice_isolation->amount : 0.0, mc.clip.is_reversed()
+                *mc.clip.asset_id, rc.clip_speed, rc.vi_on, rc.vi_voice_gain, rc.vi_bg_gain, vi_stem_engine, mc.clip.voice_fx, mc.clip.is_reversed()
             );
             auto sit = stretched_cache_.find(skey);
             if (sit != stretched_cache_.end()) {
@@ -740,14 +820,29 @@ void AudioMixerCore::schedule_background_dsp_locked() {
     for (const auto& mc : active_clips_) {
         if (!mc.clip.asset_id.has_value()) continue;
         if (pcm_cache_.find(*mc.clip.asset_id) == pcm_cache_.end()) continue;
-        const bool vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() && mc.clip.voice_isolation->on && mc.clip.voice_isolation->amount > 0.5;
-        if (vi_on && voice_stems_cache_.find(*mc.clip.asset_id) == voice_stems_cache_.end()) {
-            needs_work = true;
-            break;
+        const bool vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() &&
+                           is_voice_isolation_active(*mc.clip.voice_isolation);
+        const std::string vi_stem_engine = vi_on ? resolve_clip_stem_engine(mc.clip.voice_isolation) : std::string();
+        float vi_vg = 1.0f, vi_bg = 1.0f;
+        if (vi_on) {
+            std::tie(vi_vg, vi_bg) = resolve_voice_isolation_gains(*mc.clip.voice_isolation);
+            const std::string stems_key = make_voice_stems_key(*mc.clip.asset_id, vi_stem_engine);
+            if (voice_stems_cache_.find(stems_key) == voice_stems_cache_.end()) {
+                needs_work = true;
+                break;
+            }
+        }
+        const bool fx_on = mc.clip.voice_fx.has_value() && is_voice_fx_active(*mc.clip.voice_fx);
+        if (fx_on) {
+            const std::string fkey = make_voice_fx_key(*mc.clip.asset_id, vi_on, vi_vg, vi_bg, vi_stem_engine, mc.clip.voice_fx);
+            if (voice_fx_cache_.find(fkey) == voice_fx_cache_.end()) {
+                needs_work = true;
+                break;
+            }
         }
         const double sp = std::clamp(mc.clip.speed, 0.25, 4.0);
         if (mc.clip.preserve_pitch && !mc.clip.ramp.has_value() && std::abs(sp - 1.0) > 0.01) {
-            const std::string skey = make_stretch_key(*mc.clip.asset_id, sp, vi_on, vi_on ? mc.clip.voice_isolation->amount : 0.0, mc.clip.is_reversed());
+            const std::string skey = make_stretch_key(*mc.clip.asset_id, sp, vi_on, vi_vg, vi_bg, vi_stem_engine, mc.clip.voice_fx, mc.clip.is_reversed());
             if (stretched_cache_.find(skey) == stretched_cache_.end()) {
                 needs_work = true;
                 break;
@@ -769,16 +864,22 @@ void AudioMixerCore::schedule_background_dsp_locked() {
 
 void AudioMixerCore::dsp_worker_loop() {
     while (true) {
-        enum class TaskKind { None, VoiceIso, Wsola, DuckActivity };
+        enum class TaskKind { None, VoiceIso, VoiceFx, Wsola, DuckActivity };
         TaskKind kind = TaskKind::None;
         std::string asset_id;
+        std::string stems_key;
+        std::string stem_engine = "auto";
+        std::string fx_key;
         std::string stretch_key;
         std::string duck_track_id;
         double speed = 1.0;
-        double vi_amount = 0.0;
+        bool vi_active = false;
+        VoiceIsolation vi_cfg{};
+        VoiceFxConfig fx_cfg{};
         bool rev_wsola = false;
         std::shared_ptr<const std::vector<float>> pcm;
         std::shared_ptr<const VoiceIsolationStems> vi_stems;
+        std::shared_ptr<const std::vector<float>> fx_pcm;
         std::vector<MixClip> clips_copy;
         std::unordered_map<std::string, std::shared_ptr<const std::vector<float>>> pcm_map;
 
@@ -794,16 +895,43 @@ void AudioMixerCore::dsp_worker_loop() {
                 auto pit = pcm_cache_.find(*mc.clip.asset_id);
                 if (pit == pcm_cache_.end() || !pit->second.value || pit->second.value->empty()) continue;
 
-                const bool vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() && mc.clip.voice_isolation->on && mc.clip.voice_isolation->amount > 0.5;
-                if (vi_on && voice_stems_cache_.find(*mc.clip.asset_id) == voice_stems_cache_.end()) {
-                    kind = TaskKind::VoiceIso;
-                    asset_id = *mc.clip.asset_id;
-                    pcm = pit->second.value;
-                    break;
+                const bool vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() &&
+                                   is_voice_isolation_active(*mc.clip.voice_isolation);
+                const std::string cur_stem_engine = vi_on ? resolve_clip_stem_engine(mc.clip.voice_isolation) : std::string();
+                const std::string cur_stems_key = vi_on ? make_voice_stems_key(*mc.clip.asset_id, cur_stem_engine) : std::string();
+                float vi_vg = 1.0f, vi_bg = 1.0f;
+                if (vi_on) {
+                    std::tie(vi_vg, vi_bg) = resolve_voice_isolation_gains(*mc.clip.voice_isolation);
+                    if (voice_stems_cache_.find(cur_stems_key) == voice_stems_cache_.end()) {
+                        kind = TaskKind::VoiceIso;
+                        asset_id = *mc.clip.asset_id;
+                        stems_key = cur_stems_key;
+                        stem_engine = cur_stem_engine;
+                        pcm = pit->second.value;
+                        break;
+                    }
+                }
+                const bool fx_on = mc.clip.voice_fx.has_value() && is_voice_fx_active(*mc.clip.voice_fx);
+                if (fx_on) {
+                    const std::string fkey = make_voice_fx_key(*mc.clip.asset_id, vi_on, vi_vg, vi_bg, cur_stem_engine, mc.clip.voice_fx);
+                    if (voice_fx_cache_.find(fkey) == voice_fx_cache_.end()) {
+                        kind = TaskKind::VoiceFx;
+                        asset_id = *mc.clip.asset_id;
+                        fx_key = fkey;
+                        fx_cfg = *mc.clip.voice_fx;
+                        pcm = pit->second.value;
+                        if (vi_on) {
+                            vi_active = true;
+                            vi_cfg = *mc.clip.voice_isolation;
+                            auto vit = voice_stems_cache_.find(cur_stems_key);
+                            if (vit != voice_stems_cache_.end()) vi_stems = vit->second.value;
+                        }
+                        break;
+                    }
                 }
                 const double sp = std::clamp(mc.clip.speed, 0.25, 4.0);
                 if (mc.clip.preserve_pitch && !mc.clip.ramp.has_value() && std::abs(sp - 1.0) > 0.01) {
-                    const std::string skey = make_stretch_key(*mc.clip.asset_id, sp, vi_on, vi_on ? mc.clip.voice_isolation->amount : 0.0, mc.clip.is_reversed());
+                    const std::string skey = make_stretch_key(*mc.clip.asset_id, sp, vi_on, vi_vg, vi_bg, cur_stem_engine, mc.clip.voice_fx, mc.clip.is_reversed());
                     if (stretched_cache_.find(skey) == stretched_cache_.end()) {
                         kind = TaskKind::Wsola;
                         asset_id = *mc.clip.asset_id;
@@ -811,9 +939,15 @@ void AudioMixerCore::dsp_worker_loop() {
                         speed = sp;
                         rev_wsola = mc.clip.is_reversed();
                         pcm = pit->second.value;
+                        if (fx_on) {
+                            const std::string fkey = make_voice_fx_key(asset_id, vi_on, vi_vg, vi_bg, cur_stem_engine, mc.clip.voice_fx);
+                            auto fit = voice_fx_cache_.find(fkey);
+                            if (fit != voice_fx_cache_.end()) fx_pcm = fit->second.value;
+                        }
                         if (vi_on) {
-                            vi_amount = mc.clip.voice_isolation->amount;
-                            auto vit = voice_stems_cache_.find(asset_id);
+                            vi_active = true;
+                            vi_cfg = *mc.clip.voice_isolation;
+                            auto vit = voice_stems_cache_.find(cur_stems_key);
                             if (vit != voice_stems_cache_.end()) vi_stems = vit->second.value;
                         }
                         break;
@@ -840,21 +974,41 @@ void AudioMixerCore::dsp_worker_loop() {
             VoiceEnhanceOptions opts;
             opts.asset_id = asset_id;
             opts.cache_key = build_voice_cache_key(asset_id, *pcm);
+            opts.stem_engine = stem_engine;
             opts.use_disk_cache = true;
             auto stems = std::make_shared<VoiceIsolationStems>(build_voice_isolation_stems_ex(*pcm, opts));
             const size_t bytes = (stems->voice.size() + stems->rest.size()) * sizeof(float);
             std::lock_guard<std::mutex> lk(mu_);
             if (pcm_cache_.find(asset_id) != pcm_cache_.end()) {
-                voice_stems_cache_[asset_id] = {std::move(stems), bytes, ++lru_tick_};
+                voice_stems_cache_[stems_key] = {std::move(stems), bytes, ++lru_tick_};
+                enforce_cache_budget_locked();
+                publish_realtime_snapshot_locked();
+            }
+        } else if (kind == TaskKind::VoiceFx && pcm) {
+            std::vector<float> buf;
+            if (vi_active && vi_stems && vi_stems->voice.size() == pcm->size() && vi_stems->rest.size() == pcm->size()) {
+                buf = mix_voice_isolation_stems_config(*vi_stems, vi_cfg);
+            } else {
+                buf = *pcm;
+            }
+            apply_voice_fx(buf, fx_cfg);
+            auto fx_ptr = std::make_shared<std::vector<float>>(std::move(buf));
+            const size_t bytes = fx_ptr->size() * sizeof(float);
+            std::lock_guard<std::mutex> lk(mu_);
+            if (pcm_cache_.find(asset_id) != pcm_cache_.end()) {
+                voice_fx_cache_[fx_key] = {std::move(fx_ptr), bytes, ++lru_tick_};
                 enforce_cache_budget_locked();
                 publish_realtime_snapshot_locked();
             }
         } else if (kind == TaskKind::Wsola && pcm) {
             std::vector<float> src_for_stretch;
-            if (!rev_wsola && vi_stems && vi_stems->voice.size() == pcm->size() && vi_stems->rest.size() == pcm->size()) {
-                src_for_stretch = mix_voice_isolation_stems(*vi_stems, vi_amount);
+            if (!rev_wsola && fx_pcm && fx_pcm->size() == pcm->size()) {
+                src_for_stretch = *fx_pcm;
+            } else if (!rev_wsola && vi_active && vi_stems && vi_stems->voice.size() == pcm->size() && vi_stems->rest.size() == pcm->size()) {
+                src_for_stretch = mix_voice_isolation_stems_config(*vi_stems, vi_cfg);
             } else if (rev_wsola) {
-                src_for_stretch = reverse_interleaved_stereo_pcm_chunked(*pcm, asset_id);
+                const auto& base_for_rev = (fx_pcm && fx_pcm->size() == pcm->size()) ? *fx_pcm : *pcm;
+                src_for_stretch = reverse_interleaved_stereo_pcm_chunked(base_for_rev, asset_id);
             }
             const auto& base_buf = src_for_stretch.empty() ? *pcm : src_for_stretch;
             auto stretched = std::make_shared<std::vector<float>>(
@@ -932,6 +1086,7 @@ void AudioMixerCore::render_resolved_clips(
         }
 
         const bool has_vi_stems = rc.vi_stems && rc.vi_stems->voice.size() == pcm.size() && rc.vi_stems->rest.size() == pcm.size();
+        const bool has_fx_pcm = rc.fx_pcm && rc.fx_pcm->size() == pcm.size();
         const bool has_wsola = rc.wsola_pcm && rc.wsola_pcm->size() >= 4;
         const std::vector<KeyframePoint>* vol_kf = nullptr;
         if (mc.clip.keyframes.has_value()) {
@@ -1010,12 +1165,17 @@ void AudioMixerCore::render_resolved_clips(
                 size_t s0 = static_cast<size_t>(src_pos);
                 float frac = static_cast<float>(src_pos - static_cast<double>(s0));
                 if (s0 >= total_src_frames - 1) { s0 = total_src_frames - 2; frac = 1.0f; }
-                if (has_vi_stems) {
+                if (has_fx_pcm) {
+                    const auto& fx = *rc.fx_pcm;
+                    l = fx[s0 * 2] * (1.0f - frac) + fx[(s0 + 1) * 2] * frac;
+                    r = fx[s0 * 2 + 1] * (1.0f - frac) + fx[(s0 + 1) * 2 + 1] * frac;
+                } else if (has_vi_stems) {
+                    const float vg = rc.vi_voice_gain;
                     const float bg = rc.vi_bg_gain;
-                    const float l0 = rc.vi_stems->voice[s0 * 2] + rc.vi_stems->rest[s0 * 2] * bg;
-                    const float l1 = rc.vi_stems->voice[(s0 + 1) * 2] + rc.vi_stems->rest[(s0 + 1) * 2] * bg;
-                    const float r0 = rc.vi_stems->voice[s0 * 2 + 1] + rc.vi_stems->rest[s0 * 2 + 1] * bg;
-                    const float r1 = rc.vi_stems->voice[(s0 + 1) * 2 + 1] + rc.vi_stems->rest[(s0 + 1) * 2 + 1] * bg;
+                    const float l0 = rc.vi_stems->voice[s0 * 2] * vg + rc.vi_stems->rest[s0 * 2] * bg;
+                    const float l1 = rc.vi_stems->voice[(s0 + 1) * 2] * vg + rc.vi_stems->rest[(s0 + 1) * 2] * bg;
+                    const float r0 = rc.vi_stems->voice[s0 * 2 + 1] * vg + rc.vi_stems->rest[s0 * 2 + 1] * bg;
+                    const float r1 = rc.vi_stems->voice[(s0 + 1) * 2 + 1] * vg + rc.vi_stems->rest[(s0 + 1) * 2 + 1] * bg;
                     l = l0 * (1.0f - frac) + l1 * frac;
                     r = r0 * (1.0f - frac) + r1 * frac;
                 } else {
@@ -1526,40 +1686,74 @@ void AudioMixerCore::resolve_clips_for_range_locked(
         } else {
             rc.track_meter_slot = tslot_it->second;
         }
-        rc.vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() && mc.clip.voice_isolation->on && mc.clip.voice_isolation->amount > 0.5;
+        rc.vi_on = !mc.clip.is_reversed() && mc.clip.voice_isolation.has_value() &&
+                   is_voice_isolation_active(*mc.clip.voice_isolation);
+        const std::string vi_stem_engine = rc.vi_on ? resolve_clip_stem_engine(mc.clip.voice_isolation) : std::string();
 
         if (rc.vi_on) {
-            auto vit = voice_stems_cache_.find(*mc.clip.asset_id);
+            const std::string stems_key = make_voice_stems_key(*mc.clip.asset_id, vi_stem_engine);
+            auto vit = voice_stems_cache_.find(stems_key);
             if (vit == voice_stems_cache_.end()) {
                 VoiceEnhanceOptions opts;
                 opts.asset_id = *mc.clip.asset_id;
                 opts.cache_key = build_voice_cache_key(*mc.clip.asset_id, pcm);
+                opts.stem_engine = vi_stem_engine;
                 opts.use_disk_cache = true;
                 auto stems = std::make_shared<VoiceIsolationStems>(build_voice_isolation_stems_ex(pcm, opts));
                 const size_t bytes = (stems->voice.size() + stems->rest.size()) * sizeof(float);
-                voice_stems_cache_[*mc.clip.asset_id] = {stems, bytes, ++lru_tick_};
+                voice_stems_cache_[stems_key] = {stems, bytes, ++lru_tick_};
                 rc.vi_stems = stems;
                 cache_updated = true;
             } else {
                 vit->second.last_used = ++lru_tick_;
                 rc.vi_stems = vit->second.value;
             }
-            rc.vi_bg_gain = static_cast<float>(1.0 - std::clamp(mc.clip.voice_isolation->amount / 100.0, 0.0, 1.0));
+            const auto [vg, bg] = resolve_voice_isolation_gains(*mc.clip.voice_isolation);
+            rc.vi_voice_gain = vg;
+            rc.vi_bg_gain = bg;
+        }
+
+        const bool fx_on = mc.clip.voice_fx.has_value() && is_voice_fx_active(*mc.clip.voice_fx);
+        if (fx_on) {
+            const std::string fkey = make_voice_fx_key(
+                *mc.clip.asset_id, rc.vi_on, rc.vi_voice_gain, rc.vi_bg_gain, vi_stem_engine, mc.clip.voice_fx
+            );
+            auto fit = voice_fx_cache_.find(fkey);
+            if (fit == voice_fx_cache_.end()) {
+                std::vector<float> buf;
+                if (rc.vi_on && rc.vi_stems && rc.vi_stems->voice.size() == pcm.size() && rc.vi_stems->rest.size() == pcm.size()) {
+                    buf = mix_voice_isolation_stems_config(*rc.vi_stems, *mc.clip.voice_isolation);
+                } else {
+                    buf = pcm;
+                }
+                apply_voice_fx(buf, *mc.clip.voice_fx);
+                auto fx_ptr = std::make_shared<std::vector<float>>(std::move(buf));
+                const size_t bytes = fx_ptr->size() * sizeof(float);
+                voice_fx_cache_[fkey] = {fx_ptr, bytes, ++lru_tick_};
+                rc.fx_pcm = fx_ptr;
+                cache_updated = true;
+            } else {
+                fit->second.last_used = ++lru_tick_;
+                rc.fx_pcm = fit->second.value;
+            }
         }
 
         const bool use_wsola = mc.clip.preserve_pitch && !mc.clip.ramp.has_value() && std::abs(rc.clip_speed - 1.0) > 0.01;
         if (use_wsola) {
             const bool is_rev = mc.clip.is_reversed();
             const std::string skey = make_stretch_key(
-                *mc.clip.asset_id, rc.clip_speed, rc.vi_on, rc.vi_on ? mc.clip.voice_isolation->amount : 0.0, is_rev
+                *mc.clip.asset_id, rc.clip_speed, rc.vi_on, rc.vi_voice_gain, rc.vi_bg_gain, vi_stem_engine, mc.clip.voice_fx, is_rev
             );
             auto sit = stretched_cache_.find(skey);
             if (sit == stretched_cache_.end()) {
                 std::vector<float> src_for_stretch;
-                if (!is_rev && rc.vi_stems && rc.vi_stems->voice.size() == pcm.size() && rc.vi_stems->rest.size() == pcm.size()) {
-                    src_for_stretch = mix_voice_isolation_stems(*rc.vi_stems, mc.clip.voice_isolation->amount);
+                if (!is_rev && rc.fx_pcm && rc.fx_pcm->size() == pcm.size()) {
+                    src_for_stretch = *rc.fx_pcm;
+                } else if (!is_rev && rc.vi_stems && rc.vi_stems->voice.size() == pcm.size() && rc.vi_stems->rest.size() == pcm.size()) {
+                    src_for_stretch = mix_voice_isolation_stems_config(*rc.vi_stems, *mc.clip.voice_isolation);
                 } else if (is_rev) {
-                    src_for_stretch = reverse_interleaved_stereo_pcm_chunked(pcm, *mc.clip.asset_id);
+                    const auto& base_for_rev = (rc.fx_pcm && rc.fx_pcm->size() == pcm.size()) ? *rc.fx_pcm : pcm;
+                    src_for_stretch = reverse_interleaved_stereo_pcm_chunked(base_for_rev, *mc.clip.asset_id);
                 }
                 const auto& base_buf = src_for_stretch.empty() ? pcm : src_for_stretch;
                 auto wsola_pcm = std::make_shared<std::vector<float>>(

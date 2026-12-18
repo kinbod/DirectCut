@@ -13,6 +13,7 @@ import {
 } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'fs'
 import { dirname, join, resolve } from 'path'
+import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
 import {
   buildMcpAboutPayload,
   mapMagicEngineToProvider,
@@ -217,7 +218,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '1.5.0'), eng)
+            data: buildMcpAboutPayload(String(eng.version || '1.5.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

@@ -5,6 +5,8 @@ add_library(directcut_audio STATIC
     src/audio_mixer.cpp
     src/audio_engine.cpp
     src/audio_mastering.cpp
+    src/voiceover_recorder.cpp
+    src/speech_synthesizer.cpp
 )
 
 target_include_directories(directcut_audio PUBLIC
@@ -14,6 +16,10 @@ target_include_directories(directcut_audio PUBLIC
 target_link_libraries(directcut_audio PUBLIC
     directcut_core_lib
     miniaudio_headers
+)
+
+target_link_libraries(directcut_audio PRIVATE
+    ffmpeg_libs
 )
 
 if(WIN32)

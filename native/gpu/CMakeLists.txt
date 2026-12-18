@@ -4,6 +4,7 @@
 add_library(directcut_gpu STATIC
     src/wgpu_compositor.cpp
     src/shared_frame_ring.cpp
+    src/fx_package_loader.cpp
 )
 
 target_include_directories(directcut_gpu PUBLIC

@@ -3,7 +3,18 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { CAPTION_STYLE_PRESETS } from '../../../shared/wave2Catalog'
-import { clampTransformOffsets, hasClipFreeCropFreedom, type Clip, type ClipMask, type ClipTransform } from '../types/project'
+import {
+  clampTransformOffsets,
+  evaluateInteractiveMattePointsAt,
+  hasClipFreeCropFreedom,
+  type Clip,
+  type ClipMask,
+  type ClipTransform,
+  type InteractiveMatteConfig,
+  type MattePointPrompt
+} from '../types/project'
+
+export { evaluateInteractiveMattePointsAt }
 
 export interface SafeZoneRect {
   x: number
@@ -41,6 +52,12 @@ interface ViewerOverlayProps {
   safeZones?: SafeZoneRect[]
   slipPreview?: SlipPreviewState | null
   activeCaption?: ActiveCanvasCaption | null
+  interactiveMattePickMode?: boolean
+  interactiveMattePositive?: boolean
+  playheadRef?: React.MutableRefObject<number>
+  playheadSec?: number
+  onInteractiveMattePositiveChange?: (positive: boolean) => void
+  onExitInteractiveMattePickMode?: () => void
   onQuickUpdateCaptionText?: (timeSec: number, nextText: string, commit?: boolean) => void
   onQuickSelectCaptionPreset?: (presetId: string) => void
   onAvoidFaceSafeZone?: () => void
@@ -103,6 +120,12 @@ export const ViewerOverlay: React.FC<ViewerOverlayProps> = ({
   safeZones,
   slipPreview = null,
   activeCaption = null,
+  interactiveMattePickMode = false,
+  interactiveMattePositive = true,
+  playheadRef,
+  playheadSec,
+  onInteractiveMattePositiveChange,
+  onExitInteractiveMattePickMode,
   onQuickUpdateCaptionText,
   onQuickSelectCaptionPreset,
   onAvoidFaceSafeZone,
@@ -159,9 +182,53 @@ export const ViewerOverlay: React.FC<ViewerOverlayProps> = ({
   const clip = selectedClip
   const isText = clip?.kind === 'text'
   const isVisual = clip ? clip.kind === 'video' || clip.kind === 'image' || clip.kind === 'solid' || clip.kind === 'shape' : false
+  const isMatteTarget = clip ? clip.kind === 'video' || clip.kind === 'image' : false
+  const mattePickingActive = Boolean(interactiveMattePickMode && isMatteTarget && clip)
+  const hasTrackedMattePoints = Boolean(
+    clip?.interactiveMatte?.pointTracks?.some((tr) => Array.isArray(tr.keyframes) && tr.keyframes.length > 0)
+  )
+  const [livePlayheadSec, setLivePlayheadSec] = useState<number>(() => playheadRef?.current ?? playheadSec ?? 0)
+
+  useEffect(() => {
+    if (typeof playheadSec === 'number' && Number.isFinite(playheadSec)) {
+      setLivePlayheadSec(playheadSec)
+    }
+  }, [playheadSec])
+
+  const shouldFollowTrackedMatte = Boolean(
+    hasTrackedMattePoints &&
+      isMatteTarget &&
+      (mattePickingActive || (overlayEnabled && clip?.interactiveMatte?.enabled))
+  )
+
+  useEffect(() => {
+    if (!shouldFollowTrackedMatte || !playheadRef) return
+    let rafId = 0
+    let last = playheadRef.current
+    setLivePlayheadSec(last)
+    const tick = (): void => {
+      const cur = playheadRef.current
+      if (Math.abs(cur - last) > 1e-3) {
+        last = cur
+        setLivePlayheadSec(cur)
+      }
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
+  }, [shouldFollowTrackedMatte, playheadRef])
+
+  const matteClipLocalSec = clip ? Math.max(0, livePlayheadSec - clip.start) : 0
+  const interactiveMattePoints: MattePointPrompt[] = useMemo(() => {
+    if (!clip?.interactiveMatte) return []
+    if (!hasTrackedMattePoints) return clip.interactiveMatte.points ?? []
+    return evaluateInteractiveMattePointsAt(clip.interactiveMatte, matteClipLocalSec)
+  }, [clip?.interactiveMatte, hasTrackedMattePoints, matteClipLocalSec])
   const hasMask = Boolean(isVisual && clip?.mask?.on)
   const allowFreeOffsets = Boolean(isVisual && clip && hasClipFreeCropFreedom(clip))
-  const activeMode: 'none' | 'text' | 'mask' | 'transform' = !overlayEnabled || !clip
+  const activeMode: 'none' | 'text' | 'mask' | 'transform' = !overlayEnabled || !clip || mattePickingActive
     ? 'none'
     : isText
       ? 'text'
@@ -170,6 +237,63 @@ export const ViewerOverlay: React.FC<ViewerOverlayProps> = ({
         : isVisual
           ? 'transform'
           : 'none'
+
+  const addInteractiveMattePoint = (xNorm: number, yNorm: number, positive: boolean): void => {
+    if (!clip || !isMatteTarget) return
+    const cur: InteractiveMatteConfig = clip.interactiveMatte ?? {
+      enabled: true,
+      points: [],
+      feather: 8,
+      erode: 0,
+      invert: false,
+      engine: 'auto'
+    }
+    const nextPt: MattePointPrompt = {
+      x: Number(Math.max(0, Math.min(1, xNorm)).toFixed(4)),
+      y: Number(Math.max(0, Math.min(1, yNorm)).toFixed(4)),
+      positive
+    }
+    const nextCfg: InteractiveMatteConfig = {
+      ...cur,
+      enabled: true,
+      points: [...(cur.points ?? []), nextPt]
+    }
+    setHudBadge(`${positive ? '+' : '−'} (${Math.round(nextPt.x * 100)}%, ${Math.round(nextPt.y * 100)}%)`)
+    onUpdateClipLive({ interactiveMatte: nextCfg })
+    onCommit()
+  }
+
+  const removeInteractiveMattePoint = (index: number): void => {
+    if (!clip || !clip.interactiveMatte) return
+    const prevPts = clip.interactiveMatte.points ?? []
+    const prevTracks = clip.interactiveMatte.pointTracks ?? []
+    const nextPts = prevPts.filter((_, i) => i !== index)
+    const nextTracks =
+      prevTracks.length === prevPts.length
+        ? prevTracks.filter((_, i) => i !== index)
+        : prevTracks.filter((_, i) => i !== index)
+    const nextCfg: InteractiveMatteConfig = {
+      ...clip.interactiveMatte,
+      points: nextPts
+    }
+    if (nextTracks.length > 0 && nextPts.length > 0) nextCfg.pointTracks = nextTracks
+    else delete nextCfg.pointTracks
+    onUpdateClipLive({ interactiveMatte: nextCfg })
+    onCommit()
+  }
+
+  const handleMatteCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!mattePickingActive) return
+    if (e.button !== 0 && e.button !== 2) return
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const nx = (e.clientX - rect.left) / rect.width
+    const ny = (e.clientY - rect.top) / rect.height
+    const isPositive = e.button === 2 ? false : interactiveMattePositive
+    addInteractiveMattePoint(nx, ny, isPositive)
+  }
 
   const tf: ClipTransform = useMemo(
     () => clip?.transform ?? { scale: 1, x: 0, y: 0 },
@@ -667,6 +791,134 @@ export const ViewerOverlay: React.FC<ViewerOverlayProps> = ({
           </div>
         </div>
       )}
+
+      {/* Wave 6: Interactive Object Matte Point-Prompt Canvas Overlay */}
+      {mattePickingActive && (
+        <div
+          className="viewer-interactive-matte-layer"
+          data-testid="interactive-matte-canvas"
+          onPointerDown={handleMatteCanvasPointerDown}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+          }}
+        >
+          <div
+            className="viewer-matte-pick-hud"
+            onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.stopPropagation()}
+          >
+            <span className="viewer-matte-hud-dot" />
+            <span style={{ fontWeight: 600 }}>
+              {zh ? '点选抠图' : 'Point Matte'}
+            </span>
+            {hasTrackedMattePoints && (
+              <span
+                className="viewer-matte-track-pill mono"
+                data-testid="viewer-matte-tracked-badge"
+              >
+                🎯 {zh ? '追点中' : 'Tracked'}
+              </span>
+            )}
+            <button
+              type="button"
+              className={`viewer-chip-btn ${interactiveMattePositive ? 'active-pos' : ''}`}
+              onClick={() => onInteractiveMattePositiveChange?.(true)}
+            >
+              + {zh ? '前景' : 'FG'}
+            </button>
+            <button
+              type="button"
+              className={`viewer-chip-btn ${!interactiveMattePositive ? 'active-neg' : ''}`}
+              onClick={() => onInteractiveMattePositiveChange?.(false)}
+            >
+              − {zh ? '背景' : 'BG'}
+            </button>
+            <span className="mono" style={{ opacity: 0.72, fontSize: 9.5 }}>
+              {zh ? '左键加点 · 右键负点' : 'L-Click add · R-Click neg'}
+            </span>
+            <button
+              type="button"
+              className="viewer-chip-btn"
+              onClick={() => onExitInteractiveMattePickMode?.()}
+              title="Escape"
+            >
+              Esc {zh ? '退出' : 'Done'}
+            </button>
+          </div>
+
+          {interactiveMattePoints.map((pt, idx) => (
+            <div
+              key={`${idx}-${pt.positive ? 'p' : 'n'}`}
+              data-testid={`interactive-matte-pin-${idx}`}
+              className={`viewer-matte-pin ${pt.positive ? 'is-pos' : 'is-neg'}${hasTrackedMattePoints ? ' is-tracked' : ''}`}
+              style={{
+                left: `${Math.max(0, Math.min(1, pt.x)) * 100}%`,
+                top: `${Math.max(0, Math.min(1, pt.y)) * 100}%`
+              }}
+              title={`${pt.positive ? '+' : '−'} #${idx + 1} (${Math.round(pt.x * 100)}%, ${Math.round(pt.y * 100)}%) · ${
+                zh ? 'Shift+点击或点 × 删除' : 'Shift+Click or × to remove'
+              }`}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                if (e.button === 1 || e.shiftKey) {
+                  e.preventDefault()
+                  removeInteractiveMattePoint(idx)
+                }
+              }}
+            >
+              <span className="viewer-matte-pin-num mono">{idx + 1}</span>
+              <button
+                type="button"
+                className="viewer-matte-pin-del"
+                aria-label={`Remove matte point ${idx + 1}`}
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                }}
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  removeInteractiveMattePoint(idx)
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Passive Interactive Matte point preview when enabled outside pick mode */}
+      {!mattePickingActive &&
+        overlayEnabled &&
+        isMatteTarget &&
+        clip?.interactiveMatte?.enabled &&
+        interactiveMattePoints.length > 0 && (
+          <div className="viewer-interactive-matte-passive" aria-hidden="true">
+            {hasTrackedMattePoints && (
+              <div
+                className="viewer-matte-track-badge mono"
+                data-testid="viewer-matte-tracked-badge"
+              >
+                🎯 {zh ? '跨帧追点跟随' : 'Tracked Points'} · {matteClipLocalSec.toFixed(2)}s
+              </div>
+            )}
+            {interactiveMattePoints.map((pt, idx) => (
+              <div
+                key={`passive-${idx}-${pt.positive ? 'p' : 'n'}`}
+                data-testid={`interactive-matte-tracked-pin-${idx}`}
+                className={`viewer-matte-pin passive ${pt.positive ? 'is-pos' : 'is-neg'}${hasTrackedMattePoints ? ' is-tracked' : ''}`}
+                style={{
+                  left: `${Math.max(0, Math.min(1, pt.x)) * 100}%`,
+                  top: `${Math.max(0, Math.min(1, pt.y)) * 100}%`
+                }}
+              >
+                <span className="viewer-matte-pin-num mono">{idx + 1}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
       {/* Live drag telemetry HUD */}
       {hudBadge && <div className="viewer-hud-badge mono">{hudBadge}</div>}

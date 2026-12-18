@@ -14,6 +14,7 @@ import {
   applyTimelineTrimClipsToProject,
   applyTitleLanguagePreset,
   buildDynamicCaptionBlocks,
+  buildSpeedRampFromPreset,
   canMergeClipsInProject,
   clampTransformOffsets,
   cleanProjectForSerialization,
@@ -31,11 +32,13 @@ import {
   defaultTextStyle,
   deleteTimelineInProject,
   effectiveFps,
+  evaluateInteractiveMattePointsAt,
   expandLinkedClipIds,
   extractClipAttributes,
   fitClipTransform,
   freezeClipAtPlayhead,
   getProjectTimelines,
+  hasClipFreeCropFreedom,
   hasCustomColorGrade,
   isFrameQuantizeEnabled,
   isLinkageEnabled,
@@ -66,9 +69,12 @@ import {
   shiftClipTransform,
   slipProjectClip,
   snapToFrame,
+  speedRampCurveDomain,
+  speedRampHasCurve,
   speedRampMirrored,
   speedRampSourceAt,
   speedRampSpan,
+  speedRampSpeedAt,
   splitProjectAt,
   switchTimelineInProject,
   syncActiveTimelineIntoProject,
@@ -121,14 +127,20 @@ import {
   CAPTION_STYLE_PRESETS,
   FX_PRESETS,
   KEYFRAME_PROPERTIES,
+  MASK_BLEND_MODE_DEFS,
+  MASK_KEYFRAME_FIELDS,
+  MASK_SHAPE_DEFS,
   NAMED_LAYOUT_PRESETS,
+  SPEED_RAMP_PRESETS,
   TEXT_ANIMATION_CATEGORIES,
   TEXT_ANIMATION_PRESETS,
   TRANSITION_PRESETS,
+  VOICE_FX_PRESETS,
   computeCaptionTranslationFingerprint,
   computeSlipSourceStart,
   evaluateKeyframes,
   isCaptionTranslationStale,
+  listDynamicKeyframeProperties,
   normalizeTransitionKind,
   splitKeyframesMapAt,
   trimKeyframesHead,
@@ -176,6 +188,15 @@ import {
   resolveSafeVersionFilePath
 } from '../../../../shared/versionStoreHelpers.ts'
 import { isShortcutAllowedOnSurface, resolveShortcutSurface } from '../../../../shared/shortcutSurface.ts'
+import {
+  MCP_SSOT_SHA256,
+  MCP_SSOT_TOOLS,
+  MCP_SSOT_TOOL_COUNT,
+  MCP_SSOT_TOOL_MAP,
+  MCP_SSOT_TOOL_NAMES,
+  MCP_SSOT_VERSION,
+  isMcpSsotToolName
+} from '../../../../shared/mcpGeneratedCatalog.ts'
 import {
   BRAND_APP_ID,
   BRAND_MCP_BUILTIN_NAME,
@@ -1226,7 +1247,7 @@ describe('v1.8.0 Desktop MCP bridge helpers & shared registry mirror', () => {
     assert.equal(about.name, 'DirectCut')
     assert.equal(about.repository, 'https://github.com/superfang-119/DirectCut')
     assert.equal(about.version, '1.5.0')
-    assert.equal(about.mcp_tools, 83)
+    assert.equal(about.mcp_tools, MCP_SSOT_TOOL_COUNT)
     assert.equal(about.ffmpeg_lgpl_dynamic, true)
 
     const validShortcutIds = new Set([
@@ -2659,5 +2680,623 @@ describe('Phase 3: Title Backdrop, 15 Multilingual Presets, Writing Direction & 
     const cloned = cloneClipDeep(loadedRich)
     assert.ok(cloned.text.background && cloned.text.background !== loadedRich.text.background)
     assert.ok(cloned.text.background.color !== loadedRich.text.background!.color)
+  })
+})
+
+describe('Wave 5: Multi-Mask, ChromaKey V2, Object Matte, Enhance/Stabilize, Voice Sep/FX, Speed Curve, Proxy & Catalog', () => {
+  it('exposes Wave 5 catalogs and lists dynamic fx/mask keyframe properties cleanly', () => {
+    assert.equal(MASK_SHAPE_DEFS.length, 6)
+    assert.equal(MASK_BLEND_MODE_DEFS.length, 3)
+    assert.equal(MASK_KEYFRAME_FIELDS.length, 8)
+    assert.equal(SPEED_RAMP_PRESETS.length, 6)
+    assert.equal(VOICE_FX_PRESETS.length, 9) // 'none' + 8 fun voice FX presets
+
+    const dynProps = listDynamicKeyframeProperties({
+      fxStack: [{ id: 'fx-glow-1', kind: 'bloom', enabled: true, intensity: 0.6 }],
+      masks: [{ id: 'm-circle-1', shape: 'circle' }]
+    })
+    assert.ok(dynProps.some((p) => p.id === 'fx:fx-glow-1.intensity'))
+    for (const mf of MASK_KEYFRAME_FIELDS) {
+      assert.ok(dynProps.some((p) => p.id === `mask:m-circle-1.${mf.field}`))
+    }
+  })
+
+  it('evaluates and integrates multi-point hand-drawn speed curves and 6 presets accurately', () => {
+    const montRamp = buildSpeedRampFromPreset('montage', 0, 6.0)
+    assert.equal(montRamp.preset, 'montage')
+    assert.equal(speedRampHasCurve(montRamp), true)
+    assert.ok((montRamp.curvePoints?.length ?? 0) >= 4)
+
+    const { s0, span: domain } = speedRampCurveDomain(montRamp)
+    assert.equal(s0, 0)
+    assert.ok(domain > 0)
+    const midSpeed = speedRampSpeedAt(montRamp, 3.0, 1.0)
+    assert.ok(midSpeed > 1.0)
+
+    const span = speedRampSpan(montRamp, 0, 6.0, 1.0)
+    assert.ok(span > 0)
+    const roundTripT = speedRampSourceAt(montRamp, 0, span * 0.5, 1.0)
+    assert.ok(roundTripT >= 0 && roundTripT <= domain)
+
+    const mirrored = speedRampMirrored(montRamp, 6.0)
+    assert.ok(mirrored.curvePoints && mirrored.curvePoints.length === montRamp.curvePoints!.length)
+    assert.equal(mirrored.curvePoints![0].timeNorm, 0)
+    assert.equal(mirrored.curvePoints![mirrored.curvePoints!.length - 1].timeNorm, 1)
+  })
+
+  it('round-trips Wave 5 sparse clip/project/asset/model-registry fields and strips defaults', () => {
+    const p = makeDefaultProject()
+    p.proxyEnabled = true
+    p.assets[0] = {
+      ...p.assets[0],
+      proxyPath: '/tmp/proxies/clip0_proxy.mp4'
+    }
+    p.clips[0] = {
+      ...p.clips[0],
+      kind: 'video',
+      masks: [
+        {
+          id: 'mask-1',
+          shape: 'heart',
+          mode: 'subtract',
+          enabled: true,
+          x: 0.5,
+          y: 0.5,
+          width: 0.4,
+          height: 0.4,
+          feather: 0.08,
+          corners: 0.1
+        }
+      ],
+      greenScreen: {
+        on: true,
+        blue: false,
+        threshold: 0.36,
+        feather: 0.14,
+        autoPick: true,
+        keyColor: { r: 0.05, g: 0.85, b: 0.12, a: 1 },
+        spill: 0.5,
+        clipBlack: 0.1,
+        clipWhite: 0.9,
+        shadows: 0.2,
+        restore: 0.15,
+        viewMatte: false
+      },
+      portraitMatte: {
+        on: true,
+        mode: 'cutout',
+        threshold: 0.5,
+        feather: 0.2,
+        erode: 0,
+        subjectType: 'object'
+      },
+      stabilize: {
+        enabled: true,
+        smoothness: 0.65,
+        maxZoom: 1.2,
+        method: 'affine'
+      },
+      enhance: {
+        enabled: true,
+        strength: 0.55,
+        maxLongEdge: 2560,
+        maxShortEdge: 1440,
+        mode: 'ai_realesr'
+      },
+      voiceIsolation: {
+        on: true,
+        amount: 0.8,
+        sepMode: 'custom',
+        vocalGain: 1.25,
+        backgroundGain: 0.35
+      },
+      voiceFx: {
+        enabled: true,
+        preset: 'robot',
+        intensity: 0.75,
+        pitchSemitones: -3,
+        oneClickClean: true
+      }
+    }
+    p.clips[1] = {
+      ...p.clips[1],
+      kind: 'video',
+      masks: [],
+      stabilize: { enabled: false, smoothness: 0.5, maxZoom: 1.1 },
+      enhance: { enabled: false, strength: 0.5 },
+      voiceFx: { enabled: false, preset: 'none', intensity: 0 }
+    }
+
+    assert.equal(hasClipFreeCropFreedom(p.clips[0]), true)
+
+    const json = serializeRoomDocument(p)
+    const parsed = JSON.parse(json) as { project: Project }
+    assert.equal(parsed.project.proxyEnabled, true)
+    assert.equal(parsed.project.assets[0].proxyPath, '/tmp/proxies/clip0_proxy.mp4')
+
+    const c0 = parsed.project.clips[0]
+    const c1 = parsed.project.clips[1]
+    assert.equal(c0.masks?.length, 1)
+    assert.equal(c0.masks?.[0].shape, 'heart')
+    assert.equal(c0.greenScreen?.autoPick, true)
+    assert.equal(c0.greenScreen?.spill, 0.5)
+    assert.equal(c0.portraitMatte?.subjectType, 'object')
+    assert.equal(c0.stabilize?.enabled, true)
+    assert.equal(c0.enhance?.maxLongEdge, 2560)
+    assert.equal(c0.voiceIsolation?.vocalGain, 1.25)
+    assert.equal(c0.voiceFx?.preset, 'robot')
+    assert.equal(c0.voiceFx?.oneClickClean, true)
+
+    // Defaults / disabled fields on clip 1 must be stripped
+    assert.equal('masks' in c1, false)
+    assert.equal('stabilize' in c1, false)
+    assert.equal('enhance' in c1, false)
+    assert.equal('voiceFx' in c1, false)
+
+    // Snake-case normalization & deep clone parity
+    const loaded = normalizeLoadedProject(parsed.project)
+    assert.equal(loaded.proxyEnabled, true)
+    const cloned = cloneClipDeep(loaded.clips[0])
+    assert.ok(cloned.masks && cloned.masks !== loaded.clips[0].masks)
+    assert.equal(cloned.voiceFx?.preset, 'robot')
+
+    // Copy/Paste attributes preserves Wave 5 effect fields
+    const copied = extractClipAttributes(loaded.clips[0], ['effects', 'audio'])
+    const pastedRes = applyClipAttributesToProject(loaded, new Set([loaded.clips[1].id]), copied)
+    const targetClip = pastedRes.project.clips.find((c) => c.id === loaded.clips[1].id)!
+    assert.equal(targetClip.masks?.length, 1)
+    assert.equal(targetClip.stabilize?.enabled, true)
+    assert.equal(targetClip.enhance?.enabled, true)
+    assert.equal(targetClip.voiceFx?.preset, 'robot')
+
+    // New ModelKind entries normalize cleanly
+    const reg = normalizeModelRegistryData({
+      version: 1,
+      active: {
+        enhance_onnx: 'realesr-general-x4v3',
+        audio_sep_onnx: 'spleeter-2stems-vocals',
+        tts_onnx: 'kokoro-v1.0-int8'
+      },
+      installed: {
+        'realesr-general-x4v3': {
+          id: 'realesr-general-x4v3',
+          kind: 'enhance_onnx',
+          filename: 'realesr-general-x4v3.onnx',
+          path: '/tmp/models/realesr-general-x4v3.onnx',
+          bytes: 5120000
+        },
+        'spleeter-2stems-vocals': {
+          id: 'spleeter-2stems-vocals',
+          kind: 'audio_sep_onnx',
+          filename: 'spleeter-2stems-vocals.onnx',
+          path: '/tmp/models/spleeter-2stems-vocals.onnx',
+          bytes: 38000000
+        },
+        'kokoro-v1.0-int8': {
+          id: 'kokoro-v1.0-int8',
+          kind: 'tts_onnx',
+          filename: 'kokoro-v1.0-int8.onnx',
+          path: '/tmp/models/kokoro-v1.0-int8.onnx',
+          bytes: 82000000
+        }
+      }
+    })
+    assert.equal(reg.active.enhance_onnx, 'realesr-general-x4v3')
+    assert.equal(reg.active.audio_sep_onnx, 'spleeter-2stems-vocals')
+    assert.equal(reg.active.tts_onnx, 'kokoro-v1.0-int8')
+  })
+})
+
+describe('Wave 6: 97-tool MCP SSOT catalog, InteractiveMatteConfig, declarative FX packages & stemEngine', () => {
+  it('enforces MCP_SSOT_TOOL_COUNT === 97 and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 97)
+    assert.equal(MCP_SSOT_TOOLS.length, 97)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 97)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 97)
+    assert.equal(MCP_SSOT_VERSION, '1.5.0')
+    assert.ok(MCP_SSOT_SHA256.length === 64)
+
+    for (const requiredTool of ['interactive_matte', 'manage_fx_packages', 'separate_vocals', 'generate_speech'] as const) {
+      assert.equal(isMcpSsotToolName(requiredTool), true, `missing SSOT tool: ${requiredTool}`)
+      assert.ok(MCP_SSOT_TOOL_MAP[requiredTool], `missing SSOT map entry: ${requiredTool}`)
+    }
+    assert.ok(MCP_SSOT_TOOL_MAP.separate_vocals.paramNames.includes('stem_engine'))
+    assert.ok(MCP_SSOT_TOOL_MAP.generate_speech.paramNames.includes('engine'))
+    assert.equal(isMcpSsotToolName('non_existent_tool_wave6'), false)
+  })
+
+  it('round-trips InteractiveMatteConfig, declarative FX package params, VoiceIsolation.stemEngine & Wave 6 ModelKinds cleanly', () => {
+    const p = makeMinimalProject([
+      makeVideoClip({
+        id: 'W6-V1',
+        interactiveMatte: {
+          enabled: true,
+          points: [
+            { x: 0.45, y: 0.52, positive: true },
+            { x: 0.08, y: 0.12, positive: false }
+          ],
+          feather: 12,
+          erode: -2,
+          invert: true,
+          engine: 'slimsam'
+        },
+        voiceIsolation: {
+          on: true,
+          amount: 90,
+          vocalGain: 100,
+          backgroundGain: 10,
+          sepMode: 'custom',
+          stemEngine: 'spleeter'
+        },
+        fxStack: [
+          {
+            id: 'FX-PKG-1',
+            kind: 'directcut.crt-phosphor',
+            enabled: true,
+            intensity: 0.85,
+            params: { scanlines: 360, curvature: 0.22, glow: 0.4 }
+          },
+          {
+            id: 'FX-PKG-2',
+            kind: 'directcut.underwater-audio',
+            enabled: true,
+            intensity: 1.0,
+            params: { depth: 0.85, cutoff_hz: 620 }
+          }
+        ]
+      }),
+      makeVideoClip({
+        id: 'W6-V2',
+        interactiveMatte: {
+          enabled: false,
+          points: [],
+          feather: 8,
+          erode: 0,
+          invert: false,
+          engine: 'auto'
+        },
+        voiceIsolation: {
+          on: true,
+          amount: 80,
+          stemEngine: 'auto'
+        }
+      })
+    ])
+
+    const json = serializeRoomDocument(p)
+    const parsed = JSON.parse(json) as { project: Project }
+    const c0 = parsed.project.clips[0]
+    const c1 = parsed.project.clips[1]
+
+    // Active InteractiveMatteConfig & declarative FX package params survive serialization losslessly
+    assert.ok(c0.interactiveMatte)
+    assert.equal(c0.interactiveMatte.enabled, true)
+    assert.equal(c0.interactiveMatte.engine, 'slimsam')
+    assert.equal(c0.interactiveMatte.invert, true)
+    assert.equal(c0.interactiveMatte.feather, 12)
+    assert.equal(c0.interactiveMatte.erode, -2)
+    assert.equal(c0.interactiveMatte.points.length, 2)
+    assert.equal(c0.interactiveMatte.points[0].positive, true)
+    assert.equal(c0.interactiveMatte.points[1].positive, false)
+    assert.equal(c0.voiceIsolation?.stemEngine, 'spleeter')
+
+    assert.equal(c0.fxStack?.length, 2)
+    assert.equal(c0.fxStack?.[0].kind, 'directcut.crt-phosphor')
+    assert.equal(c0.fxStack?.[0].params?.scanlines, 360)
+    assert.equal(c0.fxStack?.[1].kind, 'directcut.underwater-audio')
+    assert.equal(c0.fxStack?.[1].params?.cutoff_hz, 620)
+
+    // Inactive empty interactiveMatte and default 'auto' stemEngine are stripped for sparse .room parity
+    assert.equal('interactiveMatte' in c1, false)
+    assert.equal(c1.voiceIsolation?.stemEngine, undefined)
+
+    // Snake-case normalization (interactive_matte + stem_engine) & deep clone isolation
+    const rawSnake = JSON.parse(json) as { project: Project }
+    const rawC1 = rawSnake.project.clips[1] as unknown as Record<string, unknown>
+    rawC1.interactive_matte = {
+      enabled: true,
+      points: [{ x: 1.5, y: -0.2, positive: true }],
+      feather: 50,
+      erode: -30,
+      invert: false,
+      engine: 'geodesic'
+    }
+    ;(rawC1.voiceIsolation as Record<string, unknown>).stem_engine = 'dsp'
+    const normalized = normalizeLoadedProject(rawSnake.project)
+    const normC1 = normalized.clips[1]
+    assert.equal(normC1.interactiveMatte?.engine, 'geodesic')
+    assert.equal(normC1.interactiveMatte?.points[0].x, 1)
+    assert.equal(normC1.interactiveMatte?.points[0].y, 0)
+    assert.equal(normC1.interactiveMatte?.feather, 40)
+    assert.equal(normC1.interactiveMatte?.erode, -20)
+    assert.equal(normC1.voiceIsolation?.stemEngine, 'dsp')
+
+    const cloned = cloneClipDeep(normalized.clips[0])
+    assert.ok(cloned.interactiveMatte && cloned.interactiveMatte !== normalized.clips[0].interactiveMatte)
+    assert.ok(cloned.interactiveMatte.points !== normalized.clips[0].interactiveMatte?.points)
+    assert.equal(cloned.fxStack?.[0].params?.scanlines, 360)
+
+    // Copy/Paste attributes preserves interactiveMatte & declarative fxStack
+    const copied = extractClipAttributes(normalized.clips[0], 'V1', ['effects', 'audio'])
+    const pasted = applyClipAttributesToProject(normalized, new Set([normalized.clips[1].id]), copied)
+    const target = pasted.project.clips.find((c) => c.id === normalized.clips[1].id)!
+    assert.equal(target.interactiveMatte?.engine, 'slimsam')
+    assert.equal(target.interactiveMatte?.points.length, 2)
+    assert.equal(target.voiceIsolation?.stemEngine, 'spleeter')
+    assert.equal(target.fxStack?.[0].kind, 'directcut.crt-phosphor')
+
+    // Wave 6 ModelKind entries normalize cleanly
+    const reg = normalizeModelRegistryData({
+      version: 1,
+      active: {
+        interactive_matte_onnx: 'slimsam-77-encoder',
+        stem_onnx: 'spleeter-2stems-vocals',
+        tts_clone_onnx: 'chatterbox-turbo-onnx'
+      },
+      installed: {
+        'slimsam-77-encoder': {
+          id: 'slimsam-77-encoder',
+          kind: 'interactive_matte_onnx',
+          filename: 'slimsam-77-encoder.onnx',
+          path: '/tmp/models/slimsam-77-encoder.onnx',
+          bytes: 23276014
+        },
+        'spleeter-2stems-vocals': {
+          id: 'spleeter-2stems-vocals',
+          kind: 'stem_onnx',
+          filename: 'spleeter-2stems-vocals.fp16.onnx',
+          path: '/tmp/models/spleeter-2stems-vocals.fp16.onnx',
+          bytes: 19681017
+        },
+        'chatterbox-turbo-onnx': {
+          id: 'chatterbox-turbo-onnx',
+          kind: 'tts_clone_onnx',
+          filename: 'chatterbox-turbo-speech-encoder.onnx',
+          path: '/tmp/models/chatterbox-turbo-speech-encoder.onnx',
+          bytes: 120000000
+        }
+      }
+    })
+    assert.equal(reg.active.interactive_matte_onnx, 'slimsam-77-encoder')
+    assert.equal(reg.active.stem_onnx, 'spleeter-2stems-vocals')
+    assert.equal(reg.active.tts_clone_onnx, 'chatterbox-turbo-onnx')
+  })
+})
+
+describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages & 97-tool SSOT updates', () => {
+  it('enforces MCP_SSOT_TOOL_COUNT === 97 with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 97)
+    assert.equal(MCP_SSOT_TOOLS.length, 97)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 97)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 97)
+    assert.equal(MCP_SSOT_VERSION, '1.5.0')
+
+    // #96 interactive_matte: track_points + point_tracks / sample_step_sec / window_radius
+    const imTool = MCP_SSOT_TOOL_MAP.interactive_matte
+    assert.ok(imTool)
+    assert.ok(imTool.description.includes('track_points'))
+    assert.ok(imTool.paramNames.includes('point_tracks'))
+    assert.ok(imTool.paramNames.includes('sample_step_sec'))
+    assert.ok(imTool.paramNames.includes('window_radius'))
+
+    // #66 model_manager: set_ep / execution_provider + multi-file bundles
+    const mmTool = MCP_SSOT_TOOL_MAP.model_manager
+    assert.ok(mmTool)
+    assert.ok(mmTool.paramNames.includes('execution_provider'))
+    assert.ok(mmTool.description.includes('ExecutionProvider'))
+
+    // #22 set_transition & #86 manage_transition_clip: package_id + params
+    const stTool = MCP_SSOT_TOOL_MAP.set_transition
+    assert.ok(stTool)
+    assert.ok(stTool.paramNames.includes('package_id'))
+    assert.ok(stTool.paramNames.includes('params'))
+    const mtcTool = MCP_SSOT_TOOL_MAP.manage_transition_clip
+    assert.ok(mtcTool)
+    assert.ok(mtcTool.paramNames.includes('package_id'))
+    assert.ok(mtcTool.paramNames.includes('params'))
+  })
+
+  it('round-trips InteractiveMatteConfig.pointTracks (camelCase & snake_case) and evaluates linear interpolation boundaries 1:1 with C++', () => {
+    const p = makeMinimalProject([
+      makeVideoClip({
+        id: 'W7-MATTE-1',
+        interactiveMatte: {
+          enabled: true,
+          points: [
+            { x: 0.2, y: 0.3, positive: true },
+            { x: 0.8, y: 0.7, positive: false }
+          ],
+          pointTracks: [
+            {
+              positive: true,
+              keyframes: [
+                { time: 0.0, x: 0.2, y: 0.3 },
+                { time: 1.0, x: 0.6, y: 0.5 },
+                { time: 2.0, x: 0.8, y: 0.9 }
+              ]
+            },
+            {
+              positive: false,
+              keyframes: [{ time: 0.5, x: 0.9, y: 0.1 }]
+            }
+          ],
+          feather: 10,
+          erode: 1,
+          invert: false,
+          engine: 'slimsam'
+        }
+      }),
+      makeVideoClip({
+        id: 'W7-MATTE-EMPTY',
+        interactiveMatte: {
+          enabled: true,
+          points: [{ x: 0.5, y: 0.5, positive: true }],
+          pointTracks: [{ positive: true, keyframes: [] }],
+          feather: 8,
+          erode: 0,
+          invert: false,
+          engine: 'auto'
+        }
+      })
+    ])
+
+    // Sparse serialization keeps non-empty pointTracks and strips empty pointTracks + default engine
+    const json = serializeRoomDocument(p)
+    const parsed = JSON.parse(json) as { project: Project }
+    const c0 = parsed.project.clips[0]
+    const c1 = parsed.project.clips[1]
+    assert.equal(c0.interactiveMatte?.pointTracks?.length, 2)
+    assert.equal(c0.interactiveMatte?.pointTracks?.[0].keyframes.length, 3)
+    assert.equal('pointTracks' in (c1.interactiveMatte ?? {}), false)
+    assert.equal('engine' in (c1.interactiveMatte ?? {}), false)
+
+    // Deep clone isolates pointTracks & keyframes arrays
+    const cloned = cloneClipDeep(c0)
+    assert.ok(cloned.interactiveMatte?.pointTracks)
+    assert.notEqual(cloned.interactiveMatte.pointTracks, c0.interactiveMatte?.pointTracks)
+    cloned.interactiveMatte.pointTracks[0].keyframes[0].x = 0.99
+    approx(c0.interactiveMatte!.pointTracks![0].keyframes[0].x, 0.2)
+
+    // Snake-case point_tracks normalization sorts keyframes and clamps coordinates to [0, 1]
+    const rawSnake = JSON.parse(json) as { project: Project }
+    const rawIm = rawSnake.project.clips[1].interactiveMatte as unknown as Record<string, unknown>
+    rawIm.point_tracks = [
+      {
+        positive: true,
+        keyframes: [
+          { time: 1.5, x: 1.4, y: -0.2 },
+          { time: 0.5, x: 0.2, y: 0.4 }
+        ]
+      }
+    ]
+    const loaded = normalizeLoadedProject(rawSnake.project)
+    const normTrack = loaded.clips[1].interactiveMatte?.pointTracks?.[0]
+    assert.ok(normTrack)
+    assert.equal('point_tracks' in (loaded.clips[1].interactiveMatte as unknown as Record<string, unknown>), false)
+    approx(normTrack.keyframes[0].time, 0.5)
+    approx(normTrack.keyframes[0].x, 0.2)
+    approx(normTrack.keyframes[1].time, 1.5)
+    approx(normTrack.keyframes[1].x, 1.0)
+    approx(normTrack.keyframes[1].y, 0.0)
+
+    // evaluateInteractiveMattePointsAt boundary & linear interpolation parity with C++
+    const cfg = c0.interactiveMatte!
+    // Before first keyframe (clamps to first)
+    const atNeg = evaluateInteractiveMattePointsAt(cfg, -0.5)
+    assert.equal(atNeg.length, 2)
+    approx(atNeg[0].x, 0.2)
+    approx(atNeg[0].y, 0.3)
+    assert.equal(atNeg[0].positive, true)
+    approx(atNeg[1].x, 0.9)
+    approx(atNeg[1].y, 0.1)
+    assert.equal(atNeg[1].positive, false)
+
+    // Exact midpoint between t=0 (0.2, 0.3) and t=1 (0.6, 0.5) -> (0.4, 0.4)
+    const atHalf = evaluateInteractiveMattePointsAt(cfg, 0.5)
+    approx(atHalf[0].x, 0.4)
+    approx(atHalf[0].y, 0.4)
+
+    // 25% between t=1 (0.6, 0.5) and t=2 (0.8, 0.9) -> (0.65, 0.6)
+    const at125 = evaluateInteractiveMattePointsAt(cfg, 1.25)
+    approx(at125[0].x, 0.65)
+    approx(at125[0].y, 0.6)
+
+    // Beyond last keyframe (clamps to last)
+    const atEnd = evaluateInteractiveMattePointsAt(cfg, 9.0)
+    approx(atEnd[0].x, 0.8)
+    approx(atEnd[0].y, 0.9)
+
+    // Fallback to static points when pointTracks is absent/empty
+    const staticFallback = evaluateInteractiveMattePointsAt(c1.interactiveMatte, 1.0)
+    assert.equal(staticFallback.length, 1)
+    approx(staticFallback[0].x, 0.5)
+    approx(staticFallback[0].y, 0.5)
+  })
+
+  it('sparsely serializes, normalizes (camelCase & snake_case), and deep-clones Transition.packageId & TransitionClipStyle.packageId + params', () => {
+    const p = makeMinimalProject([
+      makeVideoClip({
+        id: 'W7-TR-CLIP-A',
+        start: 0,
+        duration: 4,
+        transitionIn: {
+          kind: 'dissolve',
+          duration: 0.6,
+          packageId: 'directcut.trans-glitch-slice',
+          params: { slices: 18, jitter: 0.65, rgb_split: 0.4 }
+        }
+      }),
+      makeVideoClip({
+        id: 'W7-TR-CLIP-B',
+        start: 4,
+        duration: 4,
+        transitionIn: {
+          kind: 'wipe',
+          duration: 0.5,
+          packageId: '',
+          params: { unused: 1 }
+        }
+      }),
+      makeVideoClip({
+        id: 'W7-TR-OVERLAY',
+        kind: 'transition',
+        start: 3.7,
+        duration: 0.6,
+        transitionClip: {
+          kind: 'dissolve',
+          intensity: 1.0,
+          packageId: 'directcut.trans-radial-wipe',
+          params: { softness: 0.12, angle_offset: 90, clockwise: 1 }
+        }
+      })
+    ])
+
+    const json = serializeRoomDocument(p)
+    const parsed = JSON.parse(json) as { project: Project }
+    const trA = parsed.project.clips[0].transitionIn!
+    const trB = parsed.project.clips[1].transitionIn!
+    const trOv = parsed.project.clips[2].transitionClip!
+
+    assert.equal(trA.packageId, 'directcut.trans-glitch-slice')
+    assert.equal(trA.params?.slices, 18)
+    approx(trA.params?.jitter ?? 0, 0.65)
+    // Empty packageId strips both packageId and params for clean legacy .room parity
+    assert.equal('packageId' in trB, false)
+    assert.equal('params' in trB, false)
+    assert.equal(trOv.packageId, 'directcut.trans-radial-wipe')
+    assert.equal(trOv.params?.angle_offset, 90)
+
+    // Deep clone isolates transitionIn.params and transitionClip.params
+    const clonedA = cloneClipDeep(parsed.project.clips[0])
+    clonedA.transitionIn!.params!.slices = 4
+    assert.equal(parsed.project.clips[0].transitionIn!.params!.slices, 18)
+
+    const clonedOv = cloneClipDeep(parsed.project.clips[2])
+    clonedOv.transitionClip!.params!.clockwise = 0
+    assert.equal(parsed.project.clips[2].transitionClip!.params!.clockwise, 1)
+
+    // Snake-case package_id normalization on both transitionIn and transitionClip
+    const rawSnake = JSON.parse(json) as { project: Project }
+    ;(rawSnake.project.clips[1].transitionIn as unknown as Record<string, unknown>).package_id =
+      'directcut.trans-ink-bleed'
+    ;(rawSnake.project.clips[1].transitionIn as unknown as Record<string, unknown>).params = {
+      scale: 2.5,
+      bad_nan: Number.NaN
+    }
+    delete (rawSnake.project.clips[2].transitionClip as unknown as Record<string, unknown>).packageId
+    ;(rawSnake.project.clips[2].transitionClip as unknown as Record<string, unknown>).package_id =
+      'directcut.trans-chromatic-zoom'
+    ;(rawSnake.project.clips[2].transitionClip as unknown as Record<string, unknown>).params = {
+      zoom_strength: 0.75,
+      chroma_shift: 0.35
+    }
+
+    const loaded = normalizeLoadedProject(rawSnake.project)
+    assert.equal(loaded.clips[1].transitionIn?.packageId, 'directcut.trans-ink-bleed')
+    assert.deepEqual(loaded.clips[1].transitionIn?.params, { scale: 2.5 })
+    assert.equal('package_id' in (loaded.clips[1].transitionIn as unknown as Record<string, unknown>), false)
+    assert.equal(loaded.clips[2].transitionClip?.packageId, 'directcut.trans-chromatic-zoom')
+    assert.deepEqual(loaded.clips[2].transitionClip?.params, { zoom_strength: 0.75, chroma_shift: 0.35 })
+    assert.equal('package_id' in (loaded.clips[2].transitionClip as unknown as Record<string, unknown>), false)
   })
 })

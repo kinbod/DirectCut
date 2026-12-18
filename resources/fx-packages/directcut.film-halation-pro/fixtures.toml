@@ -1,0 +1,25 @@
+[[fixture]]
+name = "default"
+description = "Classic 35mm Kodak-style red-orange highlight halation"
+intensity = 0.65
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.008
+
+[fixture.params]
+threshold = 0.58
+spread = 22.0
+red_warmth = 0.72
+
+[[fixture]]
+name = "high_intensity"
+description = "Strong nocturnal neon-sign film halation scatter"
+intensity = 0.95
+time = 1.0
+expect_nonzero_diff = true
+min_luma_diff = 0.020
+
+[fixture.params]
+threshold = 0.30
+spread = 46.0
+red_warmth = 0.92
