@@ -11,6 +11,7 @@ add_library(directcut_mcp STATIC
     src/mcp_tools_v200.cpp
     src/mcp_tools_wave5.cpp
     src/mcp_tools_wave6.cpp
+    src/mcp_tools_studio_bridge.cpp
     src/mcp_transport.cpp
 )
 
@@ -20,6 +21,7 @@ target_include_directories(directcut_mcp PUBLIC
 
 target_link_libraries(directcut_mcp PUBLIC
     directcut_core_lib
+    directstudio_mcp_lib
     directcut_gpu
     directcut_media
     directcut_ai

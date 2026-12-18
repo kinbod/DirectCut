@@ -592,6 +592,9 @@ export class DesktopMcpServer {
 
     const parsedUrl = new URL(rawUrl, 'http://127.0.0.1')
     const draftToken = parsedUrl.searchParams.get('draft') || ''
+    const groupsQuery = parsedUrl.searchParams.get('groups') || ''
+    const incAliasesRaw = (parsedUrl.searchParams.get('include_aliases') || '').trim().toLowerCase()
+    const includeAliasesQuery = incAliasesRaw === '1' || incAliasesRaw === 'true' || incAliasesRaw === 'yes'
     const fromHeader = String(headers['x-directcut-from'] || headers['x-editroom-from'] || '')
       .trim()
       .toLowerCase()
@@ -702,7 +705,20 @@ export class DesktopMcpServer {
       }
     }
 
-    const result = addon.mcpDispatch(body, clientName, draftToken)
+    // Forward HTTP query ?groups= and ?include_aliases= into JSON-RPC params for tools/list (zero nativeBridge ABI change)
+    let dispatchBodyStr = body
+    if (method === 'tools/list' && (groupsQuery || includeAliasesQuery) && parsed) {
+      const prevParams =
+        parsed.params && typeof parsed.params === 'object' && !Array.isArray(parsed.params)
+          ? (parsed.params as Record<string, unknown>)
+          : {}
+      const nextParams: Record<string, unknown> = { ...prevParams }
+      if (groupsQuery && !nextParams.groups) nextParams.groups = groupsQuery
+      if (includeAliasesQuery && nextParams.include_aliases === undefined) nextParams.include_aliases = true
+      dispatchBodyStr = JSON.stringify({ ...parsed, params: nextParams })
+    }
+
+    const result = addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
 
     if (method === 'tools/call') {
       if (sessionId && this.clients.has(sessionId)) {

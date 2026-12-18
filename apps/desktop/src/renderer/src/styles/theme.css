@@ -31,6 +31,15 @@
   --clip-audio: #183a33;
   --clip-text: #452920;
   --clip-stroke: rgba(255, 255, 255, 0.14);
+  --accent-soft: rgba(255, 74, 28, 0.16);
+  --green: #10b981;
+  --green-soft: rgba(16, 185, 129, 0.14);
+  --purple: #8b5cf6;
+  --purple-soft: rgba(139, 92, 246, 0.16);
+  --amber: #f59e0b;
+  --amber-soft: rgba(245, 158, 11, 0.16);
+  --red: #ef4444;
+  --red-soft: rgba(239, 68, 68, 0.16);
 }
 
 [data-theme='grey'] {
@@ -61,6 +70,15 @@
   --clip-audio: #252525;
   --clip-text: #2a2a2a;
   --clip-stroke: #3c3c3c;
+  --accent-soft: rgba(255, 74, 28, 0.18);
+  --green: #22c55e;
+  --green-soft: rgba(34, 197, 94, 0.15);
+  --purple: #a78bfa;
+  --purple-soft: rgba(167, 139, 250, 0.16);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.16);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.16);
 }
 
 [data-theme='amber'] {
@@ -91,6 +109,15 @@
   --clip-audio: #1d150c;
   --clip-text: #261c11;
   --clip-stroke: #3d2e1c;
+  --accent-soft: rgba(255, 164, 58, 0.18);
+  --green: #34d399;
+  --green-soft: rgba(52, 211, 153, 0.15);
+  --purple: #c084fc;
+  --purple-soft: rgba(192, 132, 252, 0.16);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.18);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.16);
 }
 
 [data-theme='light'] {
@@ -121,6 +148,51 @@
   --clip-audio: #5e5e5b;
   --clip-text: #73736f;
   --clip-stroke: #858580;
+  --accent-soft: rgba(240, 69, 26, 0.12);
+  --green: #047857;
+  --green-soft: rgba(4, 120, 87, 0.12);
+  --purple: #6d28d9;
+  --purple-soft: rgba(109, 40, 217, 0.12);
+  --amber: #b45309;
+  --amber-soft: rgba(180, 83, 9, 0.12);
+  --red: #b91c1c;
+  --red-soft: rgba(185, 28, 28, 0.12);
+}
+
+/* Global UI density tokens (U0.5 — applies to both DirectCut & studio workbenches) */
+:root,
+[data-density='comfortable'] {
+  --ui-pad-xs: 4px;
+  --ui-pad-sm: 8px;
+  --ui-pad-md: 12px;
+  --ui-row-h: 28px;
+  --ui-font-base: 11.5px;
+  --ui-gap: 8px;
+}
+
+[data-density='compact'] {
+  --ui-pad-xs: 2px;
+  --ui-pad-sm: 6px;
+  --ui-pad-md: 8px;
+  --ui-row-h: 24px;
+  --ui-font-base: 11px;
+  --ui-gap: 5px;
+}
+
+[data-density='compact'] .pane-header {
+  height: 36px;
+  padding: 0 var(--ui-pad-sm);
+}
+
+[data-density='compact'] .inspector-select,
+[data-density='compact'] .pill-btn,
+[data-density='compact'] .tab-pill {
+  height: var(--ui-row-h);
+}
+
+[data-density='compact'] .media-grid {
+  gap: var(--ui-gap);
+  padding: var(--ui-pad-xs) var(--ui-pad-sm) var(--ui-pad-md);
 }
 
 * {

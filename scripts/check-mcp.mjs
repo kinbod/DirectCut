@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectStudio
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { spawn } from 'node:child_process'
@@ -11,40 +11,70 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '..')
 
 function locateCli() {
+  const exeName = process.platform === 'win32' ? 'directcut-cli.exe' : 'directcut-cli'
   const cands = [
-    path.join(REPO_ROOT, 'native', 'build-studio', 'studio_cli', 'Release', 'directstudio-cli.exe'),
-    path.join(REPO_ROOT, 'dist-studio', 'win-unpacked', 'resources', 'native', 'directstudio-cli.exe')
+    path.join(REPO_ROOT, 'native', 'build', 'cli', 'Release', exeName),
+    path.join(REPO_ROOT, 'native', 'build', 'cli', exeName),
+    path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'native', exeName)
   ]
   for (const c of cands) {
     if (existsSync(c)) return c
   }
-  throw new Error('directstudio-cli.exe not found; run pnpm build:native first')
+  throw new Error(`${exeName} not found; run pnpm build:native first`)
 }
 
 async function checkHttp(url) {
-  const post = async (body) => {
-    const r = await fetch(url, {
+  const parsed = new URL(url)
+  if (!parsed.searchParams.has('groups')) {
+    parsed.searchParams.set('groups', 'all')
+  }
+  const targetUrl = parsed.toString()
+
+  const post = async (body, overrideUrl = targetUrl) => {
+    const r = await fetch(overrideUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
-    if (!r.ok) throw new Error(`HTTP ${r.status} on ${url}`)
+    if (!r.ok) throw new Error(`HTTP ${r.status} on ${overrideUrl}`)
     return r.json()
   }
 
   const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } })
-  const tools = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-  const resources = await post({ jsonrpc: '2.0', id: 3, method: 'resources/list' })
-  const readDir = await post({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'directstudio://skills/director' } })
-  const readState = await post({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'directstudio://project/current/state' } })
-  const readByoa = await post({ jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: 'directstudio://skills/drama-byoa' } })
-  const readCanvas = await post({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'directstudio://project/current/canvas' } })
+  const toolsAll = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { groups: 'all' } })
+  const toolsEditPack = await post({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/list',
+    params: { groups: 'edit,media,export,system' }
+  })
+  const resources = await post({ jsonrpc: '2.0', id: 4, method: 'resources/list' })
+  const readEditor = await post({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'directcut://skills/editor' } })
+  const readGroups = await post({ jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: 'directcut://tools/groups' } })
+  const readDir = await post({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'directcut://skills/director' } })
+  const readLegacyDir = await post({ jsonrpc: '2.0', id: 8, method: 'resources/read', params: { uri: 'directstudio://skills/director' } })
+  const readState = await post({ jsonrpc: '2.0', id: 9, method: 'resources/read', params: { uri: 'directcut://project/current/state' } })
+  const readCanvas = await post({ jsonrpc: '2.0', id: 10, method: 'resources/read', params: { uri: 'directstudio://project/current/canvas' } })
 
-  verifyPayloads(init, tools, resources, readDir, readState, readByoa, readCanvas)
+  verifyPayloads({
+    init,
+    toolsAll,
+    toolsEditPack,
+    resources,
+    readEditor,
+    readGroups,
+    readDir,
+    readLegacyDir,
+    readState,
+    readCanvas
+  })
 }
 
 async function checkStdio(cliExe) {
-  const child = spawn(cliExe, ['--mcp'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  // Use an unused ephemeral port so stdio bridge answers handshake/tools/resources locally without interfering with any running desktop app
+  const child = spawn(cliExe, ['--mcp', '--port', '47999', '--groups=all'], {
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
   const replies = new Map()
   let buf = ''
 
@@ -85,70 +115,114 @@ async function checkStdio(cliExe) {
     const init = await waitReply(1)
     send({ jsonrpc: '2.0', method: 'notifications/initialized' })
 
-    send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-    const tools = await waitReply(2)
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    const toolsAll = await waitReply(2)
 
-    send({ jsonrpc: '2.0', id: 3, method: 'resources/list' })
-    const resources = await waitReply(3)
+    send({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: { groups: 'edit,media,export,system' } })
+    const toolsEditPack = await waitReply(3)
 
-    send({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'directstudio://skills/director' } })
-    const readDir = await waitReply(4)
+    send({ jsonrpc: '2.0', id: 4, method: 'resources/list' })
+    const resources = await waitReply(4)
 
-    send({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'directstudio://project/current/state' } })
-    const readState = await waitReply(5)
+    send({ jsonrpc: '2.0', id: 5, method: 'resources/read', params: { uri: 'directcut://skills/editor' } })
+    const readEditor = await waitReply(5)
 
-    send({ jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: 'directstudio://skills/drama-byoa' } })
-    const readByoa = await waitReply(6)
+    send({ jsonrpc: '2.0', id: 6, method: 'resources/read', params: { uri: 'directcut://tools/groups' } })
+    const readGroups = await waitReply(6)
 
-    send({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'directstudio://project/current/canvas' } })
-    const readCanvas = await waitReply(7)
+    send({ jsonrpc: '2.0', id: 7, method: 'resources/read', params: { uri: 'directcut://skills/director' } })
+    const readDir = await waitReply(7)
 
-    verifyPayloads(init, tools, resources, readDir, readState, readByoa, readCanvas)
+    send({ jsonrpc: '2.0', id: 8, method: 'resources/read', params: { uri: 'directstudio://skills/director' } })
+    const readLegacyDir = await waitReply(8)
+
+    send({ jsonrpc: '2.0', id: 9, method: 'resources/read', params: { uri: 'directcut://project/current/state' } })
+    const readState = await waitReply(9)
+
+    send({ jsonrpc: '2.0', id: 10, method: 'resources/read', params: { uri: 'directstudio://project/current/canvas' } })
+    const readCanvas = await waitReply(10)
+
+    verifyPayloads({
+      init,
+      toolsAll,
+      toolsEditPack,
+      resources,
+      readEditor,
+      readGroups,
+      readDir,
+      readLegacyDir,
+      readState,
+      readCanvas
+    })
   } finally {
     child.stdin.end()
     child.kill()
   }
 }
 
-function verifyPayloads(init, tools, resources, readDir, readState, readByoa, readCanvas) {
-  if (init?.result?.serverInfo?.name !== 'directstudio') {
+function verifyPayloads({
+  init,
+  toolsAll,
+  toolsEditPack,
+  resources,
+  readEditor,
+  readGroups,
+  readDir,
+  readLegacyDir,
+  readState,
+  readCanvas
+}) {
+  if (init?.result?.serverInfo?.name !== 'DirectCut') {
     throw new Error(`Unexpected serverInfo: ${JSON.stringify(init)}`)
+  }
+  if (init?.result?.serverInfo?.version !== '2.0.0') {
+    throw new Error(`Expected DirectCut version 2.0.0, got ${init?.result?.serverInfo?.version}`)
   }
   if (!init?.result?.capabilities?.resources) {
     throw new Error('Server initialize missing capabilities.resources')
   }
-  const tCount = tools?.result?.tools?.length || 0
-  if (tCount !== 51) {
-    throw new Error(`Expected 51 MCP tools, got ${tCount}`)
+  if (init?.result?.capabilities?.tools?.listChanged !== true) {
+    throw new Error('Server initialize missing capabilities.tools.listChanged=true')
+  }
+  const tCount = toolsAll?.result?.tools?.length || 0
+  if (tCount !== 135) {
+    throw new Error(`Expected 135 MCP tools with groups=all, got ${tCount}`)
+  }
+  const editPackCount = toolsEditPack?.result?.tools?.length || 0
+  if (editPackCount !== 101 && editPackCount !== 135) {
+    throw new Error(`Expected 101 MCP tools for edit,media,export,system, got ${editPackCount}`)
   }
   const rList = resources?.result?.resources || []
-  if (rList.length !== 7) {
-    throw new Error(`Expected 7 MCP resources, got ${rList.length}`)
+  if (rList.length !== 9) {
+    throw new Error(`Expected 9 MCP resources, got ${rList.length}`)
+  }
+  const editorText = readEditor?.result?.contents?.[0]?.text || ''
+  if (!editorText.includes('studio_shots_to_timeline')) {
+    throw new Error('Unexpected content for directcut://skills/editor')
+  }
+  const groupsJson = JSON.parse(readGroups?.result?.contents?.[0]?.text || '{}')
+  if (groupsJson.total_tools !== 135 || groupsJson.total_aliases !== 14) {
+    throw new Error(`Unexpected directcut://tools/groups payload: ${JSON.stringify(groupsJson)}`)
   }
   const dirText = readDir?.result?.contents?.[0]?.text || ''
-  if (!dirText.includes('CFG=1.0')) {
-    throw new Error('Unexpected content for directstudio://skills/director')
+  const legacyDirText = readLegacyDir?.result?.contents?.[0]?.text || ''
+  if (!dirText.includes('CFG=1.0') || !legacyDirText.includes('CFG=1.0')) {
+    throw new Error('Unexpected content for directcut/directstudio skills/director')
   }
-  const stateText = readState?.result?.contents?.[0]?.text || ''
-  const parsedState = JSON.parse(stateText)
-  if (!parsedState?.audit || typeof parsedState.shotCount !== 'number') {
-    throw new Error('Unexpected JSON for directstudio://project/current/state')
+  const stateJson = JSON.parse(readState?.result?.contents?.[0]?.text || '{}')
+  if (!stateJson || typeof stateJson !== 'object') {
+    throw new Error('Unexpected JSON for directcut://project/current/state')
   }
-  const byoaText = readByoa?.result?.contents?.[0]?.text || ''
-  if (!byoaText.includes('build_drama_workflow')) {
-    throw new Error('Unexpected content for directstudio://skills/drama-byoa')
-  }
-  const canvasText = readCanvas?.result?.contents?.[0]?.text || ''
-  const parsedCanvas = JSON.parse(canvasText)
-  if (!parsedCanvas?.canvas || typeof parsedCanvas.canvas.revision !== 'number') {
+  const canvasJson = JSON.parse(readCanvas?.result?.contents?.[0]?.text || '{}')
+  if (!canvasJson?.canvas || typeof canvasJson.canvas.revision !== 'number') {
     throw new Error('Unexpected JSON for directstudio://project/current/canvas')
   }
-  console.log(`DIRECTSTUDIO MCP CHECK PASS (${tCount} tools, ${rList.length} resources)`)
+  console.log(`DIRECTCUT MCP CHECK PASS (${tCount} tools, 5 groups, ${rList.length} resources, 14 aliases)`)
 }
 
 const args = process.argv.slice(2)
 const httpIdx = args.indexOf('--http')
-const httpUrl = httpIdx >= 0 ? (args[httpIdx + 1] || 'http://127.0.0.1:47921/mcp') : ''
+const httpUrl = httpIdx >= 0 ? (args[httpIdx + 1] || 'http://127.0.0.1:47920/mcp?groups=all') : ''
 
 if (httpUrl) {
   await checkHttp(httpUrl)

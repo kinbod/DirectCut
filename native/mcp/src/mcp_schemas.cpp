@@ -3,14 +3,41 @@
 
 #include "directcut/mcp_engine.hpp"
 #include "directcut/mcp_generated_catalog.hpp"
+#include "directstudio/studio_mcp_engine.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <sstream>
+#include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace directcut {
 
 namespace {
+
+std::string lower_ascii_s(std::string s) {
+    for (char& c : s) {
+        if (static_cast<unsigned char>(c) < 0x80) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    return s;
+}
+
+std::string trim_ascii_s(std::string s) {
+    const auto a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    const auto b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+std::string get_env_str_s(const char* name) {
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+}
 
 const nlohmann::json& build_mcp_tool_schemas() {
     static const nlohmann::json cached = []() {
@@ -23,38 +50,282 @@ const nlohmann::json& build_mcp_tool_schemas() {
     return cached;
 }
 
+nlohmann::json build_groups_resource_payload() {
+    nlohmann::json groups_obj = nlohmann::json::object();
+    nlohmann::json counts_obj = nlohmann::json::object();
+    for (const std::string_view grp : mcp_ssot::kSsotGroups) {
+        const std::string gname(grp);
+        nlohmann::json names = nlohmann::json::array();
+        for (const auto& entry : mcp_ssot::kSsotToolCatalog) {
+            if (entry.group == grp) {
+                names.push_back(std::string(entry.name));
+            }
+        }
+        counts_obj[gname] = names.size();
+        groups_obj[gname] = std::move(names);
+    }
+    nlohmann::json aliases_arr = nlohmann::json::array();
+    for (const auto& a : mcp_ssot::kSsotToolAliases) {
+        aliases_arr.push_back({
+            {"old_name", std::string(a.old_name)},
+            {"target_name", std::string(a.target_name)},
+            {"remove_in", std::string(a.remove_in)},
+            {"hint", std::string(a.hint)}
+        });
+    }
+    return {
+        {"version", mcp_ssot::kSsotVersion},
+        {"total_tools", mcp_ssot::kSsotMcpToolCount},
+        {"total_aliases", mcp_ssot::kSsotAliasCount},
+        {"group_counts", std::move(counts_obj)},
+        {"groups", std::move(groups_obj)},
+        {"aliases", std::move(aliases_arr)},
+        {"usage", {
+            {"all_tools_query", "http://127.0.0.1:47920/mcp?groups=all"},
+            {"edit_only_query", "http://127.0.0.1:47920/mcp?groups=edit,media,export,system"},
+            {"studio_only_query", "http://127.0.0.1:47920/mcp?groups=studio"},
+            {"include_aliases_query", "http://127.0.0.1:47920/mcp?groups=all&include_aliases=true"},
+            {"env_var", "DIRECTCUT_MCP_GROUPS"}
+        }}
+    };
+}
+
 } // namespace
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (97 MCP tools) are agent-controllable. Times are in seconds. "
+        "DirectCut v2.0.0 is an all-in-one AI-native video editor & AI video production studio where 100% of software capabilities (135 MCP tools across 5 groups: edit[61], studio[34], media[12], export[7], system[21] + 9 MCP Resources + 14 v2.x compatibility aliases) are agent-controllable. Times are in seconds. "
+        "Tool groups filter `tools/list` via `?groups=all` or `?groups=edit,media,export,system` (or `DIRECTCUT_MCP_GROUPS`), while `tools/call` always accepts all 135 primary tools and 14 legacy aliases. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
-        "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
-        "Start with get_workspace_state, get_project and list_media (or call load_demo_media for built-in MiniMax H3 samples). "
-        "Use manage_shape for 8 parametric vector Shape clips (rectangle, rounded_rect, circle, ellipse, triangle, star, arrow, capsule), set_clip_motion for 16 symmetric In/Out + 12 periodic Loop animations across all visual clips, manage_transition_clip for independent movable/trimmable transition clips across cuts or standalone clips, and sound_library for 30 built-in CC0 offline AI BGM & SFX assets. "
-        "Use set_fx_stack for 44 real-time WGSL visual FX, set_transition & manage_transition_clip for 32 cinematic transitions + 4 open declarative dual-texture WGSL transition packages, list_looks & set_grade for 36 film looks + .cube LUTs, "
-        "set_captions for 19 viral caption templates (including borderless cinema_clean) / 5 motions / 3x3 anchors / pill background / bilingual subtitles, manage_keyframes for 9-property cubic Bezier keyframes (exact de Casteljau split), "
-        "apply_layout_and_reframe for FlexCrop / BackgroundFill / 8 named split-PiP-grid layouts / Auto-Reframe / exact pixel-slot PiP & circle placement (set_pixel_slot), ffmpeg_filter for native FFmpeg libavfilter video/audio filters, broadcast alimiter, libass subtitle burn-in and controlled CLI graphs, "
-        "track_and_safe_zones for 18x32 face-avoiding safe zones & two-level pyramid NCC tracking, "
-        "and multicam_edit for 3-tier timecode/clock/audio-NCC sync & reversible live camera switching. "
-        "Use add_title and set_title_style for titles including 12 pro text animations across 4 categories (action='list_animations' to inspect presets), "
-        "Use script_edit for frame-free timeline.md read/plan/apply editing, transcript_edit for word-level deletion/filler cleanup/silence compression (linked A/V), "
-        "verify_export_qa for single-pass export QA (black/freeze/>4.2s static-shot/overexposure/subtitle-Y-jump/silence/clipping + structured repair_patches), view_contact_sheet for labeled 6..108-frame multi-sheet review boards (timeline, asset, or exported file), manage_versions for named/auto snapshots, "
-        "organize_media for folders/hidden media/disk watchers, magic_director for offline fast-path & Choreographer V2 DAG cuts, "
-        "quick_timeline_ops for loudness leveling/crop_project/reverse_copy/slip, remove_silences for ripple jump-cutting (Silero-VAD ONNX preferred), "
-        "get_scopes & get_telemetry for 3-zone color/12-hue video scopes/audio meters/staging ring stats, import_export_captions (.srt/.vtt), "
-        "copy_attributes, project_health_check, manage_tabs, manage_shortcuts, model_manager (23 built-in models/bundles & DirectML/CUDA/CPU ExecutionProvider control), app_updater, "
-        "manage_masks (6-shape multi-mask SDF booleans & ChromaKey V2), enhance_and_stabilize (LK+RANSAC video stabilization & 2K AI upscaling), "
-        "separate_vocals (dual-stem vocals/background mix with Spleeter ONNX / DSP & WAV export), generate_speech (local multilingual Kokoro/Chatterbox/Pocket/SAPI5 TTS & Few-shot voice cloning), "
-        "record_voiceover (live mic recording & 8 voice FX + one-click clean), manage_proxies (1/4 All-Intra 4K scrub proxies), "
-        "interactive_matte (SlimSAM-77 ONNX / Geodesic point-prompt AI matting with cross-frame point tracking), and manage_fx_packages (12 open declarative WGSL video/transition & FFmpeg audio FX packages + golden-pixel fixtures). "
-        "Use batch_edit for atomic multi-step edits, draft_session for speculative diffing, set_ui_state for full live UI preference control, and export (MP4/MOV/AV1/WAV/FCPXML 1.10).";
+        "Start with get_workspace_state, get_project and list_media (or load_demo_media for built-in samples). "
+        "For AI video/short-drama production (Assets -> Compose -> Produce -> Edit -> Deliver): call manage_engine(action='status') to check external Tela AI engine & models (downloads > threshold or unaccepted third-party licenses return PENDING_USER_CONFIRMATION for explicit user approval), "
+        "use build_drama_workflow / generate_asset_image / add_shot / bind_shot_refs / render_shot_draft / refine_shot / upscale_media / batch_render_shots / apply_lip_sync / get_canvas_graph / mutate_canvas_graph / manage_templates / manage_stage3d / adapt_short_drama / manage_interactive_story / manage_sculta_3d / manage_localization, "
+        "and call studio_shots_to_timeline(action='append'|'insert'|'replace_outdated'|'sync_status') to send storyboard takes straight onto the editing timeline with lineage tracking (studio_shot_id / studio_take_id) and single-step atomic Undo. "
+        "Resources (resources/list & resources/read): directcut://skills/editor, directcut://tools/groups, directcut://skills/director, directcut://skills/short-drama, directcut://skills/drama-byoa, directcut://skills/motion2va, directcut://skills/upscaler, directcut://project/current/state, directcut://project/current/canvas (legacy directstudio:// URIs remain read-compatible). "
+        "Editing capabilities include 44 WGSL visual FX + 12 open declarative FX packages (manage_fx_packages), 32 transitions, 36 film looks + .cube LUTs, 19 caption templates, 12 pro text animations, Bezier keyframes, FlexCrop/Auto-Reframe, multicam, FFmpeg libavfilter/libass/alimiter, script_edit/transcript_edit, verify_export_qa, view_contact_sheet, manage_masks, interactive_matte, enhance_and_stabilize, separate_vocals, generate_speech, record_voiceover, manage_proxies, batch_edit (atomic across Edit + Studio), draft_session, set_ui_state, and export (MP4/MOV/AV1/WAV/FCPXML/room/dcut).";
     return kInstructions;
 }
 
 nlohmann::json McpEngine::tool_definitions() {
     return build_mcp_tool_schemas();
+}
+
+nlohmann::json McpEngine::tool_definitions_filtered(const std::string& groups_csv, bool include_aliases) {
+    const auto& all_defs = build_mcp_tool_schemas();
+    const std::string norm = lower_ascii_s(trim_ascii_s(groups_csv));
+    const bool allow_all = norm.empty() || norm == "all" || norm == "*";
+
+    std::unordered_set<std::string> allowed_groups;
+    if (!allow_all) {
+        std::istringstream iss(norm);
+        std::string tok;
+        while (std::getline(iss, tok, ',')) {
+            tok = trim_ascii_s(tok);
+            if (!tok.empty()) {
+                if (tok == "all" || tok == "*") {
+                    allowed_groups.clear();
+                    break;
+                }
+                allowed_groups.insert(tok);
+            }
+        }
+    }
+
+    nlohmann::json out = nlohmann::json::array();
+    for (std::size_t i = 0; i < mcp_ssot::kSsotMcpToolCount && i < all_defs.size(); ++i) {
+        const std::string grp(mcp_ssot::kSsotToolCatalog[i].group);
+        if (allow_all || allowed_groups.empty() || allowed_groups.count(grp) > 0) {
+            out.push_back(all_defs[i]);
+        }
+    }
+
+    if (include_aliases) {
+        for (const auto& alias : mcp_ssot::kSsotToolAliases) {
+            nlohmann::json target_schema = {
+                {"type", "object"},
+                {"properties", nlohmann::json::object()},
+                {"required", nlohmann::json::array()}
+            };
+            nlohmann::json target_ann = {
+                {"readOnlyHint", false},
+                {"destructiveHint", false},
+                {"openWorldHint", false}
+            };
+            for (std::size_t i = 0; i < mcp_ssot::kSsotMcpToolCount && i < all_defs.size(); ++i) {
+                if (mcp_ssot::kSsotToolCatalog[i].name == alias.target_name) {
+                    if (all_defs[i].contains("inputSchema")) target_schema = all_defs[i]["inputSchema"];
+                    if (all_defs[i].contains("annotations")) target_ann = all_defs[i]["annotations"];
+                    break;
+                }
+            }
+            out.push_back({
+                {"name", std::string(alias.old_name)},
+                {"title", "[Deprecated] " + std::string(alias.old_name)},
+                {"description", "[DEPRECATED in v2.0.0 -> renamed to " + std::string(alias.target_name) +
+                                ", removed in " + std::string(alias.remove_in) + "] " + std::string(alias.hint)},
+                {"inputSchema", std::move(target_schema)},
+                {"annotations", std::move(target_ann)}
+            });
+        }
+    }
+
+    return out;
+}
+
+nlohmann::json McpEngine::resource_definitions() {
+    return nlohmann::json::array({
+        {
+            {"uri", "directcut://skills/editor"},
+            {"name", "DirectCut 剪辑、特效与质检规范"},
+            {"description", "Core DirectCut v2.0 editing discipline: linked A/V tracks, WGSL FX/transitions/captions, script_edit/transcript_edit, studio_shots_to_timeline, and verify_export_qa."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://tools/groups"},
+            {"name", "DirectCut 135 MCP 工具分组与兼容别名索引"},
+            {"description", "Machine-readable JSON index of all 135 primary tools across 5 groups (edit/studio/media/export/system) and 14 deprecated A2 aliases."},
+            {"mimeType", "application/json"}
+        },
+        {
+            {"uri", "directcut://skills/director"},
+            {"name", "DirectCut AI 制片导演与 H3 编译规范"},
+            {"description", "Core H3 CFG=1.0 positive grammar, 3-card character/prop/scene discipline, and cross-shot cutToNext continuity rules (legacy URI: directstudio://skills/director)."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://skills/short-drama"},
+            {"name", "DirectCut 竖屏短剧与漫剧工作流"},
+            {"description", "9:16 vertical short-drama pacing, Draft->1088p Refine, and 17k+5 duration/aspect guidelines (legacy URI: directstudio://skills/short-drama)."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://skills/drama-byoa"},
+            {"name", "DirectCut BYOA 编程 Agent 执导短剧 SOP"},
+            {"description", "End-to-end headless SOP for coding agents directing short dramas and sending takes onto the editing timeline (legacy URI: directstudio://skills/drama-byoa)."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://skills/motion2va"},
+            {"name", "DirectCut Motion2VA 动作复刻指南"},
+            {"description", "Dual-route Motion2VA guide: FastH3 OmniRef 0.25mp vs Fun ControlNet Union Canny (legacy URI: directstudio://skills/motion2va)."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://skills/upscaler"},
+            {"name", "DirectCut RelayVSR & SeedVR2 超分路由指南"},
+            {"description", "2D/3D upscaling routing: RelayVSR 2x/4x speed presets vs SeedVR2 3B/7B/7B Sharp lab color-fix (legacy URI: directstudio://skills/upscaler)."},
+            {"mimeType", "text/markdown"}
+        },
+        {
+            {"uri", "directcut://project/current/state"},
+            {"name", "当前工程实时状态（剪辑 + 制片 + 发射前巡检）"},
+            {"description", "Live JSON snapshot of active DirectCut edit timeline and AI Studio assets/shots/audit status (legacy URI: directstudio://project/current/state)."},
+            {"mimeType", "application/json"}
+        },
+        {
+            {"uri", "directcut://project/current/canvas"},
+            {"name", "当前无限画布 DAG 与字幕轨实时快照"},
+            {"description", "Live JSON snapshot of AI Studio infinite canvas DAG (revision, nodes, edges) and subtitles (legacy URI: directstudio://project/current/canvas)."},
+            {"mimeType", "application/json"}
+        }
+    });
+}
+
+nlohmann::json McpEngine::read_static_resource(const std::string& uri) {
+    if (uri == "directcut://skills/editor") {
+        return {
+            {"uri", uri},
+            {"mimeType", "text/markdown"},
+            {"text",
+             "# DirectCut v2.0 Editor & QA Protocol\n\n"
+             "1. **Track Topology & Linked A/V**: Video tracks are `V1..Vn` (bottom-to-top) and audio tracks `A1..An`. Moving, trimming, or deleting a linked video/audio clip updates both automatically.\n"
+             "2. **Studio-to-Timeline Bridge**: Call `studio_shots_to_timeline({action: 'append'|'insert'|'replace_outdated'|'sync_status'})` to place AI Studio storyboard takes onto the timeline in one atomic Undo transaction while preserving `studio_shot_id`/`studio_take_id` lineage and existing effects/keyframes on updates.\n"
+             "3. **Atomic Multi-Step Edits**: Group compound timeline + studio mutations inside `batch_edit` so any failure rolls back both EditorModel and StudioModel cleanly.\n"
+             "4. **Visual & Quantitative QA**: Inspect frames via `view_contact_sheet` / `look_at_media` and run `verify_export_qa` before final delivery.\n"
+             "5. **AI Engine Management**: Use `manage_engine(action='status')` to inspect external Tela & model packs; large downloads (>5 GB default) or unaccepted upstream licenses always return `PENDING_USER_CONFIRMATION` for explicit user approval.\n"}
+        };
+    }
+    if (uri == "directcut://tools/groups") {
+        return {
+            {"uri", uri},
+            {"mimeType", "application/json"},
+            {"text", build_groups_resource_payload().dump(2)}
+        };
+    }
+
+    // Normalize directcut://skills/... -> directstudio://skills/... for static skill playbooks
+    std::string ds_uri;
+    if (uri.rfind("directcut://skills/", 0) == 0) {
+        ds_uri = "directstudio://" + uri.substr(std::string("directcut://").size());
+    } else if (uri.rfind("directstudio://skills/", 0) == 0) {
+        ds_uri = uri;
+    }
+
+    if (!ds_uri.empty()) {
+        // Static markdown docs do not need any live StudioProject state — read via clean inline texts
+        if (ds_uri == "directstudio://skills/director") {
+            return {
+                {"uri", uri},
+                {"mimeType", "text/markdown"},
+                {"text",
+                 "# DirectCut AI Studio Director & H3 Compilation Protocol\n\n"
+                 "1. **CFG=1.0 Positive Grammar**: MiniMax H3 uses CFG=1.0 without negative prompt slots. Never write `no music`, `without blur`, or `no subtitle`; describe quiet diegetic room tone and crisp focus positively.\n"
+                 "2. **Frame Grid & 32px Alignment**: H3 frames auto-snap to `17k + 5` inside `[5, 362]` (2s=56f, 3s=73f, 5s=124f, 8s=192f, 10s=243f, 15s=362f). Width and height must be multiples of 32.\n"
+                 "3. **3-Card Disciplines**: Always import or generate clean reference cards (`character`, `prop`, `scene`) or `.safetensors` `refmod` before batch rendering.\n"
+                 "4. **Cross-Shot Continuity (`cutToNext`)**: Pair consecutive shots sharing the same `sceneTag` with `{kind: 'action'|'reaction', leadOut, nextFrame, match}` (English, <= 24 words each).\n"
+                 "5. **Pre-Flight Audit Before GPU**: Run `project_health_check({scope: 'studio'})` or `lint_h3_prompt({scope: 'project'})` and inspect `view_contact_sheet({source: 'continuity_strip'})` before `batch_render_shots`.\n"}
+            };
+        }
+        if (ds_uri == "directstudio://skills/short-drama") {
+            return {
+                {"uri", uri},
+                {"mimeType", "text/markdown"},
+                {"text",
+                 "# DirectCut Vertical Short-Drama & Motion Comic Playbook\n\n"
+                 "- **3-Second Opening Hook**: Use `9:16` (`544x960` draft -> `1088x1920` refine or `768p`), `2s–3s` (`56f–73f`) punchy cuts with clear foreground subject framing.\n"
+                 "- **Clean Natural Optical Baseline**: Prefer soft daylight / Morandi palettes, matte skin texture, and balanced key-to-fill ratios rather than crushed shadows or over-saturated templates.\n"
+                 "- **Incremental Fingerprints**: Keep `reuseUnchanged: true` during `batch_render_shots`, then send verified takes directly to the editing timeline via `studio_shots_to_timeline`.\n"}
+            };
+        }
+        if (ds_uri == "directstudio://skills/drama-byoa") {
+            return {
+                {"uri", uri},
+                {"mimeType", "text/markdown"},
+                {"text",
+                 "# DirectCut v2.0 Native BYOA Short-Drama Director SOP\n\n"
+                 "Designed for headless coding agents (**GPT-6.3 Astra / Codex**, **Claude Code**, **DeepSeek DSH**, **Antigravity**, **WorkBuddy**, **OpenCode**, **Cursor**):\n\n"
+                 "1. **Check Engine**: Call `manage_engine({action: 'status'})` first.\n"
+                 "2. **One-Shot DAG Setup**: Call `build_drama_workflow` to atomically initialize 3-card assets, storyboard shots (with `speaker` & `dialogue`), infinite canvas layout, and initial subtitles.\n"
+                 "3. **3-Card Painting & Editing**: Render character/prop/scene stills via `generate_asset_image` (`ideogram_4_6` or `h3_image`), then inspect with `look_at_media({asset_id, include_image: true})`.\n"
+                 "4. **Voiceover & Lip-Sync**: Call `generate_speech({action: 'synthesize', engine: 'indextts'|'voxcpm2'|'auto', text, speaker, shot_id})` followed by `apply_lip_sync`.\n"
+                 "5. **Bridge to Timeline & Master**: Send approved takes straight to the editing timeline with `studio_shots_to_timeline`, polish with WGSL FX / captions / audio mastering, verify via `verify_export_qa`, and deliver via `export`.\n"}
+            };
+        }
+        if (ds_uri == "directstudio://skills/motion2va") {
+            return {
+                {"uri", uri},
+                {"mimeType", "text/markdown"},
+                {"text",
+                 "# DirectCut Motion2VA Dual-Route Guide\n\n"
+                 "- **OmniRef Motion (`omniref_motion`)**: Feeds the driving clip via `--ref <video>:0.25mp` and supports `--audio forced` (for singing/dialogue lip-sync) plus `--ref-cache dna`.\n"
+                 "- **Fun ControlNet Union (`controlnet_canny`)**: Auto-extracts a resolution-matched Canny contour MP4 via FFmpeg and applies `--controlnet <path>:<strength>:0.0:<endPct>` (`0.90 / 0.65` default) for choreography and martial arts transfer.\n"}
+            };
+        }
+        if (ds_uri == "directstudio://skills/upscaler") {
+            return {
+                {"uri", uri},
+                {"mimeType", "text/markdown"},
+                {"text",
+                 "# DirectCut RelayVSR & SeedVR2 Routing\n\n"
+                 "- **Draft -> Refine**: Keep `balanced_latent_up` (`minimax_h3_latent_upscaler_3d`, ~0.89s, zero deload) as default Pass-2.\n"
+                 "- **RelayVSR (`relayvsr_x2` / `relayvsr_x4`)**: Ultra-fast real-time pixel upscaling for clean 2D/video previews (`interval=15` default, `49` ultra-fast).\n"
+                 "- **SeedVR2 (`seedvr2_7b` / `seedvr2_7b_sharp`)**: High-detail diffusion restoration with `:color-fix=lab` (or `wavelet`). Always run upscaling through isolated CLI workers (`upscale_media`) rather than inside `tela serve`.\n"}
+            };
+        }
+    }
+
+    return nullptr;
 }
 
 nlohmann::json McpEngine::jsonrpc_error(const nlohmann::json& id, int code, const std::string& message) {
@@ -76,7 +347,7 @@ bool McpEngine::opens_editor(const std::string& method) {
     return method == "tools/call";
 }
 
-std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& req) {
+std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& req, const DispatchOptions& opts) {
     static const std::vector<std::string> kVersions = {"2025-06-18", "2025-03-26", "2024-11-05"};
     const nlohmann::json id = req.contains("id") ? req["id"] : nlohmann::json(nullptr);
     const std::string method = req.value("method", "");
@@ -92,14 +363,65 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         const bool supported = std::find(kVersions.begin(), kVersions.end(), asked) != kVersions.end();
         return ok({
             {"protocolVersion", supported ? asked : kVersions[0]},
-            {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.5.0"}}},
+            {"capabilities", {
+                {"tools", {{"listChanged", true}}},
+                {"resources", {{"subscribe", false}, {"listChanged", false}}}
+            }},
+            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", mcp_ssot::kSsotVersion}}},
             {"instructions", instructions()}
         });
     }
     if (method == "ping") return ok(nlohmann::json::object());
-    if (method == "tools/list") return ok({{"tools", tool_definitions()}});
-    if (method == "resources/list") return ok({{"resources", nlohmann::json::array()}});
+    if (method == "tools/list") {
+        std::string groups_csv;
+        if (params.contains("groups") && params["groups"].is_string()) {
+            groups_csv = trim_ascii_s(params["groups"].get<std::string>());
+        }
+        if (groups_csv.empty()) {
+            groups_csv = trim_ascii_s(opts.groups_query);
+        }
+        if (groups_csv.empty()) {
+            groups_csv = trim_ascii_s(get_env_str_s("DIRECTCUT_MCP_GROUPS"));
+        }
+        // In offline static handshake without explicit filter, expose edit+media+export+system (101) unless groups=all
+        if (groups_csv.empty()) {
+            groups_csv = "edit,media,export,system";
+        }
+        bool inc_aliases = opts.include_aliases;
+        if (!inc_aliases && params.contains("include_aliases") && params["include_aliases"].is_boolean()) {
+            inc_aliases = params["include_aliases"].get<bool>();
+        }
+        return ok({{"tools", tool_definitions_filtered(groups_csv, inc_aliases)}});
+    }
+    if (method == "resources/list") return ok({{"resources", resource_definitions()}});
+    if (method == "resources/read") {
+        const std::string uri = params.value("uri", "");
+        if (uri.empty()) {
+            return jsonrpc_error(id, -32602, "resources/read requires params.uri");
+        }
+        nlohmann::json doc = read_static_resource(uri);
+        if (!doc.is_null()) {
+            return ok({{"contents", nlohmann::json::array({std::move(doc)})}});
+        }
+        if (uri == "directcut://project/current/state" || uri == "directstudio://project/current/state") {
+            const nlohmann::json empty_state = {
+                {"mode", "offline_handshake"},
+                {"studioLoaded", false},
+                {"note", "Open DirectCut Desktop or run --mcp-serve for live project state."}
+            };
+            return ok({{"contents", nlohmann::json::array({{{"uri", uri}, {"mimeType", "application/json"}, {"text", empty_state.dump(2)}}})}});
+        }
+        if (uri == "directcut://project/current/canvas" || uri == "directstudio://project/current/canvas") {
+            const nlohmann::json empty_canvas = {
+                {"mode", "offline_handshake"},
+                {"studioLoaded", false},
+                {"canvas", {{"revision", 0}, {"nodes", nlohmann::json::array()}, {"edges", nlohmann::json::array()}}},
+                {"subtitles", nlohmann::json::array()}
+            };
+            return ok({{"contents", nlohmann::json::array({{{"uri", uri}, {"mimeType", "application/json"}, {"text", empty_canvas.dump(2)}}})}});
+        }
+        return jsonrpc_error(id, -32002, "Resource not found: " + uri);
+    }
     if (method == "resources/templates/list") return ok({{"resourceTemplates", nlohmann::json::array()}});
     if (method == "prompts/list") return ok({{"prompts", nlohmann::json::array()}});
     return std::nullopt;

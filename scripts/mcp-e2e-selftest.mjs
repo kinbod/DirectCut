@@ -561,7 +561,23 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     return { status: res.status, data }
   }
 
+  async function rpcQuery(queryStr, method, params = {}) {
+    const url = queryStr ? `${endpoint}?${queryStr}` : endpoint
+    const headers = { 'Content-Type': 'application/json' }
+    if (sessionId) headers['Mcp-Session-Id'] = sessionId
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params })
+    })
+    const sid = res.headers.get('mcp-session-id')
+    if (sid) sessionId = sid
+    const data = await res.json()
+    return { status: res.status, data }
+  }
+
   const calledTools = new Set()
+  const calledAliases = new Set()
   let listedToolNames = []
 
   async function callTool(name, args = {}, draftToken = '', opts = {}) {
@@ -578,10 +594,11 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     }
     const isError = Boolean(r.data?.result?.isError || r.data?.error)
     if (r.status === 200) {
+      const targetSet = opts.isAlias ? calledAliases : calledTools
       if (!opts.expectError && !isError) {
-        calledTools.add(name)
+        targetSet.add(name)
       } else if (opts.expectError && isError && (!opts.errorPattern || opts.errorPattern.test(text))) {
-        calledTools.add(name)
+        targetSet.add(name)
       }
     }
     return {
@@ -594,21 +611,29 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
   }
 
   try {
-    // 1. Handshake & Tool Surface Count (v2.0.0, exact 82 tools including #78..#82)
+    // 1. Handshake & Tool Surface Count (v2.0.0: 135 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '1.5.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.0.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
     const serverVer = init.data?.result?.serverInfo?.version || ''
+    const hasResourcesCap = Boolean(init.data?.result?.capabilities?.resources)
+    const hasToolsListChanged = init.data?.result?.capabilities?.tools?.listChanged === true
     assertCheck(
       'MCP.initialize_v2_0_0',
-      init.status === 200 && Boolean(sessionId) && serverName === 'DirectCut' && serverTitle === 'DirectCut' && serverVer === '1.5.0',
-      `name=${serverName} title=${serverTitle} version=${serverVer}`
+      init.status === 200 &&
+        Boolean(sessionId) &&
+        serverName === 'DirectCut' &&
+        serverTitle === 'DirectCut' &&
+        serverVer === '2.0.0' &&
+        hasResourcesCap &&
+        hasToolsListChanged,
+      `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
     )
 
-    const listTools = await rpc('tools/list', {})
+    const listTools = await rpcQuery('groups=all', 'tools/list', {})
     const toolList = listTools.data?.result?.tools || []
     listedToolNames = toolList.map((t) => t.name)
     const toolNames = new Set(listedToolNames)
@@ -654,12 +679,19 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'record_voiceover',
       'manage_proxies',
       'interactive_matte',
-      'manage_fx_packages'
+      'manage_fx_packages',
+      'get_studio_state',
+      'build_drama_workflow',
+      'studio_shots_to_timeline',
+      'manage_engine',
+      'manage_tela_workers',
+      'manage_localization',
+      'list_recent_projects'
     ]
-    const expectedToolCount = 97
+    const expectedToolCount = 135
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_97',
+      'MCP.tools_list_135',
       toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
@@ -1032,8 +1064,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '1.5.0' &&
-        wsSys?.tool_count === 97 &&
+        wsSys?.version === '2.0.0' &&
+        wsSys?.tool_count === 135 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2022,7 +2054,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '1.5.0',
+            ok: !r.isError && r.parsed?.version === '2.0.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3655,7 +3687,10 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upDl.isError &&
       !upInst.isError &&
       !upAbout.isError &&
-      (upSt.parsed?.current_version === '1.5.0' || upSt.parsed?.version === '1.5.0') &&
+      (upSt.parsed?.current_version === '1.5.0' ||
+        upSt.parsed?.version === '1.5.0' ||
+        upSt.parsed?.current_version === '2.0.0' ||
+        upSt.parsed?.version === '2.0.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -6718,20 +6753,362 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 97 advertised MCP tools MUST be called & verified
+    // =========================================================================
+    // 12m. Merge Phase 2 Full-Stack E2E:
+    //      5-Group ?groups= Filter, 9 Resources (+ 7 directstudio:// compat),
+    //      36 Unique Studio Tools, studio_shots_to_timeline, manage_engine 5GB/License Gates,
+    //      ENGINE_NOT_CONFIGURED on Tela-dependent tools, and 14/14 A2 Deprecation Aliases
+    // =========================================================================
+    {
+      // 12m-1: HTTP ?groups= & ?include_aliases= query filter verification
+      const gEditPack = (await rpcQuery('groups=edit,media,export,system', 'tools/list', {})).data?.result?.tools || []
+      const gEdit = (await rpcQuery('groups=edit', 'tools/list', {})).data?.result?.tools || []
+      const gStudio = (await rpcQuery('groups=studio', 'tools/list', {})).data?.result?.tools || []
+      const gMedia = (await rpcQuery('groups=media', 'tools/list', {})).data?.result?.tools || []
+      const gExport = (await rpcQuery('groups=export', 'tools/list', {})).data?.result?.tools || []
+      const gSystem = (await rpcQuery('groups=system', 'tools/list', {})).data?.result?.tools || []
+      const gAllAliases = (await rpcQuery('groups=all&include_aliases=true', 'tools/list', {})).data?.result?.tools || []
+      assertCheck(
+        'MERGE_P2.http_groups_filter_and_aliases',
+        gEditPack.length === 101 &&
+          gEdit.length === 61 &&
+          gStudio.length === 34 &&
+          gMedia.length === 12 &&
+          gExport.length === 7 &&
+          gSystem.length === 21 &&
+          gAllAliases.length === 149,
+        `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
+      )
+
+      // 12m-2: 9 MCP Resources (directcut://) + 7 legacy directstudio:// read compatibility
+      const resListResp = await rpc('resources/list', {})
+      const resItems = resListResp.data?.result?.resources || []
+      let all9Ok = resItems.length === 9
+      for (const item of resItems) {
+        const rr = await rpc('resources/read', { uri: item.uri })
+        const txt = rr.data?.result?.contents?.[0]?.text || ''
+        if (!txt) all9Ok = false
+      }
+      const legacyUris = [
+        'directstudio://skills/director',
+        'directstudio://skills/short-drama',
+        'directstudio://skills/drama-byoa',
+        'directstudio://skills/motion2va',
+        'directstudio://skills/upscaler',
+        'directstudio://project/current/state',
+        'directstudio://project/current/canvas'
+      ]
+      let all7LegacyOk = true
+      for (const u of legacyUris) {
+        const rr = await rpc('resources/read', { uri: u })
+        const txt = rr.data?.result?.contents?.[0]?.text || ''
+        if (!txt) all7LegacyOk = false
+      }
+      const grpRead = await rpc('resources/read', { uri: 'directcut://tools/groups' })
+      const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
+      assertCheck(
+        'MERGE_P2.resources_9_and_legacy_7_read',
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 135 && grpDoc.total_aliases === 14,
+        `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases}`
+      )
+
+      // 12m-3: Prepare real local media from demo media (for Studio takes & assets)
+      await callTool('new_project', { title: 'MergeP2_E2E.room', width: 1280, height: 720, fps: 24 })
+      await callTool('load_demo_media', {})
+      const demoList = (await callTool('list_media', {})).parsed
+      const demoArr = Array.isArray(demoList) ? demoList : demoList?.media || []
+      const demoVideos = demoArr.filter((m) => m.kind === 'video' && m.path && existsSync(m.path))
+      const takeVideoA = demoVideos[0]?.path || ''
+      const takeVideoB = demoVideos[1]?.path || takeVideoA
+      const stillBmp = join(outDir, 'p2_char_card.bmp')
+      writeHighContrastSubjectBmp(stillBmp, 320, 180)
+
+      // 12m-4: Exercise all 36 unique Studio tools (real CRUD/DAG/templates/Stage3D/adapt/interactive/Sculta/localization + ENGINE_NOT_CONFIGURED on GPU tools)
+      const stState = await callTool('get_studio_state', {})
+      const dramaBuilt = await callTool('build_drama_workflow', {
+        projectName: 'P2_E2E_Drama',
+        aspectRatio: '16:9',
+        resolution: '768p',
+        resetProject: true,
+        characters: [{ name: 'Lin', prompt: 'Young journalist in soft daylight', filePath: stillBmp }],
+        scenes: [{ name: 'Rooftop', prompt: 'Bright rooftop skyline at sunrise' }],
+        shots: [
+          { code: 'S01', title: 'Opening', sceneTag: 'SC01', speaker: 'Lin', dialogue: 'Let us begin DirectCut v2.', prompt: 'Medium shot of Lin smiling in daylight.' },
+          { code: 'S02', title: 'Reaction', sceneTag: 'SC01', speaker: 'Lin', dialogue: 'Everything stays synced.', prompt: 'Close up of Lin nodding warmly.' }
+        ],
+        autoGenerateSubtitles: true
+      })
+      const aList = await callTool('list_assets', {})
+      const aImp = await callTool('import_asset', { path: stillBmp, kind: 'prop', name: 'P2PropCard', prompt: 'Hero notebook' })
+      const impAssetId = aImp.parsed?.assetId || aImp.parsed?.asset?.id || ''
+      const aUpd = await callTool('update_asset', { assetId: impAssetId, patch: { name: 'P2PropCardUpdated' } })
+      const aDel = await callTool('delete_asset', { assetId: impAssetId })
+
+      const sList = await callTool('list_shots', {})
+      const shot1Id = sList.parsed?.shots?.[0]?.id || ''
+      const shot2Id = sList.parsed?.shots?.[1]?.id || ''
+      const sAdd = await callTool('add_shot', { title: 'ExtraShot', code: 'S03', prompt: 'Wide establishing city view in clear morning sun.' })
+      const shot3Id = sAdd.parsed?.shotId || ''
+      const sUpd = await callTool('update_shot', { shotId: shot3Id, patch: { title: 'ExtraShotUpdated' } })
+      const sReord = await callTool('reorder_shots', { orderedShotIds: [shot1Id, shot2Id, shot3Id] })
+      const firstCharAssetId = aList.parsed?.assets?.[0]?.id || ''
+      const sBind = await callTool('bind_shot_refs', { shotId: shot1Id, firstFrameAssetId: firstCharAssetId, refs: [] })
+      const sPrompt = await callTool('set_shot_prompt', { shotId: shot1Id, prompt: 'Clean sunlit medium shot of Lin smiling naturally, crisp optics.' })
+      const sDel = await callTool('delete_shots', { shotIds: [shot3Id] })
+
+      // Add real takes on shot1 & shot2
+      const tk1 = await callTool('manage_takes', {
+        shotId: shot1Id,
+        action: 'add',
+        take: { id: 'E2E-TK1', outputPath: takeVideoA, durationSec: 3.0, hasAudio: true }
+      })
+      const tk1b = await callTool('manage_takes', {
+        shotId: shot1Id,
+        action: 'add',
+        take: { id: 'E2E-TK1B', outputPath: takeVideoB, durationSec: 2.0, hasAudio: true }
+      })
+      await callTool('manage_takes', { shotId: shot1Id, action: 'set_active', takeId: 'E2E-TK1' })
+      const tk2 = await callTool('manage_takes', {
+        shotId: shot2Id,
+        action: 'add',
+        take: { id: 'E2E-TK2', outputPath: takeVideoB, durationSec: 2.5, hasAudio: true }
+      })
+      const cmpPath = join(outDir, 'p2_compare.png')
+      const cmpTakes = await callTool('compare_takes', {
+        shotId: shot1Id,
+        leftTakeId: 'E2E-TK1',
+        rightTakeId: 'E2E-TK1B',
+        outPath: cmpPath
+      })
+
+      // Canvas graph, lint, queue, dryRun batch/lip-sync, templates, Stage3D, adapt, interactive, Sculta, localization, recent, workers
+      const cGraph = await callTool('get_canvas_graph', { autoSync: true })
+      const cRev = cGraph.parsed?.revision ?? cGraph.parsed?.canvas?.revision ?? 0
+      const cMut = await callTool('mutate_canvas_graph', {
+        expectedRevision: cRev,
+        addNodes: [{ kind: 'script', label: 'E2E Director Script', x: 100, y: 100 }]
+      })
+      const lintOk = await callTool('lint_h3_prompt', { scope: 'project', tier: 'draft' })
+      const batchDry = await callTool('batch_render_shots', { dryRun: true, tier: 'draft' })
+      const jobQ = await callTool('get_job_queue', {})
+      const cancelMissing = await callTool('cancel_job', { jobId: 'nonexistent-job-id' }, '', {
+        expectError: true,
+        errorPattern: /not found/i
+      })
+      const waitJobs = await callTool('wait_for_jobs', { timeoutSec: 1 })
+      const lipWav = join(outDir, 'p2_lipsync_vo.wav')
+      await callTool('generate_speech', {
+        action: 'synthesize',
+        engine: 'sapi',
+        text: 'DirectCut lip sync test',
+        speaker: 'Lin',
+        shot_id: shot1Id,
+        out_wav_path: lipWav
+      })
+      const lipDry = await callTool('apply_lip_sync', { shotId: shot1Id, audioPath: lipWav, dryRun: true })
+      const tplList = await callTool('manage_templates', { action: 'list' })
+      const s3dGet = await callTool('manage_stage3d', { action: 'get' })
+      const adaptList = await callTool('adapt_short_drama', { action: 'list_samples' })
+      const interGet = await callTool('manage_interactive_story', { action: 'get' })
+      const scultaList = await callTool('manage_sculta_3d', { action: 'list_presets' })
+      const locGet = await callTool('manage_localization', { action: 'get' })
+      const recentList = await callTool('list_recent_projects', { action: 'list' })
+      const workersList = await callTool('manage_tela_workers', { action: 'list' })
+
+      // Tela-dependent tools MUST return ENGINE_NOT_CONFIGURED when Tela is unconfigured
+      const encDraft = await callTool('render_shot_draft', { shotId: shot1Id }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encRefine = await callTool('refine_shot', { shotId: shot1Id, tier: 'balanced_latent_up' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encUpscale = await callTool('upscale_media', { inputPath: takeVideoA, engine: 'relayvsr_x2' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encGenImg = await callTool('generate_asset_image', { kind: 'character', prompt: 'Hero card' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encRefmod = await callTool('bake_refmod', { refAssetId: firstCharAssetId, name: 'LinRef' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encWorkerStart = await callTool('manage_tela_workers', { action: 'start', preset: 'ideogram' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+      const encBatchReal = await callTool('batch_render_shots', { dryRun: false, tier: 'draft' }, '', {
+        expectError: true,
+        errorPattern: /ENGINE_NOT_CONFIGURED/
+      })
+
+      assertCheck(
+        'MERGE_P2.studio_36_tools_and_engine_not_configured',
+        !stState.isError &&
+          !dramaBuilt.isError &&
+          !aList.isError &&
+          !aImp.isError &&
+          !aUpd.isError &&
+          !aDel.isError &&
+          !sList.isError &&
+          !sAdd.isError &&
+          !sUpd.isError &&
+          !sReord.isError &&
+          !sBind.isError &&
+          !sPrompt.isError &&
+          !sDel.isError &&
+          !tk1.isError &&
+          !tk1b.isError &&
+          !tk2.isError &&
+          !cmpTakes.isError &&
+          !cGraph.isError &&
+          !cMut.isError &&
+          !lintOk.isError &&
+          !batchDry.isError &&
+          !jobQ.isError &&
+          cancelMissing.isError &&
+          !waitJobs.isError &&
+          !lipDry.isError &&
+          !tplList.isError &&
+          !s3dGet.isError &&
+          !adaptList.isError &&
+          !interGet.isError &&
+          !scultaList.isError &&
+          !locGet.isError &&
+          !recentList.isError &&
+          !workersList.isError &&
+          encDraft.isError &&
+          encRefine.isError &&
+          encUpscale.isError &&
+          encGenImg.isError &&
+          encRefmod.isError &&
+          encWorkerStart.isError &&
+          encBatchReal.isError,
+        `shots=${sList.parsed?.shots?.length} cmpExists=${existsSync(cmpPath)} encGate=7/7`
+      )
+
+      // 12m-5: studio_shots_to_timeline full roundtrip (append -> grade -> switch take -> sync_status -> replace_outdated -> Undo)
+      const s2tAppend = await callTool('studio_shots_to_timeline', {
+        action: 'append',
+        add_markers: true,
+        sync_subtitles: true
+      })
+      const projAfterAppend = (await callTool('get_project', {})).parsed
+      const linkedClip = (projAfterAppend?.clips || []).find(
+        (c) => c.kind === 'video' && c.studio_shot_id === shot1Id
+      )
+      if (linkedClip) {
+        await callTool('set_grade', { clip_id: linkedClip.id, exposure: 0.4 })
+      }
+      await callTool('manage_takes', { shotId: shot1Id, action: 'set_active', takeId: 'E2E-TK1B' })
+      const s2tSync = await callTool('studio_shots_to_timeline', { action: 'sync_status' })
+      const s2tReplace = await callTool('studio_shots_to_timeline', { action: 'replace_outdated' })
+      const projAfterReplace = (await callTool('get_project', {})).parsed
+      const replacedClip = (projAfterReplace?.clips || []).find((c) => c.id === linkedClip?.id)
+      const undoReplace = await callTool('history', { action: 'undo', scope: 'edit' })
+      const projAfterUndo = (await callTool('get_project', {})).parsed
+      const revertedClip = (projAfterUndo?.clips || []).find((c) => c.id === linkedClip?.id)
+      assertCheck(
+        'MERGE_P2.studio_shots_to_timeline_e2e',
+        !s2tAppend.isError &&
+          s2tAppend.parsed?.placed_shots === 2 &&
+          Boolean(linkedClip) &&
+          linkedClip.studio_take_id === 'E2E-TK1' &&
+          !s2tSync.isError &&
+          s2tSync.parsed?.outdated_count === 1 &&
+          !s2tReplace.isError &&
+          s2tReplace.parsed?.replaced_count === 1 &&
+          replacedClip?.studio_take_id === 'E2E-TK1B' &&
+          Math.abs(Number(replacedClip?.grade?.exposure ?? 0) - 0.4) < 0.05 &&
+          !undoReplace.isError &&
+          revertedClip?.studio_take_id === 'E2E-TK1',
+        `placed=${s2tAppend.parsed?.placed_shots} outdated=${s2tSync.parsed?.outdated_count} replaced=${s2tReplace.parsed?.replaced_count} undoTake=${revertedClip?.studio_take_id}`
+      )
+
+      // 12m-6: manage_engine Desktop TelaEngineManager interception + 5GB/license confirmation gate
+      const engStatus = await callTool('manage_engine', { action: 'status' })
+      const engVersions = await callTool('manage_engine', { action: 'list_tela_versions' })
+      const engModels = await callTool('manage_engine', { action: 'list_models' })
+      const engDownloadGate = await callTool('manage_engine', { action: 'download_models', preset: 'minimal' })
+      const engCancel = await callTool('manage_engine', { action: 'cancel_download' })
+      const engSetCfg = await callTool('manage_engine', { action: 'set_config', hf_mirror: 'hf-mirror', agent_confirm_threshold_gb: 5.0 })
+      assertCheck(
+        'MERGE_P2.manage_engine_desktop_gates',
+        !engStatus.isError &&
+          engStatus.parsed?.configured === false &&
+          engStatus.parsed?.code === 'ENGINE_NOT_CONFIGURED' &&
+          !engVersions.isError &&
+          Number(engVersions.parsed?.count ?? 0) >= 1 &&
+          !engModels.isError &&
+          Number(engModels.parsed?.count ?? 0) >= 1 &&
+          !engDownloadGate.isError &&
+          engDownloadGate.parsed?.status === 'PENDING_USER_CONFIRMATION' &&
+          Number(engDownloadGate.parsed?.total_download_gb ?? 0) > 5.0 &&
+          Array.isArray(engDownloadGate.parsed?.licenses_to_accept) &&
+          !engCancel.isError &&
+          !engSetCfg.isError,
+        `mode=${engStatus.parsed?.mode} gateStatus=${engDownloadGate.parsed?.status} gb=${engDownloadGate.parsed?.total_download_gb} reasons=${JSON.stringify(engDownloadGate.parsed?.reasons || [])}`
+      )
+
+      // 12m-7: All 14/14 A2 compatibility aliases execute and attach standard _deprecation
+      const aliasDstudio = join(outDir, 'p2_alias.dstudio')
+      const aliasRoom = join(outDir, 'p2_alias.room')
+      const aliasRough = join(outDir, 'p2_alias_rough.mp4')
+      const aliasSheet = join(outDir, 'p2_alias_sheet.png')
+      const aliasFrame = join(outDir, 'p2_alias_frame.png')
+      const aliasVo = join(outDir, 'p2_alias_vo.wav')
+      const aliasCases = [
+        ['batch_studio_ops', 'batch_edit', { ops: [{ tool: 'list_shots', arguments: {} }] }],
+        ['set_studio_ui', 'set_ui_state', { viewMode: 'storyboard' }],
+        ['save_studio_project', 'save_project', { path: aliasDstudio }],
+        ['open_studio_project', 'open_project', { path: aliasDstudio }],
+        ['export_to_directcut', 'export', { roomPath: aliasRoom, verifyRoundtrip: true }],
+        ['open_in_directcut', 'open_project', { roomPath: aliasRoom }],
+        ['export_rough_cut', 'export', { outPath: aliasRough, normalizeLoudness: false }],
+        ['verify_media_qa', 'verify_export_qa', { path: takeVideoA, maxAvDriftMs: 120 }],
+        ['get_shot_contact_sheet', 'view_contact_sheet', { path: takeVideoA, cols: 2, rows: 1, outPath: aliasSheet }],
+        ['inspect_asset_frame', 'look_at_media', { path: takeVideoA, timeSec: 0.2, outPath: aliasFrame }],
+        ['manage_subtitles', 'import_export_captions', { action: 'list' }],
+        ['synthesize_voiceover', 'generate_speech', { text: 'DirectCut alias voice', engine: 'sapi', outPath: aliasVo }],
+        ['get_hardware_and_tela_status', 'manage_engine', {}],
+        ['new_studio_project', 'new_project', { name: 'P2AliasFresh' }]
+      ]
+      const failedAliasList = []
+      for (const [oldName, targetName, aliasArgs] of aliasCases) {
+        const res = await callTool(oldName, aliasArgs, '', { isAlias: true })
+        const dep = res.parsed?._deprecation
+        const ok =
+          !res.isError &&
+          dep?.deprecated === true &&
+          dep?.old_name === oldName &&
+          dep?.renamed_to === targetName &&
+          dep?.remove_in === 'v3.0.0'
+        if (!ok) failedAliasList.push(`${oldName}(err=${res.isError})`)
+      }
+      assertCheck(
+        'MERGE_P2.all_14_a2_aliases_deprecation',
+        calledAliases.size === 14 && failedAliasList.length === 0,
+        `aliases=${calledAliases.size}/14 failed=${failedAliasList.join(',') || 'none'}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 135 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all97Covered =
+    const all135Covered =
       listedToolNames.length === expectedToolCount &&
       calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_97_tools_called_and_passed',
-      all97Covered,
+      'MCP.100pct_all_135_tools_called_and_passed',
+      all135Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all97Covered) {
+    if (!all135Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )
@@ -6763,7 +7140,8 @@ async function main() {
       process.env.DIRECTCUT_MODEL_BASE_URL = modelServer.baseUrl
       const extraLaunchEnv = {
         DIRECTCUT_CACHE_DIR: isolatedCacheDir,
-        DIRECTCUT_MODEL_BASE_URL: modelServer.baseUrl
+        DIRECTCUT_MODEL_BASE_URL: modelServer.baseUrl,
+        DIRECTCUT_TELA_CONFIG_PATH: 'none'
       }
       if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
         const hostModelsDir = join(process.env.LOCALAPPDATA, 'DirectCut', 'Models')

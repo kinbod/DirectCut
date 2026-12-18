@@ -10,15 +10,50 @@ export interface LanguageOption {
   nativeLabel: string
   englishName: string
   shortBadge: string
+  /** Decision A1: DirectStudio AI production UI falls back to English for ja/fr/de/ko in v2.0.0 */
+  studioFallbackEnglish?: boolean
+  /** Localized short note for language selectors indicating partial English UI */
+  studioFallbackNotice?: {
+    'zh-CN': string
+    en: string
+  }
 }
 
 export const LANGUAGE_OPTIONS: LanguageOption[] = [
-  { code: 'en', nativeLabel: 'English', englishName: 'English', shortBadge: 'EN' },
-  { code: 'zh-CN', nativeLabel: '简体中文', englishName: 'Chinese (Simplified)', shortBadge: '中文' },
-  { code: 'ja', nativeLabel: '日本語', englishName: 'Japanese', shortBadge: '日本語' },
-  { code: 'fr', nativeLabel: 'Français', englishName: 'French', shortBadge: 'FR' },
-  { code: 'de', nativeLabel: 'Deutsch', englishName: 'German', shortBadge: 'DE' },
-  { code: 'ko', nativeLabel: '한국어', englishName: 'Korean', shortBadge: '한국어' }
+  { code: 'en', nativeLabel: 'English', englishName: 'English', shortBadge: 'EN', studioFallbackEnglish: false },
+  { code: 'zh-CN', nativeLabel: '简体中文', englishName: 'Chinese (Simplified)', shortBadge: '中文', studioFallbackEnglish: false },
+  {
+    code: 'ja',
+    nativeLabel: '日本語',
+    englishName: 'Japanese',
+    shortBadge: '日本語',
+    studioFallbackEnglish: true,
+    studioFallbackNotice: { 'zh-CN': '部分界面为英文', en: 'Partial English UI' }
+  },
+  {
+    code: 'fr',
+    nativeLabel: 'Français',
+    englishName: 'French',
+    shortBadge: 'FR',
+    studioFallbackEnglish: true,
+    studioFallbackNotice: { 'zh-CN': '部分界面为英文', en: 'Partial English UI' }
+  },
+  {
+    code: 'de',
+    nativeLabel: 'Deutsch',
+    englishName: 'German',
+    shortBadge: 'DE',
+    studioFallbackEnglish: true,
+    studioFallbackNotice: { 'zh-CN': '部分界面为英文', en: 'Partial English UI' }
+  },
+  {
+    code: 'ko',
+    nativeLabel: '한국어',
+    englishName: 'Korean',
+    shortBadge: '한국어',
+    studioFallbackEnglish: true,
+    studioFallbackNotice: { 'zh-CN': '部分界面为英文', en: 'Partial English UI' }
+  }
 ]
 
 export const LANGUAGE_STORAGE_KEY = 'directcut.language'

@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "mcp_internal.hpp"
+#include "directstudio/studio_mcp_engine.hpp"
 
 #include <chrono>
 #include <ctime>
@@ -1812,7 +1813,22 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 rep = run_project_health_check(q, opts);
             });
         }
-        return json_content(rep.to_json());
+        nlohmann::json out = rep.to_json();
+        const std::string scope = to_lower(trim_str(args.value("scope", "edit")));
+        if (scope == "all") {
+            auto& sm = ensure_studio_mcp_locked();
+            const auto ds_res = sm.call_tool("lint_h3_prompt", {
+                {"scope", "project"},
+                {"tier", args.value("tier", "draft")}
+            });
+            if (!ds_res.value("isError", false) && ds_res.contains("content") &&
+                ds_res["content"].is_array() && !ds_res["content"].empty()) {
+                try {
+                    out["studio_audit"] = nlohmann::json::parse(ds_res["content"][0].value("text", "{}"));
+                } catch (...) {}
+            }
+        }
+        return json_content(out);
     }
 
     // ---- 63. relink_media ----

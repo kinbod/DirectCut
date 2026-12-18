@@ -2887,13 +2887,13 @@ describe('Wave 5: Multi-Mask, ChromaKey V2, Object Matte, Enhance/Stabilize, Voi
   })
 })
 
-describe('Wave 6: 97-tool MCP SSOT catalog, InteractiveMatteConfig, declarative FX packages & stemEngine', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 97 and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 97)
-    assert.equal(MCP_SSOT_TOOLS.length, 97)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 97)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 97)
-    assert.equal(MCP_SSOT_VERSION, '1.5.0')
+describe('Wave 6: MCP SSOT catalog, InteractiveMatteConfig, declarative FX packages & stemEngine', () => {
+  it('enforces MCP_SSOT_TOOL_COUNT === 135 (v2.0.0 unified) and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 135)
+    assert.equal(MCP_SSOT_TOOLS.length, 135)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 135)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 135)
+    assert.equal(MCP_SSOT_VERSION, '2.0.0')
     assert.ok(MCP_SSOT_SHA256.length === 64)
 
     for (const requiredTool of ['interactive_matte', 'manage_fx_packages', 'separate_vocals', 'generate_speech'] as const) {
@@ -3063,13 +3063,13 @@ describe('Wave 6: 97-tool MCP SSOT catalog, InteractiveMatteConfig, declarative 
   })
 })
 
-describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages & 97-tool SSOT updates', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 97 with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 97)
-    assert.equal(MCP_SSOT_TOOLS.length, 97)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 97)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 97)
-    assert.equal(MCP_SSOT_VERSION, '1.5.0')
+describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages & unified SSOT updates', () => {
+  it('enforces MCP_SSOT_TOOL_COUNT === 135 (v2.0.0 unified) with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 135)
+    assert.equal(MCP_SSOT_TOOLS.length, 135)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 135)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 135)
+    assert.equal(MCP_SSOT_VERSION, '2.0.0')
 
     // #96 interactive_matte: track_points + point_tracks / sample_step_sec / window_radius
     const imTool = MCP_SSOT_TOOL_MAP.interactive_matte

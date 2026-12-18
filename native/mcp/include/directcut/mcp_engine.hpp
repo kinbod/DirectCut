@@ -24,6 +24,10 @@
 
 #include <unordered_set>
 
+namespace directstudio {
+class StudioMcpEngine;
+}
+
 namespace directcut {
 
 struct ExportJobRecord {
@@ -63,20 +67,32 @@ struct McpTelemetryHooks {
     std::function<bool(bool)> set_hdr16f_preview;
 };
 
-/// Single-source-of-truth C++20 MCP engine implementing all 97 full-software DirectCut tools,
-/// `?draft=<token>` isolated sandbox + semantic diff, bidirectional UI control, and JSON-RPC 2.0 dispatch.
+/// Single-source-of-truth C++20 MCP engine implementing all 135 full-software DirectCut + AI Studio tools,
+/// 5 tool groups, 9 MCP Resources, 14 deprecated A2 aliases, `?draft=<token>` isolated sandbox + semantic diff,
+/// bidirectional UI control, and JSON-RPC 2.0 dispatch.
 class McpEngine {
 public:
     static constexpr uint16_t kDefaultPort = 47920;
     static constexpr size_t kMaxDrafts = 32;
 
+    struct DispatchOptions {
+        std::string groups_query;
+        bool include_aliases = false;
+    };
+
     McpEngine(DecoderPool& decoders, WgpuCompositor& gpu);
     ~McpEngine();
 
-    // Static handshake & 97-tool catalog (usable headless without opening the editor).
+    // Static handshake, 135-tool catalog & 9 MCP Resources (usable headless without opening the editor).
     static const std::string& instructions();
     static nlohmann::json tool_definitions();
-    static std::optional<nlohmann::json> handle_handshake(const nlohmann::json& req);
+    static nlohmann::json tool_definitions_filtered(const std::string& groups_csv, bool include_aliases = false);
+    static nlohmann::json resource_definitions();
+    static nlohmann::json read_static_resource(const std::string& uri);
+    static std::optional<nlohmann::json> handle_handshake(
+        const nlohmann::json& req,
+        const DispatchOptions& opts = DispatchOptions{}
+    );
     static bool opens_editor(const std::string& method);
     static nlohmann::json jsonrpc_error(const nlohmann::json& id, int code, const std::string& message);
     static nlohmann::json tool_failure(const std::string& message);
@@ -101,6 +117,10 @@ public:
     nlohmann::json ui_state() const;
     void set_samples_dir(const std::string& dir);
     void set_telemetry_hooks(McpTelemetryHooks hooks);
+    void set_default_groups(const std::string& groups_csv);
+    std::string default_groups() const;
+    bool is_studio_engine_initialized() const;
+    nlohmann::json read_resource(const std::string& uri);
 
     // Draft sandbox lifecycle (?draft=<token>).
     std::string open_draft();
@@ -129,6 +149,13 @@ public:
         const nlohmann::json& req,
         const std::string& client_name = "Agent",
         const std::string& draft_token = ""
+    );
+
+    DispatchResult dispatch_jsonrpc(
+        const nlohmann::json& req,
+        const std::string& client_name,
+        const std::string& draft_token,
+        const DispatchOptions& opts
     );
 
     // Direct tool call helper for selftest & addon.
@@ -193,8 +220,23 @@ private:
     std::unordered_map<std::string, DraftSession> drafts_;
     uint64_t draft_tick_ = 0;
     std::unique_lock<std::mutex>* active_mu_lock_ = nullptr;
+    // Lazily initialized AI Studio sub-engine (zero cold-start overhead; never created in constructor)
+    mutable std::unique_ptr<directstudio::StudioMcpEngine> studio_mcp_;
+    std::string default_groups_override_;
+    bool edit_only_mode_ = false;
+
+    directstudio::StudioMcpEngine& ensure_studio_mcp_locked() const;
+    std::string resolve_effective_groups_locked(const std::string& requested_groups) const;
 
     nlohmann::json execute_tool_locked(
+        const std::string& name,
+        const nlohmann::json& args,
+        const std::string& client_name,
+        DraftSession* draft,
+        DispatchResult& meta
+    );
+
+    std::optional<nlohmann::json> dispatch_studio_bridge_tools_locked(
         const std::string& name,
         const nlohmann::json& args,
         const std::string& client_name,
@@ -307,7 +349,8 @@ private:
 int run_mcp_stdio_bridge(
     uint16_t port = McpEngine::kDefaultPort,
     const std::string& from_app = "",
-    const std::string& launch_command = ""
+    const std::string& launch_command = "",
+    const std::string& groups_filter = ""
 );
 
 /// Minimal local HTTP POST client helper (127.0.0.1 only) used by bridge & selftest.

@@ -1,8 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "1.5.0",
-  "total": 97,
+  "version": "2.0.0",
+  "total": 135,
+  "groups": [
+    "edit",
+    "studio",
+    "media",
+    "export",
+    "system"
+  ],
   "categories": [
     "project",
     "media",
@@ -13,7 +20,94 @@
     "audio",
     "ai",
     "export",
-    "workspace"
+    "workspace",
+    "studio"
+  ],
+  "aliases": [
+    {
+      "oldName": "batch_studio_ops",
+      "targetName": "batch_edit",
+      "removeIn": "v3.0.0",
+      "hint": "Use batch_edit({operations:[...]}); supports mixed timeline and studio ops in one atomic Undo."
+    },
+    {
+      "oldName": "set_studio_ui",
+      "targetName": "set_ui_state",
+      "removeIn": "v3.0.0",
+      "hint": "Use set_ui_state({stage, subview, studio_view_mode, selected_shot_id, ...})."
+    },
+    {
+      "oldName": "new_studio_project",
+      "targetName": "new_project",
+      "removeIn": "v3.0.0",
+      "hint": "Use new_project({mode:\"studio\", title, template_id, ...})."
+    },
+    {
+      "oldName": "open_studio_project",
+      "targetName": "open_project",
+      "removeIn": "v3.0.0",
+      "hint": "Use open_project({path, extract_dir}); auto-detects .dstudio/.dstudio.zip and .room/.dcut."
+    },
+    {
+      "oldName": "open_in_directcut",
+      "targetName": "open_project",
+      "removeIn": "v3.0.0",
+      "hint": "DirectCut & DirectStudio are unified in-process; use open_project({path}) directly."
+    },
+    {
+      "oldName": "save_studio_project",
+      "targetName": "save_project",
+      "removeIn": "v3.0.0",
+      "hint": "Use save_project({target:\"studio\", path, bundle, include_takes})."
+    },
+    {
+      "oldName": "export_rough_cut",
+      "targetName": "export",
+      "removeIn": "v3.0.0",
+      "hint": "Use export({source:\"storyboard\", format:\"video\", output_path, ...})."
+    },
+    {
+      "oldName": "export_to_directcut",
+      "targetName": "export",
+      "removeIn": "v3.0.0",
+      "hint": "Use export({source:\"storyboard\", format:\"room\"|\"dcut\", output_path}) or studio_shots_to_timeline."
+    },
+    {
+      "oldName": "verify_media_qa",
+      "targetName": "verify_export_qa",
+      "removeIn": "v3.0.0",
+      "hint": "Use verify_export_qa({path|shot_id, max_av_drift_ms, check_decode_xerror:true})."
+    },
+    {
+      "oldName": "get_shot_contact_sheet",
+      "targetName": "view_contact_sheet",
+      "removeIn": "v3.0.0",
+      "hint": "Use view_contact_sheet({source:\"shot\"|\"continuity_strip\", shot_id, ...})."
+    },
+    {
+      "oldName": "inspect_asset_frame",
+      "targetName": "look_at_media",
+      "removeIn": "v3.0.0",
+      "hint": "Use look_at_media({asset_id|shot_id|path, time_sec, include_image, kitty_preview})."
+    },
+    {
+      "oldName": "manage_subtitles",
+      "targetName": "import_export_captions",
+      "removeIn": "v3.0.0",
+      "hint": "Use import_export_captions({scope:\"studio\", action, cues, path, show_speaker_prefix})."
+    },
+    {
+      "oldName": "synthesize_voiceover",
+      "targetName": "generate_speech",
+      "removeIn": "v3.0.0",
+      "hint": "Use generate_speech({action:\"synthesize\", engine:\"indextts\"|\"voxcpm2\"|\"auto\", text, speaker, shot_id})."
+    },
+    {
+      "oldName": "get_hardware_and_tela_status",
+      "targetName": "manage_engine",
+      "removeIn": "v3.0.0",
+      "hint": "Use manage_engine({action:\"status\", run_doctor:true})."
+    }
   ],
   "tools": [
     {
@@ -31,7 +125,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 2,
@@ -48,7 +143,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 3,
@@ -75,7 +171,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 4,
@@ -113,7 +210,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 5,
@@ -141,7 +239,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 6,
@@ -169,14 +268,15 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 7,
       "name": "look_at_media",
       "title": "Look at media",
       "category": "media",
-      "description": "Shows you a library item: a photo, or timestamped frames from across a video in a grid.",
+      "description": "Inspects a timeline/studio media asset, Studio shot take, or direct local media file (image or video frames, optional inline Kitty preview).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -194,17 +294,56 @@
             "items": {
               "type": "number"
             }
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Optional Studio shot ID to inspect active take."
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional direct local image/video path to inspect."
+          },
+          "time_sec": {
+            "type": "number",
+            "description": "Optional single timestamp in seconds (defaults to midpoint or 0)."
+          },
+          "out_path": {
+            "type": "string",
+            "description": "Optional output PNG path when extracting a studio inspection frame."
+          },
+          "include_image": {
+            "type": "boolean",
+            "description": "Attach base64 image content block for multimodal vision inspection."
+          },
+          "max_image_width": {
+            "type": "integer",
+            "description": "Optional max image width in pixels when include_image=true (default 1024)."
+          },
+          "kitty_preview": {
+            "type": "boolean",
+            "description": "Encode extracted frame as inline Kitty Graphics Protocol sequence."
+          },
+          "kitty_cols": {
+            "type": "integer",
+            "description": "Optional terminal column width for Kitty preview."
+          },
+          "kitty_rows": {
+            "type": "integer",
+            "description": "Optional terminal row height for Kitty preview."
+          },
+          "kitty_scale": {
+            "type": "number",
+            "description": "Optional scale factor (0.5..4.0) for Kitty preview."
           }
         },
-        "required": [
-          "asset_id"
-        ]
+        "required": []
       },
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 8,
@@ -233,7 +372,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 9,
@@ -255,7 +395,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "export"
     },
     {
       "index": 10,
@@ -315,7 +456,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 11,
@@ -414,7 +556,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 12,
@@ -447,7 +590,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 13,
@@ -483,7 +627,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 14,
@@ -516,7 +661,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 15,
@@ -583,7 +729,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 16,
@@ -787,7 +934,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 17,
@@ -816,7 +964,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 18,
@@ -846,7 +995,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 19,
@@ -965,7 +1115,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 20,
@@ -982,7 +1133,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 21,
@@ -1036,7 +1188,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 22,
@@ -1110,7 +1263,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 23,
@@ -1137,7 +1291,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 24,
@@ -1183,7 +1338,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 25,
@@ -1215,14 +1371,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 26,
       "name": "history",
       "title": "Undo or redo",
       "category": "project",
-      "description": "Undoes or redoes the last edit step.",
+      "description": "Undo, redo, or inspect Undo/Redo stack status across timeline editing and/or AI Studio state.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1230,8 +1387,19 @@
             "type": "string",
             "enum": [
               "undo",
-              "redo"
-            ]
+              "redo",
+              "status"
+            ],
+            "description": "History action: undo, redo, or status."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "edit",
+              "studio"
+            ],
+            "description": "Target undo stack scope (default auto)."
           }
         },
         "required": [
@@ -1242,7 +1410,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 27,
@@ -1264,20 +1433,39 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 28,
       "name": "save_project",
       "title": "Save project",
       "category": "project",
-      "description": "Saves the project to its existing .room/.dcut path, or saves as a new .room or .dcut file when `path` is provided.",
+      "description": "Saves the active DirectCut timeline (.room/.dcut) and/or AI Studio project (.dstudio / portable .dstudio.zip) atomically.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
             "description": "Optional destination .room or .dcut file path (Save As)."
+          },
+          "target": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "edit",
+              "studio",
+              "all"
+            ],
+            "description": "Save target (default auto by path extension or active project)."
+          },
+          "bundle": {
+            "type": "boolean",
+            "description": "When true or path ends with .zip, export self-contained portable .dstudio.zip archive."
+          },
+          "include_takes": {
+            "type": "boolean",
+            "description": "Include rendered studio shot takes inside .dstudio.zip bundle (default true)."
           }
         },
         "required": []
@@ -1286,14 +1474,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 29,
       "name": "export",
       "title": "Export",
       "category": "export",
-      "description": "Exports the cut to MP4/MOV video (H.264, HEVC, 10-bit HEVC HDR, AV1 8/10-bit, Apple ProRes 422 HQ / 4444), 24-bit WAV audio, or FCPXML 1.10 project interchange.",
+      "description": "Exports the edit timeline (MP4/MOV/WAV/FCPXML) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1325,7 +1514,9 @@
               "mov",
               "audio",
               "wav",
-              "fcpxml"
+              "fcpxml",
+              "room",
+              "dcut"
             ]
           },
           "height": {
@@ -1403,6 +1594,58 @@
           "wait": {
             "type": "boolean",
             "description": "Wait until export finishes."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "timeline",
+              "storyboard"
+            ],
+            "description": "Export source: timeline (default) or studio storyboard."
+          },
+          "bgm_path": {
+            "type": "string",
+            "description": "Optional background music audio path for storyboard rough cut."
+          },
+          "bgm_volume": {
+            "type": "number",
+            "description": "BGM gain multiplier for storyboard rough cut (default 0.18)."
+          },
+          "normalize_loudness": {
+            "type": "boolean",
+            "description": "Apply EBU R128 -14 LUFS loudness normalization for storyboard rough cut (default true)."
+          },
+          "burn_subtitles": {
+            "type": "boolean",
+            "description": "Burn SRT subtitles onto storyboard rough cut via libass (default false)."
+          },
+          "embed_subtitles": {
+            "type": "boolean",
+            "description": "Mux SRT as mov_text track and write sidecar .srt for storyboard rough cut (default true)."
+          },
+          "srt_path": {
+            "type": "string",
+            "description": "Optional explicit SRT path for storyboard rough cut."
+          },
+          "subtitles": {
+            "type": "array",
+            "description": "Optional inline subtitle cues [{shotId, speaker, text, startSec, endSec}].",
+            "items": {
+              "type": "object",
+              "description": "Subtitle cue"
+            }
+          },
+          "subtitle_font": {
+            "type": "string",
+            "description": "Subtitle font name when burning subtitles."
+          },
+          "subtitle_font_size": {
+            "type": "integer",
+            "description": "Subtitle font size when burning subtitles."
+          },
+          "verify_roundtrip": {
+            "type": "boolean",
+            "description": "Verify exported .room/.dcut via load_room_file (default true)."
           }
         },
         "required": []
@@ -1411,7 +1654,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "export"
     },
     {
       "index": 30,
@@ -1460,7 +1704,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "export"
     },
     {
       "index": 31,
@@ -1486,7 +1731,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 32,
@@ -1520,7 +1766,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 33,
@@ -1548,7 +1795,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 34,
@@ -1578,7 +1826,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 35,
@@ -1640,7 +1889,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 36,
@@ -1812,7 +2062,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 37,
@@ -1945,7 +2196,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 38,
@@ -1977,7 +2229,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 39,
@@ -2001,7 +2254,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 40,
@@ -2025,7 +2279,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 41,
@@ -2053,7 +2308,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 42,
@@ -2105,7 +2361,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 43,
@@ -2139,7 +2396,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 44,
@@ -2168,14 +2426,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 45,
       "name": "new_project",
       "title": "New project",
       "category": "project",
-      "description": "Creates a fresh empty project (clears timeline, assets and history) with optional sequence resolution, fps, hdr and title.",
+      "description": "Creates a fresh DirectCut timeline (.room/.dcut) and/or AI Studio (.dstudio) project, optionally from a built-in template.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2198,6 +2457,31 @@
           "width": {
             "type": "integer",
             "description": "Sequence width 16..8192 (default 1920)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Alias for title (project display name)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "studio",
+              "unified"
+            ],
+            "description": "Project creation mode: edit (default), studio, or unified."
+          },
+          "template_id": {
+            "type": "string",
+            "description": "Optional studio built-in or custom template ID (18 built-in templates)."
+          },
+          "project_path": {
+            "type": "string",
+            "description": "Optional initial .dstudio or .room file path."
+          },
+          "workspace_dir": {
+            "type": "string",
+            "description": "Optional studio workspace directory for outputs and assets."
           }
         },
         "required": []
@@ -2206,20 +2490,29 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 46,
       "name": "open_project",
       "title": "Open project",
       "category": "project",
-      "description": "Loads an existing .room, .dcut, or .cutplay project file from disk into the live editor.",
+      "description": "Opens a DirectCut (.room/.dcut/.cutplay) or AI Studio (.dstudio/.dstudio.zip) project file from disk.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
             "description": "Absolute path to the .room, .dcut, or .cutplay project file."
+          },
+          "extract_dir": {
+            "type": "string",
+            "description": "Optional extraction directory when opening a portable .dstudio.zip bundle."
+          },
+          "mcp_url": {
+            "type": "string",
+            "description": "Optional legacy DirectCut MCP URL when invoked via open_in_directcut alias."
           }
         },
         "required": [
@@ -2230,7 +2523,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 47,
@@ -2247,7 +2541,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 48,
@@ -2278,7 +2573,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 49,
@@ -2306,7 +2602,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 50,
@@ -2328,7 +2625,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 51,
@@ -2350,7 +2648,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 52,
@@ -2372,7 +2671,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 53,
@@ -2406,14 +2706,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 54,
       "name": "set_ui_state",
       "title": "Control desktop UI state & OS actions",
       "category": "workspace",
-      "description": "Controls the live DirectCut desktop workspace UI (clip selection, tool, theme, language, strip/snap/sticky, media filter, folder, modals, toast) and executes OS GUI actions (clipboard write, reveal file/folder in OS explorer, or native open/save picker dialogs in Desktop mode).",
+      "description": "Reads or patches desktop workspace UI state (stage, panels, modals, studio view/selection, Tela Kitty preview, MCP group filter).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2614,6 +2915,84 @@
               "razor",
               "slip"
             ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "edit",
+              "assets",
+              "compose",
+              "produce",
+              "deliver"
+            ],
+            "description": "Active v2.0 top-level workflow stage."
+          },
+          "subview": {
+            "type": "string",
+            "enum": [
+              "storyboard",
+              "canvas",
+              "stage3d",
+              "interactive",
+              "adapt",
+              "sculta",
+              "localize"
+            ],
+            "description": "Active subview inside studio/compose stages."
+          },
+          "studio_view_mode": {
+            "type": "string",
+            "enum": [
+              "storyboard",
+              "timeline"
+            ],
+            "description": "Studio bottom pane view mode."
+          },
+          "selected_shot_id": {
+            "type": "string",
+            "description": "Selected studio storyboard shot ID."
+          },
+          "selected_asset_id": {
+            "type": "string",
+            "description": "Selected studio asset ID."
+          },
+          "left_take_id": {
+            "type": "string",
+            "description": "Left take ID for studio A/B comparison slider."
+          },
+          "right_take_id": {
+            "type": "string",
+            "description": "Right take ID for studio A/B comparison slider."
+          },
+          "tela_preview_mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "auto",
+              "on"
+            ],
+            "description": "Tela --preview mode."
+          },
+          "tela_preview_proto": {
+            "type": "string",
+            "enum": [
+              "kitty",
+              "auto",
+              "off"
+            ],
+            "description": "Tela TELA_PREVIEW_PROTO protocol."
+          },
+          "tela_preview_scale": {
+            "type": "number",
+            "description": "Tela --preview-scale factor (0.5..4.0)."
+          },
+          "mcp_groups": {
+            "type": "string",
+            "description": "Optional default MCP tool groups CSV or \"all\"."
+          },
+          "edit_only": {
+            "type": "boolean",
+            "description": "When true, default tools/list hides studio group (101 tools)."
           }
         },
         "required": []
@@ -2622,7 +3001,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 55,
@@ -2639,14 +3019,15 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 56,
       "name": "batch_edit",
       "title": "Atomic multi-step batch edit",
       "category": "timeline",
-      "description": "Executes an ordered sequence of MCP tool calls atomically in one request. Automatically rolls back all project changes if any step fails (unless stop_on_error is false).",
+      "description": "Runs multiple edit and/or studio tool calls atomically in one Undo transaction; rolls back both EditorModel and StudioModel if any step fails.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2673,17 +3054,24 @@
           "stop_on_error": {
             "type": "boolean",
             "description": "Stop and rollback on first error (default true)."
+          },
+          "ops": {
+            "type": "array",
+            "description": "Alias for operations (from legacy batch_studio_ops): array of {tool, arguments}.",
+            "items": {
+              "type": "object",
+              "description": "Operation {tool, arguments}"
+            }
           }
         },
-        "required": [
-          "steps"
-        ]
+        "required": []
       },
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 57,
@@ -2741,7 +3129,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 58,
@@ -2783,7 +3172,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 59,
@@ -2818,14 +3208,15 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 60,
       "name": "import_export_captions",
       "title": "Import or export SRT / WebVTT captions",
       "category": "titles_captions",
-      "description": "Imports standard .srt/.vtt subtitle files (UTF-8 BOM supported) into project captions or exports current captions to .srt/.vtt with optional captionFixes.",
+      "description": "Imports/exports .srt/.vtt timeline captions or manages AI Studio subtitle cues (list/set/auto_from_shots/import_srt/export_srt/clear).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2833,8 +3224,15 @@
             "type": "string",
             "enum": [
               "import",
-              "export"
-            ]
+              "export",
+              "list",
+              "set",
+              "auto_from_shots",
+              "import_srt",
+              "export_srt",
+              "clear"
+            ],
+            "description": "Caption/subtitle action."
           },
           "apply_fixes": {
             "type": "boolean",
@@ -2854,18 +3252,39 @@
           "replace": {
             "type": "boolean",
             "description": "On import, replace existing caption overrides (default true)."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "timeline",
+              "studio"
+            ],
+            "description": "Target subtitle scope: auto (default), timeline, or studio."
+          },
+          "cues": {
+            "type": "array",
+            "description": "Studio subtitle cue objects [{id?, shotId?, speaker?, text, startSec, endSec}].",
+            "items": {
+              "type": "object",
+              "description": "Subtitle cue"
+            }
+          },
+          "show_speaker_prefix": {
+            "type": "boolean",
+            "description": "Prefix dialogue with \"speaker: \" when auto-generating studio cues (default false)."
           }
         },
         "required": [
-          "action",
-          "path"
+          "action"
         ]
       },
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 61,
@@ -2910,14 +3329,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 62,
       "name": "project_health_check",
       "title": "AI project health check & safe auto-fix",
       "category": "project",
-      "description": "Audits the project across 7 diagnostic categories (missing/unused media, timeline gaps, orphan/desynced links, muted tracks/clips, title safe area, loudness risk) and optionally runs safe auto-fixes.",
+      "description": "Diagnoses (and optionally auto-fixes) timeline project issues and/or runs the 5-dimension AI Studio Pre-Flight Audit.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2939,6 +3359,25 @@
           "prune_unused_media": {
             "type": "boolean",
             "description": "Explicitly allow removing UNUSED_MEDIA from the library during auto_fix (default false)."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "all",
+              "edit",
+              "studio"
+            ],
+            "description": "Audit scope: edit (timeline), studio (5-dim pre-flight audit), or all (default edit when no studio content loaded, or explicit)."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Target quality tier for studio pre-flight fingerprint audit."
           }
         },
         "required": []
@@ -2947,7 +3386,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 63,
@@ -2977,7 +3417,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 64,
@@ -3068,7 +3509,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 65,
@@ -3103,7 +3545,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 66,
@@ -3193,7 +3636,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 67,
@@ -3267,7 +3711,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 68,
@@ -3315,7 +3760,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 69,
@@ -3357,7 +3803,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 70,
@@ -3425,7 +3872,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 71,
@@ -3465,7 +3913,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 72,
@@ -3500,7 +3949,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 73,
@@ -3540,7 +3990,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 74,
@@ -3612,14 +4063,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 75,
       "name": "verify_export_qa",
       "title": "Single-pass exported video/audio QA verification & dual-review repair patches",
       "category": "export",
-      "description": "Scans an exported video/audio file in a single native FFmpeg + BS.1770-4 pass for black frames, frozen frames, >4.2s stale static shots, overexposed highlight clipping, subtitle Y-position jumps, prolonged audio silence, true-peak clipping (> -0.3 dBTP), spec mismatches, and 5% edge-safe subtitle crowding, returning a 0..100 QA score, structured repair_patches for ?draft= second-pass fixing, and optional cut contact sheet.",
+      "description": "Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3665,6 +4117,18 @@
           "target_lufs": {
             "type": "number",
             "description": "Optional target loudness in LUFS (warns if deviation > 2.0 LU)."
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Optional Studio shot ID whose active take should be audited."
+          },
+          "max_av_drift_ms": {
+            "type": "number",
+            "description": "Max allowed AV drift in milliseconds (default 30.0)."
+          },
+          "check_decode_xerror": {
+            "type": "boolean",
+            "description": "Run FFmpeg decode integrity check (-v error -xerror) when auditing media (default false; true for shot_id)."
           }
         },
         "required": [
@@ -3675,14 +4139,15 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "export"
     },
     {
       "index": 76,
       "name": "view_contact_sheet",
       "title": "Labeled multi-frame contact sheet & 36/108-frame dual-review boards",
       "category": "export",
-      "description": "Renders single or paginated multi-frame review sheet JPEGs (up to 108 frames across 3x 6x6 boards via preset='review_108') with crisp [1] 0.00s badge labels from the live timeline, a library asset, or an exported video file, optionally saving review_sheet_NN.jpg files to output_dir.",
+      "description": "Generates multi-frame contact sheets from the timeline, library asset, local file, Studio shot take, or cross-shot continuity strip.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3732,8 +4197,11 @@
             "enum": [
               "timeline",
               "asset",
-              "file"
-            ]
+              "file",
+              "shot",
+              "continuity_strip"
+            ],
+            "description": "Source: timeline (default), asset, file, studio shot, or continuity_strip."
           },
           "start": {
             "type": "number",
@@ -3742,6 +4210,33 @@
           "tile_width": {
             "type": "integer",
             "description": "Width of each tile in pixels (120..640, default 320, or 240 for review_36/review_108)."
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Studio shot ID when source=shot."
+          },
+          "shot_ids": {
+            "type": "array",
+            "description": "Optional Studio shot IDs when source=continuity_strip.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "integer",
+            "description": "Grid rows for studio shot contact sheet (default 2)."
+          },
+          "out_path": {
+            "type": "string",
+            "description": "Optional explicit output PNG path for studio contact sheet."
+          },
+          "include_image": {
+            "type": "boolean",
+            "description": "Attach base64 PNG/JPEG image block for multimodal inspection (default true for timeline/asset/file, configurable for shot)."
+          },
+          "max_image_width": {
+            "type": "integer",
+            "description": "Optional max width in pixels when include_image=true."
           }
         },
         "required": []
@@ -3750,7 +4245,8 @@
         "readOnlyHint": true,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "export"
     },
     {
       "index": 77,
@@ -3798,7 +4294,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 78,
@@ -3918,7 +4415,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 79,
@@ -4015,7 +4513,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 80,
@@ -4166,7 +4665,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 81,
@@ -4281,7 +4781,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 82,
@@ -4372,7 +4873,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 83,
@@ -4476,7 +4978,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 84,
@@ -4617,7 +5120,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 85,
@@ -4671,7 +5175,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 86,
@@ -4740,7 +5245,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 87,
@@ -4806,7 +5312,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 88,
@@ -4833,7 +5340,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 89,
@@ -4889,7 +5397,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "system"
     },
     {
       "index": 90,
@@ -5005,7 +5514,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 91,
@@ -5049,7 +5559,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 92,
@@ -5123,14 +5634,15 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 93,
       "name": "generate_speech",
       "title": "Local multilingual text-to-speech & Few-shot voice cloning",
       "category": "audio",
-      "description": "Lists available local TTS voices (Kokoro / Chatterbox / Pocket-TTS ONNX / Windows SAPI5 / built-in formant fallback) or synthesizes 48kHz stereo WAV speech (with selectable engine and optional Few-shot voice cloning from a reference audio file) and places it onto an audio track.",
+      "description": "Synthesizes speech/voiceover via local ONNX/SAPI TTS or Studio IndexTTS 2.5 / VoxCPM2 backends and optionally adds to timeline or binds to a Studio shot.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -5152,14 +5664,17 @@
           },
           "engine": {
             "type": "string",
-            "description": "Local TTS synthesis engine: auto (best installed local neural/system voice), kokoro, chatterbox, pocket, or sapi5 (default auto).",
             "enum": [
               "auto",
               "kokoro",
               "chatterbox",
               "pocket",
-              "sapi5"
-            ]
+              "sapi5",
+              "indextts",
+              "voxcpm2",
+              "sapi"
+            ],
+            "description": "TTS backend engine (default auto)."
           },
           "language": {
             "type": "string",
@@ -5192,6 +5707,30 @@
           "voice_id": {
             "type": "string",
             "description": "Voice id from list_voices."
+          },
+          "tts_text": {
+            "type": "string",
+            "description": "Optional phonetic/pronunciation override text for TTS."
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Speaker / character label for studio voiceover & subtitles."
+          },
+          "voice_description": {
+            "type": "string",
+            "description": "Voice timbre description prompt for VoxCPM2 Voice Design."
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Optional Studio shot ID to bind generated audio & dialogue."
+          },
+          "bind_to_shot": {
+            "type": "boolean",
+            "description": "Bind generated audio asset to shot_id audio slot (default true when shot_id provided)."
+          },
+          "update_subtitle": {
+            "type": "boolean",
+            "description": "Write speaker & dialogue onto shot_id (default true when shot_id provided)."
           }
         },
         "required": [
@@ -5202,7 +5741,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 94,
@@ -5267,7 +5807,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 95,
@@ -5309,7 +5850,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "media"
     },
     {
       "index": 96,
@@ -5464,7 +6006,8 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
-      }
+      },
+      "group": "edit"
     },
     {
       "index": 97,
@@ -5505,6 +6048,2231 @@
           "params": {
             "type": "object",
             "description": "Optional parameter overrides keyed by [[param]].key defined in effect.toml (for apply)."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "group": "edit"
+    },
+    {
+      "index": 98,
+      "name": "get_studio_state",
+      "title": "Get studio state",
+      "category": "studio",
+      "group": "studio",
+      "description": "Gets full current AI Studio project snapshot (assets, storyboard shots, takes, job summary, UI state, telaConfig).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 99,
+      "name": "list_assets",
+      "title": "List studio assets",
+      "category": "studio",
+      "group": "studio",
+      "description": "Lists Character / Prop / Scene / RefMod / Audio assets in the AI Studio asset library.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "Optional filter: character|prop|scene|refmod|audio."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 100,
+      "name": "import_asset",
+      "title": "Import studio asset",
+      "category": "studio",
+      "group": "studio",
+      "description": "Imports a local image, video, audio, or RefMod safetensors file into the AI Studio asset library.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Local media file path."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "character",
+              "prop",
+              "scene",
+              "refmod",
+              "audio"
+            ],
+            "description": "Asset category."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Optional prompt metadata."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Optional tags.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 101,
+      "name": "generate_asset_image",
+      "title": "Generate studio asset image",
+      "category": "studio",
+      "group": "studio",
+      "description": "Text-to-Image (t2i) and Image Editing/Inpainting via Tela (Ideogram 4.6 dev, MiniMax-H3-Image, etc.) for 3-card Character/Prop/Scene assets.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "character",
+              "prop",
+              "scene"
+            ],
+            "description": "Target 3-card category."
+          },
+          "name": {
+            "type": "string",
+            "description": "Asset display name."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Text-to-image or editing instruction prompt."
+          },
+          "task": {
+            "type": "string",
+            "enum": [
+              "t2i",
+              "edit",
+              "inpaint"
+            ],
+            "description": "t2i (default), edit (--ref), or inpaint (mask/canvas)."
+          },
+          "sourceAssetId": {
+            "type": "string",
+            "description": "Source image asset ID for editing/inpainting."
+          },
+          "sourceImagePath": {
+            "type": "string",
+            "description": "Direct local source image path for editing/inpainting."
+          },
+          "maskImagePath": {
+            "type": "string",
+            "description": "Optional mask PNG path (white=edit, black=keep) for inpainting."
+          },
+          "denoise": {
+            "type": "number",
+            "description": "Inpainting denoise strength 0.05..1.0 (default 0.75)."
+          },
+          "snapback": {
+            "type": "boolean",
+            "description": "Enable Ideogram --snapback on to lock unedited pixels (default true)."
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "ideogram_4_6",
+              "h3_image",
+              "fasth3_omniref_still",
+              "h3_fl2va_still",
+              "h3_ref2va_still",
+              "custom"
+            ],
+            "description": "Image model preset (default ideogram_4_6)."
+          },
+          "customCheckpoint": {
+            "type": "string",
+            "description": "Checkpoint path when model=custom."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1k",
+              "1.5k",
+              "2k"
+            ],
+            "description": "Resolution tier preset."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "16:9",
+              "9:16",
+              "3:4",
+              "4:3",
+              "2:3",
+              "3:2",
+              "21:9"
+            ],
+            "description": "Aspect ratio preset."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Explicit width multiple of 32."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Explicit height multiple of 32."
+          },
+          "steps": {
+            "type": "integer",
+            "description": "Sampling steps (default 8)."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Deterministic seed."
+          },
+          "sampler": {
+            "type": "string",
+            "description": "Optional sampler (euler|dpmpp_2m|heun|lcm)."
+          },
+          "cfg": {
+            "type": "number",
+            "description": "Optional CFG scale (default 1.0)."
+          },
+          "refAssetIds": {
+            "type": "array",
+            "description": "Optional additional reference asset IDs (up to 4).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "useSkinLora": {
+            "type": "boolean",
+            "description": "Attach Ideogram skin texture LoRA (:fold)."
+          },
+          "loraPath": {
+            "type": "string",
+            "description": "Optional custom LoRA path."
+          },
+          "loraStrength": {
+            "type": "number",
+            "description": "Optional LoRA weight strength (default 0.75)."
+          },
+          "upscaleTier": {
+            "type": "string",
+            "enum": [
+              "none",
+              "relayvsr_x2",
+              "relayvsr_x4",
+              "seedvr2_3b",
+              "seedvr2_7b",
+              "seedvr2_7b_sharp"
+            ],
+            "description": "Optional chained pixel upscale."
+          },
+          "upscaler": {
+            "type": "string",
+            "enum": [
+              "none",
+              "relayvsr_x2",
+              "relayvsr_x4",
+              "seedvr2_3b",
+              "seedvr2_7b",
+              "seedvr2_7b_sharp"
+            ],
+            "description": "Alias of upscaleTier."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional explicit output PNG path."
+          }
+        },
+        "required": [
+          "kind",
+          "prompt"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 102,
+      "name": "bake_refmod",
+      "title": "Bake RefMod concept",
+      "category": "studio",
+      "group": "studio",
+      "description": "Bakes a lightweight (<400KB) concept package via `tela refmod` from a reference asset and registers it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "refAssetId": {
+            "type": "string",
+            "description": "Source image/video asset ID."
+          },
+          "name": {
+            "type": "string",
+            "description": "Concept label."
+          },
+          "description": {
+            "type": "string",
+            "description": "Concept description."
+          },
+          "conceptType": {
+            "type": "string",
+            "description": "Optional concept type (character|style|object)."
+          },
+          "retention": {
+            "type": "number",
+            "description": "Optional retention strength 0..1."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional output .safetensors path."
+          }
+        },
+        "required": [
+          "refAssetId",
+          "name"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 103,
+      "name": "update_asset",
+      "title": "Update studio asset",
+      "category": "studio",
+      "group": "studio",
+      "description": "Updates AI Studio asset name, kind, prompt, filePath, refmodPath, or tags.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "description": "Asset ID."
+          },
+          "patch": {
+            "type": "object",
+            "description": "Fields to update (name, kind, filePath, refmodPath, prompt, tags)."
+          }
+        },
+        "required": [
+          "assetId",
+          "patch"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 104,
+      "name": "delete_asset",
+      "title": "Delete studio asset",
+      "category": "studio",
+      "group": "studio",
+      "description": "Removes an asset from the AI Studio library and cleans shot bindings referencing it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "description": "Asset ID to delete."
+          }
+        },
+        "required": [
+          "assetId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 105,
+      "name": "list_shots",
+      "title": "List storyboard shots",
+      "category": "studio",
+      "group": "studio",
+      "description": "Lists all AI Studio storyboard shots in sequence order with reference bindings and takes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 106,
+      "name": "add_shot",
+      "title": "Add storyboard shot",
+      "category": "studio",
+      "group": "studio",
+      "description": "Adds a new AI Studio storyboard shot card.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Shot title."
+          },
+          "code": {
+            "type": "string",
+            "description": "Optional shot code like S01."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "image",
+              "t2va",
+              "i2va",
+              "fl2va",
+              "ref2va",
+              "motion2va",
+              "viggle_swap",
+              "viggle_edit",
+              "upscale_only"
+            ],
+            "description": "Generation mode."
+          },
+          "preferredTier": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Target quality tier."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Visual/audio prompt."
+          },
+          "audioPrompt": {
+            "type": "string",
+            "description": "Optional audio/foley cue notes."
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Optional speaking character name for subtitles & TTS."
+          },
+          "dialogue": {
+            "type": "string",
+            "description": "Optional spoken dialogue line."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Target width."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Target height."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "544p",
+              "768p",
+              "1080p",
+              "custom"
+            ],
+            "description": "Video resolution tier preset."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "description": "Video aspect ratio preset."
+          },
+          "durationSec": {
+            "type": "number",
+            "description": "Video duration in seconds (0.5..15.0); auto-aligned to H3 17k+5 frames."
+          },
+          "frames": {
+            "type": "integer",
+            "description": "Target frames (auto-aligned to 17k+5 for H3)."
+          },
+          "fps": {
+            "type": "number",
+            "description": "FPS, default 24."
+          },
+          "steps": {
+            "type": "integer",
+            "description": "Sampling steps."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Seed."
+          },
+          "spark": {
+            "type": "boolean",
+            "description": "Enable spark optimization."
+          },
+          "generateAudio": {
+            "type": "boolean",
+            "description": "Enable native H3 audio generation."
+          },
+          "firstFrameAssetId": {
+            "type": "string",
+            "description": "Optional first frame asset ID."
+          },
+          "lastFrameAssetId": {
+            "type": "string",
+            "description": "Optional last frame asset ID."
+          },
+          "motionVideoAssetId": {
+            "type": "string",
+            "description": "Optional motion reference video asset ID."
+          },
+          "motionVideoPath": {
+            "type": "string",
+            "description": "Optional local motion reference video path."
+          },
+          "motionEngine": {
+            "type": "string",
+            "enum": [
+              "omniref_motion",
+              "controlnet_canny"
+            ],
+            "description": "Motion engine for motion2va."
+          },
+          "motionStrength": {
+            "type": "number",
+            "description": "ControlNet strength (0.2..1.5, default 0.90)."
+          },
+          "motionEndPct": {
+            "type": "number",
+            "description": "ControlNet end ratio (0.2..1.0, default 0.65)."
+          },
+          "motionAudioMode": {
+            "type": "string",
+            "enum": [
+              "forced",
+              "generate",
+              "none"
+            ],
+            "description": "Audio mode for motion2va."
+          },
+          "refCacheDna": {
+            "type": "boolean",
+            "description": "Enable Tela --ref-cache dna."
+          },
+          "videoEngine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "h3_fl2va",
+              "fasth3_omniref",
+              "pi_h3_1_5_4step",
+              "pi_h3_1_5_2step",
+              "h3_full_30step",
+              "viggle_swap",
+              "viggle_edit"
+            ],
+            "description": "Video inference engine preset."
+          },
+          "twoStageUpscaler": {
+            "type": "string",
+            "enum": [
+              "none",
+              "seedvr2_7b_lab_1080p",
+              "relayvsr_x2"
+            ],
+            "description": "Optional Stage-2 1080p upscaler."
+          },
+          "viggleQuant": {
+            "type": "string",
+            "enum": [
+              "nvfp4",
+              "nvfp4a8"
+            ],
+            "description": "Viggle-Remake quantization mode."
+          },
+          "vigglePins": {
+            "type": "string",
+            "description": "CSV pin frame indices for Viggle-Remake."
+          },
+          "viggleMegapixels": {
+            "type": "number",
+            "description": "Viggle-Remake megapixels budget."
+          },
+          "spectralMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on",
+              "fixed"
+            ],
+            "description": "Experimental --spectral accelerator."
+          },
+          "spectralSchedule": {
+            "type": "string",
+            "description": "Schedule when spectralMode=fixed."
+          },
+          "sceneTag": {
+            "type": "string",
+            "description": "Scene grouping tag for cross-shot continuity (e.g. SC01)."
+          },
+          "cutToNext": {
+            "type": "object",
+            "description": "Cross-shot continuity cue {kind: action|reaction, leadOut, nextFrame, match}."
+          },
+          "insertIndex": {
+            "type": "integer",
+            "description": "Optional 0-based insertion index."
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 107,
+      "name": "update_shot",
+      "title": "Update storyboard shot",
+      "category": "studio",
+      "group": "studio",
+      "description": "Patches storyboard shot properties (title, mode, prompt, frames, seed, preferredTier, dials, etc.).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "patch": {
+            "type": "object",
+            "description": "JSON patch fields."
+          }
+        },
+        "required": [
+          "shotId",
+          "patch"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 108,
+      "name": "reorder_shots",
+      "title": "Reorder storyboard shots",
+      "category": "studio",
+      "group": "studio",
+      "description": "Reorders storyboard shots according to an ordered list of shot IDs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderedShotIds": {
+            "type": "array",
+            "description": "Ordered array of shot IDs.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "orderedShotIds"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 109,
+      "name": "delete_shots",
+      "title": "Delete storyboard shots",
+      "category": "studio",
+      "group": "studio",
+      "description": "Deletes one or more AI Studio storyboard shots.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotIds": {
+            "type": "array",
+            "description": "Shot IDs to delete.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "shotIds"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 110,
+      "name": "bind_shot_refs",
+      "title": "Bind shot references",
+      "category": "studio",
+      "group": "studio",
+      "description": "Binds first/last frame assets, motion reference video, and multi-reference <Picture>/<RefMod>/<Audio> slots to a shot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "firstFrameAssetId": {
+            "type": "string",
+            "description": "Optional first frame asset ID (empty string clears)."
+          },
+          "lastFrameAssetId": {
+            "type": "string",
+            "description": "Optional last frame asset ID (empty string clears)."
+          },
+          "motionVideoAssetId": {
+            "type": "string",
+            "description": "Optional motion video asset ID (empty string clears)."
+          },
+          "motionVideoPath": {
+            "type": "string",
+            "description": "Optional local motion video file path (empty string clears)."
+          },
+          "refs": {
+            "type": "array",
+            "description": "Reference bindings [{assetId, role, sizeMode, strength}].",
+            "items": {
+              "type": "object",
+              "description": "Ref binding"
+            }
+          }
+        },
+        "required": [
+          "shotId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 111,
+      "name": "set_shot_prompt",
+      "title": "Set shot prompt",
+      "category": "studio",
+      "group": "studio",
+      "description": "Validates and updates a shot prompt (optionally rejecting on CFG=1.0 lint errors).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Shot prompt text."
+          },
+          "audioPrompt": {
+            "type": "string",
+            "description": "Optional audio cue notes."
+          },
+          "strictLint": {
+            "type": "boolean",
+            "description": "Reject update when H3 lint reports errors (default true)."
+          }
+        },
+        "required": [
+          "shotId",
+          "prompt"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 112,
+      "name": "manage_takes",
+      "title": "Manage shot takes",
+      "category": "studio",
+      "group": "studio",
+      "description": "Lists, adds, switches active, or deletes rendered Takes for a storyboard shot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "set_active",
+              "delete",
+              "add"
+            ],
+            "description": "Take action."
+          },
+          "takeId": {
+            "type": "string",
+            "description": "Target take ID for set_active/delete."
+          },
+          "take": {
+            "type": "object",
+            "description": "Take object when action=add."
+          }
+        },
+        "required": [
+          "shotId",
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 113,
+      "name": "render_shot_draft",
+      "title": "Render shot draft",
+      "category": "studio",
+      "group": "studio",
+      "description": "Runs Pass-1 fast draft render via Tela (requires configured Tela engine).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Enqueue asynchronously and return jobId immediately (default false)."
+          },
+          "reuseUnchanged": {
+            "type": "boolean",
+            "description": "Reuse verified matching Take when input fingerprint is unchanged (default false)."
+          },
+          "vramBudget": {
+            "type": "string",
+            "description": "Optional VRAM budget override (e.g. auto, 3gb, 6gb)."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional explicit output path."
+          }
+        },
+        "required": [
+          "shotId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 114,
+      "name": "refine_shot",
+      "title": "Refine shot render",
+      "category": "studio",
+      "group": "studio",
+      "description": "Runs Pass-2 high-quality refinement (balanced_latent_up / native_1080p / refine_7b) via Tela.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Target refine tier."
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Enqueue asynchronously (default false)."
+          },
+          "reuseUnchanged": {
+            "type": "boolean",
+            "description": "Reuse verified matching Take when fingerprint unchanged (default false)."
+          },
+          "vramBudget": {
+            "type": "string",
+            "description": "Optional VRAM budget override."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional explicit output path."
+          }
+        },
+        "required": [
+          "shotId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 115,
+      "name": "upscale_media",
+      "title": "Upscale media via Tela",
+      "category": "studio",
+      "group": "studio",
+      "description": "Runs isolated Tela 2D/3D pixel upscaling (RelayVSR 2x/4x & SeedVR2 3B/7B/7B Sharp).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inputPath": {
+            "type": "string",
+            "description": "Input image or video path (optional if assetId or shotId supplied)."
+          },
+          "assetId": {
+            "type": "string",
+            "description": "Optional studio asset ID to upscale."
+          },
+          "shotId": {
+            "type": "string",
+            "description": "Optional shot ID to upscale its active take and append a new Take."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "relayvsr_x2",
+              "relayvsr_x4",
+              "seedvr2_3b",
+              "seedvr2_7b",
+              "seedvr2_7b_sharp"
+            ],
+            "description": "Upscaler engine."
+          },
+          "scale": {
+            "type": "number",
+            "description": "Optional scale factor."
+          },
+          "quant": {
+            "type": "string",
+            "enum": [
+              "int8",
+              "bf16"
+            ],
+            "description": "DiT quantization mode (default int8)."
+          },
+          "colorFix": {
+            "type": "string",
+            "enum": [
+              "lab",
+              "wavelet",
+              "adain",
+              "off"
+            ],
+            "description": "SeedVR2 color-fix mode (default lab)."
+          },
+          "interval": {
+            "type": "integer",
+            "description": "RelayVSR keyframe interval (default 15)."
+          },
+          "detail": {
+            "type": "number",
+            "description": "Optional detail preservation 0.0..1.0."
+          },
+          "batch": {
+            "type": "integer",
+            "description": "Optional SeedVR2 video batch frame size (4k+1)."
+          },
+          "overlap": {
+            "type": "integer",
+            "description": "Optional SeedVR2 temporal overlap frames."
+          },
+          "tile": {
+            "type": "integer",
+            "description": "Optional spatial tile size in pixels."
+          },
+          "tileOverlap": {
+            "type": "integer",
+            "description": "Optional spatial tile overlap in pixels."
+          },
+          "noise": {
+            "type": "number",
+            "description": "Optional SeedVR2 conditioning noise level."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Optional deterministic seed."
+          },
+          "vramBudget": {
+            "type": "string",
+            "description": "Optional VRAM budget override."
+          },
+          "autoImport": {
+            "type": "boolean",
+            "description": "Automatically register upscaled media into project asset library."
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Enqueue asynchronously (default false)."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional explicit output path."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 116,
+      "name": "batch_render_shots",
+      "title": "Batch render shots",
+      "category": "studio",
+      "group": "studio",
+      "description": "Enqueues draft or refine renders for multiple shots into RenderJobQueue with SHA-256 fingerprint reuse (supports dryRun planning).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotIds": {
+            "type": "array",
+            "description": "Shot IDs to render (all shots if empty).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Render tier."
+          },
+          "reuseUnchanged": {
+            "type": "boolean",
+            "description": "Skip queuing shots whose SHA-256 fingerprint matches a verified Take (default true)."
+          },
+          "forceRerun": {
+            "type": "boolean",
+            "description": "Force re-render even when fingerprint matches (default false)."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Plan reusable vs queued shots without launching GPU renders (default false)."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Block until all queued jobs complete (default false)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 117,
+      "name": "get_job_queue",
+      "title": "Get render job queue",
+      "category": "studio",
+      "group": "studio",
+      "description": "Queries status, wall time, perf telemetry, and errors of AI Studio render jobs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Optional specific job ID."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 118,
+      "name": "cancel_job",
+      "title": "Cancel render job",
+      "category": "studio",
+      "group": "studio",
+      "description": "Cancels a queued or running Tela render job cleanly.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "Job ID to cancel."
+          }
+        },
+        "required": [
+          "jobId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 119,
+      "name": "wait_for_jobs",
+      "title": "Wait for render jobs",
+      "category": "studio",
+      "group": "studio",
+      "description": "Waits until all queued/running jobs in RenderJobQueue finish and returns updated job list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "timeoutSec": {
+            "type": "integer",
+            "description": "Optional timeout indicator in seconds."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 120,
+      "name": "lint_h3_prompt",
+      "title": "Lint H3 prompt / pre-flight audit",
+      "category": "studio",
+      "group": "studio",
+      "description": "Validates an H3/Ideogram prompt against CFG=1.0 pitfalls, or runs the 5-dimension Pre-Flight Audit (scope=\"project\").",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "prompt",
+              "project"
+            ],
+            "description": "prompt (default) or project 5-dim pre-flight audit."
+          },
+          "auditProject": {
+            "type": "boolean",
+            "description": "Alias for scope=\"project\"."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Quality tier for project audit."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Prompt text when scope=prompt."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "image",
+              "t2va",
+              "i2va",
+              "fl2va",
+              "ref2va",
+              "motion2va",
+              "viggle_swap",
+              "viggle_edit",
+              "upscale_only"
+            ],
+            "description": "Target generation mode."
+          },
+          "durationSec": {
+            "type": "number",
+            "description": "Optional duration in seconds to preview 17k+5 frame alignment."
+          },
+          "frames": {
+            "type": "integer",
+            "description": "Optional frames to preview 17k+5 alignment."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Optional width to preview 32px alignment."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Optional height to preview 32px alignment."
+          },
+          "cfg": {
+            "type": "number",
+            "description": "CFG scale, default 1.0."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 121,
+      "name": "compare_takes",
+      "title": "Compare shot takes",
+      "category": "studio",
+      "group": "studio",
+      "description": "Generates a side-by-side comparison PNG between two Takes of a shot via FFmpeg hstack.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Shot ID."
+          },
+          "leftTakeId": {
+            "type": "string",
+            "description": "Left take ID."
+          },
+          "rightTakeId": {
+            "type": "string",
+            "description": "Right take ID."
+          },
+          "timeSec": {
+            "type": "number",
+            "description": "Timestamp in seconds (defaults to midpoint)."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional output PNG path."
+          }
+        },
+        "required": [
+          "shotId",
+          "leftTakeId",
+          "rightTakeId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 122,
+      "name": "get_canvas_graph",
+      "title": "Get infinite canvas graph",
+      "category": "studio",
+      "group": "studio",
+      "description": "Returns the infinite canvas DAG snapshot (revision, nodes, edges) synchronized with assets, shots, and subtitles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "autoSync": {
+            "type": "boolean",
+            "description": "Synchronize missing project assets/shots into canvas nodes & edges (default true)."
+          },
+          "autoLayout": {
+            "type": "boolean",
+            "description": "Recompute clean column coordinates for all canvas nodes (default false)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 123,
+      "name": "mutate_canvas_graph",
+      "title": "Mutate infinite canvas graph",
+      "category": "studio",
+      "group": "studio",
+      "description": "Mutates infinite canvas nodes/edges with expectedRevision optimistic locking and bidirectional asset->shot reference sync.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "description": "Optional optimistic lock revision; rejects with REVISION_CONFLICT if stale."
+          },
+          "addNodes": {
+            "type": "array",
+            "description": "Nodes to upsert [{id?, kind, refId?, label, x?, y?, width?, height?, data?}].",
+            "items": {
+              "type": "object",
+              "description": "Canvas node"
+            }
+          },
+          "updateNodes": {
+            "type": "array",
+            "description": "Nodes to patch [{id, label?, kind?, x?, y?, width?, height?, data?}].",
+            "items": {
+              "type": "object",
+              "description": "Node patch"
+            }
+          },
+          "deleteNodeIds": {
+            "type": "array",
+            "description": "Node IDs to delete.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "connectEdges": {
+            "type": "array",
+            "description": "Edges to connect [{id?, fromNodeId, toNodeId, port?}].",
+            "items": {
+              "type": "object",
+              "description": "Canvas edge"
+            }
+          },
+          "disconnectEdgeIds": {
+            "type": "array",
+            "description": "Edge IDs to remove.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "autoLayout": {
+            "type": "boolean",
+            "description": "Re-layout nodes cleanly after mutations."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 124,
+      "name": "build_drama_workflow",
+      "title": "Build drama workflow",
+      "category": "studio",
+      "group": "studio",
+      "description": "Atomically builds an entire short-drama workflow (3-card assets, storyboard shots with dialogue, infinite canvas DAG, and subtitles) in one Undo transaction.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectName": {
+            "type": "string",
+            "description": "Optional project title."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "description": "Default aspect ratio."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "544p",
+              "768p",
+              "1080p"
+            ],
+            "description": "Default resolution tier."
+          },
+          "fps": {
+            "type": "number",
+            "description": "Project & shot FPS (default 24)."
+          },
+          "resetProject": {
+            "type": "boolean",
+            "description": "Reset current studio project before building (default false)."
+          },
+          "characters": {
+            "type": "array",
+            "description": "Character 3-cards [{name, prompt, filePath?, tags?}].",
+            "items": {
+              "type": "object",
+              "description": "Character spec"
+            }
+          },
+          "props": {
+            "type": "array",
+            "description": "Prop 3-cards [{name, prompt, filePath?, tags?}].",
+            "items": {
+              "type": "object",
+              "description": "Prop spec"
+            }
+          },
+          "scenes": {
+            "type": "array",
+            "description": "Scene 3-cards [{name, prompt, filePath?, tags?}].",
+            "items": {
+              "type": "object",
+              "description": "Scene spec"
+            }
+          },
+          "shots": {
+            "type": "array",
+            "description": "Ordered storyboard shots [{code?, title, sceneTag?, mode?, durationSec?, speaker?, dialogue?, prompt, audioPrompt?, refNames?, firstFrameName?, lastFrameName?, cutToNext?}].",
+            "items": {
+              "type": "object",
+              "description": "Shot spec"
+            }
+          },
+          "autoGenerateSubtitles": {
+            "type": "boolean",
+            "description": "Populate project.subtitles from shot dialogues (default true)."
+          }
+        },
+        "required": [
+          "shots"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 125,
+      "name": "apply_lip_sync",
+      "title": "Apply shot lip-sync",
+      "category": "studio",
+      "group": "studio",
+      "description": "Aligns a shot 17k+5 frame grid to its voiceover audio duration and runs audio-driven Tela H3 lip-sync render (or dryRun preview).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shotId": {
+            "type": "string",
+            "description": "Target storyboard shot ID."
+          },
+          "audioAssetId": {
+            "type": "string",
+            "description": "Optional Audio asset ID."
+          },
+          "audioPath": {
+            "type": "string",
+            "description": "Optional local WAV/MP3/M4A path to import & bind."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "balanced_latent_up",
+              "native_1080p",
+              "refine_7b"
+            ],
+            "description": "Render quality tier (default draft)."
+          },
+          "alignFramesToAudio": {
+            "type": "boolean",
+            "description": "Auto-snap shot frames to audio duration on 17k+5 grid (default true)."
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Enqueue asynchronously when dryRun=false (default false)."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Compute aligned frames & Tela --audio command preview without GPU render (default false)."
+          },
+          "outPath": {
+            "type": "string",
+            "description": "Optional explicit output MP4 path."
+          }
+        },
+        "required": [
+          "shotId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 126,
+      "name": "manage_templates",
+      "title": "Manage studio templates",
+      "category": "studio",
+      "group": "studio",
+      "description": "Lists, inspects, saves current project as custom template, instantiates, deletes, exports, or imports .dstudio-template.json templates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "save_current",
+              "instantiate",
+              "delete",
+              "export_json",
+              "import_json"
+            ],
+            "description": "Template action."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Built-in or custom template ID."
+          },
+          "name": {
+            "type": "string",
+            "description": "Custom template name when action=save_current."
+          },
+          "category": {
+            "type": "string",
+            "description": "Template category."
+          },
+          "description": {
+            "type": "string",
+            "description": "Template description."
+          },
+          "badge": {
+            "type": "string",
+            "description": "Short badge label."
+          },
+          "tags": {
+            "type": "array",
+            "description": "Template tags.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "projectName": {
+            "type": "string",
+            "description": "Target project title when action=instantiate."
+          },
+          "templateJson": {
+            "description": "Template JSON string or object when action=import_json."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 127,
+      "name": "manage_stage3d",
+      "title": "Manage Stage3D blocking",
+      "category": "studio",
+      "group": "studio",
+      "description": "Reads, updates, loads built-in 3D blocking presets, or captures a 3D viewport frame directly into a storyboard shot.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "update",
+              "load_preset",
+              "capture_to_shot"
+            ],
+            "description": "Stage3D action."
+          },
+          "presetId": {
+            "type": "string",
+            "enum": [
+              "cyber_alley",
+              "orbital_station",
+              "tang_courtyard",
+              "studio_portrait",
+              "rooftop_noir",
+              "kpop_runway"
+            ],
+            "description": "Built-in 3D preset ID."
+          },
+          "stage3d": {
+            "type": "object",
+            "description": "Full or partial Stage3DSceneState JSON."
+          },
+          "cameraId": {
+            "type": "string",
+            "description": "Target camera ID in stage3d.cameras."
+          },
+          "shotId": {
+            "type": "string",
+            "description": "Existing shot ID when action=capture_to_shot."
+          },
+          "createNewShot": {
+            "type": "boolean",
+            "description": "Create a new shot instead of updating shotId."
+          },
+          "capturedImagePath": {
+            "type": "string",
+            "description": "Captured 3D viewfinder PNG path to import and bind as firstFrame."
+          },
+          "compiledPrompt": {
+            "type": "string",
+            "description": "Optional explicit prompt override."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 128,
+      "name": "adapt_short_drama",
+      "title": "Adapt short drama script",
+      "category": "studio",
+      "group": "studio",
+      "description": "Offline deterministic short-drama adaptation engine: list samples, analyze story/video, draft script, and build full StudioProject + subtitles + canvas DAG.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list_samples",
+              "analyze",
+              "draft_script",
+              "build_project"
+            ],
+            "description": "Adaptation step."
+          },
+          "sampleId": {
+            "type": "string",
+            "description": "Optional built-in sample ID."
+          },
+          "storyText": {
+            "type": "string",
+            "description": "Story/novel/script text to analyze and adapt."
+          },
+          "referenceVideoPath": {
+            "type": "string",
+            "description": "Optional local reference video path probed via FFprobe."
+          },
+          "title": {
+            "type": "string",
+            "description": "Story or drama title."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "9:16",
+              "16:9",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "description": "Target aspect ratio."
+          },
+          "style": {
+            "type": "string",
+            "description": "Visual/narrative style label."
+          },
+          "directionId": {
+            "type": "string",
+            "description": "Selected adaptation direction ID."
+          },
+          "customDirection": {
+            "type": "string",
+            "description": "Optional custom director adaptation instruction."
+          },
+          "shotCount": {
+            "type": "integer",
+            "description": "Requested number of storyboard shots (2..8)."
+          },
+          "shots": {
+            "type": "array",
+            "description": "Editable storyboard shots array for build_project.",
+            "items": {
+              "type": "object",
+              "description": "AdaptDraftShot"
+            }
+          },
+          "characters": {
+            "type": "array",
+            "description": "Characters array.",
+            "items": {
+              "type": "object",
+              "description": "AdaptCharacterInfo"
+            }
+          },
+          "scenes": {
+            "type": "array",
+            "description": "Scenes array.",
+            "items": {
+              "type": "object",
+              "description": "AdaptSceneInfo"
+            }
+          },
+          "projectName": {
+            "type": "string",
+            "description": "Target StudioProject name when action=build_project."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 129,
+      "name": "manage_interactive_story",
+      "title": "Manage interactive story",
+      "category": "studio",
+      "group": "studio",
+      "description": "Manages interactive branching FMV story state: load presets, import from shots, BFS validate, simulate choices, or export playable HTML.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "save",
+              "load_preset",
+              "import_from_shots",
+              "validate",
+              "simulate",
+              "export_html"
+            ],
+            "description": "Interactive story action."
+          },
+          "presetId": {
+            "type": "string",
+            "enum": [
+              "urban_suspense",
+              "palace_intrigue",
+              "cyber_escape"
+            ],
+            "description": "Built-in interactive story preset ID."
+          },
+          "story": {
+            "type": "object",
+            "description": "InteractiveStoryState object."
+          },
+          "choices": {
+            "type": "array",
+            "description": "Ordered choice IDs or target node IDs to simulate.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Output .html path when action=export_html."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 130,
+      "name": "manage_sculta_3d",
+      "title": "Manage Sculta 3D models",
+      "category": "studio",
+      "group": "studio",
+      "description": "Lists Sculta-Pipe 3D modeling presets, probes external sculta CLI or compiles DSL into binary glTF 2.0 (.glb), and imports .glb assets.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list_presets",
+              "build_glb",
+              "import_glb",
+              "status"
+            ],
+            "description": "Sculta 3D modeling action."
+          },
+          "presetId": {
+            "type": "string",
+            "enum": [
+              "cyber_street_lamp",
+              "scifi_airlock_door",
+              "tang_pavilion_base",
+              "hero_prop_pedestal",
+              "interior_stage_room"
+            ],
+            "description": "Built-in Sculta preset ID."
+          },
+          "name": {
+            "type": "string",
+            "description": "3D model display name."
+          },
+          "code": {
+            "type": "string",
+            "description": "Sculta-Pipe modeling script."
+          },
+          "assetId": {
+            "type": "string",
+            "description": "Existing .glb asset ID when action=import_glb."
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Destination or source .glb file path."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 131,
+      "name": "studio_shots_to_timeline",
+      "title": "Send studio shots to timeline",
+      "category": "studio",
+      "group": "studio",
+      "description": "Bridges AI Studio storyboard shots directly onto the DirectCut editing timeline in-process with lineage tracking (studio_shot_id/studio_take_id), markers, subtitles, and atomic Undo.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "append",
+              "insert",
+              "replace_outdated",
+              "sync_status"
+            ],
+            "description": "Timeline bridge action (default append)."
+          },
+          "shot_ids": {
+            "type": "array",
+            "description": "Optional shot IDs to send (defaults to all shots with active/latest takes in storyboard order).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "video_track": {
+            "type": "string",
+            "description": "Target video track name (default V1)."
+          },
+          "audio_track": {
+            "type": "string",
+            "description": "Target audio track name (default A1)."
+          },
+          "insert_at": {
+            "type": "number",
+            "description": "Insertion timestamp in seconds when action=insert (defaults to playhead)."
+          },
+          "add_markers": {
+            "type": "boolean",
+            "description": "Add shot code/title timeline markers (default true)."
+          },
+          "sync_subtitles": {
+            "type": "boolean",
+            "description": "Sync studio shot dialogues/subtitles to timeline captions (default false)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 132,
+      "name": "manage_localization",
+      "title": "Manage multi-language localization",
+      "category": "export",
+      "group": "export",
+      "description": "Manages multi-language subtitle & dubbing localization (zh-CN/en-US/ja-JP/ko-KR/es-ES): auto-init, edit, sync 48kHz voiceover, and export UTF-8 .srt bundle.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "auto_init_locale",
+              "upsert_locale",
+              "sync_voiceover",
+              "export_srt_bundle"
+            ],
+            "description": "Localization action."
+          },
+          "locale": {
+            "type": "string",
+            "description": "Locale tag (zh-CN | en-US | ja-JP | ko-KR | es-ES)."
+          },
+          "label": {
+            "type": "string",
+            "description": "Display label for locale."
+          },
+          "shotId": {
+            "type": "string",
+            "description": "Target shot ID for single-line update or voiceover sync."
+          },
+          "lines": {
+            "type": "array",
+            "description": "Array of LocaleShotLine objects.",
+            "items": {
+              "type": "object",
+              "description": "LocaleShotLine"
+            }
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Optional speaker override."
+          },
+          "translatedText": {
+            "type": "string",
+            "description": "Optional single-line translation when shotId is provided."
+          },
+          "outputDir": {
+            "type": "string",
+            "description": "Target directory for export_srt_bundle."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 133,
+      "name": "list_recent_projects",
+      "title": "List recent projects & share manifest",
+      "category": "export",
+      "group": "export",
+      "description": "Manages workspace recent_projects.json history and generates standardized Markdown + JSON platform share manifests.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "record",
+              "export_share_manifest"
+            ],
+            "description": "Action: list, record, or export_share_manifest."
+          },
+          "projectPath": {
+            "type": "string",
+            "description": "Project .dstudio/.room/.dcut path."
+          },
+          "name": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "shotCount": {
+            "type": "integer",
+            "description": "Shot count."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "description": "Aspect ratio label (e.g. 9:16 or 16:9)."
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Rendered video output path."
+          },
+          "platformPreset": {
+            "type": "string",
+            "description": "Share platform preset (bilibili | douyin | xiaohongshu | youtube | wechat_channels | x)."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 134,
+      "name": "manage_tela_workers",
+      "title": "Manage Tela serve workers",
+      "category": "workspace",
+      "group": "system",
+      "description": "Starts, stops, or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "start",
+              "stop",
+              "stop_all"
+            ],
+            "description": "Worker management action."
+          },
+          "workerId": {
+            "type": "string",
+            "description": "Logical worker ID, e.g. ideo_main."
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "ideogram",
+              "h3_fl2va",
+              "custom"
+            ],
+            "description": "Model preset when starting worker."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Loopback port for tela serve (auto if omitted)."
+          },
+          "serveArgs": {
+            "type": "array",
+            "description": "Extra CLI flags when preset=custom.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 135,
+      "name": "manage_engine",
+      "title": "Manage Tela AI engine & models",
+      "category": "workspace",
+      "group": "system",
+      "description": "Inspects and manages external Tela AI engine & model packs (status/versions/install/activate/models/download/cancel/adopt/set_config) with mandatory user-confirmation gates for downloads > threshold or unaccepted third-party licenses.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "list_tela_versions",
+              "install_tela",
+              "activate_tela",
+              "list_models",
+              "download_models",
+              "cancel_download",
+              "adopt",
+              "set_config"
+            ],
+            "description": "Engine management action."
+          },
+          "version": {
+            "type": "string",
+            "description": "Tela version tag (e.g. 0.4.2-cu128) for install_tela / activate_tela."
+          },
+          "pack_ids": {
+            "type": "array",
+            "description": "Model pack IDs for download_models.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "minimal",
+              "full",
+              "upscale"
+            ],
+            "description": "Named model pack preset for download_models."
+          },
+          "tela_exe_path": {
+            "type": "string",
+            "description": "Existing local tela.exe path for adopt."
+          },
+          "model_dir": {
+            "type": "string",
+            "description": "Existing local model directory for adopt / set_config."
+          },
+          "model_dirs": {
+            "type": "array",
+            "description": "Ordered list of model search directories for set_config.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hf_mirror": {
+            "type": "string",
+            "enum": [
+              "official",
+              "hf-mirror",
+              "custom"
+            ],
+            "description": "HuggingFace download mirror preset for set_config."
+          },
+          "hf_mirror_custom_url": {
+            "type": "string",
+            "description": "Custom mirror base URL when hf_mirror=custom."
+          },
+          "hf_token": {
+            "type": "string",
+            "description": "Optional HuggingFace access token for gated repos."
+          },
+          "proxy_url": {
+            "type": "string",
+            "description": "Optional HTTP/HTTPS proxy URL."
+          },
+          "agent_confirm_threshold_gb": {
+            "type": "number",
+            "description": "Agent auto-download confirmation size threshold in GB (default 5.0)."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Download task ID for cancel_download (cancels all if omitted)."
+          },
+          "run_doctor": {
+            "type": "boolean",
+            "description": "When action=status, also probe `tela doctor --json` if Tela is configured."
           }
         },
         "required": [

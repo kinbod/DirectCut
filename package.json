@@ -14,6 +14,8 @@
     "bench": "native\\build\\cli\\Release\\directcut-cli.exe --bench",
     "test:mcp": "node scripts/mcp-e2e-selftest.mjs",
     "test:mcp:full": "node scripts/mcp-e2e-selftest.mjs --full",
+    "mcp:check": "node scripts/check-mcp.mjs",
+    "setup:mcp": "node scripts/setup-mcp.mjs",
     "test:ui": "node scripts/ui-e2e-selftest.mjs",
     "release:dry-run": "node scripts/release.mjs --dry-run",
     "demo:cases": "node scripts/run-community-cases.mjs",

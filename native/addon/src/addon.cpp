@@ -338,7 +338,11 @@ bool is_readonly_mcp_tool(const std::string& name, const nlohmann::json& args) {
         "search_media", "get_histogram", "measure_loudness",
         "get_workspace_state", "get_scopes",
         "get_telemetry", "manage_shortcuts", "app_updater",
-        "verify_export_qa", "view_contact_sheet"
+        "verify_export_qa", "view_contact_sheet",
+        "get_studio_state", "list_assets", "list_shots",
+        "get_job_queue", "lint_h3_prompt", "get_canvas_graph",
+        "get_hardware_and_tela_status", "verify_media_qa",
+        "get_shot_contact_sheet", "inspect_asset_frame"
     };
     if (kPureReadOnly.count(name) > 0) return true;
     std::string act = args.value("action", "");
@@ -374,6 +378,9 @@ bool is_readonly_mcp_tool(const std::string& name, const nlohmann::json& args) {
     if (name == "ffmpeg_filter" && (act == "inspect_capabilities" || act == "list_presets")) return true;
     if (name == "interactive_matte" && (act == "status" || act == "preview")) return true;
     if (name == "manage_fx_packages" && (act == "list" || act == "inspect" || act == "run_fixtures")) return true;
+    if (name == "manage_engine" && (act == "status" || act == "list_tela_versions" || act == "list_models")) return true;
+    if (name == "studio_shots_to_timeline" && act == "sync_status") return true;
+    if (name == "manage_tela_workers" && act == "list") return true;
     return false;
 }
 
@@ -500,7 +507,7 @@ Napi::Value GetCoreInfo(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     Napi::Object obj = Napi::Object::New(env);
     obj.Set("name", "directcut_core");
-    obj.Set("version", "1.5.0");
+    obj.Set("version", "2.0.0");
     obj.Set("cppStandard", "C++20");
     obj.Set("gpuEngine", "wgpu-native + WGSL");
     obj.Set("mediaEngine", "FFmpeg 9.1 LGPL (D3D11VA/NVENC)");
@@ -593,7 +600,7 @@ Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
             obj.Set("backendName", out.summary.backend_name);
             obj.Set("gpuError", out.summary.error);
             obj.Set("audioAvailable", out.audio_ok);
-            obj.Set("version", "1.5.0");
+            obj.Set("version", "2.0.0");
             obj.Set("ffmpegVersion", out.ff.avfilter_version.empty() ? std::string("9.1") : out.ff.avfilter_version);
             obj.Set("avfilterAvailable", out.ff.avfilter_available);
             obj.Set("libassAvailable", out.ff.filters.count("ass") ? out.ff.filters.at("ass") : false);
@@ -1792,6 +1799,18 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
         ? info[1].As<Napi::String>().Utf8Value() : "Agent";
     const std::string draft_token = (info.Length() >= 3 && info[2].IsString())
         ? info[2].As<Napi::String>().Utf8Value() : "";
+    directcut::McpEngine::DispatchOptions dispatch_opts;
+    if (info.Length() >= 4 && info[3].IsObject()) {
+        Napi::Object opt_obj = info[3].As<Napi::Object>();
+        if (opt_obj.Has("groups") && opt_obj.Get("groups").IsString()) {
+            dispatch_opts.groups_query = opt_obj.Get("groups").As<Napi::String>().Utf8Value();
+        }
+        if (opt_obj.Has("includeAliases") && opt_obj.Get("includeAliases").IsBoolean()) {
+            dispatch_opts.include_aliases = opt_obj.Get("includeAliases").As<Napi::Boolean>().Value();
+        } else if (opt_obj.Has("include_aliases") && opt_obj.Get("include_aliases").IsBoolean()) {
+            dispatch_opts.include_aliases = opt_obj.Get("include_aliases").As<Napi::Boolean>().Value();
+        }
+    }
 
     nlohmann::json req;
     try {
@@ -1833,7 +1852,7 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
         }
     }
 
-    const auto res = st.mcp.dispatch_jsonrpc(req, client_name, draft_token);
+    const auto res = st.mcp.dispatch_jsonrpc(req, client_name, draft_token, dispatch_opts);
 
     Napi::Object obj = Napi::Object::New(env);
     obj.Set("parseError", false);

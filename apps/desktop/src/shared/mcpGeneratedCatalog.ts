@@ -11,9 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '1.5.0' as const
-export const MCP_SSOT_TOOL_COUNT = 97 as const
-export const MCP_SSOT_SHA256 = '81845e9a4a8798057b6ab9f35d846a2c4151091f3bec83d357f1563ef7ab4331' as const
+export const MCP_SSOT_VERSION = '2.0.0' as const
+export const MCP_SSOT_TOOL_COUNT = 135 as const
+export const MCP_SSOT_GROUP_COUNT = 5 as const
+export const MCP_SSOT_ALIAS_COUNT = 14 as const
+export const MCP_SSOT_SHA256 = '73b31812a110fe7a8f18795041908c256f89f9440320d90bb3191f5aeecd3bce' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -25,10 +27,21 @@ export const MCP_TOOL_CATEGORIES = [
   'audio',
   'ai',
   'export',
-  'workspace'
+  'workspace',
+  'studio'
 ] as const
 
 export type McpToolCategory = (typeof MCP_TOOL_CATEGORIES)[number]
+
+export const MCP_TOOL_GROUPS = [
+  'edit',
+  'studio',
+  'media',
+  'export',
+  'system'
+] as const
+
+export type McpToolGroup = (typeof MCP_TOOL_GROUPS)[number]
 
 export type McpToolName =
   | 'get_project'
@@ -128,16 +141,62 @@ export type McpToolName =
   | 'manage_proxies'
   | 'interactive_matte'
   | 'manage_fx_packages'
+  | 'get_studio_state'
+  | 'list_assets'
+  | 'import_asset'
+  | 'generate_asset_image'
+  | 'bake_refmod'
+  | 'update_asset'
+  | 'delete_asset'
+  | 'list_shots'
+  | 'add_shot'
+  | 'update_shot'
+  | 'reorder_shots'
+  | 'delete_shots'
+  | 'bind_shot_refs'
+  | 'set_shot_prompt'
+  | 'manage_takes'
+  | 'render_shot_draft'
+  | 'refine_shot'
+  | 'upscale_media'
+  | 'batch_render_shots'
+  | 'get_job_queue'
+  | 'cancel_job'
+  | 'wait_for_jobs'
+  | 'lint_h3_prompt'
+  | 'compare_takes'
+  | 'get_canvas_graph'
+  | 'mutate_canvas_graph'
+  | 'build_drama_workflow'
+  | 'apply_lip_sync'
+  | 'manage_templates'
+  | 'manage_stage3d'
+  | 'adapt_short_drama'
+  | 'manage_interactive_story'
+  | 'manage_sculta_3d'
+  | 'studio_shots_to_timeline'
+  | 'manage_localization'
+  | 'list_recent_projects'
+  | 'manage_tela_workers'
+  | 'manage_engine'
 
 export interface McpSsotToolMeta {
   readonly index: number
   readonly name: McpToolName
   readonly title: string
   readonly category: McpToolCategory
+  readonly group: McpToolGroup
   readonly description: string
   readonly readOnlyHint: boolean
   readonly requiredParams: readonly string[]
   readonly paramNames: readonly string[]
+}
+
+export interface McpToolAliasMeta {
+  readonly oldName: string
+  readonly targetName: McpToolName
+  readonly removeIn: string
+  readonly hint: string
 }
 
 export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
@@ -146,6 +205,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_project',
     title: 'Get project',
     category: 'project',
+    group: 'system',
     description: 'The sequence (size, frame rate, length), tracks, and every clip with its id, track, times, source, grade, sound and transition.',
     readOnlyHint: true,
     requiredParams: [],
@@ -156,6 +216,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'list_media',
     title: 'List media',
     category: 'media',
+    group: 'media',
     description: 'Everything in the library: id, name, kind (video, audio, image), length, size, frame rate, what it shows, whether people talk in it, and saved notes.',
     readOnlyHint: true,
     requiredParams: [],
@@ -166,6 +227,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'import_media',
     title: 'Import media',
     category: 'media',
+    group: 'media',
     description: 'Adds files or folders to the library.',
     readOnlyHint: false,
     requiredParams: ['paths'],
@@ -176,6 +238,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'download_media',
     title: 'Download media',
     category: 'media',
+    group: 'media',
     description: 'Downloads one music or sound file from a direct https URL and adds it to the library.',
     readOnlyHint: false,
     requiredParams: ['url', 'source_page', 'licence'],
@@ -186,6 +249,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'analyze_media',
     title: 'Analyze media',
     category: 'media',
+    group: 'media',
     description: 'For a video or photo: its best moments, scored for focus, exposure, color, faces and steadiness. For music: tempo, beats and bar starts. Local & cached.',
     readOnlyHint: true,
     requiredParams: ['asset_id'],
@@ -196,6 +260,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_transcript',
     title: 'Get transcript',
     category: 'titles_captions',
+    group: 'edit',
     description: 'What\'s said in a video or sound file: sentences and pauses with file timestamps (and word times if requested).',
     readOnlyHint: true,
     requiredParams: ['asset_id'],
@@ -206,16 +271,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'look_at_media',
     title: 'Look at media',
     category: 'media',
-    description: 'Shows you a library item: a photo, or timestamped frames from across a video in a grid.',
+    group: 'media',
+    description: 'Inspects a timeline/studio media asset, Studio shot take, or direct local media file (image or video frames, optional inline Kitty preview).',
     readOnlyHint: true,
-    requiredParams: ['asset_id'],
-    paramNames: ['asset_id', 'frames', 'times']
+    requiredParams: [],
+    paramNames: ['asset_id', 'frames', 'times', 'shot_id', 'path', 'time_sec', 'out_path', 'include_image', 'max_image_width', 'kitty_preview', 'kitty_cols', 'kitty_rows', 'kitty_scale']
   },
   {
     index: 8,
     name: 'note_media',
     title: 'Note what\'s in media',
     category: 'media',
+    group: 'media',
     description: 'Saves what you saw in a library item locally so list_media returns it next time.',
     readOnlyHint: false,
     requiredParams: ['asset_id', 'notes'],
@@ -226,6 +293,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_frame',
     title: 'Get frame',
     category: 'export',
+    group: 'export',
     description: 'A picture of the cut at a time (default: playhead), 640 pixels on its longer side.',
     readOnlyHint: true,
     requiredParams: [],
@@ -236,6 +304,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'add_clip',
     title: 'Add clip',
     category: 'timeline',
+    group: 'edit',
     description: 'Places a library item onto the timeline. A video with sound brings its audio, linked.',
     readOnlyHint: false,
     requiredParams: ['asset_id'],
@@ -246,6 +315,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'add_title',
     title: 'Add title',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Adds a text title clip onto a free video track above V1. Returns {clip_id, added: {id, track, start, end}, clips: [...]}.',
     readOnlyHint: false,
     requiredParams: [],
@@ -256,6 +326,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'move_clip',
     title: 'Move clip',
     category: 'timeline',
+    group: 'edit',
     description: 'Moves a clip (and anything linked to it) in time, and optionally to another track of the same kind.',
     readOnlyHint: false,
     requiredParams: ['clip_id', 'start'],
@@ -266,6 +337,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'trim_clip',
     title: 'Trim clip',
     category: 'timeline',
+    group: 'edit',
     description: 'Moves a clip\'s start and/or end edge on the timeline (and its linked clip\'s), optionally rippling downstream clips.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -276,6 +348,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_speed',
     title: 'Set speed',
     category: 'timeline',
+    group: 'edit',
     description: 'Changes playback speed of a clip and its linked sound (0.05..100), with optional WSOLA pitch preservation.',
     readOnlyHint: false,
     requiredParams: ['clip_id', 'speed'],
@@ -286,6 +359,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_speed_ramp',
     title: 'Set speed ramp',
     category: 'timeline',
+    group: 'edit',
     description: 'Applies or removes a smooth or multi-point hand-drawn speed ramp (or 6 built-in presets) on a clip (and its linked sound).',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -296,6 +370,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_captions',
     title: 'Set captions',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Adds, styles (19 viral presets including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles, one_click_styled auto-captions & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.',
     readOnlyHint: false,
     requiredParams: [],
@@ -306,6 +381,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'split_clip',
     title: 'Split clip',
     category: 'timeline',
+    group: 'edit',
     description: 'Cuts a clip (and its linked clip) in two with the blade. Returns left and right pieces.',
     readOnlyHint: false,
     requiredParams: ['clip_id', 'at'],
@@ -316,6 +392,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'delete_clips',
     title: 'Delete clips',
     category: 'timeline',
+    group: 'edit',
     description: 'Deletes clips and anything linked to them.',
     readOnlyHint: false,
     requiredParams: ['clip_ids'],
@@ -326,6 +403,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_grade',
     title: 'Color',
     category: 'color',
+    group: 'edit',
     description: 'Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels and tonal levels) for video/image clips.',
     readOnlyHint: false,
     requiredParams: [],
@@ -336,6 +414,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'list_looks',
     title: 'List looks',
     category: 'color',
+    group: 'edit',
     description: 'Lists all 36 built-in film & cinema looks for set_grade (Classic Chrome, Portra 400, Kodak 2383, Fuji Eterna, Cyberpunk Neon, Noir Contrast, Hong Kong 90s, and more).',
     readOnlyHint: true,
     requiredParams: [],
@@ -346,6 +425,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_audio',
     title: 'Set level and fades',
     category: 'audio',
+    group: 'edit',
     description: 'Sets a clip\'s gain_db (-60..12), fade_in / fade_out durations and fade curves.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -356,6 +436,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_transition',
     title: 'Set transition',
     category: 'effects',
+    group: 'edit',
     description: 'Sets one of 32 built-in real-time WGSL cinematic transitions or an open declarative dual-texture transition package (package_id + params) into a clip from the touching clip before it on the same track (accepts camelCase or snake_case).',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -366,6 +447,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'add_track',
     title: 'Add track',
     category: 'timeline',
+    group: 'edit',
     description: 'Adds an empty video or audio track on top of existing ones.',
     readOnlyHint: false,
     requiredParams: ['kind'],
@@ -376,6 +458,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_sequence',
     title: 'Set sequence',
     category: 'project',
+    group: 'system',
     description: 'Sets the sequence width, height, fps, HDR flag, and timeline behavior flags (frame_quantize, magnetic_timeline, linkage).',
     readOnlyHint: false,
     requiredParams: [],
@@ -386,6 +469,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'playback',
     title: 'Playback',
     category: 'workspace',
+    group: 'system',
     description: 'Play, pause or seek the playhead.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -396,16 +480,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'history',
     title: 'Undo or redo',
     category: 'project',
-    description: 'Undoes or redoes the last edit step.',
+    group: 'system',
+    description: 'Undo, redo, or inspect Undo/Redo stack status across timeline editing and/or AI Studio state.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action']
+    paramNames: ['action', 'scope']
   },
   {
     index: 27,
     name: 'auto_edit',
     title: 'Auto edit',
     category: 'ai',
+    group: 'edit',
     description: 'Builds a whole cut automatically from library media: best moments, exposure matched, cut to song beats if present.',
     readOnlyHint: false,
     requiredParams: [],
@@ -416,26 +502,29 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'save_project',
     title: 'Save project',
     category: 'project',
-    description: 'Saves the project to its existing .room/.dcut path, or saves as a new .room or .dcut file when `path` is provided.',
+    group: 'system',
+    description: 'Saves the active DirectCut timeline (.room/.dcut) and/or AI Studio project (.dstudio / portable .dstudio.zip) atomically.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['path']
+    paramNames: ['path', 'target', 'bundle', 'include_takes']
   },
   {
     index: 29,
     name: 'export',
     title: 'Export',
     category: 'export',
-    description: 'Exports the cut to MP4/MOV video (H.264, HEVC, 10-bit HEVC HDR, AV1 8/10-bit, Apple ProRes 422 HQ / 4444), 24-bit WAV audio, or FCPXML 1.10 project interchange.',
+    group: 'export',
+    description: 'Exports the edit timeline (MP4/MOV/WAV/FCPXML) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['codec', 'color_space', 'format', 'height', 'include_audio', 'loudness', 'mastering_engine', 'name', 'no_audio', 'output_path', 'quality', 'range_only', 'reframe_x', 'reframe_y', 'shape', 'subtitle_engine', 'upscale_fsr1', 'wait']
+    paramNames: ['codec', 'color_space', 'format', 'height', 'include_audio', 'loudness', 'mastering_engine', 'name', 'no_audio', 'output_path', 'quality', 'range_only', 'reframe_x', 'reframe_y', 'shape', 'subtitle_engine', 'upscale_fsr1', 'wait', 'source', 'bgm_path', 'bgm_volume', 'normalize_loudness', 'burn_subtitles', 'embed_subtitles', 'srt_path', 'subtitles', 'subtitle_font', 'subtitle_font_size', 'verify_roundtrip']
   },
   {
     index: 30,
     name: 'export_status',
     title: 'Export status & queue',
     category: 'export',
+    group: 'export',
     description: 'Lists recent and running export jobs with realtime progress, cancels a running export, clears finished items, queries the default export directory, or reveals an exported file in the OS file manager.',
     readOnlyHint: false,
     requiredParams: [],
@@ -446,6 +535,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'search_media',
     title: 'Search media',
     category: 'media',
+    group: 'media',
     description: 'Finds library items by what they show (scene tags/notes) and/or what is said in them (transcripts).',
     readOnlyHint: true,
     requiredParams: [],
@@ -456,6 +546,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_marker',
     title: 'Set marker',
     category: 'timeline',
+    group: 'edit',
     description: 'Adds a marker on the timeline or updates an existing marker by marker_id.',
     readOnlyHint: false,
     requiredParams: [],
@@ -466,6 +557,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'delete_markers',
     title: 'Delete markers',
     category: 'timeline',
+    group: 'edit',
     description: 'Removes specified markers or all markers.',
     readOnlyHint: false,
     requiredParams: [],
@@ -476,6 +568,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_in_out',
     title: 'Set in and out',
     category: 'timeline',
+    group: 'edit',
     description: 'Sets or clears the timeline in/out playback and export range.',
     readOnlyHint: false,
     requiredParams: [],
@@ -486,6 +579,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_effects',
     title: 'Hue/saturation, levels, mask, green screen, AI portrait matte, drop shadow and voice isolation',
     category: 'effects',
+    group: 'edit',
     description: 'Configures or removes hue_saturation, levels, mask (with x, y, width, height, rotation, feather, corners, shadow, keep_outside, and inward erode 0..100), green_screen, portrait_matte (green-screen-free AI cutout or one-click \'text_behind\' person layering), drop_shadow and voice_isolation effects.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -496,6 +590,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_transform',
     title: 'Position, scale, rotation and zoom',
     category: 'effects',
+    group: 'edit',
     description: 'Moves, scales (uniform or non-uniform scale_x/scale_y), flips (flip_h/flip_v), rotates (degrees) and animates zoom / pan / tilt on a video, image, solid or shape clip.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -506,6 +601,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_title_style',
     title: 'Title style',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Changes a title clip\'s text, font, size, color, position, outline, shadow, rounded backdrop, 15 language presets, writing direction and 12 pro text animations, or queries presets / installed OS fonts (action=\'list_presets\' | \'list_animations\' | \'list_fonts\').',
     readOnlyHint: false,
     requiredParams: [],
@@ -516,6 +612,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'freeze_frame',
     title: 'Freeze frame',
     category: 'timeline',
+    group: 'edit',
     description: 'Splits a video clip at `at`, inserts a held freeze frame, and shifts downstream clips right.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -526,6 +623,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'reverse_clip',
     title: 'Reverse',
     category: 'timeline',
+    group: 'edit',
     description: 'Toggles reverse playback on a clip and its linked sound.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -536,6 +634,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'detach_audio',
     title: 'Detach audio',
     category: 'timeline',
+    group: 'edit',
     description: 'Unlinks a video clip from its linked audio clip.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -546,6 +645,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'duplicate_clip',
     title: 'Duplicate clip',
     category: 'timeline',
+    group: 'edit',
     description: 'Copies a clip (and linked clip) to another timeline time.',
     readOnlyHint: false,
     requiredParams: ['clip_id'],
@@ -556,6 +656,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_track',
     title: 'Set track',
     category: 'timeline',
+    group: 'edit',
     description: 'Updates a track\'s hidden, muted, solo, locked or gain_db settings.',
     readOnlyHint: false,
     requiredParams: ['track'],
@@ -566,6 +667,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'add_solid',
     title: 'Add solid',
     category: 'timeline',
+    group: 'edit',
     description: 'Adds a solid color clip (background, flash or color card).',
     readOnlyHint: false,
     requiredParams: [],
@@ -576,6 +678,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_solid_color',
     title: 'Solid color',
     category: 'timeline',
+    group: 'edit',
     description: 'Changes a solid clip\'s color.',
     readOnlyHint: false,
     requiredParams: ['clip_id', 'color'],
@@ -586,26 +689,29 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'new_project',
     title: 'New project',
     category: 'project',
-    description: 'Creates a fresh empty project (clears timeline, assets and history) with optional sequence resolution, fps, hdr and title.',
+    group: 'system',
+    description: 'Creates a fresh DirectCut timeline (.room/.dcut) and/or AI Studio (.dstudio) project, optionally from a built-in template.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['fps', 'hdr', 'height', 'title', 'width']
+    paramNames: ['fps', 'hdr', 'height', 'title', 'width', 'name', 'mode', 'template_id', 'project_path', 'workspace_dir']
   },
   {
     index: 46,
     name: 'open_project',
     title: 'Open project',
     category: 'project',
-    description: 'Loads an existing .room, .dcut, or .cutplay project file from disk into the live editor.',
+    group: 'system',
+    description: 'Opens a DirectCut (.room/.dcut/.cutplay) or AI Studio (.dstudio/.dstudio.zip) project file from disk.',
     readOnlyHint: false,
     requiredParams: ['path'],
-    paramNames: ['path']
+    paramNames: ['path', 'extract_dir', 'mcp_url']
   },
   {
     index: 47,
     name: 'load_demo_media',
     title: 'Load built-in demo media',
     category: 'media',
+    group: 'media',
     description: 'Imports the built-in MiniMax H3 & H3-Image sample media pack (16:9/9:16/2:3/1:1 videos, images, green screen & 124 BPM music).',
     readOnlyHint: false,
     requiredParams: [],
@@ -616,6 +722,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'remove_media',
     title: 'Remove media',
     category: 'media',
+    group: 'media',
     description: 'Removes assets from the media library (and optionally removes timeline clips referencing them).',
     readOnlyHint: false,
     requiredParams: ['asset_ids'],
@@ -626,6 +733,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'delete_track',
     title: 'Delete track',
     category: 'timeline',
+    group: 'edit',
     description: 'Deletes a video or audio track (V1..Vn, A1..An). Keeps at least one video track and one audio track.',
     readOnlyHint: false,
     requiredParams: ['track'],
@@ -636,6 +744,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'close_gaps',
     title: 'Close timeline gaps',
     category: 'timeline',
+    group: 'edit',
     description: 'Closes all empty black/silent gaps on a specific track or across all unlocked tracks.',
     readOnlyHint: false,
     requiredParams: [],
@@ -646,6 +755,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_histogram',
     title: 'Get luma histogram scope',
     category: 'color',
+    group: 'edit',
     description: 'Computes the 64-bin Rec.709 luma histogram and exposure percentiles (p5, p50, p95, clipped black/white %) at a timeline time.',
     readOnlyHint: true,
     requiredParams: [],
@@ -656,6 +766,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'measure_loudness',
     title: 'Measure BS.1770-4 loudness',
     category: 'audio',
+    group: 'edit',
     description: 'Measures integrated loudness (LUFS) and 4x oversampled True Peak (dBTP) of the current timeline mix via ITU-R BS.1770-4.',
     readOnlyHint: true,
     requiredParams: [],
@@ -666,6 +777,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'draft_session',
     title: 'Manage AI draft sandbox',
     category: 'timeline',
+    group: 'edit',
     description: 'Opens, inspects semantic diff, commits, discards or lists isolated Magic AI draft sandboxes for safe speculative edits.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -676,16 +788,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_ui_state',
     title: 'Control desktop UI state & OS actions',
     category: 'workspace',
-    description: 'Controls the live DirectCut desktop workspace UI (clip selection, tool, theme, language, strip/snap/sticky, media filter, folder, modals, toast) and executes OS GUI actions (clipboard write, reveal file/folder in OS explorer, or native open/save picker dialogs in Desktop mode).',
+    group: 'system',
+    description: 'Reads or patches desktop workspace UI state (stage, panels, modals, studio view/selection, Tela Kitty preview, MCP group filter).',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['active_folder', 'active_tool', 'audio_scrub', 'auto_save', 'carry_overlays', 'clipboard_text', 'dialog', 'dialog_default_path', 'dialog_title', 'dry_run', 'fullscreen', 'hide_magic', 'language', 'magic_effort', 'magic_engine', 'media_filter', 'modal', 'open_os', 'reveal_path', 'scope_mode', 'search_query', 'selected_clip_id', 'show_guides', 'show_hidden_media', 'show_safe_zones', 'snap', 'sticky', 'strip_mode', 'theme', 'time_style', 'toast', 'tool']
+    paramNames: ['active_folder', 'active_tool', 'audio_scrub', 'auto_save', 'carry_overlays', 'clipboard_text', 'dialog', 'dialog_default_path', 'dialog_title', 'dry_run', 'fullscreen', 'hide_magic', 'language', 'magic_effort', 'magic_engine', 'media_filter', 'modal', 'open_os', 'reveal_path', 'scope_mode', 'search_query', 'selected_clip_id', 'show_guides', 'show_hidden_media', 'show_safe_zones', 'snap', 'sticky', 'strip_mode', 'theme', 'time_style', 'toast', 'tool', 'stage', 'subview', 'studio_view_mode', 'selected_shot_id', 'selected_asset_id', 'left_take_id', 'right_take_id', 'tela_preview_mode', 'tela_preview_proto', 'tela_preview_scale', 'mcp_groups', 'edit_only']
   },
   {
     index: 55,
     name: 'get_workspace_state',
     title: 'Get full workspace & UI state',
     category: 'workspace',
+    group: 'system',
     description: 'Returns hardware engine summary, project metadata, playhead/playback status, undo/redo history depth, active draft count and live desktop UI state.',
     readOnlyHint: true,
     requiredParams: [],
@@ -696,16 +810,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'batch_edit',
     title: 'Atomic multi-step batch edit',
     category: 'timeline',
-    description: 'Executes an ordered sequence of MCP tool calls atomically in one request. Automatically rolls back all project changes if any step fails (unless stop_on_error is false).',
+    group: 'system',
+    description: 'Runs multiple edit and/or studio tool calls atomically in one Undo transaction; rolls back both EditorModel and StudioModel if any step fails.',
     readOnlyHint: false,
-    requiredParams: ['steps'],
-    paramNames: ['steps', 'stop_on_error']
+    requiredParams: [],
+    paramNames: ['steps', 'stop_on_error', 'ops']
   },
   {
     index: 57,
     name: 'organize_media',
     title: 'Organize media folders, watchers & hidden items',
     category: 'media',
+    group: 'media',
     description: 'Creates, renames, deletes, disk-syncs, or starts/stops real-time disk watchers for media folders, moves assets into/out of folders, and hides or unhides media assets in the library.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -716,6 +832,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'remove_silences',
     title: 'Detect & ripple-cut silent pauses',
     category: 'audio',
+    group: 'edit',
     description: 'Pure local C++20 48kHz RMS silence/breath detector and ripple jump-cutter. Keeps linked video+audio pairs synced with paired linkIDs and skips locked tracks.',
     readOnlyHint: false,
     requiredParams: [],
@@ -726,6 +843,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_scopes',
     title: '3-in-1 video scopes (Histogram, Waveform & RGB Parade)',
     category: 'color',
+    group: 'edit',
     description: 'Computes 64-bin Luma Histogram, 128x64 Luma Waveform, 128x64 RGB Parade, exposure percentiles, per-channel clipping and color-cast diagnosis.',
     readOnlyHint: true,
     requiredParams: [],
@@ -736,16 +854,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'import_export_captions',
     title: 'Import or export SRT / WebVTT captions',
     category: 'titles_captions',
-    description: 'Imports standard .srt/.vtt subtitle files (UTF-8 BOM supported) into project captions or exports current captions to .srt/.vtt with optional captionFixes.',
+    group: 'edit',
+    description: 'Imports/exports .srt/.vtt timeline captions or manages AI Studio subtitle cues (list/set/auto_from_shots/import_srt/export_srt/clear).',
     readOnlyHint: false,
-    requiredParams: ['action', 'path'],
-    paramNames: ['action', 'apply_fixes', 'format', 'path', 'replace']
+    requiredParams: ['action'],
+    paramNames: ['action', 'apply_fixes', 'format', 'path', 'replace', 'scope', 'cues', 'show_speaker_prefix']
   },
   {
     index: 61,
     name: 'copy_attributes',
     title: 'Copy & paste clip attributes',
     category: 'timeline',
+    group: 'edit',
     description: 'Batch-copies color grade, effects, transform and/or audio attributes from one source clip onto multiple target clips (skipping locked tracks and incompatible clip kinds).',
     readOnlyHint: false,
     requiredParams: ['source_clip_id', 'target_clip_ids'],
@@ -756,16 +876,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'project_health_check',
     title: 'AI project health check & safe auto-fix',
     category: 'project',
-    description: 'Audits the project across 7 diagnostic categories (missing/unused media, timeline gaps, orphan/desynced links, muted tracks/clips, title safe area, loudness risk) and optionally runs safe auto-fixes.',
+    group: 'system',
+    description: 'Diagnoses (and optionally auto-fixes) timeline project issues and/or runs the 5-dimension AI Studio Pre-Flight Audit.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['auto_fix', 'check_loudness', 'fix_codes', 'prune_unused_media']
+    paramNames: ['auto_fix', 'check_loudness', 'fix_codes', 'prune_unused_media', 'scope', 'tier']
   },
   {
     index: 63,
     name: 'relink_media',
     title: 'Relink missing or moved media files',
     category: 'media',
+    group: 'media',
     description: 'Relinks a specific missing media asset to a new file path, or recursively scans a search directory to automatically relink all offline media assets by filename.',
     readOnlyHint: false,
     requiredParams: [],
@@ -776,6 +898,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'transcribe_media',
     title: 'Offline speech transcription & auto-captions',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Runs offline speech-to-text transcription (disk cache, sidecar .srt/.vtt, local whisper.cpp CLI, or pure C++ VAD speech-segment fallback) and optionally writes aligned cues directly onto the project caption track.',
     readOnlyHint: false,
     requiredParams: [],
@@ -786,6 +909,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'case_library',
     title: 'Browse & load built-in community case templates',
     category: 'project',
+    group: 'system',
     description: 'Lists the 5 built-in real-world community editing case templates or loads a complete multi-track case project (with optional MagicShow AI swarm playback animation).',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -796,6 +920,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'model_manager',
     title: 'Manage local AI models (sherpa-onnx, whisper.cpp & ONNX)',
     category: 'ai',
+    group: 'system',
     description: 'Lists, checks status, downloads single models or multi-file bundles (including .tar.bz2 auto-extract, mirror & DIRECTCUT_MODEL_BASE_URL support and SHA-256 verification), registers local files/folders, activates, deletes local AI models, configures mirror or ONNX ExecutionProvider (auto/directml/cuda/cpu), or hot-switches the ONNX Runtime / sherpa-onnx C-API library paths.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -806,6 +931,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'magic_director',
     title: 'Magic Director fast-path, DAG & slot compiler',
     category: 'ai',
+    group: 'edit',
     description: 'Plans or executes offline Magic Fast-Path / Choreographer V2 multi-wave DAG edits, compiles structured LocalBrain intent slots deterministically, or reads/writes Magic engine configuration.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -816,6 +942,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_tabs',
     title: 'Manage project tabs & crash recovery',
     category: 'workspace',
+    group: 'system',
     description: 'Lists, creates, switches, or closes multi-project tabs in the desktop workspace, and inspects or clears crash recovery snapshots.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -826,6 +953,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'get_telemetry',
     title: 'Live audio meters, voice enhance & preview transport telemetry',
     category: 'workspace',
+    group: 'system',
     description: 'Reads live master & per-track 32-slot audio meters, voice isolation progress, dual-slot GPU Staging Ring / OS SharedFrameRing / WebGL2-PBO transport metrics, or toggles 16F linear HDR preview.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -836,6 +964,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'quick_timeline_ops',
     title: 'One-click timeline macros (even out audio, crop project, reverse copy, slip)',
     category: 'timeline',
+    group: 'edit',
     description: 'Executes high-level NLE timeline macros: BS.1770-4 loudness leveling across clips (expanding linked audio), cropping the entire project to [start, end], creating an independent reversed copy of a clip, or Slip editing (shifting source_start while preserving timeline start/duration and keeping linked audio synced).',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -846,6 +975,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_shortcuts',
     title: 'Inspect, rebind & reset keyboard shortcuts',
     category: 'workspace',
+    group: 'system',
     description: 'Lists all editor keyboard shortcut bindings, rebinds an action with automatic conflict resolution, or resets one or all bindings to factory defaults.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -856,6 +986,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'app_updater',
     title: 'Application updater & FFmpeg LGPL about info',
     category: 'workspace',
+    group: 'system',
     description: 'Queries updater state, safely triggers update checks, toggles auto-check preference, initiates download/install when packaged, or returns DirectCut version and FFmpeg LGPL compliance metadata.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -866,6 +997,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'script_edit',
     title: 'Frame-free timeline.md script editing (read / plan / apply)',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Exports a frame-number-free timeline.md ([cN]/[sN]/[silence=Xs] with djb2 script_stamp & word fingerprints), validates and plans edits (rejecting stale stamps or LLM word tampering), and atomically applies edits across both Video and linked Audio tracks in one Undo step.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -876,6 +1008,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'transcript_edit',
     title: 'Word-level text-based editing, filler cleanup & silence compression',
     category: 'titles_captions',
+    group: 'edit',
     description: 'Lists timeline-mapped transcript words with speaker tags, deletes selected word_ids, cleans EN/ZH fillers (um/uh/er/like/you know/那个/就是/然后/呃/嗯), or compresses pauses (tight/natural/broadcast/custom), synchronously cutting both Video and linked Audio tracks in a single Undo step.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -886,26 +1019,29 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'verify_export_qa',
     title: 'Single-pass exported video/audio QA verification & dual-review repair patches',
     category: 'export',
-    description: 'Scans an exported video/audio file in a single native FFmpeg + BS.1770-4 pass for black frames, frozen frames, >4.2s stale static shots, overexposed highlight clipping, subtitle Y-position jumps, prolonged audio silence, true-peak clipping (> -0.3 dBTP), spec mismatches, and 5% edge-safe subtitle crowding, returning a 0..100 QA score, structured repair_patches for ?draft= second-pass fixing, and optional cut contact sheet.',
+    group: 'export',
+    description: 'Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror).',
     readOnlyHint: true,
     requiredParams: ['path'],
-    paramNames: ['cut_times', 'expected_fps', 'expected_height', 'expected_width', 'include_cut_contact_sheet', 'max_static_shot_sec', 'overexposure_luma_pct', 'path', 'subtitle_jump_ratio', 'target_lufs']
+    paramNames: ['cut_times', 'expected_fps', 'expected_height', 'expected_width', 'include_cut_contact_sheet', 'max_static_shot_sec', 'overexposure_luma_pct', 'path', 'subtitle_jump_ratio', 'target_lufs', 'shot_id', 'max_av_drift_ms', 'check_decode_xerror']
   },
   {
     index: 76,
     name: 'view_contact_sheet',
     title: 'Labeled multi-frame contact sheet & 36/108-frame dual-review boards',
     category: 'export',
-    description: 'Renders single or paginated multi-frame review sheet JPEGs (up to 108 frames across 3x 6x6 boards via preset=\'review_108\') with crisp [1] 0.00s badge labels from the live timeline, a library asset, or an exported video file, optionally saving review_sheet_NN.jpg files to output_dir.',
+    group: 'export',
+    description: 'Generates multi-frame contact sheets from the timeline, library asset, local file, Studio shot take, or cross-shot continuity strip.',
     readOnlyHint: true,
     requiredParams: [],
-    paramNames: ['asset_id', 'cols', 'count', 'end', 'frames_per_sheet', 'jpeg_quality', 'output_dir', 'path', 'preset', 'source', 'start', 'tile_width']
+    paramNames: ['asset_id', 'cols', 'count', 'end', 'frames_per_sheet', 'jpeg_quality', 'output_dir', 'path', 'preset', 'source', 'start', 'tile_width', 'shot_id', 'shot_ids', 'rows', 'out_path', 'include_image', 'max_image_width']
   },
   {
     index: 77,
     name: 'manage_versions',
     title: 'Named & automatic project version snapshots',
     category: 'project',
+    group: 'system',
     description: 'Lists, saves, restores, or deletes project snapshots in the shared <cache>/Versions/<projectKey>/ store. Manual snapshots are never evicted; automatic milestones keep up to 30 SHA-256 deduplicated entries; restore auto-saves a pre-restore backup first (blocked inside Draft sandboxes).',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -916,6 +1052,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_fx_stack',
     title: 'Manage 44 WGSL per-clip visual FX stack',
     category: 'effects',
+    group: 'edit',
     description: 'Lists all 44 built-in WGSL FX presets (blur, stylize, optics, film, keying, kinetic shake/impact, retro VHS/CRT) or gets, adds, updates, removes, reorders, or clears FX items on a visual clip.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -926,6 +1063,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_keyframes',
     title: 'Cubic Bezier keyframes for clip, FX & mask properties (de Casteljau split)',
     category: 'effects',
+    group: 'edit',
     description: 'Reads, sets, removes, clears, or evaluates clip-local cubic Bezier keyframes across 9 clip properties (x, y, scale, scale_x, scale_y, rotation, opacity, volume, blur) plus dynamic fx:<fx_id>.<param> and mask:<mask_id>.<field> (x|y|width|height|rotation|feather|corners|erode) tracks.',
     readOnlyHint: false,
     requiredParams: ['action', 'clip_id'],
@@ -936,6 +1074,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'apply_layout_and_reframe',
     title: 'FlexCrop, BackgroundFill, 8 named layouts, pixel-slot & Auto-Reframe',
     category: 'effects',
+    group: 'edit',
     description: 'Lists or applies 8 named multi-track layouts (split_2h, split_2v, pip_br/bl/tr/tl, grid_2x2, side_by_side_3), configures per-clip FlexCrop, computes exact canvas pixel slots (set_pixel_slot for rect/circle/rounded PiP), sets blurred/solid BackgroundFill, or computes Auto-Reframe keyframes.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -946,6 +1085,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'track_and_safe_zones',
     title: '18x32 face-avoiding safe zones & two-level pyramid NCC tracking',
     category: 'effects',
+    group: 'edit',
     description: 'Computes Top-3 largest empty safe zones on an 18x32 face+saliency occupancy grid, automatically repositions captions or titles to avoid faces, or runs two-level pyramid NCC object tracking (stride=4 coarse + stride=1 fine + parabolic sub-pixel fit) and binds keyframes.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -956,6 +1096,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'multicam_edit',
     title: 'Multicam group, 3-tier sync & reversible live camera switching',
     category: 'timeline',
+    group: 'edit',
     description: 'Lists, creates, synchronizes (Timecode -> creation_time -> 4kHz/200Hz audio waveform NCC), atomically switches camera angles (preserving master audio by default and fully reversible with zero drift), or dissolves multicam groups.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -966,6 +1107,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'ffmpeg_filter',
     title: 'Native FFmpeg libavfilter, libass & controlled CLI graphs',
     category: 'effects',
+    group: 'edit',
     description: 'Inspects linked FFmpeg 9.1 libavfilter/libass/CLI capabilities, lists built-in broadcast/cinema filter presets, binds per-clip or project-master FFmpeg video/audio filtergraphs, selects the subtitle burn-in engine (native vs ffmpeg_ass), or executes controlled local FFmpeg filter_complex graphs.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -976,6 +1118,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_shape',
     title: 'Add or style parametric vector Shape clips',
     category: 'effects',
+    group: 'edit',
     description: 'Lists all 8 built-in vector shapes (rounded_rect, rectangle, circle, ellipse, triangle, star, arrow, capsule), or adds/updates a parametric Shape clip with solid or linear gradient fill, stroke, and drop shadow.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -986,6 +1129,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'set_clip_motion',
     title: 'Set universal In, Out and Loop animations on visual clips',
     category: 'effects',
+    group: 'edit',
     description: 'Lists all 16 symmetric In/Out + 12 periodic Loop presets, or applies/clears In, Out, and Loop clip animations on any video, image, solid, title, or shape clip (pass clip_ids=[\'*\'] for all unlocked visual clips).',
     readOnlyHint: false,
     requiredParams: [],
@@ -996,6 +1140,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_transition_clip',
     title: 'List, add or update independent transition clips',
     category: 'effects',
+    group: 'edit',
     description: 'Lists all transition clips and available presets (including open declarative dual-texture transition packages), or adds/updates an independent movable & trimmable transition clip across an edit cut or clip edge without disturbing underlying media (move/trim with move_clip/trim_clip/delete_clips).',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1006,6 +1151,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'sound_library',
     title: 'List, verify or insert built-in AI BGM & SFX audio assets',
     category: 'audio',
+    group: 'edit',
     description: 'Lists all 30 built-in CC0 offline AI BGM tracks & editing SFX (with duration, category & SHA-256), verifies asset integrity, or inserts any sound directly onto an unlocked audio track at start/playhead.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1016,6 +1162,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'merge_clips',
     title: 'Merge contiguous clips',
     category: 'timeline',
+    group: 'edit',
     description: 'Merges 2 or more contiguous same-track clips (same kind, asset, speed, direction, contiguous timeline & source timestamps) and paired contiguous linked audio slices into one clip, preserving fades and time-remapped keyframes.',
     readOnlyHint: false,
     requiredParams: ['clip_ids'],
@@ -1026,6 +1173,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_timelines',
     title: 'Manage multiple timelines in a project',
     category: 'project',
+    group: 'system',
     description: 'Lists, creates, duplicates, switches, renames or deletes independent timelines (sequences) within the current project.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1036,6 +1184,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_masks',
     title: 'Manage multi-shape SDF masks & ChromaKey V2',
     category: 'effects',
+    group: 'edit',
     description: 'Adds, updates, removes, clears, reorders, or lists up to 8 analytical SDF masks (rectangle, circle, linear, mirror, heart, star) with add/subtract/intersect booleans on a clip, or configures ChromaKey V2 (auto_pick, custom key_color, spill, clip_black, clip_white, shadows, restore, view_matte).',
     readOnlyHint: false,
     requiredParams: ['action', 'clip_id'],
@@ -1046,6 +1195,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'enhance_and_stabilize',
     title: 'Video stabilization (LK+RANSAC) & 2K frame enhancement',
     category: 'effects',
+    group: 'edit',
     description: 'Analyzes camera motion to build a .stab stabilization cache, configures stabilization smoothness/max_zoom/method, configures 2K resolution enhancement (ONNX realesr-general-x4v3 or C++20 fallback), queries status, or clears stabilization & enhancement on a clip.',
     readOnlyHint: false,
     requiredParams: ['action', 'clip_id'],
@@ -1056,6 +1206,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'separate_vocals',
     title: 'Dual-track vocal/accompaniment separation & stem export',
     category: 'audio',
+    group: 'edit',
     description: 'Configures independent vocal (0..200%) & accompaniment (0..200%) gain mix with vocals_only/remove_vocals/custom modes and selectable stem_engine (auto/spleeter ONNX/C++20 dsp), clears isolation, or exports 48kHz stereo vocals & background stem WAV files (optionally importing onto the timeline).',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1066,16 +1217,18 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'generate_speech',
     title: 'Local multilingual text-to-speech & Few-shot voice cloning',
     category: 'audio',
-    description: 'Lists available local TTS voices (Kokoro / Chatterbox / Pocket-TTS ONNX / Windows SAPI5 / built-in formant fallback) or synthesizes 48kHz stereo WAV speech (with selectable engine and optional Few-shot voice cloning from a reference audio file) and places it onto an audio track.',
+    group: 'edit',
+    description: 'Synthesizes speech/voiceover via local ONNX/SAPI TTS or Studio IndexTTS 2.5 / VoxCPM2 backends and optionally adds to timeline or binds to a Studio shot.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'add_to_timeline', 'clone_ref_audio_path', 'engine', 'language', 'out_wav_path', 'pitch_semitones', 'speed', 'text', 'timeline_start', 'track_id', 'voice_id']
+    paramNames: ['action', 'add_to_timeline', 'clone_ref_audio_path', 'engine', 'language', 'out_wav_path', 'pitch_semitones', 'speed', 'text', 'timeline_start', 'track_id', 'voice_id', 'tts_text', 'speaker', 'voice_description', 'shot_id', 'bind_to_shot', 'update_subtitle']
   },
   {
     index: 94,
     name: 'record_voiceover',
     title: 'Live voiceover recording, VU metering & 8 voice FX presets',
     category: 'audio',
+    group: 'edit',
     description: 'Lists audio input devices, controls real-time 48kHz stereo WAV voiceover recording (start/pause/resume/stop with auto-import to timeline & deterministic synthetic_test_mode), reads live VU meters, or applies one-click vocal clean & 8 voice FX presets on audio clips.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1086,6 +1239,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_proxies',
     title: 'Manage 1/4-res All-Intra media proxies for smooth 4K scrubbing',
     category: 'media',
+    group: 'media',
     description: 'Enables/disables project proxy playback mode, inspects per-asset proxy status, builds 1/4-resolution All-Intra .proxy.mp4 files (sync or async), or purges cached proxy files.',
     readOnlyHint: false,
     requiredParams: ['action'],
@@ -1096,6 +1250,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'interactive_matte',
     title: 'Interactive point-prompt AI matting (SlimSAM / Geodesic)',
     category: 'effects',
+    group: 'edit',
     description: 'Controls click-based interactive foreground/background point-prompt matting on a visual clip (SlimSAM ONNX neural decoder when installed, with instant C++20 geodesic color-affinity fallback), supporting positive/negative points, temporal point tracking (track_points), edge feather/erode, mask inversion, and status inspection.',
     readOnlyHint: false,
     requiredParams: ['action', 'clip_id'],
@@ -1106,10 +1261,429 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     name: 'manage_fx_packages',
     title: 'Manage declarative WGSL & FFmpeg FX packages',
     category: 'effects',
+    group: 'edit',
     description: 'Discovers, inspects, reloads, applies onto clips, and runs deterministic fixture verification on open declarative WGSL visual & FFmpeg audio FX packages (resources/fx-packages/* and optional user extra_dir).',
     readOnlyHint: false,
     requiredParams: ['action'],
     paramNames: ['action', 'clip_id', 'extra_dir', 'intensity', 'package_id', 'params']
+  },
+  {
+    index: 98,
+    name: 'get_studio_state',
+    title: 'Get studio state',
+    category: 'studio',
+    group: 'studio',
+    description: 'Gets full current AI Studio project snapshot (assets, storyboard shots, takes, job summary, UI state, telaConfig).',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: []
+  },
+  {
+    index: 99,
+    name: 'list_assets',
+    title: 'List studio assets',
+    category: 'studio',
+    group: 'studio',
+    description: 'Lists Character / Prop / Scene / RefMod / Audio assets in the AI Studio asset library.',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: ['kind']
+  },
+  {
+    index: 100,
+    name: 'import_asset',
+    title: 'Import studio asset',
+    category: 'studio',
+    group: 'studio',
+    description: 'Imports a local image, video, audio, or RefMod safetensors file into the AI Studio asset library.',
+    readOnlyHint: false,
+    requiredParams: ['path', 'kind'],
+    paramNames: ['path', 'kind', 'name', 'prompt', 'tags']
+  },
+  {
+    index: 101,
+    name: 'generate_asset_image',
+    title: 'Generate studio asset image',
+    category: 'studio',
+    group: 'studio',
+    description: 'Text-to-Image (t2i) and Image Editing/Inpainting via Tela (Ideogram 4.6 dev, MiniMax-H3-Image, etc.) for 3-card Character/Prop/Scene assets.',
+    readOnlyHint: false,
+    requiredParams: ['kind', 'prompt'],
+    paramNames: ['kind', 'name', 'prompt', 'task', 'sourceAssetId', 'sourceImagePath', 'maskImagePath', 'denoise', 'snapback', 'model', 'customCheckpoint', 'resolution', 'aspectRatio', 'width', 'height', 'steps', 'seed', 'sampler', 'cfg', 'refAssetIds', 'useSkinLora', 'loraPath', 'loraStrength', 'upscaleTier', 'upscaler', 'outPath']
+  },
+  {
+    index: 102,
+    name: 'bake_refmod',
+    title: 'Bake RefMod concept',
+    category: 'studio',
+    group: 'studio',
+    description: 'Bakes a lightweight (<400KB) concept package via `tela refmod` from a reference asset and registers it.',
+    readOnlyHint: false,
+    requiredParams: ['refAssetId', 'name'],
+    paramNames: ['refAssetId', 'name', 'description', 'conceptType', 'retention', 'outPath']
+  },
+  {
+    index: 103,
+    name: 'update_asset',
+    title: 'Update studio asset',
+    category: 'studio',
+    group: 'studio',
+    description: 'Updates AI Studio asset name, kind, prompt, filePath, refmodPath, or tags.',
+    readOnlyHint: false,
+    requiredParams: ['assetId', 'patch'],
+    paramNames: ['assetId', 'patch']
+  },
+  {
+    index: 104,
+    name: 'delete_asset',
+    title: 'Delete studio asset',
+    category: 'studio',
+    group: 'studio',
+    description: 'Removes an asset from the AI Studio library and cleans shot bindings referencing it.',
+    readOnlyHint: false,
+    requiredParams: ['assetId'],
+    paramNames: ['assetId']
+  },
+  {
+    index: 105,
+    name: 'list_shots',
+    title: 'List storyboard shots',
+    category: 'studio',
+    group: 'studio',
+    description: 'Lists all AI Studio storyboard shots in sequence order with reference bindings and takes.',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: []
+  },
+  {
+    index: 106,
+    name: 'add_shot',
+    title: 'Add storyboard shot',
+    category: 'studio',
+    group: 'studio',
+    description: 'Adds a new AI Studio storyboard shot card.',
+    readOnlyHint: false,
+    requiredParams: ['title'],
+    paramNames: ['title', 'code', 'mode', 'preferredTier', 'prompt', 'audioPrompt', 'speaker', 'dialogue', 'width', 'height', 'resolution', 'aspectRatio', 'durationSec', 'frames', 'fps', 'steps', 'seed', 'spark', 'generateAudio', 'firstFrameAssetId', 'lastFrameAssetId', 'motionVideoAssetId', 'motionVideoPath', 'motionEngine', 'motionStrength', 'motionEndPct', 'motionAudioMode', 'refCacheDna', 'videoEngine', 'twoStageUpscaler', 'viggleQuant', 'vigglePins', 'viggleMegapixels', 'spectralMode', 'spectralSchedule', 'sceneTag', 'cutToNext', 'insertIndex']
+  },
+  {
+    index: 107,
+    name: 'update_shot',
+    title: 'Update storyboard shot',
+    category: 'studio',
+    group: 'studio',
+    description: 'Patches storyboard shot properties (title, mode, prompt, frames, seed, preferredTier, dials, etc.).',
+    readOnlyHint: false,
+    requiredParams: ['shotId', 'patch'],
+    paramNames: ['shotId', 'patch']
+  },
+  {
+    index: 108,
+    name: 'reorder_shots',
+    title: 'Reorder storyboard shots',
+    category: 'studio',
+    group: 'studio',
+    description: 'Reorders storyboard shots according to an ordered list of shot IDs.',
+    readOnlyHint: false,
+    requiredParams: ['orderedShotIds'],
+    paramNames: ['orderedShotIds']
+  },
+  {
+    index: 109,
+    name: 'delete_shots',
+    title: 'Delete storyboard shots',
+    category: 'studio',
+    group: 'studio',
+    description: 'Deletes one or more AI Studio storyboard shots.',
+    readOnlyHint: false,
+    requiredParams: ['shotIds'],
+    paramNames: ['shotIds']
+  },
+  {
+    index: 110,
+    name: 'bind_shot_refs',
+    title: 'Bind shot references',
+    category: 'studio',
+    group: 'studio',
+    description: 'Binds first/last frame assets, motion reference video, and multi-reference <Picture>/<RefMod>/<Audio> slots to a shot.',
+    readOnlyHint: false,
+    requiredParams: ['shotId'],
+    paramNames: ['shotId', 'firstFrameAssetId', 'lastFrameAssetId', 'motionVideoAssetId', 'motionVideoPath', 'refs']
+  },
+  {
+    index: 111,
+    name: 'set_shot_prompt',
+    title: 'Set shot prompt',
+    category: 'studio',
+    group: 'studio',
+    description: 'Validates and updates a shot prompt (optionally rejecting on CFG=1.0 lint errors).',
+    readOnlyHint: false,
+    requiredParams: ['shotId', 'prompt'],
+    paramNames: ['shotId', 'prompt', 'audioPrompt', 'strictLint']
+  },
+  {
+    index: 112,
+    name: 'manage_takes',
+    title: 'Manage shot takes',
+    category: 'studio',
+    group: 'studio',
+    description: 'Lists, adds, switches active, or deletes rendered Takes for a storyboard shot.',
+    readOnlyHint: false,
+    requiredParams: ['shotId', 'action'],
+    paramNames: ['shotId', 'action', 'takeId', 'take']
+  },
+  {
+    index: 113,
+    name: 'render_shot_draft',
+    title: 'Render shot draft',
+    category: 'studio',
+    group: 'studio',
+    description: 'Runs Pass-1 fast draft render via Tela (requires configured Tela engine).',
+    readOnlyHint: false,
+    requiredParams: ['shotId'],
+    paramNames: ['shotId', 'async', 'reuseUnchanged', 'vramBudget', 'outPath']
+  },
+  {
+    index: 114,
+    name: 'refine_shot',
+    title: 'Refine shot render',
+    category: 'studio',
+    group: 'studio',
+    description: 'Runs Pass-2 high-quality refinement (balanced_latent_up / native_1080p / refine_7b) via Tela.',
+    readOnlyHint: false,
+    requiredParams: ['shotId'],
+    paramNames: ['shotId', 'tier', 'async', 'reuseUnchanged', 'vramBudget', 'outPath']
+  },
+  {
+    index: 115,
+    name: 'upscale_media',
+    title: 'Upscale media via Tela',
+    category: 'studio',
+    group: 'studio',
+    description: 'Runs isolated Tela 2D/3D pixel upscaling (RelayVSR 2x/4x & SeedVR2 3B/7B/7B Sharp).',
+    readOnlyHint: false,
+    requiredParams: [],
+    paramNames: ['inputPath', 'assetId', 'shotId', 'engine', 'scale', 'quant', 'colorFix', 'interval', 'detail', 'batch', 'overlap', 'tile', 'tileOverlap', 'noise', 'seed', 'vramBudget', 'autoImport', 'async', 'outPath']
+  },
+  {
+    index: 116,
+    name: 'batch_render_shots',
+    title: 'Batch render shots',
+    category: 'studio',
+    group: 'studio',
+    description: 'Enqueues draft or refine renders for multiple shots into RenderJobQueue with SHA-256 fingerprint reuse (supports dryRun planning).',
+    readOnlyHint: false,
+    requiredParams: [],
+    paramNames: ['shotIds', 'tier', 'reuseUnchanged', 'forceRerun', 'dryRun', 'wait']
+  },
+  {
+    index: 117,
+    name: 'get_job_queue',
+    title: 'Get render job queue',
+    category: 'studio',
+    group: 'studio',
+    description: 'Queries status, wall time, perf telemetry, and errors of AI Studio render jobs.',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: ['jobId']
+  },
+  {
+    index: 118,
+    name: 'cancel_job',
+    title: 'Cancel render job',
+    category: 'studio',
+    group: 'studio',
+    description: 'Cancels a queued or running Tela render job cleanly.',
+    readOnlyHint: false,
+    requiredParams: ['jobId'],
+    paramNames: ['jobId']
+  },
+  {
+    index: 119,
+    name: 'wait_for_jobs',
+    title: 'Wait for render jobs',
+    category: 'studio',
+    group: 'studio',
+    description: 'Waits until all queued/running jobs in RenderJobQueue finish and returns updated job list.',
+    readOnlyHint: false,
+    requiredParams: [],
+    paramNames: ['timeoutSec']
+  },
+  {
+    index: 120,
+    name: 'lint_h3_prompt',
+    title: 'Lint H3 prompt / pre-flight audit',
+    category: 'studio',
+    group: 'studio',
+    description: 'Validates an H3/Ideogram prompt against CFG=1.0 pitfalls, or runs the 5-dimension Pre-Flight Audit (scope="project").',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: ['scope', 'auditProject', 'tier', 'prompt', 'mode', 'durationSec', 'frames', 'width', 'height', 'cfg']
+  },
+  {
+    index: 121,
+    name: 'compare_takes',
+    title: 'Compare shot takes',
+    category: 'studio',
+    group: 'studio',
+    description: 'Generates a side-by-side comparison PNG between two Takes of a shot via FFmpeg hstack.',
+    readOnlyHint: false,
+    requiredParams: ['shotId', 'leftTakeId', 'rightTakeId'],
+    paramNames: ['shotId', 'leftTakeId', 'rightTakeId', 'timeSec', 'outPath']
+  },
+  {
+    index: 122,
+    name: 'get_canvas_graph',
+    title: 'Get infinite canvas graph',
+    category: 'studio',
+    group: 'studio',
+    description: 'Returns the infinite canvas DAG snapshot (revision, nodes, edges) synchronized with assets, shots, and subtitles.',
+    readOnlyHint: true,
+    requiredParams: [],
+    paramNames: ['autoSync', 'autoLayout']
+  },
+  {
+    index: 123,
+    name: 'mutate_canvas_graph',
+    title: 'Mutate infinite canvas graph',
+    category: 'studio',
+    group: 'studio',
+    description: 'Mutates infinite canvas nodes/edges with expectedRevision optimistic locking and bidirectional asset->shot reference sync.',
+    readOnlyHint: false,
+    requiredParams: [],
+    paramNames: ['expectedRevision', 'addNodes', 'updateNodes', 'deleteNodeIds', 'connectEdges', 'disconnectEdgeIds', 'autoLayout']
+  },
+  {
+    index: 124,
+    name: 'build_drama_workflow',
+    title: 'Build drama workflow',
+    category: 'studio',
+    group: 'studio',
+    description: 'Atomically builds an entire short-drama workflow (3-card assets, storyboard shots with dialogue, infinite canvas DAG, and subtitles) in one Undo transaction.',
+    readOnlyHint: false,
+    requiredParams: ['shots'],
+    paramNames: ['projectName', 'aspectRatio', 'resolution', 'fps', 'resetProject', 'characters', 'props', 'scenes', 'shots', 'autoGenerateSubtitles']
+  },
+  {
+    index: 125,
+    name: 'apply_lip_sync',
+    title: 'Apply shot lip-sync',
+    category: 'studio',
+    group: 'studio',
+    description: 'Aligns a shot 17k+5 frame grid to its voiceover audio duration and runs audio-driven Tela H3 lip-sync render (or dryRun preview).',
+    readOnlyHint: false,
+    requiredParams: ['shotId'],
+    paramNames: ['shotId', 'audioAssetId', 'audioPath', 'tier', 'alignFramesToAudio', 'async', 'dryRun', 'outPath']
+  },
+  {
+    index: 126,
+    name: 'manage_templates',
+    title: 'Manage studio templates',
+    category: 'studio',
+    group: 'studio',
+    description: 'Lists, inspects, saves current project as custom template, instantiates, deletes, exports, or imports .dstudio-template.json templates.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'templateId', 'name', 'category', 'description', 'badge', 'tags', 'projectName', 'templateJson']
+  },
+  {
+    index: 127,
+    name: 'manage_stage3d',
+    title: 'Manage Stage3D blocking',
+    category: 'studio',
+    group: 'studio',
+    description: 'Reads, updates, loads built-in 3D blocking presets, or captures a 3D viewport frame directly into a storyboard shot.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'presetId', 'stage3d', 'cameraId', 'shotId', 'createNewShot', 'capturedImagePath', 'compiledPrompt']
+  },
+  {
+    index: 128,
+    name: 'adapt_short_drama',
+    title: 'Adapt short drama script',
+    category: 'studio',
+    group: 'studio',
+    description: 'Offline deterministic short-drama adaptation engine: list samples, analyze story/video, draft script, and build full StudioProject + subtitles + canvas DAG.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'sampleId', 'storyText', 'referenceVideoPath', 'title', 'aspectRatio', 'style', 'directionId', 'customDirection', 'shotCount', 'shots', 'characters', 'scenes', 'projectName']
+  },
+  {
+    index: 129,
+    name: 'manage_interactive_story',
+    title: 'Manage interactive story',
+    category: 'studio',
+    group: 'studio',
+    description: 'Manages interactive branching FMV story state: load presets, import from shots, BFS validate, simulate choices, or export playable HTML.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'presetId', 'story', 'choices', 'outputPath']
+  },
+  {
+    index: 130,
+    name: 'manage_sculta_3d',
+    title: 'Manage Sculta 3D models',
+    category: 'studio',
+    group: 'studio',
+    description: 'Lists Sculta-Pipe 3D modeling presets, probes external sculta CLI or compiles DSL into binary glTF 2.0 (.glb), and imports .glb assets.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'presetId', 'name', 'code', 'assetId', 'outputPath']
+  },
+  {
+    index: 131,
+    name: 'studio_shots_to_timeline',
+    title: 'Send studio shots to timeline',
+    category: 'studio',
+    group: 'studio',
+    description: 'Bridges AI Studio storyboard shots directly onto the DirectCut editing timeline in-process with lineage tracking (studio_shot_id/studio_take_id), markers, subtitles, and atomic Undo.',
+    readOnlyHint: false,
+    requiredParams: [],
+    paramNames: ['action', 'shot_ids', 'video_track', 'audio_track', 'insert_at', 'add_markers', 'sync_subtitles']
+  },
+  {
+    index: 132,
+    name: 'manage_localization',
+    title: 'Manage multi-language localization',
+    category: 'export',
+    group: 'export',
+    description: 'Manages multi-language subtitle & dubbing localization (zh-CN/en-US/ja-JP/ko-KR/es-ES): auto-init, edit, sync 48kHz voiceover, and export UTF-8 .srt bundle.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'locale', 'label', 'shotId', 'lines', 'speaker', 'translatedText', 'outputDir']
+  },
+  {
+    index: 133,
+    name: 'list_recent_projects',
+    title: 'List recent projects & share manifest',
+    category: 'export',
+    group: 'export',
+    description: 'Manages workspace recent_projects.json history and generates standardized Markdown + JSON platform share manifests.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'projectPath', 'name', 'shotCount', 'aspectRatio', 'outputPath', 'platformPreset']
+  },
+  {
+    index: 134,
+    name: 'manage_tela_workers',
+    title: 'Manage Tela serve workers',
+    category: 'workspace',
+    group: 'system',
+    description: 'Starts, stops, or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom).',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'workerId', 'preset', 'port', 'serveArgs']
+  },
+  {
+    index: 135,
+    name: 'manage_engine',
+    title: 'Manage Tela AI engine & models',
+    category: 'workspace',
+    group: 'system',
+    description: 'Inspects and manages external Tela AI engine & model packs (status/versions/install/activate/models/download/cancel/adopt/set_config) with mandatory user-confirmation gates for downloads > threshold or unaccepted third-party licenses.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'version', 'pack_ids', 'preset', 'tela_exe_path', 'model_dir', 'model_dirs', 'hf_mirror', 'hf_mirror_custom_url', 'hf_token', 'proxy_url', 'agent_confirm_threshold_gb', 'task_id', 'run_doctor']
   }
 ] as const
 
@@ -1129,9 +1703,113 @@ export const MCP_SSOT_TOOLS_BY_CATEGORY: Readonly<Record<McpToolCategory, readon
   audio: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'audio'),
   ai: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'ai'),
   export: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'export'),
-  workspace: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'workspace')
+  workspace: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'workspace'),
+  studio: MCP_SSOT_TOOLS.filter((tool) => tool.category === 'studio')
 }
+
+export const MCP_SSOT_TOOLS_BY_GROUP: Readonly<Record<McpToolGroup, readonly McpSsotToolMeta[]>> = {
+  edit: MCP_SSOT_TOOLS.filter((tool) => tool.group === 'edit'),
+  studio: MCP_SSOT_TOOLS.filter((tool) => tool.group === 'studio'),
+  media: MCP_SSOT_TOOLS.filter((tool) => tool.group === 'media'),
+  export: MCP_SSOT_TOOLS.filter((tool) => tool.group === 'export'),
+  system: MCP_SSOT_TOOLS.filter((tool) => tool.group === 'system')
+}
+
+export const MCP_TOOL_ALIASES: readonly McpToolAliasMeta[] = [
+  {
+    oldName: 'batch_studio_ops',
+    targetName: 'batch_edit',
+    removeIn: 'v3.0.0',
+    hint: 'Use batch_edit({operations:[...]}); supports mixed timeline and studio ops in one atomic Undo.'
+  },
+  {
+    oldName: 'set_studio_ui',
+    targetName: 'set_ui_state',
+    removeIn: 'v3.0.0',
+    hint: 'Use set_ui_state({stage, subview, studio_view_mode, selected_shot_id, ...}).'
+  },
+  {
+    oldName: 'new_studio_project',
+    targetName: 'new_project',
+    removeIn: 'v3.0.0',
+    hint: 'Use new_project({mode:"studio", title, template_id, ...}).'
+  },
+  {
+    oldName: 'open_studio_project',
+    targetName: 'open_project',
+    removeIn: 'v3.0.0',
+    hint: 'Use open_project({path, extract_dir}); auto-detects .dstudio/.dstudio.zip and .room/.dcut.'
+  },
+  {
+    oldName: 'open_in_directcut',
+    targetName: 'open_project',
+    removeIn: 'v3.0.0',
+    hint: 'DirectCut & DirectStudio are unified in-process; use open_project({path}) directly.'
+  },
+  {
+    oldName: 'save_studio_project',
+    targetName: 'save_project',
+    removeIn: 'v3.0.0',
+    hint: 'Use save_project({target:"studio", path, bundle, include_takes}).'
+  },
+  {
+    oldName: 'export_rough_cut',
+    targetName: 'export',
+    removeIn: 'v3.0.0',
+    hint: 'Use export({source:"storyboard", format:"video", output_path, ...}).'
+  },
+  {
+    oldName: 'export_to_directcut',
+    targetName: 'export',
+    removeIn: 'v3.0.0',
+    hint: 'Use export({source:"storyboard", format:"room"|"dcut", output_path}) or studio_shots_to_timeline.'
+  },
+  {
+    oldName: 'verify_media_qa',
+    targetName: 'verify_export_qa',
+    removeIn: 'v3.0.0',
+    hint: 'Use verify_export_qa({path|shot_id, max_av_drift_ms, check_decode_xerror:true}).'
+  },
+  {
+    oldName: 'get_shot_contact_sheet',
+    targetName: 'view_contact_sheet',
+    removeIn: 'v3.0.0',
+    hint: 'Use view_contact_sheet({source:"shot"|"continuity_strip", shot_id, ...}).'
+  },
+  {
+    oldName: 'inspect_asset_frame',
+    targetName: 'look_at_media',
+    removeIn: 'v3.0.0',
+    hint: 'Use look_at_media({asset_id|shot_id|path, time_sec, include_image, kitty_preview}).'
+  },
+  {
+    oldName: 'manage_subtitles',
+    targetName: 'import_export_captions',
+    removeIn: 'v3.0.0',
+    hint: 'Use import_export_captions({scope:"studio", action, cues, path, show_speaker_prefix}).'
+  },
+  {
+    oldName: 'synthesize_voiceover',
+    targetName: 'generate_speech',
+    removeIn: 'v3.0.0',
+    hint: 'Use generate_speech({action:"synthesize", engine:"indextts"|"voxcpm2"|"auto", text, speaker, shot_id}).'
+  },
+  {
+    oldName: 'get_hardware_and_tela_status',
+    targetName: 'manage_engine',
+    removeIn: 'v3.0.0',
+    hint: 'Use manage_engine({action:"status", run_doctor:true}).'
+  }
+] as const
+
+export const MCP_TOOL_ALIAS_MAP: Readonly<Record<string, McpToolAliasMeta>> = Object.fromEntries(
+  MCP_TOOL_ALIASES.map((alias) => [alias.oldName, alias])
+)
 
 export function isMcpSsotToolName(name: string): name is McpToolName {
   return Object.prototype.hasOwnProperty.call(MCP_SSOT_TOOL_MAP, name)
+}
+
+export function resolveMcpToolAlias(name: string): McpToolAliasMeta | undefined {
+  return Object.prototype.hasOwnProperty.call(MCP_TOOL_ALIAS_MAP, name) ? MCP_TOOL_ALIAS_MAP[name] : undefined
 }

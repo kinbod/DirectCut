@@ -30,6 +30,11 @@ target_include_directories(nlohmann_json INTERFACE "${DIRECTCUT_THIRD_PARTY}")
 # Shared .room / .dcut core data model (linked by both DirectCut and DirectStudio)
 add_subdirectory(core)
 
+if(DIRECTCUT_BUILD_CLI OR DIRECTCUT_BUILD_ADDON OR DIRECTSTUDIO_BUILD_CLI OR DIRECTSTUDIO_BUILD_ADDON)
+    add_subdirectory(studio)
+    add_subdirectory(studio_mcp)
+endif()
+
 if(DIRECTCUT_BUILD_CLI OR DIRECTCUT_BUILD_ADDON)
     # 2. miniaudio single header (MIT)
     if(NOT EXISTS "${DIRECTCUT_THIRD_PARTY}/miniaudio/miniaudio.h")
@@ -102,11 +107,6 @@ endif()
 
 if(DIRECTCUT_BUILD_ADDON)
     add_subdirectory(addon)
-endif()
-
-if(DIRECTSTUDIO_BUILD_CLI OR DIRECTSTUDIO_BUILD_ADDON)
-    add_subdirectory(studio)
-    add_subdirectory(studio_mcp)
 endif()
 
 if(DIRECTSTUDIO_BUILD_CLI)

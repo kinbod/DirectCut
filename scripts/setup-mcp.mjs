@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectStudio
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -9,8 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const REPO_ROOT = path.resolve(__dirname, '..')
-export const DEFAULT_HTTP_ENDPOINT = 'http://127.0.0.1:47921/mcp'
-export const MCP_SERVER_NAME = 'directstudio'
+export const DEFAULT_HTTP_ENDPOINT = 'http://127.0.0.1:47920/mcp'
+export const MCP_SERVER_NAME = 'directcut'
+export const LEGACY_MCP_SERVER_NAME = 'directstudio'
 
 export const SUPPORTED_HOSTS = [
   { id: 'agy', label: 'Antigravity', key: 'mcpServers', format: 'json' },
@@ -42,9 +43,11 @@ export function normalizeHost(raw = '') {
 
 export function locateCliExe(customCliPath) {
   if (customCliPath && existsSync(customCliPath)) return path.resolve(customCliPath)
+  const exeName = process.platform === 'win32' ? 'directcut-cli.exe' : 'directcut-cli'
   const cands = [
-    path.join(REPO_ROOT, 'native', 'build-studio', 'studio_cli', 'Release', 'directstudio-cli.exe'),
-    path.join(REPO_ROOT, 'dist-studio', 'win-unpacked', 'resources', 'native', 'directstudio-cli.exe')
+    path.join(REPO_ROOT, 'native', 'build', 'cli', 'Release', exeName),
+    path.join(REPO_ROOT, 'native', 'build', 'cli', exeName),
+    path.join(REPO_ROOT, 'dist', 'win-unpacked', 'resources', 'native', exeName)
   ]
   for (const c of cands) {
     if (existsSync(c)) return c
@@ -130,12 +133,12 @@ function copyDirRecursiveSync(srcDir, dstDir) {
   }
 }
 
-export function installDirectStudioSkills(host, opts = {}) {
+export function installDirectCutSkills(host, opts = {}) {
   const skillsSrcRoot = opts.skillsRoot || path.join(REPO_ROOT, 'skills')
   const homeDir = opts.homeDir || os.homedir()
   const destRoot = opts.skillsDest || defaultHostSkillsDir(host, homeDir)
   const dryRun = Boolean(opts.dryRun)
-  const skillNames = ['directstudio-director', 'directstudio-short-drama']
+  const skillNames = ['directcut-editor', 'directstudio-director', 'directstudio-short-drama']
   const installed = []
   for (const name of skillNames) {
     const src = path.join(skillsSrcRoot, name)
@@ -149,22 +152,33 @@ export function installDirectStudioSkills(host, opts = {}) {
   return { ok: true, host: normalizeHost(host), destRoot, installed }
 }
 
-export function buildDirectStudioEntry(host, transport = 'stdio', opts = {}) {
+// Backward-compatible export alias
+export const installDirectStudioSkills = installDirectCutSkills
+
+export function buildDirectCutEntry(host, transport = 'stdio', opts = {}) {
   const h = normalizeHost(host)
-  const endpoint = opts.endpoint || DEFAULT_HTTP_ENDPOINT
+  const baseEndpoint = opts.endpoint || DEFAULT_HTTP_ENDPOINT
+  const groups = typeof opts.groups === 'string' && opts.groups.trim() ? opts.groups.trim() : ''
+  const endpoint = groups && !baseEndpoint.includes('groups=')
+    ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}groups=${encodeURIComponent(groups)}`
+    : baseEndpoint
   const cliExe = locateCliExe(opts.cliExe)
+  const cliArgs = groups ? ['--mcp', `--groups=${groups}`] : ['--mcp']
   if (h === 'opencode') {
     return transport === 'http'
       ? { type: 'remote', url: endpoint, enabled: true }
-      : { type: 'local', command: [cliExe, '--mcp'], enabled: true }
+      : { type: 'local', command: [cliExe, ...cliArgs], enabled: true }
   }
   if (transport === 'http') {
     return { url: endpoint }
   }
-  return { command: cliExe, args: ['--mcp'] }
+  return { command: cliExe, args: cliArgs }
 }
 
-export function patchJsonMcpFile(rawText, rootKey, serverName, entry, uninstall = false) {
+// Backward-compatible export alias
+export const buildDirectStudioEntry = buildDirectCutEntry
+
+export function patchJsonMcpFile(rawText, rootKey, serverName, entry, uninstall = false, migrateLegacy = true) {
   let obj = {}
   const trimmed = String(rawText || '').trim()
   if (trimmed.length > 0) {
@@ -183,6 +197,9 @@ export function patchJsonMcpFile(rawText, rootKey, serverName, entry, uninstall 
     delete obj[rootKey][serverName]
   } else {
     obj[rootKey][serverName] = entry
+    if (migrateLegacy && serverName === MCP_SERVER_NAME && obj[rootKey][LEGACY_MCP_SERVER_NAME]) {
+      delete obj[rootKey][LEGACY_MCP_SERVER_NAME]
+    }
   }
   return JSON.stringify(obj, null, 2) + '\n'
 }
@@ -191,15 +208,21 @@ function escapeTomlString(s) {
   return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
-export function patchCodexToml(rawText, serverName, entry, uninstall = false) {
+export function patchCodexToml(rawText, serverName, entry, uninstall = false, migrateLegacy = true) {
   const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n')
-  const sectionPrefix = `[mcp_servers.${serverName}`
+  const targets = [serverName]
+  if (!uninstall && migrateLegacy && serverName === MCP_SERVER_NAME) {
+    targets.push(LEGACY_MCP_SERVER_NAME)
+  }
   const kept = []
   let skipping = false
   for (const line of lines) {
     const t = line.trim()
     if (t.startsWith('[') && t.endsWith(']')) {
-      if (t === `[mcp_servers.${serverName}]` || t.startsWith(`${sectionPrefix}.`)) {
+      const matched = targets.some(
+        (srv) => t === `[mcp_servers.${srv}]` || t.startsWith(`[mcp_servers.${srv}.`)
+      )
+      if (matched) {
         skipping = true
         continue
       }
@@ -239,20 +262,28 @@ export function atomicWriteFile(filePath, content) {
 export function hasConfiguredEntry(rawText, host, serverName = MCP_SERVER_NAME) {
   const h = normalizeHost(host)
   const meta = SUPPORTED_HOSTS.find((x) => x.id === h)
-  if (!meta || !rawText) return { configured: false, mode: '' }
+  if (!meta || !rawText) return { configured: false, mode: '', hasLegacyDirectStudio: false }
   if (meta.format === 'toml') {
+    const hasLegacy = rawText.includes(`[mcp_servers.${LEGACY_MCP_SERVER_NAME}]`) || rawText.includes(':47921/mcp')
     const has = rawText.includes(`[mcp_servers.${serverName}]`)
-    if (!has) return { configured: false, mode: '' }
+    if (!has) return { configured: false, mode: '', hasLegacyDirectStudio: hasLegacy }
     const section = rawText.split(`[mcp_servers.${serverName}]`)[1]?.split('\n[')[0] || ''
-    return { configured: true, mode: section.includes('url =') ? 'http' : 'stdio' }
+    return { configured: true, mode: section.includes('url =') ? 'http' : 'stdio', hasLegacyDirectStudio: hasLegacy }
   }
   try {
     const parsed = JSON.parse(rawText)
-    const entry = parsed?.[meta.key]?.[serverName]
-    if (!entry || typeof entry !== 'object') return { configured: false, mode: '' }
-    return { configured: true, mode: entry.url || entry.type === 'remote' ? 'http' : 'stdio' }
+    const root = parsed?.[meta.key]
+    const legacyEntry = root?.[LEGACY_MCP_SERVER_NAME]
+    const hasLegacy = Boolean(legacyEntry && typeof legacyEntry === 'object') || rawText.includes(':47921/mcp')
+    const entry = root?.[serverName]
+    if (!entry || typeof entry !== 'object') return { configured: false, mode: '', hasLegacyDirectStudio: hasLegacy }
+    return {
+      configured: true,
+      mode: entry.url || entry.type === 'remote' ? 'http' : 'stdio',
+      hasLegacyDirectStudio: hasLegacy
+    }
   } catch {
-    return { configured: false, mode: '' }
+    return { configured: false, mode: '', hasLegacyDirectStudio: false }
   }
 }
 
@@ -263,12 +294,12 @@ export function detectAgentHosts(opts = {}) {
     const configPath = defaultHostConfigPath(meta.id, homeDir, appDataDir)
     const exists = existsSync(configPath)
     const dirExists = existsSync(path.dirname(configPath))
-    let status = { configured: false, mode: '' }
+    let status = { configured: false, mode: '', hasLegacyDirectStudio: false }
     if (exists) {
       try {
         status = hasConfiguredEntry(readFileSync(configPath, 'utf-8'), meta.id)
       } catch {
-        status = { configured: false, mode: '' }
+        status = { configured: false, mode: '', hasLegacyDirectStudio: false }
       }
     }
     return {
@@ -278,7 +309,8 @@ export function detectAgentHosts(opts = {}) {
       detected: exists || dirExists,
       configExists: exists,
       configured: status.configured,
-      transportMode: status.mode
+      transportMode: status.mode,
+      legacyDirectStudioDetected: status.hasLegacyDirectStudio
     }
   })
 }
@@ -292,15 +324,17 @@ export function setupAgentHost(rawHost, opts = {}) {
   const transport = opts.transport === 'http' ? 'http' : 'stdio'
   const uninstall = Boolean(opts.uninstall)
   const dryRun = Boolean(opts.dryRun)
+  const migrateLegacy = opts.migrateLegacy !== false
   const configPath = opts.configFile
     ? path.resolve(opts.configFile)
     : defaultHostConfigPath(host, opts.homeDir, opts.appDataDir)
 
   const existing = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : ''
-  const entry = buildDirectStudioEntry(host, transport, opts)
+  const hadLegacy = hasConfiguredEntry(existing, host).hasLegacyDirectStudio
+  const entry = buildDirectCutEntry(host, transport, opts)
   const updated = meta.format === 'toml'
-    ? patchCodexToml(existing, MCP_SERVER_NAME, entry, uninstall)
-    : patchJsonMcpFile(existing, meta.key, MCP_SERVER_NAME, entry, uninstall)
+    ? patchCodexToml(existing, MCP_SERVER_NAME, entry, uninstall, migrateLegacy)
+    : patchJsonMcpFile(existing, meta.key, MCP_SERVER_NAME, entry, uninstall, migrateLegacy)
 
   if (!dryRun) {
     atomicWriteFile(configPath, updated)
@@ -308,15 +342,17 @@ export function setupAgentHost(rawHost, opts = {}) {
 
   let skillsResult = null
   if (!uninstall && opts.installSkills) {
-    skillsResult = installDirectStudioSkills(host, opts)
+    skillsResult = installDirectCutSkills(host, opts)
   }
 
   return {
     ok: true,
     host,
     label: meta.label,
+    serverName: MCP_SERVER_NAME,
     action: uninstall ? 'uninstalled' : 'configured',
     transport: uninstall ? '' : transport,
+    migratedLegacyDirectStudio: !uninstall && migrateLegacy && hadLegacy,
     configPath,
     dryRun,
     skillsInstalled: Boolean(skillsResult?.installed?.length),
@@ -329,6 +365,7 @@ function parseCliArgs(argv) {
     host: '',
     transport: 'stdio',
     endpoint: DEFAULT_HTTP_ENDPOINT,
+    groups: '',
     cliExe: '',
     configFile: '',
     auto: false,
@@ -336,6 +373,7 @@ function parseCliArgs(argv) {
     installSkills: false,
     dryRun: false,
     uninstall: false,
+    migrateLegacy: true,
     json: false,
     help: false
   }
@@ -358,6 +396,9 @@ function parseCliArgs(argv) {
       case '--endpoint':
         out.endpoint = val()
         break
+      case '--groups':
+        out.groups = val()
+        break
       case '--cli':
         out.cliExe = val()
         break
@@ -378,6 +419,9 @@ function parseCliArgs(argv) {
         break
       case '--uninstall':
         out.uninstall = true
+        break
+      case '--keep-legacy':
+        out.migrateLegacy = false
         break
       case '--json':
         out.json = true
@@ -401,7 +445,13 @@ function isMainScript() {
 if (isMainScript()) {
   const args = parseCliArgs(process.argv.slice(2))
   if (args.help) {
-    console.log(`DirectStudio BYOA MCP Setup (12 Hosts)\n\nUsage:\n  node scripts/setup-mcp.mjs --host <${SUPPORTED_HOSTS.map((h) => h.id).join('|')}> [--transport stdio|http] [--install-skills] [--dry-run] [--uninstall]\n  node scripts/setup-mcp.mjs --detect [--json]\n  node scripts/setup-mcp.mjs --auto [--transport stdio|http] [--install-skills] [--dry-run]`)
+    console.log(
+      `DirectCut v2.0.0 Unified MCP Setup (12 Hosts, 135 Tools, 9 Resources, port 47920)\n\n` +
+        `Usage:\n` +
+        `  node scripts/setup-mcp.mjs --host <${SUPPORTED_HOSTS.map((h) => h.id).join('|')}> [--transport stdio|http] [--groups all|edit,media,export,system] [--install-skills] [--dry-run] [--uninstall]\n` +
+        `  node scripts/setup-mcp.mjs --detect [--json]\n` +
+        `  node scripts/setup-mcp.mjs --auto [--transport stdio|http] [--groups all] [--install-skills] [--dry-run]`
+    )
     process.exit(0)
   }
 
@@ -411,7 +461,10 @@ if (isMainScript()) {
       console.log(JSON.stringify(hosts, null, 2))
     } else {
       for (const h of hosts) {
-        console.log(`${h.host.padEnd(15)} detected=${String(h.detected).padEnd(5)} configured=${String(h.configured).padEnd(5)} ${h.transportMode || '-'}  ${h.configPath}`)
+        const legacyTag = h.legacyDirectStudioDetected ? ' [legacy:directstudio]' : ''
+        console.log(
+          `${h.host.padEnd(15)} detected=${String(h.detected).padEnd(5)} configured=${String(h.configured).padEnd(5)} ${(h.transportMode || '-').padEnd(5)} ${h.configPath}${legacyTag}`
+        )
       }
     }
     process.exit(0)
@@ -426,7 +479,8 @@ if (isMainScript()) {
       console.log('No local AI agent config directory detected.')
     } else {
       for (const r of results) {
-        console.log(`[${r.action}] ${r.label} (${r.transport}) -> ${r.configPath}`)
+        const mig = r.migratedLegacyDirectStudio ? ' (migrated legacy directstudio)' : ''
+        console.log(`[${r.action}] ${r.label} (${r.transport}) -> ${r.configPath}${mig}`)
       }
     }
     process.exit(0)
@@ -441,6 +495,7 @@ if (isMainScript()) {
   if (args.json) {
     console.log(JSON.stringify(res, null, 2))
   } else {
-    console.log(`[${res.action}] ${res.label} (${res.transport}) -> ${res.configPath}`)
+    const mig = res.migratedLegacyDirectStudio ? ' (migrated legacy directstudio)' : ''
+    console.log(`[${res.action}] ${res.label} (${res.transport}) -> ${res.configPath}${mig}`)
   }
 }

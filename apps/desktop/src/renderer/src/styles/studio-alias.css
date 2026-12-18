@@ -1,0 +1,144 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut | Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial */
+
+/* ============================================================================
+ * DirectCut v2.0.0 — DirectStudio Token Alias Layer (U0.1 / U0.5)
+ *
+ * Maps legacy DirectStudio CSS custom properties onto DirectCut's Editroom
+ * design tokens so every migrated `studio/` view seamlessly responds to all
+ * 4 DirectCut themes (dark / grey / amber / light) and global UI density
+ * (comfortable / compact) without white-on-white or invisible controls.
+ * ============================================================================ */
+
+:root,
+[data-theme='dark'],
+[data-theme='grey'],
+[data-theme='amber'],
+[data-theme='light'] {
+  /* Core surface & text aliases */
+  --bg-0: var(--bg);
+  --bg-1: var(--panel);
+  --bg-2: var(--sheet);
+  --bg-3: var(--raised);
+  --border: var(--stroke);
+  --border-hi: var(--control);
+  --text-0: var(--text);
+  --text-1: var(--text-dim);
+  --text-2: var(--text-faint);
+
+  /* High-contrast inverted button pair (automatically flips in light theme) */
+  --white-btn-bg: var(--text);
+  --white-btn-fg: var(--on-text);
+
+  /* Studio auxiliary radius, spacing & density tokens */
+  --studio-radius-xs: 4px;
+  --studio-radius-sm: 6px;
+  --studio-radius-md: 8px;
+  --studio-radius-lg: 12px;
+  --studio-radius-pill: 999px;
+
+  --studio-space-xs: var(--ui-pad-xs, 4px);
+  --studio-space-sm: var(--ui-pad-sm, 8px);
+  --studio-space-md: var(--ui-pad-md, 12px);
+  --studio-gap: var(--ui-gap, 8px);
+  --studio-row-h: var(--ui-row-h, 28px);
+  --studio-font-base: var(--ui-font-base, 11.5px);
+
+  /* Elevated surface shadows tuned per theme */
+  --studio-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --studio-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
+  --studio-shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.62);
+}
+
+/* Optional compatibility alias if external callers set data-theme="slate" (maps to grey) */
+[data-theme='slate'] {
+  color-scheme: dark;
+  --bg: #1c1c1c;
+  --panel: #232323;
+  --sheet: #262626;
+  --raised: #2d2d2d;
+  --stroke: rgba(255, 255, 255, 0.09);
+  --control: #4c4c4c;
+  --text: #f2f2f0;
+  --text-dim: #a6a6a2;
+  --text-faint: #6f6f6c;
+  --on-text: #1c1c1c;
+  --accent: #ff4a1c;
+  --accent-soft: rgba(255, 74, 28, 0.18);
+  --green: #22c55e;
+  --green-soft: rgba(34, 197, 94, 0.15);
+  --purple: #a78bfa;
+  --purple-soft: rgba(167, 139, 250, 0.16);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.16);
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.16);
+  --bg-0: var(--bg);
+  --bg-1: var(--panel);
+  --bg-2: var(--sheet);
+  --bg-3: var(--raised);
+  --border: var(--stroke);
+  --border-hi: var(--control);
+  --text-0: var(--text);
+  --text-1: var(--text-dim);
+  --text-2: var(--text-faint);
+  --white-btn-bg: var(--text);
+  --white-btn-fg: var(--on-text);
+}
+
+/* Light-theme contrast refinements for Studio cards, thumbnails & popovers */
+[data-theme='light'] {
+  --studio-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.08);
+  --studio-shadow-md: 0 10px 24px rgba(0, 0, 0, 0.14);
+  --studio-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme='light'] .ab-card-thumb,
+[data-theme='light'] .shot-thumb,
+[data-theme='light'] .monitor-frame {
+  background: #d8d8d4;
+}
+
+[data-theme='light'] .canvas-stage {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.14) 1px, transparent 1px);
+}
+
+/* Global density adaptation for migrated studio workbenches */
+[data-density='compact'] .studio-workbench,
+[data-density='compact'] .ab-root,
+[data-density='compact'] .mv-stage,
+[data-density='compact'] .inspector-pane,
+[data-density='compact'] .byoa-drawer,
+[data-density='compact'] .ud-drawer {
+  font-size: var(--ui-font-base, 11px);
+}
+
+[data-density='compact'] .panel-header,
+[data-density='compact'] .mv-toolbar,
+[data-density='compact'] .wb-header {
+  padding-top: var(--ui-pad-xs);
+  padding-bottom: var(--ui-pad-xs);
+  gap: var(--ui-gap);
+}
+
+[data-density='compact'] .panel-body,
+[data-density='compact'] .wb-body,
+[data-density='compact'] .ud-drawer-body,
+[data-density='compact'] .byoa-drawer-body {
+  padding: var(--ui-pad-sm);
+  gap: var(--ui-gap);
+}
+
+[data-density='compact'] .ab-card-meta {
+  padding: 3px 6px;
+}
+
+[data-density='compact'] .field {
+  margin-bottom: var(--ui-pad-sm);
+}
+
+[data-density='compact'] .input,
+[data-density='compact'] .select {
+  min-height: var(--ui-row-h);
+  padding-top: 3px;
+  padding-bottom: 3px;
+}

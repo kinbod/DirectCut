@@ -44,6 +44,15 @@ public:
 
     StudioProject snapshot_project() const;
     nlohmann::json ui_state() const;
+    std::string project_file_path() const;
+    bool has_loaded_studio_content() const;
+    bool can_undo() const;
+    bool can_redo() const;
+    void begin_external_transaction(const std::string& label);
+    void commit_external_transaction();
+    bool rollback_external_transaction();
+    std::string configured_tela_exe() const;
+    void update_tela_config(const std::string& tela_exe, const std::string& models_dir);
 
     struct DispatchResult {
         nlohmann::json response;

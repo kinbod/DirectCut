@@ -13,7 +13,7 @@ import {
 } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'fs'
 import { dirname, join, resolve } from 'path'
-import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
+import { MCP_SSOT_TOOL_COUNT, resolveMcpToolAlias } from '../shared/mcpGeneratedCatalog'
 import {
   buildMcpAboutPayload,
   mapMagicEngineToProvider,
@@ -30,6 +30,8 @@ import type { DesktopMcpAugmentResult, DesktopMcpToolDelegate, DesktopMcpToolRes
 import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
 import { resolveModelsDir } from './modelManager'
 import { getEngineStatus, getNativeAddon } from './nativeBridge'
+import type { TelaEngineManager } from './telaEngineManager'
+import type { ModelPresetId } from '../shared/telaEngineTypes'
 import type { DesktopUpdater } from './updater'
 
 export interface DesktopMcpRendererRequest {
@@ -52,6 +54,7 @@ export interface DesktopMcpBridgeDeps {
   getModelManager: () => DesktopModelManager | null
   getFolderWatcher: () => DesktopFolderWatcher | null
   getUpdater: () => DesktopUpdater | null
+  getTelaEngineManager?: () => TelaEngineManager | null
   onUiStatePatched: (patch: Record<string, unknown>) => void
 }
 
@@ -160,6 +163,308 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
 
   const delegate: DesktopMcpToolDelegate = {
     async interceptToolCall(toolName, args): Promise<DesktopMcpToolResult | null> {
+      // #135 manage_engine (+ legacy alias get_hardware_and_tela_status) -> Desktop TelaEngineManager
+      if (toolName === 'manage_engine' || toolName === 'get_hardware_and_tela_status') {
+        const aliasMeta = toolName === 'get_hardware_and_tela_status' ? resolveMcpToolAlias(toolName) : undefined
+        const attachDep = (payload: Record<string, unknown>): Record<string, unknown> => {
+          if (!aliasMeta) return payload
+          return {
+            ...payload,
+            _deprecation: {
+              deprecated: true,
+              old_name: aliasMeta.oldName,
+              renamed_to: aliasMeta.targetName,
+              remove_in: aliasMeta.removeIn,
+              hint: aliasMeta.hint
+            }
+          }
+        }
+        const envCfg = String(process.env.DIRECTCUT_TELA_CONFIG_PATH || '').trim().toLowerCase()
+        const isolatedDisabled = envCfg === 'none' || envCfg === 'disabled' || envCfg === 'off'
+        const telaMgr = deps.getTelaEngineManager?.() ?? null
+        if (!telaMgr) return null // Graceful fallback to C++ headless manage_engine
+
+        const action =
+          toolName === 'get_hardware_and_tela_status'
+            ? 'status'
+            : typeof args.action === 'string'
+              ? args.action.trim().toLowerCase()
+              : 'status'
+
+        if (action === 'status') {
+          const snap = telaMgr.getStatusSnapshot()
+          const configured = isolatedDisabled ? false : snap.configured
+          const data: Record<string, unknown> = {
+            ok: true,
+            action: 'status',
+            mode: 'desktop',
+            configured,
+            source: configured ? snap.telaExeSource : 'none',
+            tela_exe: configured ? snap.telaExeResolved || '' : '',
+            active_version: snap.activeVersion?.version || '',
+            model_dirs: [snap.modelsDir, ...snap.extraModelDirs].filter(Boolean),
+            hf_mirror: snap.network.hfSourceMode === 'official' ? 'official' : snap.network.hfSourceMode === 'custom' ? 'custom' : snap.network.hfMirrorId || 'hf-mirror',
+            hf_mirror_custom_url: snap.network.hfCustomUrlTemplate || '',
+            proxy_url: snap.network.proxyUrl || '',
+            agent_confirm_threshold_gb: snap.agentConfirmThresholdGb,
+            accepted_licenses: Object.keys(snap.acceptedLicenses || {}),
+            capabilities: snap.capabilities,
+            queue: snap.queue,
+            catalog_version: snap.catalogVersion,
+            recommended_tela_version: snap.recommendedTelaVersion,
+            config_path: snap.configPath
+          }
+          if (!configured) {
+            data.code = 'ENGINE_NOT_CONFIGURED'
+            data.hint =
+              'Tela AI engine is not configured. Open Settings -> AI Engine to install or adopt a local tela.exe.'
+          }
+          return { ok: true, data: attachDep(data) }
+        }
+
+        if (action === 'list_tela_versions') {
+          const versions = await telaMgr.listTelaVersions({ refreshRemote: false })
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'list_tela_versions',
+              mode: 'desktop',
+              count: versions.length,
+              versions
+            })
+          }
+        }
+
+        if (action === 'list_models') {
+          const snap = telaMgr.getStatusSnapshot()
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'list_models',
+              mode: 'desktop',
+              model_dirs: [snap.modelsDir, ...snap.extraModelDirs].filter(Boolean),
+              agent_confirm_threshold_gb: snap.agentConfirmThresholdGb,
+              count: snap.packs.length,
+              model_packs: snap.packs
+            })
+          }
+        }
+
+        if (action === 'install_tela') {
+          const version = typeof args.version === 'string' ? args.version.trim() : undefined
+          const auth = telaMgr.checkDownloadAuthorization({
+            includeTela: true,
+            telaVersion: version,
+            initiatedByAgent: true
+          })
+          if (auth.needsUserConfirmation) {
+            const confirmationId = `confirm_${randomUUID().slice(0, 12)}`
+            const win = deps.getMainWindow()
+            const uiDispatched = Boolean(win && !win.isDestroyed())
+            if (uiDispatched) {
+              win!.webContents.send('engine:confirmation-required', {
+                confirmationId,
+                action: 'install_tela',
+                version,
+                authorization: auth
+              })
+            }
+            return {
+              ok: true,
+              data: attachDep({
+                ok: true,
+                action: 'install_tela',
+                status: 'PENDING_USER_CONFIRMATION',
+                confirmation_id: confirmationId,
+                reason: auth.reasons.join('+'),
+                reasons: auth.reasons,
+                total_download_gb: auth.totalGb,
+                threshold_gb: auth.thresholdGb,
+                licenses_to_accept: auth.pendingLicenses,
+                ui_prompt_dispatched: uiDispatched,
+                message: auth.reason
+              })
+            }
+          }
+          const res = await telaMgr.installTelaVersion({ version, initiatedByAgent: true })
+          return { ok: res.ok, data: attachDep({ action: 'install_tela', mode: 'desktop', ...res }) }
+        }
+
+        if (action === 'activate_tela') {
+          const version = typeof args.version === 'string' ? args.version.trim() : ''
+          if (!version) {
+            return { ok: false, data: attachDep({ ok: false, action, error: 'version is required for activate_tela.' }) }
+          }
+          const res = telaMgr.activateTelaVersion(version)
+          return { ok: res.ok, data: attachDep({ action: 'activate_tela', mode: 'desktop', ...res }) }
+        }
+
+        if (action === 'download_models') {
+          const packIds = Array.isArray(args.pack_ids)
+            ? args.pack_ids.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            : undefined
+          const rawPreset = typeof args.preset === 'string' ? args.preset.trim().toLowerCase() : ''
+          const preset =
+            rawPreset === 'minimal' || rawPreset === 'standard' || rawPreset === 'full'
+              ? (rawPreset as ModelPresetId)
+              : undefined
+          if ((!packIds || packIds.length === 0) && !preset) {
+            return {
+              ok: false,
+              data: attachDep({
+                ok: false,
+                action: 'download_models',
+                error: 'download_models requires pack_ids or preset (minimal | full | upscale).'
+              })
+            }
+          }
+          const res = telaMgr.downloadModelPacks({
+            packIds,
+            preset,
+            initiatedByAgent: true
+          })
+          if (res.needsUserConfirmation && res.authorization) {
+            const confirmationId = `confirm_${randomUUID().slice(0, 12)}`
+            const win = deps.getMainWindow()
+            const uiDispatched = Boolean(win && !win.isDestroyed())
+            if (uiDispatched) {
+              win!.webContents.send('engine:confirmation-required', {
+                confirmationId,
+                action: 'download_models',
+                packIds,
+                preset,
+                authorization: res.authorization
+              })
+            }
+            return {
+              ok: true,
+              data: attachDep({
+                ok: true,
+                action: 'download_models',
+                status: 'PENDING_USER_CONFIRMATION',
+                confirmation_id: confirmationId,
+                reason: res.authorization.reasons.join('+'),
+                reasons: res.authorization.reasons,
+                total_download_gb: res.authorization.totalGb,
+                threshold_gb: res.authorization.thresholdGb,
+                licenses_to_accept: res.authorization.pendingLicenses,
+                ui_prompt_dispatched: uiDispatched,
+                message: res.authorization.reason
+              })
+            }
+          }
+          return { ok: res.ok, data: attachDep({ action: 'download_models', mode: 'desktop', ...res }) }
+        }
+
+        if (action === 'cancel_download') {
+          const taskId = typeof args.task_id === 'string' ? args.task_id.trim() : ''
+          const canceled = taskId
+            ? telaMgr.downloadEngine.cancelTask(taskId)
+              ? 1
+              : 0
+            : telaMgr.downloadEngine.cancelAll()
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'cancel_download',
+              mode: 'desktop',
+              task_id: taskId,
+              canceled
+            })
+          }
+        }
+
+        if (action === 'adopt') {
+          const exePath = typeof args.tela_exe_path === 'string' ? args.tela_exe_path.trim() : ''
+          const modelDir = typeof args.model_dir === 'string' ? args.model_dir.trim() : ''
+          if (!exePath && !modelDir) {
+            return {
+              ok: false,
+              data: attachDep({ ok: false, action: 'adopt', error: 'adopt requires tela_exe_path and/or model_dir.' })
+            }
+          }
+          const out: Record<string, unknown> = { ok: true, action: 'adopt', mode: 'desktop' }
+          if (exePath) {
+            const r = telaMgr.adoptTelaExe(exePath, { activate: true })
+            if (!r.ok) return { ok: false, data: attachDep({ ok: false, action: 'adopt', error: r.error }) }
+            out.tela_entry = r.entry
+            out.tela_exe = r.entry?.exePath
+          }
+          if (modelDir) {
+            const scan = telaMgr.adoptModelDir(modelDir, { verifySha256InBackground: false })
+            out.model_scan = scan
+            out.model_dir = modelDir
+          }
+          return { ok: true, data: attachDep(out) }
+        }
+
+        if (action === 'set_config') {
+          const applied: Record<string, unknown> = {}
+          const netPatch: Record<string, unknown> = {}
+          if (typeof args.hf_mirror === 'string' && args.hf_mirror.trim()) {
+            const m = args.hf_mirror.trim().toLowerCase()
+            if (m !== 'official' && m !== 'hf-mirror' && m !== 'custom') {
+              return {
+                ok: false,
+                data: attachDep({ ok: false, action: 'set_config', error: 'hf_mirror must be official, hf-mirror or custom.' })
+              }
+            }
+            if (m === 'official') {
+              netPatch.hfSourceMode = 'official'
+            } else if (m === 'custom') {
+              netPatch.hfSourceMode = 'custom'
+            } else {
+              netPatch.hfSourceMode = 'mirror'
+              netPatch.hfMirrorId = 'hf-mirror'
+            }
+            applied.hf_mirror = m
+          }
+          if (typeof args.hf_mirror_custom_url === 'string') {
+            netPatch.hfCustomUrlTemplate = args.hf_mirror_custom_url.trim()
+            applied.hf_mirror_custom_url = netPatch.hfCustomUrlTemplate
+          }
+          if (typeof args.hf_token === 'string') {
+            netPatch.hfToken = args.hf_token.trim()
+            applied.hf_token_configured = Boolean(args.hf_token.trim())
+          }
+          if (typeof args.proxy_url === 'string') {
+            const pu = args.proxy_url.trim()
+            netPatch.proxyUrl = pu
+            netPatch.proxyMode = pu ? 'custom' : 'system'
+            applied.proxy_url = pu
+          }
+          if (Object.keys(netPatch).length > 0) {
+            telaMgr.updateNetworkSettings(netPatch)
+          }
+          if (typeof args.agent_confirm_threshold_gb === 'number' && Number.isFinite(args.agent_confirm_threshold_gb)) {
+            const clamped = telaMgr.setAgentConfirmThresholdGb(args.agent_confirm_threshold_gb)
+            applied.agent_confirm_threshold_gb = clamped
+          }
+          if (Array.isArray(args.model_dirs)) {
+            const dirs = args.model_dirs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            if (dirs.length > 0) {
+              telaMgr.setModelDirectories(dirs[0], dirs.slice(1))
+              applied.model_dirs = dirs
+            }
+          } else if (typeof args.model_dir === 'string' && args.model_dir.trim()) {
+            telaMgr.setModelDirectories(args.model_dir.trim())
+            applied.model_dir = args.model_dir.trim()
+          }
+          if (Object.keys(applied).length === 0) {
+            return {
+              ok: false,
+              data: attachDep({ ok: false, action: 'set_config', error: 'Provide at least one config field.' })
+            }
+          }
+          return { ok: true, data: attachDep({ ok: true, action: 'set_config', mode: 'desktop', applied }) }
+        }
+
+        return { ok: false, data: attachDep({ ok: false, action, error: `Unsupported manage_engine action: ${action}` }) }
+      }
+
       // #68 manage_tabs
       if (toolName === 'manage_tabs') {
         const action = typeof args.action === 'string' ? args.action : 'list'
@@ -218,7 +523,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '1.5.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.0.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

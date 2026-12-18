@@ -1,0 +1,854 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  getStudioTemplates,
+  type McpStatus,
+  type RecentProjectEntry,
+  type StudioProject,
+  type StudioTemplateInfo,
+  type TelaHardwareStatus,
+  type WorkspaceMode
+} from '../studioTypes'
+import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
+import { StudioIcon } from '../../components/Icons'
+import { TemplateDetailModal } from './TemplateDetailModal'
+import '../styles/studio-workbenches-a.css'
+
+export interface HomeStudioViewProps {
+  lang?: UILanguage
+  project: StudioProject | null
+  availableTemplates?: StudioTemplateInfo[]
+  hwStatus?: TelaHardwareStatus | null
+  mcpStatus?: McpStatus | null
+  busy: boolean
+  onBlankCanvas: () => Promise<void> | void
+  onGoto3D: () => void
+  onGotoAdapt: () => void
+  onGotoInteractive?: () => void
+  onOpenProjectFile: () => Promise<void> | void
+  onOpenRecentProject: (projectPath: string) => Promise<void>
+  onRefreshState: () => Promise<void>
+  onAfterInstantiateTemplate?: (template: StudioTemplateInfo, targetMode: 'canvas' | 'video') => void
+  onChangeWorkspaceMode: (mode: WorkspaceMode) => void
+  onNotify: (msg: string, err?: boolean) => void
+}
+
+type CategoryKey =
+  | 'all'
+  | 'short-drama'
+  | 'comic-drama'
+  | 'music-mv'
+  | 'commercial'
+  | 'motion-ref'
+  | 'director3d'
+  | 'ab-test'
+  | 'custom'
+
+const CATEGORY_TABS: Array<{ key: CategoryKey; labelKey: StudioTranslationKey }> = [
+  { key: 'all', labelKey: 'homeCatAll' },
+  { key: 'short-drama', labelKey: 'homeCatShortDrama' },
+  { key: 'comic-drama', labelKey: 'homeCatComicDrama' },
+  { key: 'music-mv', labelKey: 'homeCatMusicMv' },
+  { key: 'commercial', labelKey: 'homeCatCommercial' },
+  { key: 'motion-ref', labelKey: 'homeCatMotionRef' },
+  { key: 'director3d', labelKey: 'homeCatDirector3d' },
+  { key: 'ab-test', labelKey: 'homeCatAbTest' },
+  { key: 'custom', labelKey: 'homeCatCustom' }
+]
+
+const RATIO_FILTERS = ['all', '16:9', '9:16', '1:1', '3:4', '4:3']
+
+interface FeaturedTagDef {
+  id: string
+  staticLabel?: string
+  labelKey?: StudioTranslationKey
+}
+
+const FEATURED_TAG_DEFS: FeaturedTagDef[] = [
+  { id: 'viggle-swap', staticLabel: 'Viggle Swap' },
+  { id: 'viggle-edit', staticLabel: 'Viggle Edit' },
+  { id: 'pi-h3-1-5', staticLabel: 'pi-H3 1.5' },
+  { id: 'seedvr2-7b', staticLabel: 'SeedVR2 7B' },
+  { id: '3d-preset', labelKey: 'homeTag3dPreset' },
+  { id: 'dialogue-sub', labelKey: 'homeTagDialogueSub' },
+  { id: 'motion2va', staticLabel: 'Motion2VA' },
+  { id: 'fast-cut', labelKey: 'homeTagFastCut' }
+]
+
+export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
+  lang,
+  project,
+  availableTemplates,
+  hwStatus,
+  mcpStatus,
+  busy,
+  onBlankCanvas,
+  onGoto3D,
+  onGotoAdapt,
+  onGotoInteractive,
+  onOpenProjectFile,
+  onOpenRecentProject,
+  onRefreshState,
+  onAfterInstantiateTemplate,
+  onChangeWorkspaceMode,
+  onNotify
+}) => {
+  const { lang: activeLang, t } = useStudioI18n(lang)
+
+  const builtinTemplates = useMemo(() => getStudioTemplates(activeLang), [activeLang])
+  const builtinById = useMemo(
+    () => new Map(builtinTemplates.map((item) => [item.id, item])),
+    [builtinTemplates]
+  )
+
+  const [rawTemplates, setRawTemplates] = useState<StudioTemplateInfo[]>(
+    availableTemplates && availableTemplates.length > 0 ? availableTemplates : builtinTemplates
+  )
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>([])
+  const [loadingRecent, setLoadingRecent] = useState(false)
+  const [localBusy, setLocalBusy] = useState(false)
+
+  const [categoryFilter, setCategoryFilter] = useState<CategoryKey>('all')
+  const [ratioFilter, setRatioFilter] = useState<string>('all')
+  const [tagFilterId, setTagFilterId] = useState<string>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [detailTemplate, setDetailTemplate] = useState<StudioTemplateInfo | null>(null)
+
+  const [showSaveCustomForm, setShowSaveCustomForm] = useState(false)
+  const [customTplName, setCustomTplName] = useState('')
+  const [customTplCategory, setCustomTplCategory] = useState('short-drama')
+  const [customTplBadge, setCustomTplBadge] = useState(() => t('homeCustomBadgeDefault'))
+  const [customTplDesc, setCustomTplDesc] = useState('')
+  const [customTplTags, setCustomTplTags] = useState(() => t('homeCustomTagsDefault'))
+
+  const recentRowRef = useRef<HTMLDivElement | null>(null)
+  const importFileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const templates = useMemo(() => {
+    const base = rawTemplates && rawTemplates.length > 0 ? rawTemplates : builtinTemplates
+    return base.map((tpl) => {
+      const loc = builtinById.get(tpl.id)
+      if (!loc) return tpl
+      return {
+        ...tpl,
+        name: loc.name,
+        description: loc.description,
+        tags: loc.tags,
+        author: loc.author,
+        badge: loc.badge,
+        posterTag: loc.posterTag,
+        estTimeHint: loc.estTimeHint,
+        workflowHighlights: loc.workflowHighlights,
+        samplePremise: loc.samplePremise
+      }
+    })
+  }, [rawTemplates, builtinTemplates, builtinById])
+
+  const activeDetailTemplate = useMemo(
+    () => (detailTemplate ? templates.find((item) => item.id === detailTemplate.id) || detailTemplate : null),
+    [detailTemplate, templates]
+  )
+
+  const featuredTags = useMemo(
+    () =>
+      FEATURED_TAG_DEFS.map((def) => ({
+        id: def.id,
+        label: def.labelKey ? t(def.labelKey) : (def.staticLabel || def.id)
+      })),
+    [activeLang]
+  )
+
+  const loadTemplatesAndRecent = useCallback(async () => {
+    setLoadingRecent(true)
+    try {
+      const [tplRes, recentRes] = await Promise.all([
+        window.directStudio.callTool<{ templates?: StudioTemplateInfo[] }>('manage_templates', { action: 'list' }).catch(() => null),
+        window.directStudio.callTool<{
+          projects?: RecentProjectEntry[]
+          entries?: RecentProjectEntry[]
+          recentProjects?: RecentProjectEntry[]
+        }>('list_recent_projects', { action: 'list' }).catch(() => null)
+      ])
+      if (tplRes?.ok && Array.isArray(tplRes.data?.templates) && tplRes.data.templates.length > 0) {
+        setRawTemplates(tplRes.data.templates)
+      } else if (availableTemplates && availableTemplates.length > 0) {
+        setRawTemplates(availableTemplates)
+      }
+      if (recentRes?.ok && recentRes.data) {
+        const list =
+          recentRes.data.projects ||
+          recentRes.data.entries ||
+          recentRes.data.recentProjects ||
+          []
+        setRecentProjects(Array.isArray(list) ? list.slice(0, 8) : [])
+      }
+    } finally {
+      setLoadingRecent(false)
+    }
+  }, [availableTemplates])
+
+  useEffect(() => {
+    void loadTemplatesAndRecent()
+  }, [loadTemplatesAndRecent])
+
+  useEffect(() => {
+    if (availableTemplates && availableTemplates.length > 0) {
+      setRawTemplates((prev) => (prev.length >= availableTemplates.length ? prev : availableTemplates))
+    }
+  }, [availableTemplates])
+
+  const effectiveBusy = busy || localBusy
+
+  const isCustomTemplate = (tpl: StudioTemplateInfo): boolean =>
+    tpl.builtin === false || tpl.category === 'custom'
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CategoryKey, number> = {
+      all: templates.length,
+      'short-drama': 0,
+      'comic-drama': 0,
+      'music-mv': 0,
+      commercial: 0,
+      'motion-ref': 0,
+      director3d: 0,
+      'ab-test': 0,
+      custom: 0
+    }
+    for (const tpl of templates) {
+      if (isCustomTemplate(tpl)) counts.custom += 1
+      if (tpl.category in counts && tpl.category !== 'all' && tpl.category !== 'custom') {
+        counts[tpl.category as CategoryKey] += 1
+      }
+    }
+    return counts
+  }, [templates])
+
+  const filteredTemplates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const activeTagObj = tagFilterId === 'all' ? null : featuredTags.find((ft) => ft.id === tagFilterId) || null
+    const tf = activeTagObj ? activeTagObj.label.toLowerCase() : ''
+
+    return templates.filter((tpl) => {
+      if (categoryFilter === 'custom') {
+        if (!isCustomTemplate(tpl)) return false
+      } else if (categoryFilter !== 'all') {
+        if (tpl.category !== categoryFilter) return false
+      }
+      if (ratioFilter !== 'all' && tpl.aspectRatio !== ratioFilter) return false
+      if (tf) {
+        const tagMatch =
+          tpl.tags.some((tag) => tag.toLowerCase().includes(tf)) ||
+          (tpl.badge || '').toLowerCase().includes(tf) ||
+          tpl.name.toLowerCase().includes(tf)
+        if (!tagMatch) return false
+      }
+      if (!q) return true
+      return (
+        tpl.name.toLowerCase().includes(q) ||
+        tpl.description.toLowerCase().includes(q) ||
+        tpl.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+        (tpl.posterTag || '').toLowerCase().includes(q) ||
+        (tpl.samplePremise || '').toLowerCase().includes(q)
+      )
+    })
+  }, [templates, categoryFilter, ratioFilter, tagFilterId, featuredTags, searchQuery])
+
+  const handleOpenSaveCustomForm = () => {
+    setCustomTplName(
+      project?.name ? t('homeSaveDefaultName', { name: project.name }) : t('homeSaveFallbackName')
+    )
+    setCustomTplDesc(
+      t('homeSaveDefaultDesc', {
+        name: project?.name || 'Untitled',
+        count: project?.shots?.length || 0
+      })
+    )
+    setCustomTplBadge(t('homeCustomBadgeDefault'))
+    setCustomTplTags(t('homeCustomTagsDefault'))
+    setShowSaveCustomForm((v) => !v)
+  }
+
+  const handleSaveCustomTemplate = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const name = customTplName.trim()
+    if (!name) {
+      onNotify(t('homeNotifyNameRequired'), true)
+      return
+    }
+    setLocalBusy(true)
+    try {
+      const tags = customTplTags
+        .split(/[,，\s]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+      const res = await window.directStudio.callTool<{ template?: StudioTemplateInfo; templateId?: string }>('manage_templates', {
+        action: 'save_current',
+        name,
+        category: customTplCategory,
+        description: customTplDesc.trim() || t('homeCustomDescFallback', { name }),
+        badge: customTplBadge.trim() || t('homeCustomBadgeDefault'),
+        tags: tags.length > 0 ? tags : [t('homeCustomTagFallback')]
+      })
+      if (!res.ok) {
+        onNotify(res.error || t('homeNotifySaveFailed'), true)
+        return
+      }
+      setShowSaveCustomForm(false)
+      setCategoryFilter('custom')
+      await loadTemplatesAndRecent()
+      await onRefreshState()
+      onNotify(t('homeNotifySaveSuccess', { name }))
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleRemixTemplate = async (
+    tpl: StudioTemplateInfo,
+    projectName: string,
+    targetMode: 'canvas' | 'video'
+  ) => {
+    setLocalBusy(true)
+    try {
+      const res = await window.directStudio.callTool('manage_templates', {
+        action: 'instantiate',
+        templateId: tpl.id,
+        projectName
+      })
+      if (!res.ok) {
+        const fallback = await window.directStudio.callTool('new_studio_project', {
+          templateId: tpl.id,
+          name: projectName
+        })
+        if (!fallback.ok) {
+          onNotify(res.error || fallback.error || t('homeNotifyRemixFailed'), true)
+          return
+        }
+      }
+      setDetailTemplate(null)
+      await onRefreshState()
+      await loadTemplatesAndRecent()
+      if (onAfterInstantiateTemplate) {
+        onAfterInstantiateTemplate(tpl, targetMode)
+      } else {
+        onChangeWorkspaceMode(targetMode)
+      }
+      onNotify(t('homeNotifyRemixSuccess', { name: projectName }))
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleExportTemplateJson = async (tpl: StudioTemplateInfo) => {
+    setLocalBusy(true)
+    try {
+      const res = await window.directStudio.callTool<{
+        json?: string
+        templateJson?: string
+        filePath?: string
+        bundle?: unknown
+      }>('manage_templates', {
+        action: 'export_json',
+        templateId: tpl.id
+      })
+      if (!res.ok) {
+        onNotify(res.error || t('homeNotifyExportFailed'), true)
+        return
+      }
+      const jsonText =
+        res.data?.templateJson ||
+        res.data?.json ||
+        (res.data?.bundle ? JSON.stringify(res.data.bundle, null, 2) : JSON.stringify(res.data, null, 2))
+      await window.directStudio.copyText(jsonText)
+      try {
+        const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${tpl.id}.dstudio-template.json`
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        URL.revokeObjectURL(url)
+      } catch {
+        // Clipboard copy already succeeded
+      }
+      onNotify(
+        res.data?.filePath
+          ? t('homeNotifyExportSuccessPath', { path: res.data.filePath })
+          : t('homeNotifyExportSuccessName', { name: tpl.name })
+      )
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleDeleteCustomTemplate = async (tpl: StudioTemplateInfo) => {
+    setLocalBusy(true)
+    try {
+      const res = await window.directStudio.callTool('manage_templates', {
+        action: 'delete',
+        templateId: tpl.id
+      })
+      if (!res.ok) {
+        onNotify(res.error || t('homeNotifyDeleteFailed'), true)
+        return
+      }
+      setDetailTemplate(null)
+      await loadTemplatesAndRecent()
+      await onRefreshState()
+      onNotify(t('homeNotifyDeleteSuccess', { name: tpl.name }))
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleImportTemplateFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const text = await file.text()
+      setLocalBusy(true)
+      const res = await window.directStudio.callTool('manage_templates', {
+        action: 'import_json',
+        templateJson: text
+      })
+      if (!res.ok) {
+        onNotify(res.error || t('homeNotifyImportFailed'), true)
+        return
+      }
+      setCategoryFilter('custom')
+      await loadTemplatesAndRecent()
+      await onRefreshState()
+      onNotify(t('homeNotifyImportSuccess', { name: file.name }))
+    } catch (err) {
+      onNotify(t('homeNotifyImportReadFailed', { err: String(err) }), true)
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const scrollRecent = (delta: number) => {
+    recentRowRef.current?.scrollBy({ left: delta, behavior: 'smooth' })
+  }
+
+  const currentShotCount = project?.shots?.length || 0
+  const currentAssetCount = project?.assets?.length || 0
+  const latestSavedProject = recentProjects.find((r) => Boolean(r.projectPath))
+
+  return (
+    <div className="wb-view-shell" data-testid="view-home-studio">
+      <div className="wb-scroll-body">
+        <div className="wb-container">
+          {/* Compact launcher header bar */}
+          <section className="home-hero-bar">
+            <div className="home-hero-bar-left">
+              <span className="wb-pill accent">{t('homeHeroBadge')}</span>
+              <h1 className="home-hero-title">{t('homeHeroTitle')}</h1>
+              <span className="wb-pill">
+                {hwStatus?.gpu?.ok
+                  ? `${hwStatus.gpu.name.replace('NVIDIA ', '')} · ${Math.round(hwStatus.gpu.totalVramMiB / 1024)}G`
+                  : t('homeHwReady')}
+              </span>
+              <span className="wb-pill green">MCP {mcpStatus?.toolCount || 51}</span>
+            </div>
+
+            <div className="home-hero-actions">
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".json,.dstudio-template.json"
+                style={{ display: 'none' }}
+                onChange={(e) => void handleImportTemplateFile(e)}
+              />
+              <button
+                className="btn btn-xs"
+                data-testid="btn-import-template-json"
+                disabled={effectiveBusy}
+                onClick={() => importFileInputRef.current?.click()}
+                title={t('homeImportTplTitle')}
+              >
+                {t('homeImportTplBtn')}
+              </button>
+              <button
+                className="btn btn-xs btn-accent"
+                data-testid="btn-save-custom-template"
+                disabled={effectiveBusy}
+                onClick={handleOpenSaveCustomForm}
+                title={t('homeSaveCustomTplTitle')}
+              >
+                <StudioIcon name="plus" size={12} /> {t('homeSaveCustomTplBtn')}
+              </button>
+            </div>
+          </section>
+
+          {showSaveCustomForm && (
+            <form className="home-save-tpl-box" onSubmit={(e) => void handleSaveCustomTemplate(e)} data-testid="form-save-custom-template">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <b style={{ fontSize: 13 }}>{t('homeSaveFormTitle')}</b>
+                <button type="button" className="btn btn-xs" onClick={() => setShowSaveCustomForm(false)}>
+                  {t('commonCancel')}
+                </button>
+              </div>
+              <div className="grid-3">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="field-label">{t('homeFieldTplName')}</label>
+                  <input
+                    className="input"
+                    data-testid="input-save-custom-tpl-name"
+                    value={customTplName}
+                    onChange={(e) => setCustomTplName(e.target.value)}
+                    placeholder={t('homeFieldTplNamePh')}
+                  />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="field-label">{t('homeFieldTplCategory')}</label>
+                  <select className="select" value={customTplCategory} onChange={(e) => setCustomTplCategory(e.target.value)}>
+                    <option value="short-drama">{t('homeCatShortDrama')}</option>
+                    <option value="comic-drama">{t('homeCatComicDrama')}</option>
+                    <option value="music-mv">{t('homeCatMusicMv')}</option>
+                    <option value="commercial">{t('homeCatCommercial')}</option>
+                    <option value="motion-ref">{t('homeCatMotionRef')}</option>
+                    <option value="director3d">{t('homeCatDirector3d')}</option>
+                  </select>
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="field-label">{t('homeFieldTplBadge')}</label>
+                  <input className="input" value={customTplBadge} onChange={(e) => setCustomTplBadge(e.target.value)} />
+                </div>
+              </div>
+              <div className="grid-2">
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="field-label">{t('homeFieldTplDesc')}</label>
+                  <input className="input" value={customTplDesc} onChange={(e) => setCustomTplDesc(e.target.value)} />
+                </div>
+                <div className="field" style={{ marginBottom: 0 }}>
+                  <label className="field-label">{t('homeFieldTplTags')}</label>
+                  <input className="input" value={customTplTags} onChange={(e) => setCustomTplTags(e.target.value)} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="submit" className="btn btn-accent" data-testid="btn-confirm-save-custom-template" disabled={effectiveBusy}>
+                  {t('homeConfirmSaveTpl')}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Hero continue card + compact quick actions */}
+          <section className="home-launch-grid">
+            <button
+              type="button"
+              className="home-continue-card"
+              data-testid="btn-home-continue-project"
+              disabled={effectiveBusy}
+              onClick={() => onChangeWorkspaceMode('video')}
+              title={t('homeContinueCardTitle')}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
+                <span className="wb-pill accent">
+                  <StudioIcon name="play" size={11} /> {t('homeContinueBadge')}
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--text-2)' }}>{t('homeShortcut4')}</span>
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
+                {project?.name || latestSavedProject?.name || 'Untitled DirectStudio'}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-1)' }}>
+                <span>{t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })}</span>
+                <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{t('homeEnterVideoStudio')}</span>
+              </div>
+            </button>
+
+            <div className="home-quick-grid">
+              <button
+                className="home-quick-card accent"
+                data-testid="btn-home-blank"
+                disabled={effectiveBusy}
+                onClick={() => void onBlankCanvas()}
+                title={t('homeQuickBlankTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="graph" size={18} /></span>
+                <span className="home-quick-title">{t('homeQuickBlank')}</span>
+                <span className="home-quick-sub">{t('homeQuickBlankSub')}</span>
+              </button>
+
+              <button
+                className="home-quick-card purple"
+                data-testid="btn-home-goto-3d"
+                disabled={effectiveBusy}
+                onClick={onGoto3D}
+                title={t('homeQuick3dTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="video" size={18} /></span>
+                <span className="home-quick-title">{t('homeQuick3d')}</span>
+                <span className="home-quick-sub">{t('homeQuick3dSub')}</span>
+              </button>
+
+              <button
+                className="home-quick-card green"
+                data-testid="btn-home-goto-adapt"
+                disabled={effectiveBusy}
+                onClick={onGotoAdapt}
+                title={t('homeQuickAdaptTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="mask" size={18} /></span>
+                <span className="home-quick-title">{t('homeQuickAdapt')}</span>
+                <span className="home-quick-sub">{t('homeQuickAdaptSub')}</span>
+              </button>
+
+              <button
+                className="home-quick-card amber"
+                data-testid="btn-home-goto-interactive"
+                disabled={effectiveBusy}
+                onClick={() => (onGotoInteractive ? onGotoInteractive() : onChangeWorkspaceMode('interactive'))}
+                title={t('homeQuickInteractiveTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="gamepad" size={18} /></span>
+                <span className="home-quick-title">{t('homeQuickInteractive')}</span>
+                <span className="home-quick-sub">{t('homeQuickInteractiveSub')}</span>
+              </button>
+
+              <button
+                className="home-quick-card"
+                data-testid="btn-home-open-project"
+                disabled={effectiveBusy}
+                onClick={() => void onOpenProjectFile()}
+                title={t('homeQuickOpenTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="folder" size={18} /></span>
+                <span className="home-quick-title">{t('homeQuickOpen')}</span>
+                <span className="home-quick-sub">{t('homeQuickOpenSub')}</span>
+              </button>
+            </div>
+          </section>
+
+          <section data-testid="home-recent-section">
+            <div className="wb-section-head" style={{ marginBottom: 6 }}>
+              <div>
+                <span className="wb-section-title" style={{ fontSize: 13.5 }}>
+                  <StudioIcon name="clock" size={13} /> {t('homeRecentTitle')}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 5 }}>
+                <button className="btn btn-xs" onClick={() => scrollRecent(-300)} disabled={recentProjects.length === 0}>←</button>
+                <button className="btn btn-xs" onClick={() => scrollRecent(300)} disabled={recentProjects.length === 0}>→</button>
+                <button className="btn btn-xs" onClick={() => void loadTemplatesAndRecent()} disabled={loadingRecent}>
+                  {loadingRecent ? t('homeRefreshing') : t('commonRefresh')}
+                </button>
+              </div>
+            </div>
+
+            {recentProjects.length === 0 ? (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  border: '1px dashed var(--border-hi)',
+                  background: 'var(--bg-1)',
+                  color: 'var(--text-2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  fontSize: 11.5
+                }}
+              >
+                <span>{t('homeRecentEmpty')}</span>
+                <button className="btn btn-xs" onClick={() => void onOpenProjectFile()} disabled={effectiveBusy}>
+                  {t('homeOpenProjectFile')}
+                </button>
+              </div>
+            ) : (
+              <div className="home-recent-track-wrap">
+                <div className="home-recent-row" ref={recentRowRef}>
+                  {recentProjects.map((entry) => (
+                    <div key={entry.id || entry.projectPath || entry.name} className="home-recent-card" data-testid={`recent-project-${entry.id}`}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <span className="home-recent-name" title={entry.name}>{entry.name}</span>
+                        <span className="wb-pill">{entry.aspectRatio || '16:9'}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-1)' }}>
+                        <span>{t('homeShotsCount', { count: entry.shotCount })}</span>
+                        <span>·</span>
+                        <span>{entry.updatedAt ? entry.updatedAt.slice(0, 16).replace('T', ' ') : t('homeJustNow')}</span>
+                      </div>
+                      <div className="home-recent-path" title={entry.projectPath || t('homeUnsavedHint')}>
+                        {entry.projectPath || t('homeUnsavedDraft')}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                        <button
+                          className="btn btn-xs btn-accent"
+                          disabled={effectiveBusy || !entry.projectPath}
+                          onClick={() => entry.projectPath && void onOpenRecentProject(entry.projectPath)}
+                        >
+                          {entry.projectPath ? t('homeOpenArrow') : t('homeUnsavedTag')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Curated templates gallery */}
+          <section>
+            <div className="wb-section-head" style={{ marginBottom: 8 }}>
+              <div>
+                <span className="wb-section-title" style={{ fontSize: 13.5 }}>
+                  <StudioIcon name="clapper" size={13} /> {t('homeTemplateWallTitle', { count: filteredTemplates.length })}
+                </span>
+              </div>
+            </div>
+
+            <div className="home-filter-bar">
+              <div className="home-filter-tabs">
+                {CATEGORY_TABS.map((cat) => (
+                  <button
+                    key={cat.key}
+                    data-testid={`home-tpl-cat-${cat.key}`}
+                    className={`tab-chip ${categoryFilter === cat.key ? 'active' : ''}`}
+                    onClick={() => setCategoryFilter(cat.key)}
+                  >
+                    {t(cat.labelKey)} ({categoryCounts[cat.key]})
+                  </button>
+                ))}
+              </div>
+
+              <div className="home-filter-controls">
+                <select
+                  className="select"
+                  style={{ width: 112 }}
+                  data-testid="home-tpl-ratio-select"
+                  value={ratioFilter}
+                  onChange={(e) => setRatioFilter(e.target.value)}
+                >
+                  {RATIO_FILTERS.map((r) => (
+                    <option key={r} value={r}>{r === 'all' ? t('homeRatioAll') : r}</option>
+                  ))}
+                </select>
+                <input
+                  className="input"
+                  style={{ width: 220 }}
+                  data-testid="home-template-search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t('homeSearchPlaceholder')}
+                />
+              </div>
+            </div>
+
+            <div className="home-tag-filter-row" data-testid="home-tpl-tag-filters">
+              <span style={{ fontSize: 11, color: 'var(--text-2)', fontWeight: 600 }}>{t('homeTagFilterLabel')}</span>
+              <button
+                type="button"
+                data-testid="home-tpl-tag-all"
+                className={`tab-chip ${tagFilterId === 'all' ? 'active' : ''}`}
+                onClick={() => setTagFilterId('all')}
+              >
+                {t('homeTagAll')}
+              </button>
+              {featuredTags.map((tag) => (
+                <button
+                  key={tag.id}
+                  type="button"
+                  data-testid={`home-tpl-tag-${tag.label}`}
+                  className={`tab-chip ${tagFilterId === tag.id ? 'active' : ''}`}
+                  onClick={() => setTagFilterId((cur) => (cur === tag.id ? 'all' : tag.id))}
+                >
+                  #{tag.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredTemplates.length === 0 ? (
+              <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-2)', background: 'var(--bg-1)', borderRadius: 12, border: '1px solid var(--border)' }}>
+                {t('homeTemplateEmpty')}
+              </div>
+            ) : (
+              <div className="tpl-grid" data-testid="home-template-grid">
+                {filteredTemplates.map((tpl) => {
+                  const gradient = tpl.posterGradient || 'linear-gradient(135deg, #1b2838 0%, #3a4f6d 55%, #ff4a1c 100%)'
+                  const accent = tpl.posterAccent || '#ff4a1c'
+                  const custom = isCustomTemplate(tpl)
+                  const wf = tpl.workflowHighlights && tpl.workflowHighlights.length > 0
+                    ? tpl.workflowHighlights
+                    : [
+                        t('homeFallbackWfShots', { count: tpl.shotCount }),
+                        t('homeFallbackWfRes', { res: tpl.resolution })
+                      ]
+
+                  return (
+                    <article
+                      key={tpl.id}
+                      className="tpl-card"
+                      data-testid={`btn-open-template-detail-${tpl.id}`}
+                      onClick={() => setDetailTemplate(tpl)}
+                    >
+                      <div className="tpl-poster" style={{ background: gradient }}>
+                        <div className="tpl-poster-top">
+                          <span className="tpl-poster-badge" style={{ borderColor: accent }}>
+                            {custom ? t('homeBadgeCustom') : tpl.badge || t('homeBadgeFeatured')}
+                          </span>
+                          <span className="tpl-poster-badge">
+                            {tpl.aspectRatio} · {tpl.resolution}
+                          </span>
+                        </div>
+                        <div className="tpl-poster-mark">{tpl.posterTag || tpl.name}</div>
+                        <div className="tpl-poster-bottom">
+                          <span className="tpl-poster-badge">{t('homeShotsCount', { count: tpl.shotCount })}</span>
+                          <span className="tpl-poster-badge">{tpl.estTimeHint || t('homeDefaultEstTime')}</span>
+                        </div>
+                      </div>
+
+                      <div className="tpl-card-body">
+                        <div className="tpl-card-title">{tpl.name}</div>
+                        <div className="tpl-card-desc">{tpl.description}</div>
+
+                        <div className="tpl-workflow-strip">
+                          {wf.slice(0, 3).map((step, i) => (
+                            <React.Fragment key={i}>
+                              <span className="tpl-wf-step">{step}</span>
+                              {i < Math.min(wf.length, 3) - 1 && <span className="tpl-wf-arrow">→</span>}
+                            </React.Fragment>
+                          ))}
+                        </div>
+
+                        <div className="tpl-card-footer">
+                          <div className="tpl-tag-row">
+                            {tpl.tags.slice(0, 3).map((tag) => (
+                              <span key={tag} className="tpl-tag">{tag}</span>
+                            ))}
+                          </div>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
+                            {t('homeDetailRemix')}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <TemplateDetailModal
+        lang={activeLang}
+        template={activeDetailTemplate}
+        allTemplates={templates}
+        busy={effectiveBusy}
+        onClose={() => setDetailTemplate(null)}
+        onSelectTemplate={(tpl) => setDetailTemplate(tpl)}
+        onRemix={handleRemixTemplate}
+        onExportJson={handleExportTemplateJson}
+        onDeleteCustom={handleDeleteCustomTemplate}
+      />
+    </div>
+  )
+}

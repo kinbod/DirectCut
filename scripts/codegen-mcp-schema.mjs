@@ -2,7 +2,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 /**
- * DirectCut MCP 97-Tool SSOT Schema Code Generator & Parity Checker.
+ * DirectCut MCP Unified SSOT Schema Code Generator & Parity Checker (v2.0.0: 135 Tools, 5 Groups, 14 Aliases).
  *
  * Single Source of Truth:
  *   schemas/mcp-tools.ssot.json
@@ -85,6 +85,9 @@ export function validateSsotSchema(ssot) {
   if (!Array.isArray(ssot.categories) || ssot.categories.length === 0) {
     errors.push('Missing non-empty top-level "categories" array')
   }
+  if (!Array.isArray(ssot.groups) || ssot.groups.length === 0) {
+    errors.push('Missing non-empty top-level "groups" array')
+  }
   if (!Array.isArray(ssot.tools) || ssot.tools.length === 0) {
     errors.push('Missing non-empty top-level "tools" array')
     return errors
@@ -94,6 +97,7 @@ export function validateSsotSchema(ssot) {
   }
 
   const catSet = new Set(Array.isArray(ssot.categories) ? ssot.categories : [])
+  const groupSet = new Set(Array.isArray(ssot.groups) ? ssot.groups : [])
   const seenNames = new Set()
 
   for (let i = 0; i < ssot.tools.length; i++) {
@@ -122,6 +126,9 @@ export function validateSsotSchema(ssot) {
     if (!catSet.has(t.category)) {
       errors.push(`${label}: unknown category "${t.category}"`)
     }
+    if (!groupSet.has(t.group)) {
+      errors.push(`${label}: unknown group "${t.group}"`)
+    }
     const schema = t.inputSchema
     if (!schema || schema.type !== 'object' || !schema.properties || typeof schema.properties !== 'object') {
       errors.push(`${label}: invalid inputSchema (must have type="object" and properties)`)
@@ -137,6 +144,40 @@ export function validateSsotSchema(ssot) {
     }
     if (!t.annotations || typeof t.annotations.readOnlyHint !== 'boolean') {
       errors.push(`${label}: missing annotations.readOnlyHint boolean`)
+    }
+  }
+
+  if (ssot.aliases !== undefined) {
+    if (!Array.isArray(ssot.aliases)) {
+      errors.push('Top-level "aliases" must be an array when present')
+    } else {
+      const seenAliases = new Set()
+      for (let i = 0; i < ssot.aliases.length; i++) {
+        const a = ssot.aliases[i]
+        const alabel = `aliases[${i}] (${a?.oldName || 'unnamed'})`
+        if (!a || typeof a !== 'object') {
+          errors.push(`${alabel}: entry must be an object`)
+          continue
+        }
+        if (typeof a.oldName !== 'string' || !/^[a-z][a-z0-9_]*$/.test(a.oldName)) {
+          errors.push(`${alabel}: invalid oldName`)
+        } else if (seenNames.has(a.oldName)) {
+          errors.push(`${alabel}: alias oldName "${a.oldName}" collides with primary tool name`)
+        } else if (seenAliases.has(a.oldName)) {
+          errors.push(`${alabel}: duplicate alias oldName "${a.oldName}"`)
+        } else {
+          seenAliases.add(a.oldName)
+        }
+        if (typeof a.targetName !== 'string' || !seenNames.has(a.targetName)) {
+          errors.push(`${alabel}: targetName "${a.targetName}" is not a declared primary tool`)
+        }
+        if (typeof a.removeIn !== 'string' || a.removeIn.trim().length === 0) {
+          errors.push(`${alabel}: missing removeIn`)
+        }
+        if (typeof a.hint !== 'string' || a.hint.trim().length === 0) {
+          errors.push(`${alabel}: missing hint`)
+        }
+      }
     }
   }
 
@@ -195,7 +236,13 @@ export function measureToolJsonSizes(ssot) {
 
 export function renderCppHeader(ssot, sha256) {
   const tools = ssot.tools
+  const groups = Array.isArray(ssot.groups) ? ssot.groups : []
+  const aliases = Array.isArray(ssot.aliases) ? ssot.aliases : []
   const toolByName = new Map(tools.map((t, idx) => [t.name, { tool: t, arrayIndex: idx }]))
+
+  const groupLines = groups
+    .map((g, idx) => `    "${escapeCppString(g)}"${idx + 1 < groups.length ? ',' : ''}`)
+    .join('\n')
 
   const nameLines = tools
     .map((t, idx) => {
@@ -208,7 +255,14 @@ export function renderCppHeader(ssot, sha256) {
     .map((t, idx) => {
       const comma = idx + 1 < tools.length ? ',' : ''
       const ro = t.annotations.readOnlyHint ? 'true' : 'false'
-      return `    ToolCatalogMeta{${t.index}u, "${escapeCppString(t.name)}", "${escapeCppString(t.title)}", "${escapeCppString(t.category)}", ${ro}}${comma}`
+      return `    ToolCatalogMeta{${t.index}u, "${escapeCppString(t.name)}", "${escapeCppString(t.title)}", "${escapeCppString(t.category)}", "${escapeCppString(t.group)}", ${ro}}${comma}`
+    })
+    .join('\n')
+
+  const aliasLines = aliases
+    .map((a, idx) => {
+      const comma = idx + 1 < aliases.length ? ',' : ''
+      return `    ToolAliasMeta{"${escapeCppString(a.oldName)}", "${escapeCppString(a.targetName)}", "${escapeCppString(a.removeIn)}", "${escapeCppString(a.hint)}"}${comma}`
     })
     .join('\n')
 
@@ -263,7 +317,13 @@ export function renderCppHeader(ssot, sha256) {
     '',
     `inline constexpr const char* kSsotVersion = "${escapeCppString(ssot.version)}";`,
     `inline constexpr std::size_t kSsotMcpToolCount = ${tools.length}u;`,
+    `inline constexpr std::size_t kSsotGroupCount = ${groups.length}u;`,
+    `inline constexpr std::size_t kSsotAliasCount = ${aliases.length}u;`,
     `inline constexpr const char* kSsotSchemaSha256 = "${sha256}";`,
+    '',
+    'inline constexpr std::array<std::string_view, kSsotGroupCount> kSsotGroups = {',
+    groupLines,
+    '};',
     '',
     'inline constexpr std::array<std::string_view, kSsotMcpToolCount> kSsotToolNames = {',
     nameLines,
@@ -274,11 +334,23 @@ export function renderCppHeader(ssot, sha256) {
     '    std::string_view name;',
     '    std::string_view title;',
     '    std::string_view category;',
+    '    std::string_view group;',
     '    bool read_only;',
     '};',
     '',
     'inline constexpr std::array<ToolCatalogMeta, kSsotMcpToolCount> kSsotToolCatalog = {',
     catalogLines,
+    '};',
+    '',
+    'struct ToolAliasMeta {',
+    '    std::string_view old_name;',
+    '    std::string_view target_name;',
+    '    std::string_view remove_in;',
+    '    std::string_view hint;',
+    '};',
+    '',
+    'inline constexpr std::array<ToolAliasMeta, kSsotAliasCount> kSsotToolAliases = {',
+    aliasLines,
     '};',
     '',
     'inline constexpr const ToolCatalogMeta* find_ssot_tool(std::string_view name) noexcept {',
@@ -290,6 +362,21 @@ export function renderCppHeader(ssot, sha256) {
     '',
     'inline constexpr bool is_ssot_tool_name(std::string_view name) noexcept {',
     '    return find_ssot_tool(name) != nullptr;',
+    '}',
+    '',
+    'inline constexpr const ToolAliasMeta* find_ssot_alias(std::string_view old_name) noexcept {',
+    '    for (const auto& entry : kSsotToolAliases) {',
+    '        if (entry.old_name == old_name) return &entry;',
+    '    }',
+    '    return nullptr;',
+    '}',
+    '',
+    'inline constexpr std::size_t count_ssot_tools_in_group(std::string_view group) noexcept {',
+    '    std::size_t n = 0;',
+    '    for (const auto& entry : kSsotToolCatalog) {',
+    '        if (entry.group == group) ++n;',
+    '    }',
+    '    return n;',
     '}',
     '',
     '// Full 100% SSOT compact MCP wire tool definitions (each literal strictly < 8000 B for MSVC C2026 safety)',
@@ -321,9 +408,16 @@ export function renderCppHeader(ssot, sha256) {
     'namespace directcut {',
     'using mcp_ssot::kSsotVersion;',
     'using mcp_ssot::kSsotMcpToolCount;',
+    'using mcp_ssot::kSsotGroupCount;',
+    'using mcp_ssot::kSsotAliasCount;',
     'using mcp_ssot::kSsotSchemaSha256;',
+    'using mcp_ssot::kSsotGroups;',
     'using mcp_ssot::kSsotToolNames;',
     'using mcp_ssot::kSsotToolCatalog;',
+    'using mcp_ssot::kSsotToolAliases;',
+    'using mcp_ssot::find_ssot_tool;',
+    'using mcp_ssot::find_ssot_alias;',
+    'using mcp_ssot::count_ssot_tools_in_group;',
     'using mcp_ssot::kSsotAllToolDefinitionJsons;',
     'using mcp_ssot::get_ssot_tool_definition_json;',
     'using mcp_ssot::find_ssot_tool_definition_json;',
@@ -335,9 +429,15 @@ export function renderCppHeader(ssot, sha256) {
 export function renderTsCatalog(ssot, sha256) {
   const tools = ssot.tools
   const categories = ssot.categories
+  const groups = Array.isArray(ssot.groups) ? ssot.groups : []
+  const aliases = Array.isArray(ssot.aliases) ? ssot.aliases : []
 
   const catTupleLines = categories
     .map((c, idx) => `  '${escapeTsSingleQuoted(c)}'${idx + 1 < categories.length ? ',' : ''}`)
+    .join('\n')
+
+  const groupTupleLines = groups
+    .map((g, idx) => `  '${escapeTsSingleQuoted(g)}'${idx + 1 < groups.length ? ',' : ''}`)
     .join('\n')
 
   const toolNameUnion = tools.map((t) => `  | '${escapeTsSingleQuoted(t.name)}'`).join('\n')
@@ -355,6 +455,7 @@ export function renderTsCatalog(ssot, sha256) {
         `    name: '${escapeTsSingleQuoted(t.name)}',`,
         `    title: '${escapeTsSingleQuoted(t.title)}',`,
         `    category: '${escapeTsSingleQuoted(t.category)}',`,
+        `    group: '${escapeTsSingleQuoted(t.group)}',`,
         `    description: '${escapeTsSingleQuoted(t.description)}',`,
         `    readOnlyHint: ${t.annotations.readOnlyHint ? 'true' : 'false'},`,
         `    requiredParams: [${reqList}],`,
@@ -364,10 +465,31 @@ export function renderTsCatalog(ssot, sha256) {
     })
     .join('\n')
 
+  const aliasMetaLines = aliases
+    .map((a, idx) => {
+      const comma = idx + 1 < aliases.length ? ',' : ''
+      return [
+        '  {',
+        `    oldName: '${escapeTsSingleQuoted(a.oldName)}',`,
+        `    targetName: '${escapeTsSingleQuoted(a.targetName)}',`,
+        `    removeIn: '${escapeTsSingleQuoted(a.removeIn)}',`,
+        `    hint: '${escapeTsSingleQuoted(a.hint)}'`,
+        `  }${comma}`
+      ].join('\n')
+    })
+    .join('\n')
+
   const byCategoryEntries = categories
     .map((cat, idx) => {
       const comma = idx + 1 < categories.length ? ',' : ''
       return `  ${cat}: MCP_SSOT_TOOLS.filter((tool) => tool.category === '${escapeTsSingleQuoted(cat)}')${comma}`
+    })
+    .join('\n')
+
+  const byGroupEntries = groups
+    .map((grp, idx) => {
+      const comma = idx + 1 < groups.length ? ',' : ''
+      return `  ${grp}: MCP_SSOT_TOOLS.filter((tool) => tool.group === '${escapeTsSingleQuoted(grp)}')${comma}`
     })
     .join('\n')
 
@@ -387,6 +509,8 @@ export function renderTsCatalog(ssot, sha256) {
     '',
     `export const MCP_SSOT_VERSION = '${escapeTsSingleQuoted(ssot.version)}' as const`,
     `export const MCP_SSOT_TOOL_COUNT = ${tools.length} as const`,
+    `export const MCP_SSOT_GROUP_COUNT = ${groups.length} as const`,
+    `export const MCP_SSOT_ALIAS_COUNT = ${aliases.length} as const`,
     `export const MCP_SSOT_SHA256 = '${sha256}' as const`,
     '',
     'export const MCP_TOOL_CATEGORIES = [',
@@ -394,6 +518,12 @@ export function renderTsCatalog(ssot, sha256) {
     '] as const',
     '',
     'export type McpToolCategory = (typeof MCP_TOOL_CATEGORIES)[number]',
+    '',
+    'export const MCP_TOOL_GROUPS = [',
+    groupTupleLines,
+    '] as const',
+    '',
+    'export type McpToolGroup = (typeof MCP_TOOL_GROUPS)[number]',
     '',
     'export type McpToolName =',
     toolNameUnion,
@@ -403,10 +533,18 @@ export function renderTsCatalog(ssot, sha256) {
     '  readonly name: McpToolName',
     '  readonly title: string',
     '  readonly category: McpToolCategory',
+    '  readonly group: McpToolGroup',
     '  readonly description: string',
     '  readonly readOnlyHint: boolean',
     '  readonly requiredParams: readonly string[]',
     '  readonly paramNames: readonly string[]',
+    '}',
+    '',
+    'export interface McpToolAliasMeta {',
+    '  readonly oldName: string',
+    '  readonly targetName: McpToolName',
+    '  readonly removeIn: string',
+    '  readonly hint: string',
     '}',
     '',
     'export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [',
@@ -423,8 +561,24 @@ export function renderTsCatalog(ssot, sha256) {
     byCategoryEntries,
     '}',
     '',
+    'export const MCP_SSOT_TOOLS_BY_GROUP: Readonly<Record<McpToolGroup, readonly McpSsotToolMeta[]>> = {',
+    byGroupEntries,
+    '}',
+    '',
+    'export const MCP_TOOL_ALIASES: readonly McpToolAliasMeta[] = [',
+    aliasMetaLines,
+    '] as const',
+    '',
+    'export const MCP_TOOL_ALIAS_MAP: Readonly<Record<string, McpToolAliasMeta>> = Object.fromEntries(',
+    '  MCP_TOOL_ALIASES.map((alias) => [alias.oldName, alias])',
+    ')',
+    '',
     'export function isMcpSsotToolName(name: string): name is McpToolName {',
     '  return Object.prototype.hasOwnProperty.call(MCP_SSOT_TOOL_MAP, name)',
+    '}',
+    '',
+    'export function resolveMcpToolAlias(name: string): McpToolAliasMeta | undefined {',
+    '  return Object.prototype.hasOwnProperty.call(MCP_TOOL_ALIAS_MAP, name) ? MCP_TOOL_ALIAS_MAP[name] : undefined',
     '}',
     ''
   ].join('\n')

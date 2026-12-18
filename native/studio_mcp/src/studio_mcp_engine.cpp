@@ -109,6 +109,62 @@ nlohmann::json StudioMcpEngine::ui_state() const {
     return ui_state_;
 }
 
+std::string StudioMcpEngine::project_file_path() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return model_.project_file_path();
+}
+
+bool StudioMcpEngine::has_loaded_studio_content() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    const auto& proj = model_.project();
+    return !model_.project_file_path().empty() ||
+           !proj.shots.empty() ||
+           !proj.assets.empty() ||
+           !proj.subtitles.empty();
+}
+
+bool StudioMcpEngine::can_undo() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return model_.can_undo();
+}
+
+bool StudioMcpEngine::can_redo() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return model_.can_redo();
+}
+
+void StudioMcpEngine::begin_external_transaction(const std::string& label) {
+    std::lock_guard<std::mutex> lk(mu_);
+    model_.begin_transaction(label);
+    in_batch_ = true;
+}
+
+void StudioMcpEngine::commit_external_transaction() {
+    std::lock_guard<std::mutex> lk(mu_);
+    model_.commit_transaction();
+    in_batch_ = false;
+}
+
+bool StudioMcpEngine::rollback_external_transaction() {
+    std::lock_guard<std::mutex> lk(mu_);
+    const bool ok = model_.rollback_transaction();
+    in_batch_ = false;
+    return ok;
+}
+
+std::string StudioMcpEngine::configured_tela_exe() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return model_.project().tela_config.tela_exe;
+}
+
+void StudioMcpEngine::update_tela_config(const std::string& tela_exe, const std::string& models_dir) {
+    std::lock_guard<std::mutex> lk(mu_);
+    auto& tc = model_.project_mut_unsafe().tela_config;
+    if (!tela_exe.empty()) tc.tela_exe = tela_exe;
+    if (!models_dir.empty()) tc.models_dir = models_dir;
+    runtime_.set_config(tc);
+}
+
 std::string StudioMcpEngine::resolve_work_path(const std::string& maybe_rel, const std::string& default_subdir) const {
     if (!maybe_rel.empty()) {
         const fs::path p = directcut::utf8_to_path(maybe_rel);

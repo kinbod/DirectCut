@@ -108,16 +108,37 @@ bool is_loopback_origin(const std::string& origin) {
     return is_loopback_host(s);
 }
 
-std::string extract_draft_query(const std::string& path) {
+std::string extract_query_param(const std::string& path, const std::string& key) {
     const auto q = path.find('?');
     if (q == std::string::npos) return "";
     std::string qs = path.substr(q + 1);
+    const std::string prefix = key + "=";
     std::istringstream iss(qs);
     std::string item;
     while (std::getline(iss, item, '&')) {
-        if (item.rfind("draft=", 0) == 0) return item.substr(6);
+        if (item.rfind(prefix, 0) == 0) {
+            std::string val = item.substr(prefix.size());
+            // Decode common %2C (comma) for groups query
+            std::string decoded;
+            for (size_t i = 0; i < val.size(); ++i) {
+                if (val[i] == '%' && i + 2 < val.size()) {
+                    const std::string hex = val.substr(i + 1, 2);
+                    try {
+                        decoded.push_back(static_cast<char>(std::stoul(hex, nullptr, 16)));
+                        i += 2;
+                        continue;
+                    } catch (...) {}
+                }
+                decoded.push_back(val[i] == '+' ? ' ' : val[i]);
+            }
+            return decoded;
+        }
     }
     return "";
+}
+
+std::string extract_draft_query(const std::string& path) {
+    return extract_query_param(path, "draft");
 }
 
 void send_all(SockType fd, const std::string& data) {
@@ -386,6 +407,10 @@ void McpHttpServer::handle_client(intptr_t client_fd) {
     }
 
     const std::string draft_tok = extract_draft_query(path);
+    McpEngine::DispatchOptions dispatch_opts;
+    dispatch_opts.groups_query = extract_query_param(path, "groups");
+    const std::string inc_a = to_lower_str(trim_ws(extract_query_param(path, "include_aliases")));
+    dispatch_opts.include_aliases = (inc_a == "1" || inc_a == "true" || inc_a == "yes");
     std::string session = headers["mcp-session-id"];
     std::string client_name = from_hdr.empty() ? "Agent" : display_client_name(from_hdr);
     if (req_json.value("method", "") == "initialize") {
@@ -407,7 +432,7 @@ void McpHttpServer::handle_client(intptr_t client_fd) {
         if (it != session_clients_.end()) client_name = it->second;
     }
 
-    auto dispatch = engine_.dispatch_jsonrpc(req_json, client_name, draft_tok);
+    auto dispatch = engine_.dispatch_jsonrpc(req_json, client_name, draft_tok, dispatch_opts);
     if (dispatch.is_notification) {
         send_http(fd, "202 Accepted");
         close_sock(fd);
@@ -526,10 +551,20 @@ LoopbackHttpResponse loopback_http_request(
     return res;
 }
 
-int run_mcp_stdio_bridge(uint16_t port, const std::string& from_app, const std::string& launch_command) {
+int run_mcp_stdio_bridge(
+    uint16_t port,
+    const std::string& from_app,
+    const std::string& launch_command,
+    const std::string& groups_filter
+) {
     std::string session;
     std::string held_hello;
     bool launched = false;
+    const std::string mcp_http_path = groups_filter.empty()
+        ? "/mcp"
+        : ("/mcp?groups=" + groups_filter);
+    McpEngine::DispatchOptions local_opts;
+    local_opts.groups_query = groups_filter;
 
     auto emit_line = [](std::string s) {
         std::replace(s.begin(), s.end(), '\n', ' ');
@@ -552,9 +587,9 @@ int run_mcp_stdio_bridge(uint16_t port, const std::string& from_app, const std::
         const bool has_id = parsed && req.contains("id") && !req["id"].is_null();
         const std::string method = parsed ? req.value("method", "") : "";
 
-        // Handshake, ping, tools/list, resources/list, prompts/list: answer locally when desktop app is closed!
+        // Handshake, ping, tools/list, resources/list, resources/read, prompts/list: answer locally when desktop app is closed!
         if (parsed && !McpEngine::opens_editor(method)) {
-            const auto r = loopback_http_request(port, "POST", "/mcp", line, "127.0.0.1:" + std::to_string(port), "", session, from_app);
+            const auto r = loopback_http_request(port, "POST", mcp_http_path, line, "127.0.0.1:" + std::to_string(port), "", session, from_app);
             if (!r.session_id.empty()) session = r.session_id;
             if (r.status_code == 200) {
                 if (has_id) emit_line(r.body);
@@ -563,7 +598,7 @@ int run_mcp_stdio_bridge(uint16_t port, const std::string& from_app, const std::
             } else if (r.status_code == 0) {
                 if (method == "initialize") held_hello = line;
                 if (!method.empty() && has_id) {
-                    if (auto hs = McpEngine::handle_handshake(req)) {
+                    if (auto hs = McpEngine::handle_handshake(req, local_opts)) {
                         emit_line(hs->dump());
                     } else {
                         emit_line(McpEngine::jsonrpc_error(req["id"], -32601, "Method not found: " + method).dump());
@@ -581,7 +616,7 @@ int run_mcp_stdio_bridge(uint16_t port, const std::string& from_app, const std::
         const int max_attempts = launch_command.empty() ? 1 : 80;
         for (int attempt = 0; attempt < max_attempts; ++attempt) {
             if (!held_hello.empty()) {
-                const auto hr = loopback_http_request(port, "POST", "/mcp", held_hello, "127.0.0.1:" + std::to_string(port), "", session, from_app);
+                const auto hr = loopback_http_request(port, "POST", mcp_http_path, held_hello, "127.0.0.1:" + std::to_string(port), "", session, from_app);
                 if (!hr.session_id.empty()) session = hr.session_id;
                 if (hr.status_code == 0) {
                     if (!launched) { launched = true; launch_detached(launch_command); }
@@ -590,7 +625,7 @@ int run_mcp_stdio_bridge(uint16_t port, const std::string& from_app, const std::
                 }
                 held_hello.clear();
             }
-            const auto r = loopback_http_request(port, "POST", "/mcp", line, "127.0.0.1:" + std::to_string(port), "", session, from_app);
+            const auto r = loopback_http_request(port, "POST", mcp_http_path, line, "127.0.0.1:" + std::to_string(port), "", session, from_app);
             if (!r.session_id.empty()) session = r.session_id;
             if (r.status_code == 200 || r.status_code == 202) {
                 if (r.status_code == 200) { reply_body = r.body; got_reply = true; }

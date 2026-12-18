@@ -2,6 +2,8 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "mcp_internal.hpp"
+#include "directcut/mcp_generated_catalog.hpp"
+#include "directstudio/studio_mcp_engine.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -789,6 +791,12 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         }
         d["transition_clip"] = std::move(tcj);
     }
+    if (c.studio_shot_id.has_value() && !c.studio_shot_id->empty()) {
+        d["studio_shot_id"] = *c.studio_shot_id;
+    }
+    if (c.studio_take_id.has_value() && !c.studio_take_id->empty()) {
+        d["studio_take_id"] = *c.studio_take_id;
+    }
     return d;
 }
 
@@ -972,7 +980,8 @@ nlohmann::json McpEngine::project_to_mcp_json_locked(const Project& p, double ph
         {"master_ffmpeg_vf", p.master_ffmpeg_vf.has_value() ? nlohmann::json(*p.master_ffmpeg_vf) : nlohmann::json(nullptr)},
         {"master_ffmpeg_af", p.master_ffmpeg_af.has_value() ? nlohmann::json(*p.master_ffmpeg_af) : nlohmann::json(nullptr)},
         {"subtitle_render_engine", p.subtitle_render_engine.value_or("native")},
-        {"proxy_enabled", p.is_proxy_enabled()}
+        {"proxy_enabled", p.is_proxy_enabled()},
+        {"studio_project_path", p.studio_project_path.has_value() ? nlohmann::json(*p.studio_project_path) : nlohmann::json(nullptr)}
     };
 }
 
@@ -985,13 +994,18 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
     const std::string& client_name,
     const std::string& draft_token
 ) {
+    return dispatch_jsonrpc(req, client_name, draft_token, DispatchOptions{});
+}
+
+McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
+    const nlohmann::json& req,
+    const std::string& client_name,
+    const std::string& draft_token,
+    const DispatchOptions& opts
+) {
     DispatchResult res;
     if (!req.contains("id") || req["id"].is_null()) {
         res.is_notification = true;
-        return res;
-    }
-    if (auto hs = handle_handshake(req)) {
-        res.response = std::move(*hs);
         return res;
     }
 
@@ -999,6 +1013,62 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
     const std::string method = req.value("method", "");
     const nlohmann::json params = (req.contains("params") && req["params"].is_object())
         ? req["params"] : nlohmann::json::object();
+
+    // Instance-aware tools/list (respects ?groups=, params.groups, --groups, DIRECTCUT_MCP_GROUPS, edit_only, studio state)
+    if (method == "tools/list") {
+        std::string req_groups = opts.groups_query;
+        if (req_groups.empty() && params.contains("groups") && params["groups"].is_string()) {
+            req_groups = params["groups"].get<std::string>();
+        }
+        bool inc_aliases = opts.include_aliases;
+        if (!inc_aliases && params.contains("include_aliases") && params["include_aliases"].is_boolean()) {
+            inc_aliases = params["include_aliases"].get<bool>();
+        }
+        std::string eff_groups;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            eff_groups = resolve_effective_groups_locked(req_groups);
+        }
+        res.response = {
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"result", {{"tools", tool_definitions_filtered(eff_groups, inc_aliases)}}}
+        };
+        return res;
+    }
+
+    // Instance-aware resources/list & resources/read (9 unified Resources + legacy directstudio:// compatibility)
+    if (method == "resources/list") {
+        res.response = {
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"result", {{"resources", resource_definitions()}}}
+        };
+        return res;
+    }
+    if (method == "resources/read") {
+        const std::string uri = params.value("uri", "");
+        if (uri.empty()) {
+            res.response = jsonrpc_error(id, -32602, "resources/read requires params.uri");
+            return res;
+        }
+        nlohmann::json doc = read_resource(uri);
+        if (doc.is_null()) {
+            res.response = jsonrpc_error(id, -32002, "Resource not found: " + uri);
+            return res;
+        }
+        res.response = {
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"result", {{"contents", nlohmann::json::array({std::move(doc)})}}}
+        };
+        return res;
+    }
+
+    if (auto hs = handle_handshake(req, opts)) {
+        res.response = std::move(*hs);
+        return res;
+    }
 
     if (method != "tools/call") {
         res.response = jsonrpc_error(id, -32601, "Method not found");
@@ -1053,12 +1123,148 @@ nlohmann::json McpEngine::call_tool(
 }
 
 nlohmann::json McpEngine::execute_tool_locked(
-    const std::string& name,
-    const nlohmann::json& args,
+    const std::string& raw_name,
+    const nlohmann::json& raw_args,
     const std::string& client_name,
     DraftSession* draft,
     DispatchResult& meta
 ) {
+    // Resolve 14 deprecated A2 compatibility aliases -> canonical primary tool + parameter adaptation + _deprecation injection
+    if (const auto* alias = find_ssot_alias(raw_name)) {
+        const std::string canonical(alias->target_name);
+        nlohmann::json adapted = raw_args.is_object() ? raw_args : nlohmann::json::object();
+        auto map_key = [&](const char* from, const char* to) {
+            if (adapted.contains(from) && !adapted.contains(to)) {
+                adapted[to] = adapted[from];
+            }
+        };
+
+        if (raw_name == "batch_studio_ops") {
+            map_key("ops", "steps");
+        } else if (raw_name == "set_studio_ui") {
+            map_key("viewMode", "studio_view_mode");
+            map_key("selectedShotId", "selected_shot_id");
+            map_key("selectedAssetId", "selected_asset_id");
+            map_key("leftTakeId", "left_take_id");
+            map_key("rightTakeId", "right_take_id");
+            map_key("previewMode", "tela_preview_mode");
+            map_key("previewProto", "tela_preview_proto");
+            map_key("previewScale", "tela_preview_scale");
+            adapted["_allow_empty_read"] = true;
+        } else if (raw_name == "new_studio_project") {
+            if (!adapted.contains("mode")) adapted["mode"] = "studio";
+            map_key("name", "title");
+            map_key("templateId", "template_id");
+            map_key("projectPath", "project_path");
+            map_key("workspaceDir", "workspace_dir");
+        } else if (raw_name == "open_studio_project") {
+            map_key("extractDir", "extract_dir");
+            adapted["_studio_open"] = true;
+        } else if (raw_name == "open_in_directcut") {
+            map_key("roomPath", "path");
+            map_key("mcpUrl", "mcp_url");
+        } else if (raw_name == "save_studio_project") {
+            if (!adapted.contains("target")) adapted["target"] = "studio";
+            map_key("includeTakes", "include_takes");
+        } else if (raw_name == "export_rough_cut") {
+            adapted["source"] = "storyboard";
+            if (!adapted.contains("format")) adapted["format"] = "video";
+            map_key("outPath", "output_path");
+            map_key("bgmPath", "bgm_path");
+            map_key("bgmVolume", "bgm_volume");
+            map_key("normalizeLoudness", "normalize_loudness");
+            map_key("burnSubtitles", "burn_subtitles");
+            map_key("embedSubtitles", "embed_subtitles");
+            map_key("srtPath", "srt_path");
+            map_key("subtitleFont", "subtitle_font");
+            map_key("subtitleFontSize", "subtitle_font_size");
+        } else if (raw_name == "export_to_directcut") {
+            adapted["source"] = "storyboard";
+            map_key("roomPath", "output_path");
+            map_key("verifyRoundtrip", "verify_roundtrip");
+            const std::string rp = to_lower(adapted.value("output_path", ""));
+            adapted["format"] = (rp.size() >= 5 && rp.substr(rp.size() - 5) == ".dcut") ? "dcut" : "room";
+        } else if (raw_name == "verify_media_qa") {
+            map_key("shotId", "shot_id");
+            map_key("maxAvDriftMs", "max_av_drift_ms");
+            adapted["check_decode_xerror"] = true;
+        } else if (raw_name == "get_shot_contact_sheet") {
+            const std::string m = to_lower(adapted.value("mode", "single"));
+            adapted["source"] = (m == "continuity_strip") ? "continuity_strip" : "shot";
+            map_key("shotId", "shot_id");
+            map_key("shotIds", "shot_ids");
+            map_key("outPath", "out_path");
+            map_key("includeImage", "include_image");
+            map_key("maxImageWidth", "max_image_width");
+        } else if (raw_name == "inspect_asset_frame") {
+            map_key("assetId", "asset_id");
+            map_key("shotId", "shot_id");
+            map_key("timeSec", "time_sec");
+            map_key("outPath", "out_path");
+            map_key("includeImage", "include_image");
+            map_key("maxImageWidth", "max_image_width");
+            map_key("kittyPreview", "kitty_preview");
+            map_key("kittyCols", "kitty_cols");
+            map_key("kittyRows", "kitty_rows");
+            map_key("kittyScale", "kitty_scale");
+            adapted["_studio_inspect"] = true;
+        } else if (raw_name == "manage_subtitles") {
+            adapted["scope"] = "studio";
+            map_key("srtPath", "path");
+            map_key("showSpeakerPrefix", "show_speaker_prefix");
+        } else if (raw_name == "synthesize_voiceover") {
+            if (!adapted.contains("action")) adapted["action"] = "synthesize";
+            map_key("ttsText", "tts_text");
+            map_key("speakerAudioPath", "clone_ref_audio_path");
+            map_key("voiceDescription", "voice_description");
+            map_key("lang", "language");
+            map_key("shotId", "shot_id");
+            map_key("bindToShot", "bind_to_shot");
+            map_key("updateSubtitle", "update_subtitle");
+            map_key("outPath", "out_wav_path");
+            adapted["_studio_vo"] = true;
+        } else if (raw_name == "get_hardware_and_tela_status") {
+            adapted["action"] = "status";
+            adapted["run_doctor"] = true;
+        }
+
+        nlohmann::json out = execute_tool_locked(canonical, adapted, client_name, draft, meta);
+        const nlohmann::json dep_obj = {
+            {"deprecated", true},
+            {"old_name", std::string(alias->old_name)},
+            {"renamed_to", std::string(alias->target_name)},
+            {"remove_in", std::string(alias->remove_in)},
+            {"hint", std::string(alias->hint)}
+        };
+        if (out.is_array()) {
+            bool injected = false;
+            for (auto& blk : out) {
+                if (blk.is_object() && blk.value("type", "") == "text" && blk.contains("text") && blk["text"].is_string()) {
+                    const std::string raw_txt = blk["text"].get<std::string>();
+                    try {
+                        nlohmann::json parsed = nlohmann::json::parse(raw_txt);
+                        if (parsed.is_object()) {
+                            parsed["_deprecation"] = dep_obj;
+                            blk["text"] = parsed.dump(2);
+                            injected = true;
+                            break;
+                        }
+                    } catch (...) {}
+                    nlohmann::json wrapped = {{"message", raw_txt}, {"_deprecation", dep_obj}};
+                    blk["text"] = wrapped.dump(2);
+                    injected = true;
+                    break;
+                }
+            }
+            if (!injected) {
+                out.push_back({{"type", "text"}, {"text", nlohmann::json({{"_deprecation", dep_obj}}).dump(2)}});
+            }
+        }
+        return out;
+    }
+
+    const std::string& name = raw_name;
+    const nlohmann::json& args = raw_args;
     EditorModel& active = draft ? draft->model : model_;
     const Project& p = active.project();
     if (draft) {
@@ -1087,6 +1293,9 @@ nlohmann::json McpEngine::execute_tool_locked(
     };
 
     (void)clips_json_by_ids;
+
+    // Unified v2.0 Studio bridge, `studio_shots_to_timeline`, `manage_engine` & Studio-scoped merged routings
+    if (auto out = dispatch_studio_bridge_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
 
     if (auto out = dispatch_timeline_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
     if (auto out = dispatch_media_ai_tools_locked(name, args, client_name, draft, meta)) return std::move(*out);
@@ -1136,7 +1345,46 @@ nlohmann::json McpEngine::execute_tool_locked(
 
     // ---- 29. history ----
     if (name == "history") {
-        const std::string action = args.value("action", "");
+        const std::string action = to_lower(trim_str(args.value("action", "")));
+        const std::string scope = to_lower(trim_str(args.value("scope", "auto")));
+        if (scope != "auto" && scope != "edit" && scope != "studio") {
+            throw ToolError("scope is auto, edit or studio.");
+        }
+        if (action == "status") {
+            nlohmann::json studio_h = {
+                {"loaded", studio_mcp_ != nullptr},
+                {"can_undo", studio_mcp_ ? studio_mcp_->can_undo() : false},
+                {"can_redo", studio_mcp_ ? studio_mcp_->can_redo() : false}
+            };
+            return json_content({
+                {"ok", true},
+                {"scope", scope},
+                {"can_undo", active.can_undo() || (studio_mcp_ && studio_mcp_->can_undo())},
+                {"can_redo", active.can_redo() || (studio_mcp_ && studio_mcp_->can_redo())},
+                {"edit", {
+                    {"can_undo", active.can_undo()},
+                    {"can_redo", active.can_redo()},
+                    {"undo_steps", active.undo_count()},
+                    {"redo_steps", active.redo_count()}
+                }},
+                {"studio", std::move(studio_h)}
+            });
+        }
+        const bool use_studio =
+            (scope == "studio") ||
+            (scope == "auto" && studio_mcp_ &&
+             ((action == "undo" && !active.can_undo() && studio_mcp_->can_undo()) ||
+              (action == "redo" && !active.can_redo() && studio_mcp_->can_redo())));
+        if (use_studio) {
+            auto& sm = ensure_studio_mcp_locked();
+            const auto ds_res = sm.call_tool("history", {{"action", action}});
+            if (ds_res.value("isError", false)) {
+                const std::string msg = ds_res.contains("content") && ds_res["content"].is_array() && !ds_res["content"].empty()
+                    ? ds_res["content"][0].value("text", "Studio history failed.") : "Studio history failed.";
+                throw ToolError(msg);
+            }
+            return ds_res.value("content", json_content({{"ok", true}, {"scope", "studio"}, {"action", action}}));
+        }
         if (action == "undo") {
             if (!active.can_undo()) throw ToolError("Nothing to undo.");
             active.undo();
@@ -1146,7 +1394,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             active.redo();
             if (!draft) meta.live_project_mutated = true;
         } else {
-            throw ToolError("action is undo or redo.");
+            throw ToolError("action is undo, redo or status.");
         }
         return text_content("Done. " + std::to_string(active.project().clips.size()) + " clips on the timeline.");
     }
@@ -1154,16 +1402,43 @@ nlohmann::json McpEngine::execute_tool_locked(
     // ---- 31. save_project ----
     if (name == "save_project") {
         not_in_draft();
-        std::string target_path = project_file_path_;
-        if (args.contains("path") && args["path"].is_string()) {
-            std::string req_p = trim_str(args["path"].get<std::string>());
-            if (!req_p.empty()) {
-                const std::string ext = to_lower(fs::path(utf8_to_path(req_p)).extension().string());
-                if (ext != ".room" && ext != ".dcut") {
-                    req_p += ".room";
-                }
-                target_path = req_p;
+        const std::string target = to_lower(trim_str(args.value("target", "auto")));
+        const std::string req_raw = (args.contains("path") && args["path"].is_string())
+            ? trim_str(args["path"].get<std::string>()) : "";
+        const std::string req_low = to_lower(req_raw);
+        const bool is_studio_ext =
+            (req_low.size() >= 8 && req_low.substr(req_low.size() - 8) == ".dstudio") ||
+            (req_low.size() >= 12 && req_low.substr(req_low.size() - 12) == ".dstudio.zip") ||
+            args.value("bundle", false);
+
+        if (target == "studio" || (target == "auto" && is_studio_ext)) {
+            auto& sm = ensure_studio_mcp_locked();
+            nlohmann::json ds_args = nlohmann::json::object();
+            if (!req_raw.empty()) ds_args["path"] = req_raw;
+            if (args.contains("bundle")) ds_args["bundle"] = args["bundle"];
+            if (args.contains("include_takes")) ds_args["includeTakes"] = args["include_takes"];
+            else if (args.contains("includeTakes")) ds_args["includeTakes"] = args["includeTakes"];
+            const auto ds_res = sm.call_tool("save_studio_project", ds_args);
+            if (ds_res.value("isError", false)) {
+                const std::string msg = ds_res.contains("content") && ds_res["content"].is_array() && !ds_res["content"].empty()
+                    ? ds_res["content"][0].value("text", "Failed to save studio project.") : "Failed to save studio project.";
+                throw ToolError(msg);
             }
+            const std::string saved_sp = sm.project_file_path();
+            if (!saved_sp.empty()) {
+                mutate([&](Project& q) { q.studio_project_path = saved_sp; });
+            }
+            return ds_res.value("content", json_content({{"saved", true}, {"target", "studio"}, {"path", saved_sp}}));
+        }
+
+        std::string target_path = project_file_path_;
+        if (!req_raw.empty()) {
+            std::string req_p = req_raw;
+            const std::string ext = to_lower(fs::path(utf8_to_path(req_p)).extension().string());
+            if (ext != ".room" && ext != ".dcut") {
+                req_p += ".room";
+            }
+            target_path = req_p;
         }
         if (target_path.empty()) {
             throw ToolError("Pass `path` (e.g. D:/Projects/demo.room or demo.dcut) to save a new project.");
@@ -1180,12 +1455,46 @@ nlohmann::json McpEngine::execute_tool_locked(
         meta.project_meta_changed = true;
         meta.project_title = project_title_;
         meta.project_file_path = project_file_path_;
-        return json_content({{"saved", true}, {"path", project_file_path_}, {"title", project_title_}});
+
+        nlohmann::json resp = {{"saved", true}, {"path", project_file_path_}, {"title", project_title_}};
+        if (target == "all" && studio_mcp_ && !studio_mcp_->project_file_path().empty()) {
+            (void)studio_mcp_->call_tool("save_studio_project", {{"path", studio_mcp_->project_file_path()}});
+            resp["studio_path"] = studio_mcp_->project_file_path();
+        }
+        return json_content(resp);
     }
 
     // ---- 45. new_project ----
     if (name == "new_project") {
         not_in_draft();
+        const std::string mode = to_lower(trim_str(args.value("mode", "edit")));
+        if (mode != "edit" && mode != "studio" && mode != "unified") {
+            throw ToolError("mode is edit, studio or unified.");
+        }
+        const std::string title_raw = trim_str(args.value("title", args.value("name", "")));
+
+        if (mode == "studio") {
+            auto& sm = ensure_studio_mcp_locked();
+            nlohmann::json ds_args = nlohmann::json::object();
+            if (!title_raw.empty()) ds_args["name"] = title_raw;
+            if (args.contains("template_id")) ds_args["templateId"] = args["template_id"];
+            else if (args.contains("templateId")) ds_args["templateId"] = args["templateId"];
+            if (args.contains("width")) ds_args["width"] = args["width"];
+            if (args.contains("height")) ds_args["height"] = args["height"];
+            if (args.contains("fps")) ds_args["fps"] = args["fps"];
+            if (args.contains("project_path")) ds_args["projectPath"] = args["project_path"];
+            else if (args.contains("projectPath")) ds_args["projectPath"] = args["projectPath"];
+            if (args.contains("workspace_dir")) ds_args["workspaceDir"] = args["workspace_dir"];
+            else if (args.contains("workspaceDir")) ds_args["workspaceDir"] = args["workspaceDir"];
+            const auto ds_res = sm.call_tool("new_studio_project", ds_args);
+            if (ds_res.value("isError", false)) {
+                const std::string msg = ds_res.contains("content") && ds_res["content"].is_array() && !ds_res["content"].empty()
+                    ? ds_res["content"][0].value("text", "Failed to create studio project.") : "Failed to create studio project.";
+                throw ToolError(msg);
+            }
+            return ds_res.value("content", json_content({{"ok", true}, {"mode", "studio"}}));
+        }
+
         Project np = Project::make_default();
         if (args.contains("width") && args["width"].is_number()) {
             const int w = args["width"].get<int>();
@@ -1206,14 +1515,26 @@ nlohmann::json McpEngine::execute_tool_locked(
         if (args.contains("hdr") && args["hdr"].is_boolean()) {
             if (args["hdr"].get<bool>()) np.hdr = true; else np.hdr.reset();
         }
-        const std::string title = trim_str(args.value("title", "Untitled.room"));
+        const std::string title = title_raw.empty() ? "Untitled.room" : title_raw;
         active.set_project_direct(std::move(np));
         active.clear_history();
         playhead_ = 0.0;
         playing_ = false;
-        project_title_ = title.empty() ? "Untitled.room" : title;
+        project_title_ = title;
         project_file_path_.clear();
         ui_state_["selected_clip_id"] = nullptr;
+
+        if (mode == "unified") {
+            auto& sm = ensure_studio_mcp_locked();
+            nlohmann::json ds_args = {{"name", title}};
+            if (args.contains("template_id")) ds_args["templateId"] = args["template_id"];
+            if (args.contains("width")) ds_args["width"] = args["width"];
+            if (args.contains("height")) ds_args["height"] = args["height"];
+            if (args.contains("fps")) ds_args["fps"] = args["fps"];
+            if (args.contains("project_path")) ds_args["projectPath"] = args["project_path"];
+            if (args.contains("workspace_dir")) ds_args["workspaceDir"] = args["workspace_dir"];
+            (void)sm.call_tool("new_studio_project", ds_args);
+        }
 
         meta.live_project_mutated = true;
         meta.project_meta_changed = true;
@@ -1224,16 +1545,41 @@ nlohmann::json McpEngine::execute_tool_locked(
         meta.playback_time = 0.0;
         meta.ui_changed = true;
         meta.ui_patch["selected_clip_id"] = nullptr;
-        return json_content(project_to_mcp_json_locked(active.project(), playhead_));
+        nlohmann::json out = project_to_mcp_json_locked(active.project(), playhead_);
+        if (mode == "unified") out["mode"] = "unified";
+        return json_content(out);
     }
 
     // ---- 46. open_project ----
     if (name == "open_project") {
         not_in_draft();
-        const std::string path = trim_str(args.value("path", ""));
+        const std::string path = trim_str(args.value("path", args.value("roomPath", "")));
         if (path.empty()) throw ToolError("path is required.");
         const fs::path fp = utf8_to_path(path);
         if (!fs::exists(fp)) throw ToolError("Project file not found: " + path);
+
+        const std::string low_p = to_lower(path);
+        const bool is_studio_file =
+            args.value("_studio_open", false) ||
+            (low_p.size() >= 8 && low_p.substr(low_p.size() - 8) == ".dstudio") ||
+            (low_p.size() >= 12 && low_p.substr(low_p.size() - 12) == ".dstudio.zip");
+
+        if (is_studio_file) {
+            auto& sm = ensure_studio_mcp_locked();
+            nlohmann::json ds_args = {{"path", path}};
+            if (args.contains("extract_dir")) ds_args["extractDir"] = args["extract_dir"];
+            else if (args.contains("extractDir")) ds_args["extractDir"] = args["extractDir"];
+            const auto ds_res = sm.call_tool("open_studio_project", ds_args);
+            if (ds_res.value("isError", false)) {
+                const std::string msg = ds_res.contains("content") && ds_res["content"].is_array() && !ds_res["content"].empty()
+                    ? ds_res["content"][0].value("text", "Failed to open studio project.") : "Failed to open studio project.";
+                throw ToolError(msg);
+            }
+            const std::string opened_sp = sm.project_file_path().empty() ? path_to_generic_utf8(fp) : sm.project_file_path();
+            mutate([&](Project& q) { q.studio_project_path = opened_sp; });
+            return ds_res.value("content", json_content({{"ok", true}, {"path", opened_sp}}));
+        }
+
         SavedDocument doc = load_room_file(path);
         active.set_project_direct(std::move(doc.project));
         active.clear_history();
@@ -1457,6 +1803,72 @@ nlohmann::json McpEngine::execute_tool_locked(
         if (args.contains("toast") && args["toast"].is_string()) {
             patch["toast"] = args["toast"].get<std::string>();
         }
+        // v2.0 Unified workflow stage, studio UI & MCP group fields
+        nlohmann::json studio_ui_patch = nlohmann::json::object();
+        if (args.contains("stage") && args["stage"].is_string()) {
+            const std::string v = to_lower(trim_str(args["stage"].get<std::string>()));
+            if (v != "edit" && v != "assets" && v != "compose" && v != "produce" && v != "deliver") {
+                throw ToolError("stage is edit, assets, compose, produce or deliver.");
+            }
+            patch["stage"] = v;
+        }
+        if (args.contains("subview") && args["subview"].is_string()) {
+            const std::string v = to_lower(trim_str(args["subview"].get<std::string>()));
+            if (v != "storyboard" && v != "canvas" && v != "stage3d" && v != "interactive" &&
+                v != "adapt" && v != "sculta" && v != "localize") {
+                throw ToolError("subview is storyboard, canvas, stage3d, interactive, adapt, sculta or localize.");
+            }
+            patch["subview"] = v;
+        }
+        if (args.contains("studio_view_mode") && args["studio_view_mode"].is_string()) {
+            const std::string v = to_lower(trim_str(args["studio_view_mode"].get<std::string>()));
+            if (v != "storyboard" && v != "timeline") throw ToolError("studio_view_mode is storyboard or timeline.");
+            patch["studio_view_mode"] = v;
+            studio_ui_patch["viewMode"] = v;
+        }
+        if (args.contains("selected_shot_id") && (args["selected_shot_id"].is_string() || args["selected_shot_id"].is_null())) {
+            patch["selected_shot_id"] = args["selected_shot_id"];
+            studio_ui_patch["selectedShotId"] = args["selected_shot_id"].is_string() ? args["selected_shot_id"].get<std::string>() : "";
+        }
+        if (args.contains("selected_asset_id") && (args["selected_asset_id"].is_string() || args["selected_asset_id"].is_null())) {
+            patch["selected_asset_id"] = args["selected_asset_id"];
+            studio_ui_patch["selectedAssetId"] = args["selected_asset_id"].is_string() ? args["selected_asset_id"].get<std::string>() : "";
+        }
+        if (args.contains("left_take_id") && (args["left_take_id"].is_string() || args["left_take_id"].is_null())) {
+            patch["left_take_id"] = args["left_take_id"];
+            studio_ui_patch["leftTakeId"] = args["left_take_id"].is_string() ? args["left_take_id"].get<std::string>() : "";
+        }
+        if (args.contains("right_take_id") && (args["right_take_id"].is_string() || args["right_take_id"].is_null())) {
+            patch["right_take_id"] = args["right_take_id"];
+            studio_ui_patch["rightTakeId"] = args["right_take_id"].is_string() ? args["right_take_id"].get<std::string>() : "";
+        }
+        if (args.contains("tela_preview_mode") && args["tela_preview_mode"].is_string()) {
+            const std::string v = to_lower(trim_str(args["tela_preview_mode"].get<std::string>()));
+            if (v != "off" && v != "auto" && v != "on") throw ToolError("tela_preview_mode is off, auto or on.");
+            patch["tela_preview_mode"] = v;
+            studio_ui_patch["previewMode"] = v;
+        }
+        if (args.contains("tela_preview_proto") && args["tela_preview_proto"].is_string()) {
+            const std::string v = to_lower(trim_str(args["tela_preview_proto"].get<std::string>()));
+            if (v != "kitty" && v != "auto" && v != "off") throw ToolError("tela_preview_proto is kitty, auto or off.");
+            patch["tela_preview_proto"] = v;
+            studio_ui_patch["previewProto"] = v;
+        }
+        if (auto sc = opt_num(args, "tela_preview_scale")) {
+            const double clamped = std::clamp(*sc, 0.5, 4.0);
+            patch["tela_preview_scale"] = clamped;
+            studio_ui_patch["previewScale"] = clamped;
+        }
+        if (args.contains("mcp_groups") && args["mcp_groups"].is_string()) {
+            const std::string v = trim_str(args["mcp_groups"].get<std::string>());
+            patch["mcp_groups"] = v;
+            default_groups_override_ = v;
+        }
+        if (args.contains("edit_only") && args["edit_only"].is_boolean()) {
+            const bool eo = args["edit_only"].get<bool>();
+            patch["edit_only"] = eo;
+            edit_only_mode_ = eo;
+        }
 
         // OS GUI / shell / dialog / clipboard parity actions (handled natively in Desktop bridge, safe non-blocking in headless CLI)
         const bool dry_run = args.value("dry_run", false);
@@ -1532,11 +1944,16 @@ nlohmann::json McpEngine::execute_tool_locked(
             };
         }
 
-        if (patch.empty() && os_actions.empty()) throw ToolError("Provide at least one UI field or OS action (clipboard_text, reveal_path, dialog) to update.");
+        if (patch.empty() && os_actions.empty() && !args.value("_allow_empty_read", false)) {
+            throw ToolError("Provide at least one UI field or OS action (clipboard_text, reveal_path, dialog) to update.");
+        }
 
         for (auto it = patch.begin(); it != patch.end(); ++it) {
             if (it.key() != "toast") ui_state_[it.key()] = it.value();
             meta.ui_patch[it.key()] = it.value();
+        }
+        if (!studio_ui_patch.empty() && studio_mcp_) {
+            (void)studio_mcp_->call_tool("set_studio_ui", studio_ui_patch);
         }
         if (patch.contains("magic_engine")) magic_config_["engine_mode"] = patch["magic_engine"];
         if (patch.contains("magic_effort")) magic_config_["effort"] = patch["magic_effort"];
@@ -1558,9 +1975,21 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"sample_text", lp.sample_text}
             });
         }
+        nlohmann::json studio_summary = {{"initialized", studio_mcp_ != nullptr}};
+        if (studio_mcp_) {
+            const auto sp = studio_mcp_->snapshot_project();
+            studio_summary["project_id"] = sp.id;
+            studio_summary["name"] = sp.name;
+            studio_summary["file_path"] = studio_mcp_->project_file_path();
+            studio_summary["asset_count"] = sp.assets.size();
+            studio_summary["shot_count"] = sp.shots.size();
+            studio_summary["subtitle_count"] = sp.subtitles.size();
+        }
         return json_content({
-            {"version", "1.5.0"},
+            {"version", mcp_ssot::kSsotVersion},
             {"tool_count", tool_definitions().size()},
+            {"alias_count", mcp_ssot::kSsotAliasCount},
+            {"resource_count", resource_definitions().size()},
             {"title_language_presets", std::move(lang_presets_j)},
             {"engine", {
                 {"gpu_available", gs.available},
@@ -1585,8 +2014,10 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"asset_count", p.assets.size()},
                 {"clip_count", p.clips.size()},
                 {"video_tracks", p.video_tracks.size()},
-                {"audio_tracks", p.audio_tracks.size()}
+                {"audio_tracks", p.audio_tracks.size()},
+                {"studio_project_path", p.studio_project_path.value_or("")}
             }},
+            {"studio", std::move(studio_summary)},
             {"playback", {
                 {"playhead", round3(draft ? draft->playhead : playhead_)},
                 {"playing", draft ? false : playing_}
@@ -1605,10 +2036,18 @@ nlohmann::json McpEngine::execute_tool_locked(
     // ---- 56. batch_edit ----
     if (name == "batch_edit") {
         if (in_batch_) throw ToolError("batch_edit cannot be nested inside another batch_edit.");
-        if (!args.contains("steps") || !args["steps"].is_array() || args["steps"].empty()) {
-            throw ToolError("steps array (1..64 items) is required.");
+        const nlohmann::json* steps_ptr = nullptr;
+        if (args.contains("steps") && args["steps"].is_array() && !args["steps"].empty()) {
+            steps_ptr = &args["steps"];
+        } else if (args.contains("ops") && args["ops"].is_array() && !args["ops"].empty()) {
+            steps_ptr = &args["ops"];
+        } else if (args.contains("operations") && args["operations"].is_array() && !args["operations"].empty()) {
+            steps_ptr = &args["operations"];
         }
-        const auto& steps = args["steps"];
+        if (!steps_ptr) {
+            throw ToolError("steps (or ops) array (1..64 items) is required.");
+        }
+        const auto& steps = *steps_ptr;
         if (steps.size() > 64) throw ToolError("batch_edit supports at most 64 steps per call.");
         const bool stop_on_error = args.value("stop_on_error", true);
 
@@ -1618,12 +2057,32 @@ nlohmann::json McpEngine::execute_tool_locked(
         const nlohmann::json rollback_ui = ui_state_;
         const std::string rollback_title = project_title_;
         const std::string rollback_path = project_file_path_;
+        bool studio_tx_active = false;
+        if (studio_mcp_) {
+            studio_mcp_->begin_external_transaction("batch_edit");
+            studio_tx_active = true;
+        }
 
         struct BatchGuard {
             bool& flag;
             explicit BatchGuard(bool& f) : flag(f) { flag = true; }
             ~BatchGuard() { flag = false; }
         } guard(in_batch_);
+
+        auto do_rollback = [&]() {
+            active.set_project_direct(rollback_proj);
+            if (draft) draft->playhead = rollback_ph; else { playhead_ = rollback_ph; playing_ = rollback_playing; }
+            ui_state_ = rollback_ui;
+            project_title_ = rollback_title;
+            project_file_path_ = rollback_path;
+            if (studio_tx_active && studio_mcp_) {
+                studio_mcp_->rollback_external_transaction();
+                studio_tx_active = false;
+            }
+            meta.live_project_mutated = false;
+            meta.ui_changed = false;
+            meta.ui_patch = nlohmann::json::object();
+        };
 
         nlohmann::json results = nlohmann::json::array();
         size_t ok_count = 0;
@@ -1632,14 +2091,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             const auto& st = steps[idx];
             if (!st.is_object() || !st.contains("tool") || !st["tool"].is_string()) {
                 if (stop_on_error) {
-                    active.set_project_direct(rollback_proj);
-                    if (draft) draft->playhead = rollback_ph; else { playhead_ = rollback_ph; playing_ = rollback_playing; }
-                    ui_state_ = rollback_ui;
-                    project_title_ = rollback_title;
-                    project_file_path_ = rollback_path;
-                    meta.live_project_mutated = false;
-                    meta.ui_changed = false;
-                    meta.ui_patch = nlohmann::json::object();
+                    do_rollback();
                     throw ToolError("batch_edit rolled back at step " + std::to_string(idx) + ": missing tool name.");
                 }
                 results.push_back({{"step", idx}, {"ok", false}, {"error", "missing tool name"}});
@@ -1648,6 +2100,16 @@ nlohmann::json McpEngine::execute_tool_locked(
             const std::string step_tool = st["tool"].get<std::string>();
             const nlohmann::json step_args = (st.contains("arguments") && st["arguments"].is_object())
                 ? st["arguments"] : nlohmann::json::object();
+            // If studio_mcp_ wasn't open yet and a studio tool is about to run, open transaction first for atomic rollback
+            if (!studio_tx_active) {
+                const auto* cat = find_ssot_tool(step_tool);
+                const auto* al = find_ssot_alias(step_tool);
+                const bool touches_studio = (cat && cat->group == "studio") || (al != nullptr);
+                if (touches_studio) {
+                    ensure_studio_mcp_locked().begin_external_transaction("batch_edit");
+                    studio_tx_active = true;
+                }
+            }
             try {
                 auto content = execute_tool_locked(step_tool, step_args, client_name, draft, meta);
                 ++ok_count;
@@ -1658,18 +2120,14 @@ nlohmann::json McpEngine::execute_tool_locked(
                 results.push_back({{"step", idx}, {"tool", step_tool}, {"ok", true}, {"text", summary}});
             } catch (const std::exception& ex) {
                 if (stop_on_error) {
-                    active.set_project_direct(rollback_proj);
-                    if (draft) draft->playhead = rollback_ph; else { playhead_ = rollback_ph; playing_ = rollback_playing; }
-                    ui_state_ = rollback_ui;
-                    project_title_ = rollback_title;
-                    project_file_path_ = rollback_path;
-                    meta.live_project_mutated = false;
-                    meta.ui_changed = false;
-                    meta.ui_patch = nlohmann::json::object();
+                    do_rollback();
                     throw ToolError("batch_edit rolled back at step " + std::to_string(idx) + " (" + step_tool + "): " + ex.what());
                 }
                 results.push_back({{"step", idx}, {"tool", step_tool}, {"ok", false}, {"error", ex.what()}});
             }
+        }
+        if (studio_tx_active && studio_mcp_) {
+            studio_mcp_->commit_external_transaction();
         }
         return json_content({
             {"completed", ok_count},
@@ -2315,12 +2773,13 @@ nlohmann::json McpEngine::execute_tool_locked(
             return json_content({
                 {"action", "about"},
                 {"app_name", "DirectCut"},
-                {"version", "1.5.0"},
+                {"version", mcp_ssot::kSsotVersion},
                 {"license", "GPL-3.0-or-later OR Commercial"},
                 {"commercial_license", "COMMERCIAL_LICENSE.md"},
                 {"third_party_notices", "THIRD_PARTY_NOTICES.md"},
                 {"mcp_tools", tool_definitions().size()},
-                {"engine", "C++20 + wgpu-native WGSL + FFmpeg 9.1 LGPL v3.0 + miniaudio + dynamic ONNX Runtime"},
+                {"mcp_resources", resource_definitions().size()},
+                {"engine", "C++20 + wgpu-native WGSL + FFmpeg 9.1 LGPL v3.0 + miniaudio + dynamic ONNX Runtime + External Tela AI Studio"},
                 {"ffmpeg_compliance", "Dynamically linked GNU LGPL v3.0 shared FFmpeg libraries (no GPL/libx264/libx265 bundled)."},
                 {"repository", "https://github.com/superfang-119/DirectCut"}
             });
@@ -2331,7 +2790,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"ok", true},
                 {"checked", true},
                 {"packaged", false},
-                {"current_version", "1.5.0"},
+                {"current_version", mcp_ssot::kSsotVersion},
                 {"update_available", false},
                 {"auto_check", updater_auto_check_},
                 {"note", "Headless/unpackaged mode skips remote update network polling."}
@@ -2350,8 +2809,8 @@ nlohmann::json McpEngine::execute_tool_locked(
         // status
         return json_content({
             {"action", "status"},
-            {"version", "1.5.0"},
-            {"current_version", "1.5.0"},
+            {"version", mcp_ssot::kSsotVersion},
+            {"current_version", mcp_ssot::kSsotVersion},
             {"auto_check", updater_auto_check_},
             {"state", "idle"},
             {"update_available", false},

@@ -67,6 +67,7 @@ import {
   trackInteractiveMattePointsSafe
 } from './nativeBridge'
 import { DesktopUpdater, type UpdaterStatus } from './updater'
+import { TelaEngineManager } from './telaEngineManager'
 import {
   applyScreencastCommandLineSwitches,
   attachNativeScreencast,
@@ -80,6 +81,7 @@ let mcpServer: DesktopMcpServer | null = null
 let exportQueue: DesktopExportQueue | null = null
 let desktopUpdater: DesktopUpdater | null = null
 let modelManager: DesktopModelManager | null = null
+let telaEngineManager: TelaEngineManager | null = null
 let folderWatcher: DesktopFolderWatcher | null = null
 let mcpDesktopBridge: ReturnType<typeof createDesktopMcpBridge> | null = null
 let forceClosingWindow = false
@@ -2528,7 +2530,10 @@ app.whenReady().then(() => {
     'export',
     // Wave 6 tools (#96-#97)
     'interactive_matte',
-    'manage_fx_packages'
+    'manage_fx_packages',
+    // v2.0.0 Unified Studio Bridge & External Engine Manager
+    'studio_shots_to_timeline',
+    'manage_engine'
   ])
 
   ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
@@ -2818,6 +2823,50 @@ app.whenReady().then(() => {
     forceClosingWindow = false
   })
 
+  // Lazily construct TelaEngineManager on first manage_engine call (zero cold-start overhead in Edit-only mode)
+  const getTelaEngineManager = (): TelaEngineManager | null => {
+    if (telaEngineManager) return telaEngineManager
+    try {
+      const envCfgRaw = String(process.env.DIRECTCUT_TELA_CONFIG_PATH || '').trim()
+      const envCfgLow = envCfgRaw.toLowerCase()
+      let configPath: string | undefined
+      if (envCfgLow === 'none' || envCfgLow === 'disabled' || envCfgLow === 'off') {
+        configPath = join(tmpdir(), `directcut-tela-isolated-${process.pid}`, 'tela.json')
+      } else if (envCfgRaw) {
+        configPath = resolve(envCfgRaw)
+      }
+      const envCat = String(process.env.DIRECTCUT_TELA_CATALOG_PATH || '').trim()
+      let catalogPath: string | undefined = envCat ? resolve(envCat) : undefined
+      if (!catalogPath) {
+        const catCands = [
+          resolve(app.getAppPath(), '..', '..', 'resources', 'engines', 'tela-catalog.json'),
+          resolve(app.getAppPath(), '..', '..', '..', '..', 'resources', 'engines', 'tela-catalog.json'),
+          resolve(__dirname, '..', '..', '..', '..', 'resources', 'engines', 'tela-catalog.json'),
+          resolve(process.cwd(), 'resources', 'engines', 'tela-catalog.json'),
+          resolve(process.cwd(), '..', '..', 'resources', 'engines', 'tela-catalog.json'),
+          resolve(process.resourcesPath, 'engines', 'tela-catalog.json')
+        ]
+        for (const c of catCands) {
+          if (existsSync(c)) {
+            catalogPath = c
+            break
+          }
+        }
+      }
+      telaEngineManager = new TelaEngineManager({
+        ...(configPath ? { configPath } : {}),
+        ...(catalogPath ? { catalogPath } : {}),
+        ...(envCfgLow === 'none' || envCfgLow === 'disabled' || envCfgLow === 'off'
+          ? { systemPathLookup: () => null }
+          : {})
+      })
+      return telaEngineManager
+    } catch (err) {
+      console.warn('[DirectCut] Failed to lazily initialize TelaEngineManager:', err)
+      return null
+    }
+  }
+
   // Start MCP listener synchronously (zero native blocking) & initialize C++ GPU/audio in background thread
   mcpDesktopBridge = createDesktopMcpBridge({
     getMainWindow: () => mainWin,
@@ -2826,6 +2875,7 @@ app.whenReady().then(() => {
     getModelManager: () => modelManager,
     getFolderWatcher: () => folderWatcher,
     getUpdater: () => desktopUpdater,
+    getTelaEngineManager,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
   mcpServer = new DesktopMcpServer(
@@ -2898,6 +2948,7 @@ app.on('before-quit', () => {
   mcpDesktopBridge?.cancelAllPending()
   folderWatcher?.unwatchAll()
   modelManager?.cancelAll()
+  void telaEngineManager?.shutdown()
   mcpServer?.stop()
   shutdownNativeEngine()
 })
@@ -2909,6 +2960,7 @@ app.on('window-all-closed', () => {
     mcpDesktopBridge?.cancelAllPending()
     folderWatcher?.unwatchAll()
     modelManager?.cancelAll()
+    void telaEngineManager?.shutdown()
     mcpServer?.stop()
     shutdownNativeEngine()
     app.quit()
