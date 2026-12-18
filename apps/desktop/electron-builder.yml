@@ -30,6 +30,10 @@ fileAssociations:
     name: DirectCut Project
     description: DirectCut Single-File Video Project (.dcut)
     role: Editor
+  - ext: dstudio
+    name: DirectCut Studio Project
+    description: DirectCut AI Production Studio Project (.dstudio)
+    role: Editor
   - ext: cutplay
     name: Legacy Editroom Project
     description: Legacy Editroom Video Project (.cutplay)
@@ -61,6 +65,9 @@ fileAssociations:
 
 # Shared cross-platform resources placed under process.resourcesPath:
 #   - resources/native/shaders/*.wgsl      (loaded by nativeBridge.ts beside directcut_core.node)
+#   - resources/fx-packages/*              (loaded by fx_package_loader.cpp & nativeBridge.ts)
+#   - resources/engines/tela-catalog.json  (loaded by telaEngineManager.ts & mcp_tools_studio_bridge.cpp;
+#                                           NEVER bundles Tela binaries or model weights)
 #   - resources/samples/media/*            (loaded by main/index.ts & directcut-cli)
 #   - resources/licenses/*                 (GPLv3 + Commercial/CLA/Trademark + Third-Party & FFmpeg LGPL v3.0 notices)
 extraResources:
@@ -68,6 +75,14 @@ extraResources:
     to: native/shaders
     filter:
       - "*.wgsl"
+  - from: ../../resources/fx-packages
+    to: fx-packages
+    filter:
+      - "**/*"
+  - from: ../../resources/engines
+    to: engines
+    filter:
+      - "tela-catalog.json"
   - from: ../../samples/media
     to: samples/media
     filter:

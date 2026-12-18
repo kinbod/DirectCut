@@ -47,7 +47,7 @@
 
 ## 三、Round-2 自动化测试增量清单
 
-### 1. 前端单元测试增量（[`apps/studio/src/renderer/src/__tests__/studio.test.ts`](../../apps/studio/src/renderer/src/__tests__/studio.test.ts)）
+### 1. 前端单元测试增量（原独立仓 `apps/studio/src/renderer/src/__tests__/studio.test.ts`，合并后见 [`apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts`](../../apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts)）
 - **#9 `validates 18 built-in studio templates metadata, IDs, and compliance`**：校验 `STUDIO_TEMPLATES` 18 套内置模板（新增 `tpl_viggle_scene_edit_16x9` 与 `tpl_pih3_768_to_1080_fast`）ID 唯一性、元数据完整度及合规禁用词零命中。
 - **#11 `parses binary glTF 2.0 (.glb) meshes and soft-rasterizes mounted GLB placements`**：构造并解析合规 glTF 2.0 二进制 `.glb` 资产，验证 `parseGlbArrayBuffer` 顶点/三角面解析与 `renderStage3DCanvas` 挂载 `.glb` 实体后的软光栅像素绘制。
 

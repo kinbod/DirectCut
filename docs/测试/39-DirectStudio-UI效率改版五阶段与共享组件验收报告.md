@@ -29,7 +29,7 @@
 
 ## 二、Round-3 迁移与新增 E2E 覆盖清单
 
-### 1. 单元测试新增（[`apps/studio/src/renderer/src/__tests__/studio.test.ts`](../../apps/studio/src/renderer/src/__tests__/studio.test.ts)）
+### 1. 单元测试新增（原独立仓 `apps/studio/src/renderer/src/__tests__/studio.test.ts`，合并后见 [`apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts`](../../apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts)）
 - **#12 `validates Round-3 5-stage shell definitions, shortcuts 1-5, and 10-mode mappings`**：校验 `ASSET_DRAG_MIME === 'application/x-directstudio-asset'`、`STAGE_DEFS` 五阶段顺序与 `1–5` 快捷键唯一性，以及 `stageOfMode` / `getStageDef` 对全部 10 个 `WorkspaceMode` 的无遗漏映射。
 
 ### 2. CDP 桌面交互 E2E 迁移与新增（[`scripts/studio-ui-e2e-selftest.mjs`](../../scripts/studio-ui-e2e-selftest.mjs)）

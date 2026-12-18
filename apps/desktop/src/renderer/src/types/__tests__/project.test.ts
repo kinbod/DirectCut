@@ -114,6 +114,7 @@ import {
   buildAppcastXml,
   buildLatestYml,
   buildSha256Sums,
+  checkPackagingManifest,
   checkVersionConsistency,
   computeBufferDigests,
   extractCppMcpVersion,
@@ -1134,6 +1135,58 @@ describe('v1.7.0 release.mjs version parity, signing gate & update metadata gene
       const badRes = checkVersionConsistency(sandbox)
       assert.equal(badRes.ok, false)
       assert.ok(badRes.mismatches.some((m) => m.includes('Version mismatch')))
+
+      // v2.0.0 SSOT kSsotVersion resolution + packaging manifest / forbidden Tela & weights guard
+      mkdirSync(join(sandbox, 'native', 'mcp', 'include', 'directcut'), { recursive: true })
+      writeFileSync(join(sandbox, 'package.json'), JSON.stringify({ version: '2.0.0' }), 'utf-8')
+      writeFileSync(join(sandbox, 'apps', 'desktop', 'package.json'), JSON.stringify({ version: '2.0.0' }), 'utf-8')
+      writeFileSync(
+        join(sandbox, 'native', 'mcp', 'src', 'mcp_engine.cpp'),
+        '{"version", mcp_ssot::kSsotVersion},',
+        'utf-8'
+      )
+      writeFileSync(
+        join(sandbox, 'native', 'mcp', 'include', 'directcut', 'mcp_generated_catalog.hpp'),
+        'inline constexpr const char* kSsotVersion = "2.0.0";\n',
+        'utf-8'
+      )
+      const ssotRes = checkVersionConsistency(sandbox)
+      assert.equal(ssotRes.ok, true)
+      assert.equal(ssotRes.version, '2.0.0')
+
+      mkdirSync(join(sandbox, 'resources', 'engines'), { recursive: true })
+      mkdirSync(join(sandbox, 'resources', 'fx-packages', 'demo'), { recursive: true })
+      writeFileSync(join(sandbox, 'resources', 'engines', 'tela-catalog.json'), '{"version":1}', 'utf-8')
+      writeFileSync(
+        join(sandbox, 'apps', 'desktop', 'electron-builder.yml'),
+        [
+          'extraResources:',
+          '  - from: ../../resources/fx-packages',
+          '    to: fx-packages',
+          '  - from: ../../resources/engines',
+          '    to: engines',
+          '    filter:',
+          '      - "tela-catalog.json"',
+          'win:',
+          '  extraResources:',
+          '    - filter:',
+          '        - directcut_core.node',
+          '        - directcut-cli.exe',
+          '        - "avcodec-*.dll"',
+          '        - "avformat-*.dll"',
+          '        - "avfilter-*.dll"',
+          '        - "avutil-*.dll"',
+          '        - "swresample-*.dll"',
+          '        - "swscale-*.dll"'
+        ].join('\n'),
+        'utf-8'
+      )
+      assert.equal(checkPackagingManifest(sandbox).ok, true)
+
+      writeFileSync(join(sandbox, 'resources', 'engines', 'fake_model.safetensors'), '0', 'utf-8')
+      const badPkg = checkPackagingManifest(sandbox)
+      assert.equal(badPkg.ok, false)
+      assert.ok(badPkg.forbiddenMatches.some((p) => p.endsWith('fake_model.safetensors')))
     } finally {
       rmSync(sandbox, { recursive: true, force: true })
     }
@@ -1241,12 +1294,12 @@ describe('v1.8.0 Desktop MCP bridge helpers & shared registry mirror', () => {
     assert.equal(j1?.progress, 0.75)
     assert.equal(j1?.filename, 'cut.mp4')
 
-    const about = buildMcpAboutPayload('1.5.0', { addonLoaded: true, version: '1.5.0' })
+    const about = buildMcpAboutPayload('2.0.0', { addonLoaded: true, version: '2.0.0' })
     assert.equal(about.ok, true)
     assert.equal(about.app_name, 'DirectCut')
     assert.equal(about.name, 'DirectCut')
     assert.equal(about.repository, 'https://github.com/superfang-119/DirectCut')
-    assert.equal(about.version, '1.5.0')
+    assert.equal(about.version, '2.0.0')
     assert.equal(about.mcp_tools, MCP_SSOT_TOOL_COUNT)
     assert.equal(about.ffmpeg_lgpl_dynamic, true)
 

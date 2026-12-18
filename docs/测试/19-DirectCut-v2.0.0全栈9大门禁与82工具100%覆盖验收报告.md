@@ -1,6 +1,6 @@
-# `DirectCut v2.0.0` 全栈 9 大门禁与 82 工具 100% 覆盖验收报告
+# `DirectCut` Wave 2（早期演进）全栈 9 大门禁与 82 工具 100% 覆盖验收报告
 
-> **验收日期**：2026-12-08
+> **验收日期**：2026-12-08（早期内部演进阶段 Wave 2；正式对外旗舰单应用 `v2.0.0` 终验见 [40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md](40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)）
 > **验证硬件与最终锁定二进制快照**：NVIDIA RTX PRO 6000 Blackwell（Vulkan）；全部 9 大门禁均在 `#269` 根治多机位静音伪峰 P0 Bug 后的同一锁定快照上实跑完成——`directcut-cli.exe`（`5,485,056 B`, 18:45:32）、`directcut_core.node`（`4,935,680 B`, 18:45:52）与 `apps/desktop/out/main/index.js`（`298,286 B`）
 > **验收结论**：**全部 9 大双轨自动化门禁 0 失败绿灯通过（`selftest` 连续 2/2 轮 `252/252`、`test:unit 50/50`、双模式 `test:mcp 81/81` & `test:mcp:full 84/84` 均强制通过 `called=82/82 missing=none`、`test:ui 11/11` 0 异常）+ 6 张最终二进制新渲染帧与 UI 截图原图目视终审全部 PASS！**
 

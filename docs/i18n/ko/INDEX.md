@@ -1,23 +1,25 @@
 > **언어 / Languages**: [English](../en/INDEX.md) · [简体中文](../../INDEX.md) · [日本語](../ja/INDEX.md) · **한국어**
 
-# DirectCut 문서 총괄 색인 (`v1.2.0` · 83/83 전체 소프트웨어 MCP, AI 인물 누끼 & 글자 뒤배치, 듀얼 리뷰 시각 검수, 12종 프로 텍스트 애니메이션 & 4단계 심층 최적화)
+# DirectCut 문서 총괄 색인 (`v2.0.0` · 6단계 통합 AI 제작 + 4K60 NLE 단일 앱 · 135/135 SSOT MCP · 외부 Tela 관리)
 
-> **브랜드 및 호환성 안내**: 본 프로젝트는 저장소 전체 리브랜딩을 거쳐 **`DirectCut`**으로 정식 출시되었습니다(네이티브 바이너리 `directcut-cli` / `directcut_core.node`, 데스크톱 패키지 `@directcut/desktop`, Windows 실행 스크립트 `start-directcut.bat`). **기존 `.room` 프로젝트 포맷과 100% 양방향 무손실 호환성을 유지하면서 전용 `.dcut` 확장자도 지원합니다.** 저장소 주소: `https://github.com/superfang-119/DirectCut`
+> **브랜드 및 호환성 안내**: **`DirectCut v2.0.0`**은 AI 제작(**DirectStudio**)과 4K60 비선형 편집을 하나의 데스크톱 앱(`@directcut/desktop`, 단일 네이티브 애드온 `directcut_core.node`, 통합 `:47920` 포트 135도구 / 5그룹 / 9 Resources / 14 호환 별칭)으로 통합하고 외부 **Tela `v0.5.24+`** 엔진 및 모델 관리(**Tela 바이너리 및 모델 가중치 미포함**)를 내장했습니다. **`.room` / `.dcut` / `.dstudio` 3종 포맷 모두 100% 양방향 무손실 호환**을 유지합니다. 작성자: **方知微 (Fang Zhiwei) (@superfang119)** · 저장소: `https://github.com/superfang-119/DirectCut`
 
 ---
 
-## 1. 다국어 핵심 문서 바로가기 (`v1.2.0`)
+## 1. 다국어 핵심 문서 바로가기 (`v2.0.0`)
 
 ### AI 에이전트 & 개발자 가이드
 - **외부 AI 에이전트 빠른 참조 가이드**: [AI_AGENT_GUIDE.md](AI_AGENT_GUIDE.md) ([English](../../AI_AGENT_GUIDE.md) · [简体中文](../zh-CN/AI_AGENT_GUIDE.md) · [日本語](../ja/AI_AGENT_GUIDE.md))
 - **01 · Windows 개발 및 빌드 가이드**: [guides/01-windows-dev-build-guide.md](guides/01-windows-dev-build-guide.md)
 - **02 · AI 에이전트 MCP 연동 및 5대 커뮤니티 사례집**: [guides/02-ai-agent-mcp-cases-guide.md](guides/02-ai-agent-mcp-cases-guide.md)
 - **03 · 크로스 플랫폼 서명 릴리스 및 3 OS CI 운영 매뉴얼**: [guides/03-cross-platform-release-ci-guide.md](guides/03-cross-platform-release-ci-guide.md)
-- **04 · 외부 AI 에이전트 83도구 MCP 연동 및 실전 함정 회피 가이드**: [guides/04-mcp-83-tools-agent-guide.md](guides/04-mcp-83-tools-agent-guide.md)
+- **04 · 외부 AI 에이전트 MCP 연동 및 실전 함정 회피 가이드**: [guides/04-mcp-83-tools-agent-guide.md](guides/04-mcp-83-tools-agent-guide.md)
 - **05 · 무그린스크린 AI 인물 누끼 & 원클릭 글자 뒤배치 실전 가이드**: [guides/05-portrait-matte-text-behind-guide.md](guides/05-portrait-matte-text-behind-guide.md)
 - **06 · 듀얼 리뷰 시각 2차 검수 루프 실전 가이드**: [guides/06-dual-review-visual-qa-guide.md](guides/06-dual-review-visual-qa-guide.md)
 
 ### 아키텍처 · 벤치마크 · 검증 보고서
+- **v2.0.0 단일 앱 통합 풀스택 검수 & 콜드 스타트 비교 보고서 (중국어 원문)**: [40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md](../../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
+- **v2.0.0 DirectStudio 단일 앱 통합 엔지니어링 총괄 (중국어 원문)**: [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](../../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)
 - **01 · 4단계 심층 엔지니어링 최적화 총괄 보고서**: [reports/01-four-phase-engineering-summary.md](reports/01-four-phase-engineering-summary.md)
 - **02 · 12종 프로 텍스트 애니메이션 엔진 및 MCP 아키텍처 설계**: [reports/02-12-pro-text-animations-architecture.md](reports/02-12-pro-text-animations-architecture.md)
 - **03 · 시스템 암묵적 불변량 형식 증명 및 속성 테스트 보고서**: [reports/03-formal-invariants-and-property-tests.md](reports/03-formal-invariants-and-property-tests.md)
@@ -33,21 +35,21 @@
 - **상업용 · 듀얼 라이선스**: [COMMERCIAL_LICENSE.ko.md](../../../COMMERCIAL_LICENSE.ko.md) · [LICENSE (GPL-3.0-or-later)](../../../LICENSE)
 - **기여자 라이선스 동의서 (CLA)**: [CLA.ko.md](../../../CLA.ko.md)
 - **상표권 정책**: [TRADEMARKS.ko.md](../../../TRADEMARKS.ko.md)
-- **서드파티 고지 및 AI 모델 라이선스**: [THIRD_PARTY_NOTICES.ko.md](../../../THIRD_PARTY_NOTICES.ko.md)
+- **서드파티 고지 · Tela 및 AI 모델 라이선스**: [THIRD_PARTY_NOTICES.ko.md](../../../THIRD_PARTY_NOTICES.ko.md)
 
 ---
 
-## 2. 6대 엔지니어링 문서 분류 (`v1.2.0` 최신 품질 게이트)
+## 2. 6대 엔지니어링 문서 분류 (`v2.0.0` 최신 품질 게이트)
 
-> **검증된 `v1.2.0` 듀얼 트랙 품질 게이트**: `selftest` **276/276** · `test:unit` **60/60** · `test:mcp:full` **88/88 (`called=83/83 missing=none`)** · `test:ui` **14/14**
+> **검증된 `v2.0.0` 풀스택 품질 게이트**: `codegen` **135/135** · `i18n` **0/0** · `testid` **0 충돌** · `selftest` **329/329 + 49/49** · `test:unit` **99/99** · `mcp:check` **135/5/9/14** · `test:mcp:full` **111/111 (`called=135/135 missing=none`)** · `test:ui` **35/35 (`0 errors`)** · `release:dry-run` **`v2.0.0` (`forbidden=0`)**
 
-> **역사 아카이브 언어 안내**: 초기 내부 소스코드 대조 기록 및 Phase 0–v2.0 역사적 아카이브([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))는 원형 보존을 위해 간체 중국어 원본 그대로 유지됩니다.
+> **역사 아카이브 언어 안내**: 상세 설계서 및 마일스톤 원본([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))은 총 117편 모두 간체 중국어 원본으로 보관됩니다.
 
 | 분류 | 담당 영역 | 색인 진입점 | 현재 상태 |
 |---|---|---|---|
-| **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut` 호환 규약, 전체 소프트웨어 MCP 규약 & 103 IPC 매핑, 단축키/IME 규격, 93개 파일 6차 대조 및 클린룸 로드맵 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **11편** 아카이브 완료(`04`–`09` 6차 대조, `10` MCP 103 IPC 검증, `11` 클린룸 로드맵 포함, **`83/83` MCP** 확장 완료) |
-| **계획 (`计划`)** | Windows 우선 총괄 로드맵, 단계별 마일스톤 및 작업 분해 | [docs/计划/INDEX.md](../../计划/INDEX.md) | **8편** 계획 아카이브(**Phase 0–5 (`v1.0.0`), `v1.1.0`, `v1.2.0` 로드맵 모두 완료·보관**) |
-| **모듈 설계 (`模块设计`)** | 전체 아키텍처, Electron 제로카피, C++20 NLE 상태 머신, `wgpu-native` WGSL, 오디오, MCP, FFmpeg 9.1 파이프라인 & 12종 텍스트 애니메이션 엔진 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **9편의 핵심 설계 문서** 아카이브 완료(`08` 12종 프로 텍스트 애니메이션 설계 및 `FFmpeg` 네이티브 파이프라인 설계 포함) |
-| **테스트 (`测试`)** | 헤드리스 `--selftest`, 단위 테스트, 컬러 카드 & 10-bit HLG/PQ, 4K60+ 부하 테스트, 83/83 듀얼 모드 MCP E2E, 형식 증명, 인물 누끼, 듀얼 리뷰 & CDP UI 검수 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **`v1.2.0` 전 게이트 올 그린**: `selftest 276/276` · `test:unit 60/60` · `test:mcp:full 88/88 (83/83)` · `test:ui 14/14` (DirectCut 테스트 보고서 **25편**, `26` 인물 누끼 & `27` 듀얼 리뷰 보고서 포함) |
-| **요약 (`总结`)** | 단계별 회고, 극한 성능 최적화, 격차 해소, 4단계 심층 최적화, `v1.0.0–v1.2.0` 릴리스 및 12종 텍스트 애니메이션 납품 요약 | [docs/总结/INDEX.md](../../总结/INDEX.md) | Phase 0–5부터 **4단계 심층 최적화 총괄** · **12종 프로 텍스트 애니메이션 검수 요약**까지 **21편** 아카이브 완료 |
-| **교육 (`培训`)** | Windows 빌드, 5대 커뮤니티 사례집, 3 OS CI 운영, 83도구 MCP 연동 함정 회피, 인물 누끼 & 글자 뒤배치, 듀얼 리뷰 시각 검수 가이드 | [docs/培训/INDEX.md](../../培训/INDEX.md) | **6편** 완비(`01`–`06` 모두 `guides/` 아래 4개 언어로 제공) |
+| **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut`/`.dstudio` 호환 규약, MCP 규약, 93파일 대조, DirectStudio 규격 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15편** (`v2.0.0` 전체 완료) |
+| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (Stage 0–4 완료 · Stage 5 스킬 동기화만 남음) |
+| **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, Wave 2–7 DirectML/SSOT, DirectStudio 설계 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **17편** 아카이브 완료 |
+| **테스트 (`测试`)** | 셀프테스트, 벤치마크, Wave 4–7, Stage 0 기준, DirectStudio E2E, `40` `v2.0.0` 종합 검증 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **40편** — `v2.0.0` 전 게이트 통과 |
+| **요약 (`总结`)** | Phase 0부터 `25` `v2.0.0` 단일 앱 통합 엔지니어링 총괄까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **25편** 아카이브 완료 |
+| **교육 (`培训`)** | Windows 빌드, 사례집, 3 OS CI, MCP 연동, 인물 누끼, 듀얼 리뷰 | [docs/培训/INDEX.md](../../培训/INDEX.md) | **6편** 완비 (`01`–`06` · 4개 언어 제공) |

@@ -32,9 +32,9 @@
   - `try_render_video_via_serve` 直接复用 `build_serve_payload_safe(effective, false)` 构造 payload（消除重复逻辑），自动继承请求级 LoRA 切换、默认 LoRA 去重与 `--spectral` / `upscaler` 守卫。
 
 ### 2. 前端分镜级动态 LoRA 选择器与类型扩展
-- **[`apps/studio/src/shared/studioTypes.ts`](../../apps/studio/src/shared/studioTypes.ts)**：
+- **[`apps/desktop/src/renderer/src/studio/studioTypes.ts`](../../apps/desktop/src/renderer/src/studio/studioTypes.ts)**（原 `apps/studio/src/shared/studioTypes.ts`）：
   - 在 `StudioShot` 接口中补充 `loraPath?: string` 与 `loraStrength?: number` 可选字段。
-- **[`apps/studio/src/renderer/src/components/ShotInspector.tsx`](../../apps/studio/src/renderer/src/components/ShotInspector.tsx)**：
+- **[`apps/desktop/src/renderer/src/studio/components/ShotInspector.tsx`](../../apps/desktop/src/renderer/src/studio/components/ShotInspector.tsx)**（原 `apps/studio/src/renderer/src/components/ShotInspector.tsx`）：
   - 在 `Refine 精修档位` 上方新增紧凑的分镜级动态 LoRA 控件组（`data-testid="shot-lora-select"` 与 `data-testid="shot-lora-strength"`），直接枚举 `hwStatus?.discoveredLoras` 并通过 `onPatchShot` 实时写入工程状态（强度范围 `0.10..1.50`）。
 
 ### 3. 自测增量与门禁覆盖

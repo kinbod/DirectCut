@@ -1,7 +1,7 @@
-# DirectCut v2.0.0 全功能 82/82 MCP 实机测试报告
+# `DirectCut` Wave 2（早期演进）全功能 82/82 MCP 实机测试报告
 
 > **测试日期**：2026-12-08（UTC 遥测生成时间 `2026-12-08T13:15:57.235Z`）
-> **被测版本**：`DirectCut v2.0.0`（Git Commit `16c9a46`，MCP 协议版本 `2025-06-18`，Schema `2.0.0`）
+> **被测阶段**：`DirectCut` Wave 2（早期演进 · 原内部代号 v2.0.0 Wave2，Git Commit `16c9a46`，MCP 协议版本 `2025-06-18`；正式旗舰单应用 `v2.0.0` 135 工具终验见 [40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md](40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)）
 > **遥测数据源**：`outputs/mcp_audit/mcp_82_tools_report.json`（由隔离真机运行全套测试采集，0 手工估算）
 > **验收总评**：**ALL PASS（0 failed）**——五大核心测试套件全绿，STANDARD（526 次 RPC）与 FULL（534 次 RPC）双模式均达成 **`called=82/82 missing=none`**（100% 工具实机覆盖），12 大功能域、多格式硬件编码导出 `ffprobe`/响度后测与 5 项安全并发门禁全部通过。
 

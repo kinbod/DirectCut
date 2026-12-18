@@ -1,6 +1,6 @@
 # DirectCut v2.0.0 合并详细实施规划
 
-> **文档状态**：详细规划 · 决策已确认 · 待用户下达开工指令
+> **文档状态**：阶段 0–4 已全部落地并通过终验（仅余阶段 5 规则与技能同步）· 终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)，总结见 [总结 25](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)
 > **上位文档**：[09-DirectStudio并入DirectCut合并实施计划.md](09-DirectStudio并入DirectCut合并实施计划.md)（总体路线）、[10-DirectCut-v2.0.0-UI合并规划.md](10-DirectCut-v2.0.0-UI合并规划.md)（UI 方案）
 > **作者**：方知微 (Fang Zhiwei) (@superfang119) · `GPL-3.0-or-later OR Commercial`
 

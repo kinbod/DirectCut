@@ -1,8 +1,8 @@
 {
   "name": "directcut",
   "private": true,
-  "version": "1.5.0",
-  "description": "Fast, open-source, AI-native cross-platform video editor (Windows-first)",
+  "version": "2.0.0",
+  "description": "Fast, open-source, AI-native cross-platform video editor & AI video production studio (Windows-first)",
   "author": "方知微 (@superfang119)",
   "license": "GPL-3.0-or-later",
   "scripts": {
@@ -28,17 +28,7 @@
     "studio:build:addon": "cmake-js compile -d native -O native/build-studio-addon --CDDIRECTCUT_BUILD_CLI=OFF --CDDIRECTCUT_BUILD_ADDON=OFF --CDDIRECTSTUDIO_BUILD_CLI=OFF --CDDIRECTSTUDIO_BUILD_ADDON=ON",
     "studio:selftest": "native\\build-studio\\studio_cli\\Release\\directstudio-cli.exe --selftest",
     "studio:doctor": "native\\build-studio\\studio_cli\\Release\\directstudio-cli.exe --doctor",
-    "studio:test:mcp": "node scripts/studio-mcp-e2e-selftest.mjs",
-    "studio:dev": "pnpm --filter @directcut/studio dev",
-    "studio:typecheck": "pnpm --filter @directcut/studio typecheck",
-    "studio:test:unit": "pnpm --filter @directcut/studio test:unit",
-    "studio:build": "pnpm --filter @directcut/studio build",
-    "studio:icon": "node scripts/make-studio-icon.mjs",
-    "studio:setup:mcp": "node scripts/setup-mcp.mjs",
-    "studio:mcp:check": "node scripts/check-mcp.mjs",
-    "studio:test:ui": "node scripts/studio-ui-e2e-selftest.mjs",
-    "studio:release:dry-run": "node scripts/studio-release.mjs --dry-run",
-    "studio:dist:win": "node scripts/make-studio-icon.mjs && npx --yes electron-builder --config electron-builder.yml --projectDir apps/studio --win nsis portable && node scripts/studio-release.mjs --emit-metadata --dist-dir dist-studio"
+    "studio:test:mcp": "node scripts/studio-mcp-e2e-selftest.mjs"
   },
   "devDependencies": {
     "cmake-js": "^8.0.0",

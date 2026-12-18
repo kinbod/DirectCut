@@ -26,7 +26,7 @@
 
 ## 二、新增工作台与核心模块 E2E 测试覆盖清单
 
-### 1. 前端单元测试增量（[`apps/studio/src/renderer/src/__tests__/studio.test.ts`](../../apps/studio/src/renderer/src/__tests__/studio.test.ts)）
+### 1. 前端单元测试增量（原独立仓 `apps/studio/src/renderer/src/__tests__/studio.test.ts`，合并后见 [`apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts`](../../apps/desktop/src/renderer/src/studio/__tests__/i18nStudio.test.ts)）
 - **#9 `validates 16 built-in studio templates metadata, IDs, and compliance`**：校验 `STUDIO_TEMPLATES` 16 套模板 ID 唯一性（含原 6 套兼容模板与新增 10 套原创模板）、海报渐变/角标/`workflowHighlights`/`samplePremise` 完整度及合规关键词零命中。
 - **#10 `validates Stage 3D presets, lens math, framing presets, ray picking, and H3 prompt compiler`**：校验 6 套 3D 白盒预设（`cyber_alley` / `orbital_station` / `tang_courtyard` / `studio_portrait` / `rooftop_noir` / `kpop_runway`）、5 套灯光预设、7+ 种姿态、`24/35/50/85mm` 焦段单调性、`wide`/`mcu`/`low_angle`/`ots_a`/`ots_b` 机位预设、射线拾取与地面反投、Headless Mock Canvas 软光栅渲染及 H3 提示词编译器（`detectPromptWarnings(..., 'fl2va') === 0`）。
 

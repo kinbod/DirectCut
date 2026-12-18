@@ -34,7 +34,15 @@ export function escapeXml(raw) {
 }
 
 export function extractCppMcpVersion(cppSource) {
-  const m = String(cppSource || '').match(/"version"\s*,\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"/)
+  const src = String(cppSource || '')
+  const literal = src.match(/"version"\s*,\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"/)
+  if (literal) return literal[1]
+  const ssot = src.match(/\bkSsotVersion\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"/)
+  return ssot ? ssot[1] : null
+}
+
+function extractCmakeVersion(cmakeSource) {
+  const m = String(cmakeSource || '').match(/project\s*\(\s*DirectCutNative\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/)
   return m ? m[1] : null
 }
 
@@ -42,30 +50,72 @@ export function extractCppMcpVersion(cppSource) {
  * Verifies 100% version parity across:
  *   1. root `package.json`
  *   2. `apps/desktop/package.json`
- *   3. `native/mcp/src/mcp_engine.cpp` (`get_workspace_state`)
+ *   3. `native/mcp/src/mcp_engine.cpp` (literal or `mcp_ssot::kSsotVersion` -> `mcp_generated_catalog.hpp`)
+ *   4. `native/CMakeLists.txt` (when present) & `native/mcp/src/mcp_schemas.cpp` `serverInfo.version` (when present)
  */
 export function checkVersionConsistency(rootDir = DEFAULT_ROOT) {
   const rootPkgPath = join(rootDir, 'package.json')
   const desktopPkgPath = join(rootDir, 'apps', 'desktop', 'package.json')
   const mcpCppPath = join(rootDir, 'native', 'mcp', 'src', 'mcp_engine.cpp')
+  const mcpCatalogHppPath = join(rootDir, 'native', 'mcp', 'include', 'directcut', 'mcp_generated_catalog.hpp')
+  const mcpSchemasCppPath = join(rootDir, 'native', 'mcp', 'src', 'mcp_schemas.cpp')
+  const cmakeListsPath = join(rootDir, 'native', 'CMakeLists.txt')
 
   const rootPkg = existsSync(rootPkgPath) ? JSON.parse(readFileSync(rootPkgPath, 'utf-8')).version ?? null : null
   const desktopPkg = existsSync(desktopPkgPath)
     ? JSON.parse(readFileSync(desktopPkgPath, 'utf-8')).version ?? null
     : null
-  const mcpEngineCpp = existsSync(mcpCppPath) ? extractCppMcpVersion(readFileSync(mcpCppPath, 'utf-8')) : null
 
-  const sources = { rootPkg, desktopPkg, mcpEngineCpp }
+  let mcpEngineCpp = null
+  if (existsSync(mcpCppPath)) {
+    const mcpSrc = readFileSync(mcpCppPath, 'utf-8')
+    mcpEngineCpp = extractCppMcpVersion(mcpSrc)
+    if (!mcpEngineCpp && /\bkSsotVersion\b/.test(mcpSrc) && existsSync(mcpCatalogHppPath)) {
+      mcpEngineCpp = extractCppMcpVersion(readFileSync(mcpCatalogHppPath, 'utf-8'))
+    }
+  }
+
+  let mcpServerInfo = null
+  if (existsSync(mcpSchemasCppPath)) {
+    const schemasSrc = readFileSync(mcpSchemasCppPath, 'utf-8')
+    const serverInfoMatch = schemasSrc.match(/"serverInfo"[\s\S]{0,200}?"version"\s*,\s*([^}\s,]+)/)
+    if (serverInfoMatch) {
+      const token = serverInfoMatch[1].trim()
+      if (token.startsWith('"') && token.endsWith('"')) {
+        mcpServerInfo = token.slice(1, -1)
+      } else if (token.includes('kSsotVersion') && existsSync(mcpCatalogHppPath)) {
+        mcpServerInfo = extractCppMcpVersion(readFileSync(mcpCatalogHppPath, 'utf-8'))
+      }
+    }
+  }
+
+  const cmakeVersion = existsSync(cmakeListsPath) ? extractCmakeVersion(readFileSync(cmakeListsPath, 'utf-8')) : null
+
+  const sources = {
+    rootPkg,
+    desktopPkg,
+    mcpEngineCpp,
+    ...(cmakeVersion !== null ? { cmakeVersion } : {}),
+    ...(mcpServerInfo !== null ? { mcpServerInfo } : {})
+  }
   const values = Object.values(sources).filter((v) => typeof v === 'string' && v.length > 0)
   const unique = Array.from(new Set(values))
   const mismatches = []
 
   if (!rootPkg) mismatches.push('Missing version in package.json')
   if (!desktopPkg) mismatches.push('Missing version in apps/desktop/package.json')
-  if (!mcpEngineCpp) mismatches.push('Missing version literal in native/mcp/src/mcp_engine.cpp')
+  if (!mcpEngineCpp) mismatches.push('Missing version literal (or kSsotVersion) in native/mcp/src/mcp_engine.cpp')
+  if (existsSync(cmakeListsPath) && !cmakeVersion) {
+    mismatches.push('Missing DirectCutNative VERSION in native/CMakeLists.txt')
+  }
+  if (existsSync(mcpSchemasCppPath) && !mcpServerInfo) {
+    mismatches.push('Missing serverInfo.version in native/mcp/src/mcp_schemas.cpp')
+  }
   if (unique.length > 1) {
     mismatches.push(
-      `Version mismatch: package.json=${rootPkg}, apps/desktop/package.json=${desktopPkg}, mcp_engine.cpp=${mcpEngineCpp}`
+      `Version mismatch: package.json=${rootPkg}, apps/desktop/package.json=${desktopPkg}, mcp_engine.cpp=${mcpEngineCpp}` +
+        (cmakeVersion !== null ? `, CMakeLists.txt=${cmakeVersion}` : '') +
+        (mcpServerInfo !== null ? `, mcp_schemas.cpp=${mcpServerInfo}` : '')
     )
   }
 
@@ -74,6 +124,158 @@ export function checkVersionConsistency(rootDir = DEFAULT_ROOT) {
     version: desktopPkg || rootPkg || mcpEngineCpp || '0.0.0',
     sources,
     mismatches
+  }
+}
+
+const FORBIDDEN_BUNDLED_EXTS = new Set(['.safetensors', '.onnx', '.bin', '.gguf', '.ckpt', '.pt', '.pth'])
+const FORBIDDEN_BUNDLED_NAME_PATTERNS = [/^tela(?:\.exe)?$/i, /^tela_w4a4/i]
+const FORBIDDEN_YAML_PATTERNS = [
+  /\btela\.exe\b/i,
+  /\btela_w4a4\b/i,
+  /\.safetensors\b/i,
+  /\.onnx\b/i,
+  /\.bin\b/i,
+  /\.gguf\b/i
+]
+
+function isForbiddenBundledFilename(filename) {
+  const name = String(filename || '')
+  const low = name.toLowerCase()
+  const ext = extname(low)
+  if (FORBIDDEN_BUNDLED_EXTS.has(ext)) return true
+  return FORBIDDEN_BUNDLED_NAME_PATTERNS.some((re) => re.test(name))
+}
+
+function scanDirForForbiddenFiles(dirPath, rootDir, violations) {
+  if (!existsSync(dirPath)) return 0
+  let scanned = 0
+  const stack = [dirPath]
+  while (stack.length > 0) {
+    const cur = stack.pop()
+    let entries
+    try {
+      entries = readdirSync(cur, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const ent of entries) {
+      const full = join(cur, ent.name)
+      if (ent.isDirectory()) {
+        stack.push(full)
+      } else if (ent.isFile()) {
+        scanned++
+        if (isForbiddenBundledFilename(ent.name)) {
+          violations.push(full.startsWith(rootDir) ? full.slice(rootDir.length + 1).replace(/\\/g, '/') : full)
+        }
+      }
+    }
+  }
+  return scanned
+}
+
+/**
+ * Verifies DirectCut v2.0.0 packaging manifest (`apps/desktop/electron-builder.yml`) & resource trees:
+ *   1. Includes directcut_core.node, directcut-cli.exe, dynamic LGPL FFmpeg 9.1 DLLs,
+ *      resources/fx-packages/, and resources/engines/tela-catalog.json.
+ *   2. Strictly forbids bundling Tela binaries (tela.exe / tela_w4a4) or model weights
+ *      (.safetensors / .onnx / .bin / .gguf / .pt / .pth / .ckpt) in YAML or staged resources.
+ */
+export function checkPackagingManifest(rootDir = DEFAULT_ROOT) {
+  const ymlPath = join(rootDir, 'apps', 'desktop', 'electron-builder.yml')
+  const errors = []
+
+  if (!existsSync(ymlPath)) {
+    return {
+      ok: false,
+      errors: ['Missing apps/desktop/electron-builder.yml'],
+      scannedFiles: 0,
+      forbiddenMatches: []
+    }
+  }
+
+  const rawYml = readFileSync(ymlPath, 'utf-8')
+  const activeYml = rawYml
+    .split(/\r?\n/)
+    .map((line) => line.replace(/#.*$/, ''))
+    .join('\n')
+
+  const requiredPatterns = [
+    { label: 'directcut_core.node', re: /\bdirectcut_core\.node\b/ },
+    { label: 'directcut-cli.exe', re: /\bdirectcut-cli\.exe\b/ },
+    { label: 'FFmpeg LGPL avcodec-*.dll', re: /avcodec-\*\.dll/ },
+    { label: 'FFmpeg LGPL avformat-*.dll', re: /avformat-\*\.dll/ },
+    { label: 'FFmpeg LGPL avfilter-*.dll', re: /avfilter-\*\.dll/ },
+    { label: 'FFmpeg LGPL avutil-*.dll', re: /avutil-\*\.dll/ },
+    { label: 'FFmpeg LGPL swresample-*.dll', re: /swresample-\*\.dll/ },
+    { label: 'FFmpeg LGPL swscale-*.dll', re: /swscale-\*\.dll/ },
+    { label: 'resources/fx-packages extraResource', re: /from:\s*\.\.\/\.\.\/resources\/fx-packages\b/ },
+    { label: 'resources/engines extraResource', re: /from:\s*\.\.\/\.\.\/resources\/engines\b/ },
+    { label: 'tela-catalog.json filter', re: /["']?tela-catalog\.json["']?/ }
+  ]
+
+  for (const req of requiredPatterns) {
+    if (!req.re.test(activeYml)) {
+      errors.push(`electron-builder.yml missing required entry: ${req.label}`)
+    }
+  }
+
+  const forbiddenMatches = []
+  for (const re of FORBIDDEN_YAML_PATTERNS) {
+    const m = activeYml.match(re)
+    if (m) {
+      forbiddenMatches.push(`electron-builder.yml:${m[0]}`)
+    }
+  }
+
+  // Verify required on-disk resources exist and are well-formed
+  const catalogPath = join(rootDir, 'resources', 'engines', 'tela-catalog.json')
+  if (!existsSync(catalogPath)) {
+    errors.push('Missing resources/engines/tela-catalog.json')
+  } else {
+    try {
+      const parsed = JSON.parse(readFileSync(catalogPath, 'utf-8'))
+      if (!parsed || typeof parsed !== 'object') {
+        errors.push('Invalid JSON object in resources/engines/tela-catalog.json')
+      }
+    } catch (err) {
+      errors.push(`Unparseable resources/engines/tela-catalog.json: ${err?.message || err}`)
+    }
+  }
+
+  const fxPkgDir = join(rootDir, 'resources', 'fx-packages')
+  if (!existsSync(fxPkgDir)) {
+    errors.push('Missing resources/fx-packages directory')
+  }
+
+  // Scan all staged extraResources & desktop build output trees for forbidden Tela binaries / weights
+  const scanRoots = [
+    join(rootDir, 'resources', 'engines'),
+    join(rootDir, 'resources', 'fx-packages'),
+    join(rootDir, 'native', 'gpu', 'shaders'),
+    join(rootDir, 'samples', 'media'),
+    join(rootDir, 'samples', 'audio-library'),
+    join(rootDir, 'samples', 'cases'),
+    join(rootDir, 'apps', 'desktop', 'out'),
+    join(rootDir, 'dist', 'win-unpacked', 'resources')
+  ]
+  let scannedFiles = 0
+  for (const dir of scanRoots) {
+    scannedFiles += scanDirForForbiddenFiles(dir, rootDir, forbiddenMatches)
+  }
+
+  if (forbiddenMatches.length > 0) {
+    errors.push(
+      `Forbidden Tela binary or model weight detected in packaging inputs (${forbiddenMatches.length}): ${forbiddenMatches
+        .slice(0, 8)
+        .join(', ')}`
+    )
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    scannedFiles,
+    forbiddenMatches
   }
 }
 
@@ -298,11 +500,14 @@ function runMain() {
   const modeLabel = flags.dryRun ? 'DRY-RUN' : flags.emitMetadata ? 'EMIT-METADATA' : 'RELEASE'
   console.log(`[DirectCut release.mjs] Mode: ${modeLabel} | Platform: ${flags.platform}`)
 
-  // 1. Version parity across 3 authoritative sources
+  // 1. Version parity across all authoritative sources (package.json, desktop, C++ MCP SSOT, CMake)
   const verCheck = checkVersionConsistency(DEFAULT_ROOT)
   console.log(
-    `[1/4] Version parity: ${verCheck.ok ? 'PASS' : 'FAIL'} ` +
-      `(root=${verCheck.sources.rootPkg}, desktop=${verCheck.sources.desktopPkg}, mcp_engine.cpp=${verCheck.sources.mcpEngineCpp})`
+    `[1/5] Version parity: ${verCheck.ok ? 'PASS' : 'FAIL'} ` +
+      `(root=${verCheck.sources.rootPkg}, desktop=${verCheck.sources.desktopPkg}, mcp_engine.cpp=${verCheck.sources.mcpEngineCpp}` +
+      (verCheck.sources.cmakeVersion ? `, cmake=${verCheck.sources.cmakeVersion}` : '') +
+      (verCheck.sources.mcpServerInfo ? `, serverInfo=${verCheck.sources.mcpServerInfo}` : '') +
+      ')'
   )
   if (!verCheck.ok) {
     for (const msg of verCheck.mismatches) console.error(`      - ${msg}`)
@@ -317,15 +522,28 @@ function runMain() {
   const iconScript = join(DEFAULT_ROOT, 'scripts', 'make-icon.mjs')
   try {
     execFileSync(process.execPath, [iconScript, '--check'], { cwd: DEFAULT_ROOT, stdio: 'pipe' })
-    console.log('[2/4] Brand icons (scripts/make-icon.mjs --check): PASS')
+    console.log('[2/5] Brand icons (scripts/make-icon.mjs --check): PASS')
   } catch (err) {
-    console.error('[2/4] Brand icons (scripts/make-icon.mjs --check): FAIL')
+    console.error('[2/5] Brand icons (scripts/make-icon.mjs --check): FAIL')
     if (err && err.stderr) console.error(String(err.stderr).trim())
     process.exitCode = 1
     return
   }
 
-  // 3. Git working tree & signing/notarization credential preflight
+  // 3. Packaging manifest & zero-bundled Tela/weights compliance audit
+  const pkgAudit = checkPackagingManifest(DEFAULT_ROOT)
+  console.log(
+    `[3/5] Packaging manifest & zero-bundled Tela/weights audit: ${pkgAudit.ok ? 'PASS' : 'FAIL'} ` +
+      `(scanned=${pkgAudit.scannedFiles} staged files, forbidden=${pkgAudit.forbiddenMatches.length}, ` +
+      `includes=core.node+cli+ffmpeg-lgpl+fx-packages+tela-catalog.json)`
+  )
+  if (!pkgAudit.ok) {
+    for (const msg of pkgAudit.errors) console.error(`      - ${msg}`)
+    process.exitCode = 1
+    return
+  }
+
+  // 4. Git working tree & signing/notarization credential preflight
   let gitDirtyCount = 0
   try {
     const out = execFileSync('git', ['status', '--short'], { cwd: DEFAULT_ROOT, encoding: 'utf-8' }).trim()
@@ -333,7 +551,7 @@ function runMain() {
   } catch {
     gitDirtyCount = 0
   }
-  console.log(`[3/4] Git worktree: ${gitDirtyCount === 0 ? 'CLEAN' : `${gitDirtyCount} uncommitted path(s)`}`)
+  console.log(`[4/5] Git worktree: ${gitDirtyCount === 0 ? 'CLEAN' : `${gitDirtyCount} uncommitted path(s)`}`)
   if (gitDirtyCount > 0 && !flags.dryRun && !flags.allowDirty && !flags.emitMetadata) {
     console.error('      Blocking release on dirty worktree (commit changes or pass --allow-dirty).')
     process.exitCode = 1
@@ -357,7 +575,7 @@ function runMain() {
     return
   }
 
-  // 4. SHA256SUMS.txt + latest.yml + Sparkle appcast.xml generation
+  // 5. SHA256SUMS.txt + latest.yml + Sparkle appcast.xml generation
   const releaseDate = new Date().toISOString()
   const distArtifacts = collectDistArtifacts(flags.distDir)
 
@@ -405,7 +623,7 @@ function runMain() {
       return
     }
     console.log(
-      `[4/4] Metadata preview (in-memory, zero repo writes): ` +
+      `[5/5] Metadata preview (in-memory, zero repo writes): ` +
         `SHA256SUMS=${sampleItems.length} entries (${sums.length}B), latest.yml=${yml.length}B, appcast.xml=${xml.length}B`
     )
     console.log(`[DirectCut release.mjs] DRY-RUN OK (v${verCheck.version})`)
@@ -414,7 +632,7 @@ function runMain() {
 
   if (flags.emitMetadata) {
     if (distArtifacts.length === 0) {
-      console.log(`[4/4] No packaged installers found in ${flags.distDir}; skipped metadata emit.`)
+      console.log(`[5/5] No packaged installers found in ${flags.distDir}; skipped metadata emit.`)
       return
     }
     const sumsPath = join(flags.distDir, 'SHA256SUMS.txt')
@@ -436,12 +654,12 @@ function runMain() {
       writeFileSync(latestYmlPath, buildLatestYml({ version: verCheck.version, releaseDate, files: distArtifacts }), 'utf-8')
     }
     console.log(
-      `[4/4] Emitted SHA256SUMS.txt (${distArtifacts.length} files), ${latestYmlName} & appcast.xml in ${flags.distDir}`
+      `[5/5] Emitted SHA256SUMS.txt (${distArtifacts.length} files), ${latestYmlName} & appcast.xml in ${flags.distDir}`
     )
     return
   }
 
-  console.log(`[4/4] Preflight passed for v${verCheck.version}. Ready for electron-builder packaging.`)
+  console.log(`[5/5] Preflight passed for v${verCheck.version}. Ready for electron-builder packaging.`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(__filename)) {

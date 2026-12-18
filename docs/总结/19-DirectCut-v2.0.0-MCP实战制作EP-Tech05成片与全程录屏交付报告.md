@@ -1,7 +1,7 @@
-# DirectCut v2.0.0 全 MCP 实战制作《EP-Tech05》成片与全程高清录屏交付报告
+# `DirectCut` Wave 2（早期演进）全 MCP 实战制作《EP-Tech05》成片与全程高清录屏交付报告
 
 > **交付日期**：2026-12-08（30fps 原生 GPU 重录与成片刷新时间 `2026-12-08T14:01:23.237Z`）
-> **制片引擎**：`DirectCut v2.0.0`（可用 MCP 工具 `82/82`，本次实战调用 `37` 类工具共 `404` 次 Streamable HTTP JSON-RPC 2.0 RPC，**0 报错**）
+> **制片引擎**：`DirectCut` Wave 2（早期演进 · 原内部代号 v2.0.0 Wave2，可用 MCP 工具 `82/82`，本次实战调用 `37` 类工具共 `404` 次 Streamable HTTP JSON-RPC 2.0 RPC，**0 报错**）
 > **成片主题**：《不用付 ElevenLabs 月费！纯本地免费做会说耳语、方言与情绪的 AI 音频数字人》（6 幕完整精华版，`237.750s` / `1920×1080 @ 24fps`）
 > **核心动画与录屏升级**：内置 `Electron webContents.beginFrameSubscription` + 页面内隐形合成器 rAF 脉冲 **`30fps` 原生 GPU 帧订阅录屏（`h264_nvenc` 直出，实测真实 GPU 独立捕获帧率 `25.69 fps`，`4,257` 帧）**，并通过 **三波 `draft_session(open -> looking/analyzing -> thinking 蚂蚁线幽灵片段 -> commit)`** 完整触发原版 Editroom 满血动画大秀（14–64 只黄金角群飞光标 + 拖曳真实缩略图卡片 + 检查器 4 槽 `GRADE` 调色卡 + 16 款电影转场菜单 + 300ms 预览闪回 + 结尾丝滑 `Fit` 缩放）。
 > **终审结论**：**`APPROVE`**（0 Blocker / 0 High / 0 解码错 / 0 黑场 / `av_drift = 0.000 ms` / 0 敏感信息泄露 / `pnpm test:unit` 50/50 + `pnpm test:mcp` 81/81 [`82/82`] + `pnpm test:ui` 11/11 全绿 + 原图目视全通过）

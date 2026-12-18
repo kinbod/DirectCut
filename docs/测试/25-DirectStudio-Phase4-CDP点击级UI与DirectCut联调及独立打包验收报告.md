@@ -9,14 +9,14 @@
 1. **打包运行时路径与 Win32 UTF-8 修复**
    - [tela_runtime.cpp](../../native/studio/src/tela_runtime.cpp)：`resolve_ffmpeg_tool()` 补充 `resources/native/` 与 `resources/ffmpeg/bin/` 查找路径；`read_env_str()` 改为 `GetEnvironmentVariableW` + `wide_to_utf8`，修复含中文工作目录写入 `DIRECTCUT_FFMPEG` / `DIRECTCUT_FFPROBE` 时 `std::filesystem` UTF-8 转换抛出 `ERROR_NO_UNICODE_TRANSLATION` 的问题。
    - [studio_addon.cpp](../../native/studio_addon/src/studio_addon.cpp)：`CallToolWorker::Execute()` 启用 `nlohmann::json::error_handler_t::replace` 兜底非 UTF-8 子进程日志字节。
-   - [studioBridge.ts](../../apps/studio/src/main/studioBridge.ts)：在加载 `directstudio_core.node` 前自动注入随包/本地 FFmpeg 9.1 路径环境变量。
-   - [index.ts](../../apps/studio/src/main/index.ts)：支持默认单实例锁（`DIRECTSTUDIO_ALLOW_MULTI_INSTANCE=1` 时允许隔离多开用于自动化测试）与自动绑定应用图标。
-   - 桌面前端各核心组件：[App.tsx](../../apps/studio/src/renderer/src/App.tsx)（补充 `Escape` 键关闭任意弹窗及 `modal-*`/`studio-toast` `data-testid`）、[TopBar.tsx](../../apps/studio/src/renderer/src/components/TopBar.tsx)、[AssetSidebar.tsx](../../apps/studio/src/renderer/src/components/AssetSidebar.tsx)、[MonitorStage.tsx](../../apps/studio/src/renderer/src/components/MonitorStage.tsx)、[ShotInspector.tsx](../../apps/studio/src/renderer/src/components/ShotInspector.tsx)、[StoryboardDock.tsx](../../apps/studio/src/renderer/src/components/StoryboardDock.tsx)。
+   - [studioBridge.ts](../../apps/desktop/src/main/studio/studioBridge.ts)（已合并迁入单应用）：在加载原生插件前自动注入随包/本地 FFmpeg 9.1 路径环境变量。
+   - [index.ts](../../apps/desktop/src/main/index.ts)（已合并迁入单应用）：支持默认单实例锁（`DIRECTSTUDIO_ALLOW_MULTI_INSTANCE=1` 时允许隔离多开用于自动化测试）与自动绑定应用图标。
+   - 桌面前端各核心组件（已于 `v2.0.0` 合并迁入 `apps/desktop`）：[App.tsx](../../apps/desktop/src/renderer/src/App.tsx)（补充 `Escape` 键关闭任意弹窗及 `modal-*`/`studio-toast` `data-testid`）、[TitleBar.tsx](../../apps/desktop/src/renderer/src/shell/TitleBar.tsx)（原 `TopBar.tsx`）、[AssetSidebar.tsx](../../apps/desktop/src/renderer/src/studio/components/AssetSidebar.tsx)、[MonitorStage.tsx](../../apps/desktop/src/renderer/src/studio/components/MonitorStage.tsx)、[ShotInspector.tsx](../../apps/desktop/src/renderer/src/studio/components/ShotInspector.tsx)、[StoryboardDock.tsx](../../apps/desktop/src/renderer/src/studio/components/StoryboardDock.tsx)。
 
 2. **品牌图标与自动化/打包工程配置**
    - [make-studio-icon.mjs](../../scripts/make-studio-icon.mjs)：零依赖生成 `apps/studio/build/icon.png`（1024×1024，`207,605` B）与 `apps/studio/build/icon.ico`（16..256 六尺寸 PNG-in-ICO，`61,192` B）。
    - [studio-ui-e2e-selftest.mjs](../../scripts/studio-ui-e2e-selftest.mjs)：纯 Node 22 WebSocket CDP 点击级 E2E 测试脚本，包含真实鼠标点击/键盘操作、PNG 像素统计、8 路并发 MCP 压测、403 DNS Rebinding 防护与无头 `directcut-cli --mcp-serve` 双向联调。
-   - [electron-builder.yml](../../apps/studio/electron-builder.yml) 与 [studio-release.mjs](../../scripts/studio-release.mjs)：完全隔离输出至 `dist-studio/`，自动校验版本号三端一致性（`1.0.0`）并生成 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`。
+   - [electron-builder.yml](../../apps/desktop/electron-builder.yml)（已于 `v2.0.0` 统一单应用打包）与 [studio-release.mjs](../../scripts/studio-release.mjs)：原独立阶段隔离输出至 `dist-studio/`，自动校验版本号三端一致性（`1.0.0`）并生成 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`。
 
 ---
 
