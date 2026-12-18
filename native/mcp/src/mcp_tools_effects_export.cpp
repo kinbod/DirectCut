@@ -1046,7 +1046,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         const bool has_visual_effect =
             args.contains("mask") || args.contains("green_screen") || args.contains("portrait_matte") ||
             args.contains("hue_saturation") || args.contains("levels") ||
-            args.contains("drop_shadow");
+            args.contains("drop_shadow") || args.contains("blend_mode");
         if (c.kind == ClipKind::Audio && has_visual_effect) {
             throw ToolError("Audio clips do not support visual effects (mask, green_screen, portrait_matte, hue_saturation, levels, drop_shadow); use voice_isolation or set_audio instead.");
         }
@@ -1106,6 +1106,22 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     else if (auto vd = opt_num(dj, "distance")) ds.offset_y = std::clamp(*vd, -400.0, 400.0);
                     ds.distance = std::hypot(ds.offset_x, ds.offset_y);
                     cm->drop_shadow = ds;
+                }
+            }
+
+            if (args.contains("blend_mode") && cm->kind != ClipKind::Audio && cm->kind != ClipKind::Transition) {
+                const auto& bmj = args["blend_mode"];
+                if (bmj.is_null()) {
+                    cm->blend_mode.reset();
+                } else if (bmj.is_string()) {
+                    auto bm = parse_blend_mode_opt(bmj.get<std::string>());
+                    if (!bm.has_value()) {
+                        throw ToolError("blend_mode must be normal, multiply, screen, add, lighten, darken, overlay or soft_light.");
+                    }
+                    if (*bm == BlendMode::Normal) cm->blend_mode.reset();
+                    else cm->blend_mode = *bm;
+                } else {
+                    throw ToolError("blend_mode must be a string or null.");
                 }
             }
 
@@ -1220,6 +1236,22 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         else if (auto sx2 = opt_num(args, "scaleX")) tf.scale_x = std::clamp(*sx2, 0.05, 10.0);
         if (auto sy = opt_num(args, "scale_y")) tf.scale_y = std::clamp(*sy, 0.05, 10.0);
         else if (auto sy2 = opt_num(args, "scaleY")) tf.scale_y = std::clamp(*sy2, 0.05, 10.0);
+        if (args.contains("flip_h") && args["flip_h"].is_boolean()) tf.flip_h = args["flip_h"].get<bool>();
+        else if (args.contains("flipH") && args["flipH"].is_boolean()) tf.flip_h = args["flipH"].get<bool>();
+        if (args.contains("flip_v") && args["flip_v"].is_boolean()) tf.flip_v = args["flip_v"].get<bool>();
+        else if (args.contains("flipV") && args["flipV"].is_boolean()) tf.flip_v = args["flipV"].get<bool>();
+        std::optional<std::optional<BlendMode>> req_blend;
+        if (args.contains("blend_mode")) {
+            if (args["blend_mode"].is_null()) {
+                req_blend = std::optional<BlendMode>{std::nullopt};
+            } else if (args["blend_mode"].is_string()) {
+                auto bm = parse_blend_mode_opt(args["blend_mode"].get<std::string>());
+                if (!bm.has_value()) throw ToolError("blend_mode must be normal, multiply, screen, add, lighten, darken, overlay or soft_light.");
+                req_blend = (*bm == BlendMode::Normal) ? std::optional<BlendMode>{std::nullopt} : std::optional<BlendMode>{*bm};
+            } else {
+                throw ToolError("blend_mode must be a string or null.");
+            }
+        }
         if (args.contains("zoom") && args["zoom"].is_string()) {
             const std::string z_raw = args["zoom"].get<std::string>();
             if (z_raw == "off") {
@@ -1287,6 +1319,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
         mutate([&](Project& q) {
             if (auto* cm = q.find_clip_mut(cid)) {
                 if (tf.is_identity()) cm->transform.reset(); else cm->transform = tf;
+                if (req_blend.has_value()) cm->blend_mode = *req_blend;
             }
         });
         return json_content(clips_json_by_ids({cid}));
@@ -1309,6 +1342,28 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 {"total_installed", all_fonts.size()},
                 {"count", arr.size()},
                 {"fonts", std::move(arr)}
+            });
+        }
+        if (ts_action == "list_presets") {
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto& preset : list_title_language_presets()) {
+                list.push_back({
+                    {"id", preset.id},
+                    {"label", preset.label},
+                    {"writing_direction", preset.writing_direction},
+                    {"sample_text", preset.sample_text},
+                    {"font", preset.font_name},
+                    {"bold", preset.bold},
+                    {"size", preset.size},
+                    {"color", rgba_to_hex(preset.color)},
+                    {"outline", preset.outline},
+                    {"backdrop_on", preset.backdrop_on}
+                });
+            }
+            return json_content({
+                {"action", "list_presets"},
+                {"count", list.size()},
+                {"presets", std::move(list)}
             });
         }
         if (ts_action == "list_animations") {
@@ -1368,9 +1423,35 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 font_verify = verify_system_font(f);
             }
         }
+        const TitleLanguagePresetSpec* lang_spec = nullptr;
+        bool clear_preset = false;
+        if (args.contains("preset")) {
+            if (args["preset"].is_null()) {
+                clear_preset = true;
+            } else if (args["preset"].is_string()) {
+                const std::string pid = to_lower(trim_str(args["preset"].get<std::string>()));
+                if (pid.empty() || pid == "none") clear_preset = true;
+                else {
+                    lang_spec = resolve_title_language_preset(pid);
+                    if (!lang_spec) {
+                        throw ToolError("Unknown title language preset '" + pid + "'. Call set_title_style(action='list_presets') to inspect all 15.");
+                    }
+                }
+            } else {
+                throw ToolError("preset must be a string id or 'none'.");
+            }
+        }
+        TextStyle probe_bd_wd;
+        apply_title_backdrop_and_direction_args(args, probe_bd_wd);
         mutate([&](Project& q) {
             auto* cm = q.find_clip_mut(cid);
             if (!cm) return;
+            if (clear_preset) {
+                cm->text.preset.reset();
+            } else if (lang_spec) {
+                const bool has_explicit_text = args.contains("text") && args["text"].is_string() && !trim_str(args["text"].get<std::string>()).empty();
+                apply_title_language_preset_to_style(*lang_spec, cm->text, !has_explicit_text);
+            }
             if (args.contains("text") && args["text"].is_string()) cm->text.text = args["text"].get<std::string>();
             if (args.contains("font") && args["font"].is_string()) {
                 const std::string f = trim_str(args["font"].get<std::string>());
@@ -1430,6 +1511,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     else cm->text.secondary_text = st;
                 }
             }
+            apply_title_backdrop_and_direction_args(args, cm->text);
         });
         auto resp = clips_json_by_ids({cid});
         if (font_verify.has_value() && resp.is_array() && !resp.empty() && resp[0].is_object()) {

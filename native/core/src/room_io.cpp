@@ -10,6 +10,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -237,6 +238,23 @@ nlohmann::json text_to_json(const TextStyle& t) {
     if (t.secondary_text.has_value() && !t.secondary_text->empty()) {
         j["secondaryText"] = *t.secondary_text;
     }
+    if (t.background.has_value() && t.background->on) {
+        j["background"] = {
+            {"on", true},
+            {"color", rgba_to_json(t.background->color)},
+            {"opacity", t.background->opacity},
+            {"paddingX", t.background->padding_x},
+            {"paddingY", t.background->padding_y},
+            {"radius", t.background->radius}
+        };
+    }
+    if (t.preset.has_value() && !t.preset->empty()) {
+        j["preset"] = *t.preset;
+    }
+    if (t.writing_direction.has_value() &&
+        (*t.writing_direction == "ltr" || *t.writing_direction == "rtl")) {
+        j["writingDirection"] = *t.writing_direction;
+    }
     merge_extra(j, t.extra_fields);
     return j;
 }
@@ -277,8 +295,39 @@ TextStyle text_from_json(const nlohmann::json& j) {
         const std::string st = j["secondaryText"].get<std::string>();
         if (!st.empty()) t.secondary_text = st;
     }
+    if (j.contains("background") && j["background"].is_object()) {
+        const auto& b = j["background"];
+        if (b.value("on", false)) {
+            TextBackground bg;
+            bg.on = true;
+            if (b.contains("color")) bg.color = rgba_from_json(b["color"], RGBA::black());
+            const double op = b.value("opacity", 0.72);
+            bg.opacity = std::isfinite(op) ? std::clamp(op, 0.0, 1.0) : 0.72;
+            const double px = b.contains("paddingX") ? b.value("paddingX", 24.0) : b.value("padding_x", 24.0);
+            bg.padding_x = std::isfinite(px) ? std::clamp(px, 0.0, 160.0) : 24.0;
+            const double py = b.contains("paddingY") ? b.value("paddingY", 12.0) : b.value("padding_y", 12.0);
+            bg.padding_y = std::isfinite(py) ? std::clamp(py, 0.0, 160.0) : 12.0;
+            const double rad = b.value("radius", 14.0);
+            bg.radius = std::isfinite(rad) ? std::clamp(rad, 0.0, 120.0) : 14.0;
+            t.background = bg;
+        }
+    }
+    if (j.contains("preset") && j["preset"].is_string()) {
+        const std::string pr = j["preset"].get<std::string>();
+        if (!pr.empty()) t.preset = pr;
+    }
+    if (j.contains("writingDirection") && j["writingDirection"].is_string()) {
+        std::string wd = j["writingDirection"].get<std::string>();
+        for (char& ch : wd) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (wd == "ltr" || wd == "rtl") t.writing_direction = wd;
+    } else if (j.contains("writing_direction") && j["writing_direction"].is_string()) {
+        std::string wd = j["writing_direction"].get<std::string>();
+        for (char& ch : wd) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (wd == "ltr" || wd == "rtl") t.writing_direction = wd;
+    }
     t.extra_fields = extract_unknown(j, {"string", "fontName", "bold", "size", "color", "x", "y", "outline", "shadow",
-                                          "animation", "animationDuration", "animationLoop", "animationAccent", "secondaryText"});
+                                          "animation", "animationDuration", "animationLoop", "animationAccent", "secondaryText",
+                                          "background", "preset", "writingDirection", "writing_direction"});
     return t;
 }
 
@@ -384,6 +433,8 @@ nlohmann::json clip_to_json(const Clip& c) {
         if (std::abs(c.transform->rotation) > 1e-6) tj["rotation"] = c.transform->rotation;
         if (std::abs(c.transform->scale_x - 1.0) > 1e-6) tj["scaleX"] = c.transform->scale_x;
         if (std::abs(c.transform->scale_y - 1.0) > 1e-6) tj["scaleY"] = c.transform->scale_y;
+        if (c.transform->flip_h) tj["flipH"] = true;
+        if (c.transform->flip_v) tj["flipV"] = true;
         if (c.transform->zoom.has_value()) {
             const auto& z = *c.transform->zoom;
             nlohmann::json zj = {{"mode", normalize_move_mode(z.mode)}, {"p1", z.p1}, {"p2", z.p2}, {"p3", z.p3}, {"p4", z.p4}, {"smooth", z.smooth}};
@@ -576,6 +627,9 @@ nlohmann::json clip_to_json(const Clip& c) {
         merge_extra(tcj, tc.extra_fields);
         j["transitionClip"] = std::move(tcj);
     }
+    if (c.blend_mode.has_value() && *c.blend_mode != BlendMode::Normal) {
+        j["blendMode"] = blend_mode_to_string(*c.blend_mode);
+    }
     merge_extra(j, c.extra_fields);
     return j;
 }
@@ -611,6 +665,10 @@ Clip clip_from_json(const nlohmann::json& j) {
         else if (tj.contains("scale_x") && tj["scale_x"].is_number()) t.scale_x = tj["scale_x"].get<double>();
         if (tj.contains("scaleY") && tj["scaleY"].is_number()) t.scale_y = tj["scaleY"].get<double>();
         else if (tj.contains("scale_y") && tj["scale_y"].is_number()) t.scale_y = tj["scale_y"].get<double>();
+        if (tj.contains("flipH") && tj["flipH"].is_boolean()) t.flip_h = tj["flipH"].get<bool>();
+        else if (tj.contains("flip_h") && tj["flip_h"].is_boolean()) t.flip_h = tj["flip_h"].get<bool>();
+        if (tj.contains("flipV") && tj["flipV"].is_boolean()) t.flip_v = tj["flipV"].get<bool>();
+        else if (tj.contains("flip_v") && tj["flip_v"].is_boolean()) t.flip_v = tj["flip_v"].get<bool>();
         if (tj.contains("zoom") && tj["zoom"].is_object()) {
             const auto& zj = tj["zoom"];
             ZoomMove z;
@@ -632,7 +690,10 @@ Clip clip_from_json(const nlohmann::json& j) {
         };
         if (tj.contains("xMove") && tj["xMove"].is_object()) t.x_move = parse_axis(tj["xMove"]);
         if (tj.contains("yMove") && tj["yMove"].is_object()) t.y_move = parse_axis(tj["yMove"]);
-        t.extra_fields = extract_unknown(tj, {"scale", "x", "y", "rotation", "scaleX", "scaleY", "scale_x", "scale_y", "zoom", "xMove", "yMove"});
+        t.extra_fields = extract_unknown(tj, {
+            "scale", "x", "y", "rotation", "scaleX", "scaleY", "scale_x", "scale_y",
+            "flipH", "flip_h", "flipV", "flip_v", "zoom", "xMove", "yMove"
+        });
         c.transform = t;
     }
     if (j.contains("transitionIn") && j["transitionIn"].is_object()) {
@@ -896,13 +957,22 @@ Clip clip_from_json(const nlohmann::json& j) {
     } else if (c.kind == ClipKind::Transition) {
         c.transition_clip = TransitionClipStyle{};
     }
+    if (j.contains("blendMode") && j["blendMode"].is_string()) {
+        if (auto bm = parse_blend_mode_opt(j["blendMode"].get<std::string>()); bm.has_value() && *bm != BlendMode::Normal) {
+            c.blend_mode = *bm;
+        }
+    } else if (j.contains("blend_mode") && j["blend_mode"].is_string()) {
+        if (auto bm = parse_blend_mode_opt(j["blend_mode"].get<std::string>()); bm.has_value() && *bm != BlendMode::Normal) {
+            c.blend_mode = *bm;
+        }
+    }
     c.extra_fields = extract_unknown(j, {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
         "grade", "transform", "transitionIn", "freeze", "reversed", "ramp", "captioned",
         "mask", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
-        "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip"
+        "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip", "blendMode", "blend_mode"
     });
     return c;
 }
@@ -995,17 +1065,269 @@ MagicHistoryEntry magic_history_from_json(const nlohmann::json& j) {
     return e;
 }
 
-} // namespace
+nlohmann::json captions_to_json(const CaptionTrack& cap) {
+    const double out_width = cap.style.outline ? std::clamp(cap.style.outline_width.value_or(5.0), 0.0, 40.0) : 0.0;
+    nlohmann::json st = {
+        {"size", cap.style.size},
+        {"y", cap.style.y},
+        {"highlight", cap.style.highlight},
+        {"outline", cap.style.outline},
+        {"outlineWidth", out_width}
+    };
+    if (cap.style.text_color.has_value())      st["textColor"] = rgba_to_json(*cap.style.text_color);
+    if (cap.style.highlight_color.has_value()) st["highlightColor"] = rgba_to_json(*cap.style.highlight_color);
+    if (cap.style.outline_color.has_value())   st["outlineColor"] = rgba_to_json(*cap.style.outline_color);
+    if (cap.style.preset.has_value() && !cap.style.preset->empty() && *cap.style.preset != "default") {
+        st["preset"] = *cap.style.preset;
+    }
+    if (cap.style.motion.has_value() && !cap.style.motion->empty() && *cap.style.motion != "none") {
+        st["motion"] = *cap.style.motion;
+    }
+    if (cap.style.anchor.has_value() && !cap.style.anchor->empty()) {
+        st["anchor"] = *cap.style.anchor;
+    }
+    if (cap.style.pill_bg.has_value() && *cap.style.pill_bg) {
+        st["pillBg"] = true;
+    }
+    if (cap.style.pill_color.has_value()) {
+        st["pillColor"] = rgba_to_json(*cap.style.pill_color);
+    }
+    if (cap.style.pill_radius.has_value()) {
+        st["pillRadius"] = *cap.style.pill_radius;
+    }
+    if (cap.style.bilingual_enabled.has_value() && *cap.style.bilingual_enabled) {
+        st["bilingualEnabled"] = true;
+    }
+    if (cap.style.bilingual_lines.has_value() && !cap.style.bilingual_lines->empty()) {
+        st["bilingualLines"] = *cap.style.bilingual_lines;
+    }
+    if (cap.style.translation_fingerprint.has_value() && !cap.style.translation_fingerprint->empty()) {
+        st["translationFingerprint"] = *cap.style.translation_fingerprint;
+    }
+    if (cap.style.max_chars_per_line.has_value() && *cap.style.max_chars_per_line > 0) {
+        st["maxCharsPerLine"] = *cap.style.max_chars_per_line;
+    }
+    merge_extra(st, cap.style.extra_fields);
+    nlohmann::json cj = {{"hidden", cap.hidden}, {"style", st}};
+    if (!cap.overrides.empty()) {
+        nlohmann::json ovs = nlohmann::json::array();
+        for (const auto& ov : cap.overrides) ovs.push_back({{"time", ov.time}, {"text", ov.text}});
+        cj["overrides"] = ovs;
+    }
+    merge_extra(cj, cap.extra_fields);
+    return cj;
+}
 
-void Project::sanitize() {
+CaptionTrack captions_from_json(const nlohmann::json& cj) {
+    CaptionTrack cap;
+    cap.hidden = cj.value("hidden", false);
+    if (cj.contains("style") && cj["style"].is_object()) {
+        const auto& st = cj["style"];
+        cap.style.size = st.value("size", 64.0);
+        cap.style.y = st.value("y", 0.78);
+        cap.style.highlight = st.value("highlight", true);
+        if (st.contains("textColor") && st["textColor"].is_object()) {
+            cap.style.text_color = rgba_from_json(st["textColor"], RGBA::white());
+        }
+        if (st.contains("highlightColor") && st["highlightColor"].is_object()) {
+            cap.style.highlight_color = rgba_from_json(st["highlightColor"], RGBA{1.0, 0.86, 0.18, 1.0});
+        }
+        if (st.contains("outlineWidth") && st["outlineWidth"].is_number()) {
+            cap.style.outline_width = std::clamp(st["outlineWidth"].get<double>(), 0.0, 40.0);
+        } else if (st.contains("outline_width") && st["outline_width"].is_number()) {
+            cap.style.outline_width = std::clamp(st["outline_width"].get<double>(), 0.0, 40.0);
+        }
+        if (st.contains("outline")) {
+            if (st["outline"].is_boolean()) {
+                cap.style.outline = st["outline"].get<bool>();
+                if (!cap.style.outline) {
+                    cap.style.outline_width = 0.0;
+                } else if (!cap.style.outline_width.has_value() || *cap.style.outline_width <= 0.0) {
+                    cap.style.outline_width = 5.0;
+                }
+            } else if (st["outline"].is_number()) {
+                const double w = std::clamp(st["outline"].get<double>(), 0.0, 40.0);
+                cap.style.outline = (w > 0.05);
+                cap.style.outline_width = w;
+            }
+        } else if (cap.style.outline_width.has_value()) {
+            cap.style.outline = (*cap.style.outline_width > 0.05);
+        }
+        if (st.contains("outlineColor") && st["outlineColor"].is_object()) {
+            cap.style.outline_color = rgba_from_json(st["outlineColor"], RGBA::black());
+        }
+        if (st.contains("preset") && st["preset"].is_string() && !st["preset"].get<std::string>().empty()) {
+            cap.style.preset = st["preset"].get<std::string>();
+        }
+        if (st.contains("motion") && st["motion"].is_string() && !st["motion"].get<std::string>().empty()) {
+            cap.style.motion = st["motion"].get<std::string>();
+        }
+        if (st.contains("anchor") && st["anchor"].is_string() && !st["anchor"].get<std::string>().empty()) {
+            cap.style.anchor = st["anchor"].get<std::string>();
+        }
+        if (st.contains("pillBg") && st["pillBg"].is_boolean()) {
+            cap.style.pill_bg = st["pillBg"].get<bool>();
+        } else if (st.contains("pill_bg") && st["pill_bg"].is_boolean()) {
+            cap.style.pill_bg = st["pill_bg"].get<bool>();
+        }
+        if (st.contains("pillColor") && st["pillColor"].is_object()) {
+            cap.style.pill_color = rgba_from_json(st["pillColor"], RGBA{0.0, 0.0, 0.0, 0.72});
+        } else if (st.contains("pill_color") && st["pill_color"].is_object()) {
+            cap.style.pill_color = rgba_from_json(st["pill_color"], RGBA{0.0, 0.0, 0.0, 0.72});
+        }
+        if (st.contains("pillRadius") && st["pillRadius"].is_number()) {
+            cap.style.pill_radius = std::clamp(st["pillRadius"].get<double>(), 0.0, 64.0);
+        } else if (st.contains("pill_radius") && st["pill_radius"].is_number()) {
+            cap.style.pill_radius = std::clamp(st["pill_radius"].get<double>(), 0.0, 64.0);
+        }
+        if (st.contains("bilingualEnabled") && st["bilingualEnabled"].is_boolean()) {
+            cap.style.bilingual_enabled = st["bilingualEnabled"].get<bool>();
+        } else if (st.contains("bilingual_enabled") && st["bilingual_enabled"].is_boolean()) {
+            cap.style.bilingual_enabled = st["bilingual_enabled"].get<bool>();
+        }
+        const char* bl_k = st.contains("bilingualLines") ? "bilingualLines" : (st.contains("bilingual_lines") ? "bilingual_lines" : nullptr);
+        if (bl_k && st[bl_k].is_object()) {
+            std::map<std::string, std::string> bl;
+            for (auto it = st[bl_k].begin(); it != st[bl_k].end(); ++it) {
+                if (it.value().is_string()) bl[it.key()] = it.value().get<std::string>();
+            }
+            if (!bl.empty()) cap.style.bilingual_lines = std::move(bl);
+        }
+        if (st.contains("translationFingerprint") && st["translationFingerprint"].is_string() && !st["translationFingerprint"].get<std::string>().empty()) {
+            cap.style.translation_fingerprint = st["translationFingerprint"].get<std::string>();
+        } else if (st.contains("translation_fingerprint") && st["translation_fingerprint"].is_string() && !st["translation_fingerprint"].get<std::string>().empty()) {
+            cap.style.translation_fingerprint = st["translation_fingerprint"].get<std::string>();
+        }
+        if (st.contains("maxCharsPerLine") && st["maxCharsPerLine"].is_number_integer()) {
+            const int mc = st["maxCharsPerLine"].get<int>();
+            if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
+        } else if (st.contains("max_chars_per_line") && st["max_chars_per_line"].is_number_integer()) {
+            const int mc = st["max_chars_per_line"].get<int>();
+            if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
+        }
+        cap.style.extra_fields = extract_unknown(st, {
+            "size", "y", "highlight", "textColor", "highlightColor",
+            "outline", "outlineWidth", "outline_width", "outlineColor",
+            "preset", "motion", "anchor", "pillBg", "pill_bg", "pillColor", "pill_color",
+            "pillRadius", "pill_radius", "bilingualEnabled", "bilingual_enabled",
+            "bilingualLines", "bilingual_lines", "translationFingerprint", "translation_fingerprint",
+            "maxCharsPerLine", "max_chars_per_line"
+        });
+    }
+    if (cj.contains("overrides") && cj["overrides"].is_array()) {
+        for (const auto& ov : cj["overrides"]) {
+            if (ov.is_object()) {
+                cap.overrides.push_back({ov.value("time", 0.0), ov.value("text", "")});
+            }
+        }
+    }
+    cap.extra_fields = extract_unknown(cj, {"hidden", "style", "overrides"});
+    return cap;
+}
+
+nlohmann::json timeline_sequence_to_json(const TimelineSequence& seq) {
+    nlohmann::json j = {
+        {"id", seq.id},
+        {"name", seq.name},
+        {"width", seq.width},
+        {"height", seq.height},
+        {"fps", seq.fps},
+        {"videoTracks", nlohmann::json::array()},
+        {"audioTracks", nlohmann::json::array()},
+        {"clips", nlohmann::json::array()}
+    };
+    for (const auto& t : seq.video_tracks) j["videoTracks"].push_back(track_to_json(t));
+    for (const auto& t : seq.audio_tracks) j["audioTracks"].push_back(track_to_json(t));
+    for (const auto& c : seq.clips)        j["clips"].push_back(clip_to_json(c));
+    if (seq.hdr.has_value() && *seq.hdr)                               j["hdr"] = true;
+    if (seq.frame_quantize.has_value() && !*seq.frame_quantize)        j["frameQuantize"] = false;
+    if (seq.magnetic_timeline.has_value() && *seq.magnetic_timeline)   j["magneticTimeline"] = true;
+    if (seq.linkage.has_value() && !*seq.linkage)                      j["linkage"] = false;
+    if (seq.in_point.has_value())                                      j["inPoint"] = *seq.in_point;
+    if (seq.out_point.has_value())                                     j["outPoint"] = *seq.out_point;
+    if (seq.markers.has_value()) {
+        j["markers"] = nlohmann::json::array();
+        for (const auto& m : *seq.markers) j["markers"].push_back(marker_to_json(m));
+    }
+    if (seq.captions.has_value()) {
+        j["captions"] = captions_to_json(*seq.captions);
+    }
+    merge_extra(j, seq.extra_fields);
+    return j;
+}
+
+TimelineSequence timeline_sequence_from_json(const nlohmann::json& j) {
+    TimelineSequence seq;
+    seq.id = j.value("id", generate_uuid());
+    seq.name = j.value("name", "Timeline");
+    seq.width = j.value("width", 1920);
+    seq.height = j.value("height", 1080);
+    seq.fps = j.value("fps", 30.0);
+    if (j.contains("hdr") && j["hdr"].is_boolean() && j["hdr"].get<bool>()) seq.hdr = true;
+    if (j.contains("frameQuantize") && j["frameQuantize"].is_boolean()) {
+        seq.frame_quantize = j["frameQuantize"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    } else if (j.contains("frame_quantize") && j["frame_quantize"].is_boolean()) {
+        seq.frame_quantize = j["frame_quantize"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    }
+    if (j.contains("magneticTimeline") && j["magneticTimeline"].is_boolean()) {
+        seq.magnetic_timeline = j["magneticTimeline"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    } else if (j.contains("magnetic_timeline") && j["magnetic_timeline"].is_boolean()) {
+        seq.magnetic_timeline = j["magnetic_timeline"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    }
+    if (j.contains("linkage") && j["linkage"].is_boolean()) {
+        seq.linkage = j["linkage"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    }
+    if (j.contains("videoTracks") && j["videoTracks"].is_array()) {
+        for (const auto& t : j["videoTracks"]) seq.video_tracks.push_back(track_from_json(t));
+    }
+    if (j.contains("audioTracks") && j["audioTracks"].is_array()) {
+        for (const auto& t : j["audioTracks"]) seq.audio_tracks.push_back(track_from_json(t));
+    }
+    if (j.contains("clips") && j["clips"].is_array()) {
+        for (const auto& c : j["clips"]) seq.clips.push_back(clip_from_json(c));
+    }
+    if (j.contains("inPoint") && j["inPoint"].is_number())   seq.in_point = j["inPoint"].get<double>();
+    if (j.contains("outPoint") && j["outPoint"].is_number()) seq.out_point = j["outPoint"].get<double>();
+    if (j.contains("markers") && j["markers"].is_array()) {
+        std::vector<Marker> ms;
+        for (const auto& m : j["markers"]) ms.push_back(marker_from_json(m));
+        seq.markers = std::move(ms);
+    }
+    if (j.contains("captions") && j["captions"].is_object()) {
+        seq.captions = captions_from_json(j["captions"]);
+    }
+    seq.extra_fields = extract_unknown(j, {
+        "id", "name", "width", "height", "fps", "hdr",
+        "frameQuantize", "frame_quantize", "magneticTimeline", "magnetic_timeline", "linkage",
+        "videoTracks", "audioTracks", "clips", "inPoint", "outPoint", "markers", "captions"
+    });
+    return seq;
+}
+
+void sanitize_sequence_fields(
+    int& width,
+    int& height,
+    double& fps,
+    std::optional<bool>& hdr,
+    std::optional<bool>& frame_quantize,
+    std::optional<bool>& magnetic_timeline,
+    std::optional<bool>& linkage,
+    std::vector<Track>& video_tracks,
+    std::vector<Track>& audio_tracks,
+    std::vector<Clip>& clips
+) {
     width = std::max(16, width);
     height = std::max(16, height);
     fps = (std::isfinite(fps) && fps > 0.0) ? std::clamp(fps, 1.0, 240.0) : 30.0;
+    if (hdr.has_value() && !*hdr) hdr.reset();
+    if (frame_quantize.has_value() && *frame_quantize) frame_quantize.reset();
+    if (magnetic_timeline.has_value() && !*magnetic_timeline) magnetic_timeline.reset();
+    if (linkage.has_value() && *linkage) linkage.reset();
     if (video_tracks.empty()) video_tracks.push_back(Track::make(TrackKind::Video));
     if (audio_tracks.empty()) audio_tracks.push_back(Track::make(TrackKind::Audio));
     for (auto& c : clips) {
         c.start = (std::isfinite(c.start) && c.start >= 0.0) ? c.start : 0.0;
-        const double min_d = 1.0 / std::max(1.0, fps);
+        const double min_d = min_frame_duration(fps);
         c.duration = (std::isfinite(c.duration) && c.duration >= min_d) ? c.duration : min_d;
         c.source_start = (std::isfinite(c.source_start) && c.source_start >= 0.0) ? c.source_start : 0.0;
         c.speed = (std::isfinite(c.speed) && c.speed > 0.0) ? std::clamp(c.speed, 0.05, 100.0) : 1.0;
@@ -1019,11 +1341,267 @@ void Project::sanitize() {
                 c.transform->clamp_offsets();
             }
         }
-        if (c.kind == ClipKind::Text && c.text.animation_duration.has_value()) {
-            const double d = *c.text.animation_duration;
-            c.text.animation_duration = std::isfinite(d) ? std::clamp(d, 0.15, 5.0) : 0.65;
+        if (c.kind == ClipKind::Text) {
+            if (c.text.animation_duration.has_value()) {
+                const double d = *c.text.animation_duration;
+                c.text.animation_duration = std::isfinite(d) ? std::clamp(d, 0.15, 5.0) : 0.65;
+            }
+            if (c.text.background.has_value() && !c.text.background->on) {
+                c.text.background.reset();
+            }
+            if (c.text.preset.has_value() && c.text.preset->empty()) {
+                c.text.preset.reset();
+            }
+            if (c.text.writing_direction.has_value() &&
+                *c.text.writing_direction != "ltr" && *c.text.writing_direction != "rtl") {
+                c.text.writing_direction.reset();
+            }
+        }
+        if (c.blend_mode.has_value() && *c.blend_mode == BlendMode::Normal) {
+            c.blend_mode.reset();
         }
         c.clamp_fades();
+    }
+}
+
+TimelineSequence snapshot_active_sequence(const Project& p, const std::string& id, const std::string& name) {
+    TimelineSequence seq;
+    seq.id = id;
+    seq.name = name;
+    seq.width = p.width;
+    seq.height = p.height;
+    seq.fps = p.fps;
+    seq.hdr = (p.hdr.has_value() && *p.hdr) ? std::optional<bool>(true) : std::nullopt;
+    seq.frame_quantize = p.frame_quantize;
+    seq.magnetic_timeline = p.magnetic_timeline;
+    seq.linkage = p.linkage;
+    seq.video_tracks = p.video_tracks;
+    seq.audio_tracks = p.audio_tracks;
+    seq.clips = p.clips;
+    seq.markers = p.markers;
+    seq.in_point = p.in_point;
+    seq.out_point = p.out_point;
+    seq.captions = p.captions;
+    return seq;
+}
+
+} // namespace
+
+void Project::sync_active_to_timelines() {
+    if (!timelines.has_value()) {
+        active_timeline_id.reset();
+        return;
+    }
+    if (timelines->size() < 2) {
+        timelines.reset();
+        active_timeline_id.reset();
+        return;
+    }
+    size_t active_idx = 0;
+    if (active_timeline_id.has_value()) {
+        for (size_t i = 0; i < timelines->size(); ++i) {
+            if ((*timelines)[i].id == *active_timeline_id) {
+                active_idx = i;
+                break;
+            }
+        }
+    }
+    auto& dst = (*timelines)[active_idx];
+    if (dst.id.empty()) dst.id = generate_uuid();
+    if (dst.name.empty()) dst.name = "Timeline " + std::to_string(active_idx + 1);
+    active_timeline_id = dst.id;
+    const nlohmann::json preserved_extra = dst.extra_fields;
+    dst = snapshot_active_sequence(*this, dst.id, dst.name);
+    dst.extra_fields = preserved_extra;
+}
+
+void Project::apply_timeline_to_active(const TimelineSequence& seq) {
+    width = seq.width;
+    height = seq.height;
+    fps = seq.fps;
+    hdr = (seq.hdr.has_value() && *seq.hdr) ? std::optional<bool>(true) : std::nullopt;
+    frame_quantize = seq.frame_quantize;
+    magnetic_timeline = seq.magnetic_timeline;
+    linkage = seq.linkage;
+    video_tracks = seq.video_tracks;
+    audio_tracks = seq.audio_tracks;
+    clips = seq.clips;
+    markers = seq.markers;
+    in_point = seq.in_point;
+    out_point = seq.out_point;
+    captions = seq.captions;
+    active_timeline_id = seq.id;
+    sanitize();
+}
+
+std::string Project::create_timeline(
+    const std::string& name,
+    std::optional<int> req_w,
+    std::optional<int> req_h,
+    std::optional<double> req_fps,
+    bool duplicate_active,
+    bool switch_to
+) {
+    if (!timelines.has_value() || timelines->empty()) {
+        const std::string first_id = (active_timeline_id.has_value() && !active_timeline_id->empty())
+            ? *active_timeline_id
+            : generate_uuid();
+        timelines = std::vector<TimelineSequence>{snapshot_active_sequence(*this, first_id, "Timeline 1")};
+        active_timeline_id = first_id;
+    } else {
+        sync_active_to_timelines();
+    }
+
+    TimelineSequence nt;
+    nt.id = generate_uuid();
+    nt.name = name.empty() ? ("Timeline " + std::to_string(timelines->size() + 1)) : name;
+    if (duplicate_active) {
+        nt = snapshot_active_sequence(*this, nt.id, nt.name);
+        std::unordered_map<std::string, std::string> track_remap;
+        for (auto& vt : nt.video_tracks) {
+            const std::string old_id = vt.id;
+            vt.id = generate_uuid();
+            track_remap[old_id] = vt.id;
+        }
+        for (auto& at : nt.audio_tracks) {
+            const std::string old_id = at.id;
+            at.id = generate_uuid();
+            track_remap[old_id] = at.id;
+        }
+        for (auto& at : nt.audio_tracks) {
+            if (at.duck_under.has_value()) {
+                auto it = track_remap.find(*at.duck_under);
+                if (it != track_remap.end()) at.duck_under = it->second;
+            }
+        }
+        std::unordered_map<std::string, std::string> link_remap;
+        for (auto& c : nt.clips) {
+            c.id = generate_uuid();
+            if (auto it = track_remap.find(c.track_id); it != track_remap.end()) {
+                c.track_id = it->second;
+            }
+            if (c.link_id.has_value() && !c.link_id->empty()) {
+                auto& nl = link_remap[*c.link_id];
+                if (nl.empty()) nl = generate_uuid();
+                c.link_id = nl;
+            }
+            if (c.transition_clip.has_value() && c.transition_clip->target_track_id.has_value()) {
+                auto it = track_remap.find(*c.transition_clip->target_track_id);
+                if (it != track_remap.end()) c.transition_clip->target_track_id = it->second;
+            }
+        }
+        if (nt.markers.has_value()) {
+            for (auto& m : *nt.markers) m.id = generate_uuid();
+        }
+    } else {
+        nt.width = width;
+        nt.height = height;
+        nt.fps = fps;
+        nt.hdr = hdr;
+        nt.frame_quantize = frame_quantize;
+        nt.magnetic_timeline = magnetic_timeline;
+        nt.linkage = linkage;
+        nt.video_tracks = {Track::make(TrackKind::Video), Track::make(TrackKind::Video)};
+        nt.audio_tracks = {Track::make(TrackKind::Audio), Track::make(TrackKind::Audio)};
+    }
+
+    if (req_w.has_value()) nt.width = std::clamp(*req_w, 16, 8192);
+    if (req_h.has_value()) nt.height = std::clamp(*req_h, 16, 8192);
+    if (req_fps.has_value() && std::isfinite(*req_fps) && *req_fps > 0.0) {
+        nt.fps = std::clamp(*req_fps, 1.0, 240.0);
+    }
+    sanitize_sequence_fields(
+        nt.width, nt.height, nt.fps, nt.hdr,
+        nt.frame_quantize, nt.magnetic_timeline, nt.linkage,
+        nt.video_tracks, nt.audio_tracks, nt.clips
+    );
+
+    const std::string created_id = nt.id;
+    timelines->push_back(nt);
+    if (switch_to) {
+        apply_timeline_to_active(nt);
+    } else {
+        sanitize();
+    }
+    return created_id;
+}
+
+bool Project::switch_timeline(const std::string& timeline_id) {
+    if (!timelines.has_value() || timelines->empty()) return false;
+    sync_active_to_timelines();
+    for (const auto& seq : *timelines) {
+        if (seq.id == timeline_id) {
+            apply_timeline_to_active(seq);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Project::rename_timeline(const std::string& timeline_id, const std::string& new_name) {
+    if (new_name.empty()) return false;
+    if (!timelines.has_value() || timelines->empty()) return false;
+    sync_active_to_timelines();
+    for (auto& seq : *timelines) {
+        if (seq.id == timeline_id) {
+            seq.name = new_name;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Project::delete_timeline(const std::string& timeline_id, std::string* out_error) {
+    if (!timelines.has_value() || timelines->size() <= 1) {
+        if (out_error) *out_error = "Cannot delete the only remaining timeline.";
+        return false;
+    }
+    sync_active_to_timelines();
+    size_t rm_idx = timelines->size();
+    for (size_t i = 0; i < timelines->size(); ++i) {
+        if ((*timelines)[i].id == timeline_id) {
+            rm_idx = i;
+            break;
+        }
+    }
+    if (rm_idx >= timelines->size()) {
+        if (out_error) *out_error = "Timeline not found: " + timeline_id;
+        return false;
+    }
+    const bool deleting_active = (active_timeline_id.has_value() && *active_timeline_id == timeline_id);
+    timelines->erase(timelines->begin() + static_cast<ptrdiff_t>(rm_idx));
+    if (deleting_active) {
+        apply_timeline_to_active((*timelines)[0]);
+    } else if (timelines->size() < 2) {
+        timelines.reset();
+        active_timeline_id.reset();
+    }
+    return true;
+}
+
+void Project::sanitize() {
+    sanitize_sequence_fields(
+        width, height, fps, hdr,
+        frame_quantize, magnetic_timeline, linkage,
+        video_tracks, audio_tracks, clips
+    );
+    if (timelines.has_value()) {
+        if (timelines->size() < 2) {
+            timelines.reset();
+            active_timeline_id.reset();
+        } else {
+            for (auto& seq : *timelines) {
+                if (seq.id.empty()) seq.id = generate_uuid();
+                sanitize_sequence_fields(
+                    seq.width, seq.height, seq.fps, seq.hdr,
+                    seq.frame_quantize, seq.magnetic_timeline, seq.linkage,
+                    seq.video_tracks, seq.audio_tracks, seq.clips
+                );
+            }
+            sync_active_to_timelines();
+        }
+    } else {
+        active_timeline_id.reset();
     }
 }
 
@@ -1084,57 +1662,7 @@ nlohmann::json to_json_doc(const SavedDocument& doc) {
         for (const auto& m : *doc.project.markers) pj["markers"].push_back(marker_to_json(m));
     }
     if (doc.project.captions.has_value()) {
-        const auto& cap = *doc.project.captions;
-        const double out_width = cap.style.outline ? std::clamp(cap.style.outline_width.value_or(5.0), 0.0, 40.0) : 0.0;
-        nlohmann::json st = {
-            {"size", cap.style.size},
-            {"y", cap.style.y},
-            {"highlight", cap.style.highlight},
-            {"outline", cap.style.outline},
-            {"outlineWidth", out_width}
-        };
-        if (cap.style.text_color.has_value())      st["textColor"] = rgba_to_json(*cap.style.text_color);
-        if (cap.style.highlight_color.has_value()) st["highlightColor"] = rgba_to_json(*cap.style.highlight_color);
-        if (cap.style.outline_color.has_value())   st["outlineColor"] = rgba_to_json(*cap.style.outline_color);
-        if (cap.style.preset.has_value() && !cap.style.preset->empty() && *cap.style.preset != "default") {
-            st["preset"] = *cap.style.preset;
-        }
-        if (cap.style.motion.has_value() && !cap.style.motion->empty() && *cap.style.motion != "none") {
-            st["motion"] = *cap.style.motion;
-        }
-        if (cap.style.anchor.has_value() && !cap.style.anchor->empty()) {
-            st["anchor"] = *cap.style.anchor;
-        }
-        if (cap.style.pill_bg.has_value() && *cap.style.pill_bg) {
-            st["pillBg"] = true;
-        }
-        if (cap.style.pill_color.has_value()) {
-            st["pillColor"] = rgba_to_json(*cap.style.pill_color);
-        }
-        if (cap.style.pill_radius.has_value()) {
-            st["pillRadius"] = *cap.style.pill_radius;
-        }
-        if (cap.style.bilingual_enabled.has_value() && *cap.style.bilingual_enabled) {
-            st["bilingualEnabled"] = true;
-        }
-        if (cap.style.bilingual_lines.has_value() && !cap.style.bilingual_lines->empty()) {
-            st["bilingualLines"] = *cap.style.bilingual_lines;
-        }
-        if (cap.style.translation_fingerprint.has_value() && !cap.style.translation_fingerprint->empty()) {
-            st["translationFingerprint"] = *cap.style.translation_fingerprint;
-        }
-        if (cap.style.max_chars_per_line.has_value() && *cap.style.max_chars_per_line > 0) {
-            st["maxCharsPerLine"] = *cap.style.max_chars_per_line;
-        }
-        merge_extra(st, cap.style.extra_fields);
-        nlohmann::json cj = {{"hidden", cap.hidden}, {"style", st}};
-        if (!cap.overrides.empty()) {
-            nlohmann::json ovs = nlohmann::json::array();
-            for (const auto& ov : cap.overrides) ovs.push_back({{"time", ov.time}, {"text", ov.text}});
-            cj["overrides"] = ovs;
-        }
-        merge_extra(cj, cap.extra_fields);
-        pj["captions"] = cj;
+        pj["captions"] = captions_to_json(*doc.project.captions);
     }
     if (doc.project.folders.has_value()) {
         pj["folders"] = nlohmann::json::array();
@@ -1200,6 +1728,27 @@ nlohmann::json to_json_doc(const SavedDocument& doc) {
     if (doc.project.subtitle_render_engine.has_value() && !doc.project.subtitle_render_engine->empty()) {
         pj["subtitleRenderEngine"] = *doc.project.subtitle_render_engine;
     }
+    if (doc.project.frame_quantize.has_value() && !*doc.project.frame_quantize) {
+        pj["frameQuantize"] = false;
+    }
+    if (doc.project.magnetic_timeline.has_value() && *doc.project.magnetic_timeline) {
+        pj["magneticTimeline"] = true;
+    }
+    if (doc.project.linkage.has_value() && !*doc.project.linkage) {
+        pj["linkage"] = false;
+    }
+    if (doc.project.timelines.has_value() && doc.project.timelines->size() >= 2) {
+        Project synced = doc.project;
+        synced.sync_active_to_timelines();
+        nlohmann::json tl_arr = nlohmann::json::array();
+        for (const auto& seq : *synced.timelines) {
+            tl_arr.push_back(timeline_sequence_to_json(seq));
+        }
+        pj["timelines"] = std::move(tl_arr);
+        if (synced.active_timeline_id.has_value() && !synced.active_timeline_id->empty()) {
+            pj["activeTimelineId"] = *synced.active_timeline_id;
+        }
+    }
     merge_extra(pj, doc.project.extra_fields);
 
     nlohmann::json root = {{"version", doc.version}, {"project", pj}};
@@ -1242,112 +1791,7 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
         p.markers = std::move(ms);
     }
     if (pj.contains("captions") && pj["captions"].is_object()) {
-        const auto& cj = pj["captions"];
-        CaptionTrack cap;
-        cap.hidden = cj.value("hidden", false);
-        if (cj.contains("style") && cj["style"].is_object()) {
-            const auto& st = cj["style"];
-            cap.style.size = st.value("size", 64.0);
-            cap.style.y = st.value("y", 0.78);
-            cap.style.highlight = st.value("highlight", true);
-            if (st.contains("textColor") && st["textColor"].is_object()) {
-                cap.style.text_color = rgba_from_json(st["textColor"], RGBA::white());
-            }
-            if (st.contains("highlightColor") && st["highlightColor"].is_object()) {
-                cap.style.highlight_color = rgba_from_json(st["highlightColor"], RGBA{1.0, 0.86, 0.18, 1.0});
-            }
-            if (st.contains("outlineWidth") && st["outlineWidth"].is_number()) {
-                cap.style.outline_width = std::clamp(st["outlineWidth"].get<double>(), 0.0, 40.0);
-            } else if (st.contains("outline_width") && st["outline_width"].is_number()) {
-                cap.style.outline_width = std::clamp(st["outline_width"].get<double>(), 0.0, 40.0);
-            }
-            if (st.contains("outline")) {
-                if (st["outline"].is_boolean()) {
-                    cap.style.outline = st["outline"].get<bool>();
-                    if (!cap.style.outline) {
-                        cap.style.outline_width = 0.0;
-                    } else if (!cap.style.outline_width.has_value() || *cap.style.outline_width <= 0.0) {
-                        cap.style.outline_width = 5.0;
-                    }
-                } else if (st["outline"].is_number()) {
-                    // Legacy v1.3.0 numeric outline compatibility: >0 enables outline with px width.
-                    const double w = std::clamp(st["outline"].get<double>(), 0.0, 40.0);
-                    cap.style.outline = (w > 0.05);
-                    cap.style.outline_width = w;
-                }
-            } else if (cap.style.outline_width.has_value()) {
-                cap.style.outline = (*cap.style.outline_width > 0.05);
-            }
-            if (st.contains("outlineColor") && st["outlineColor"].is_object()) {
-                cap.style.outline_color = rgba_from_json(st["outlineColor"], RGBA::black());
-            }
-            if (st.contains("preset") && st["preset"].is_string() && !st["preset"].get<std::string>().empty()) {
-                cap.style.preset = st["preset"].get<std::string>();
-            }
-            if (st.contains("motion") && st["motion"].is_string() && !st["motion"].get<std::string>().empty()) {
-                cap.style.motion = st["motion"].get<std::string>();
-            }
-            if (st.contains("anchor") && st["anchor"].is_string() && !st["anchor"].get<std::string>().empty()) {
-                cap.style.anchor = st["anchor"].get<std::string>();
-            }
-            if (st.contains("pillBg") && st["pillBg"].is_boolean()) {
-                cap.style.pill_bg = st["pillBg"].get<bool>();
-            } else if (st.contains("pill_bg") && st["pill_bg"].is_boolean()) {
-                cap.style.pill_bg = st["pill_bg"].get<bool>();
-            }
-            if (st.contains("pillColor") && st["pillColor"].is_object()) {
-                cap.style.pill_color = rgba_from_json(st["pillColor"], RGBA{0.0, 0.0, 0.0, 0.72});
-            } else if (st.contains("pill_color") && st["pill_color"].is_object()) {
-                cap.style.pill_color = rgba_from_json(st["pill_color"], RGBA{0.0, 0.0, 0.0, 0.72});
-            }
-            if (st.contains("pillRadius") && st["pillRadius"].is_number()) {
-                cap.style.pill_radius = std::clamp(st["pillRadius"].get<double>(), 0.0, 64.0);
-            } else if (st.contains("pill_radius") && st["pill_radius"].is_number()) {
-                cap.style.pill_radius = std::clamp(st["pill_radius"].get<double>(), 0.0, 64.0);
-            }
-            if (st.contains("bilingualEnabled") && st["bilingualEnabled"].is_boolean()) {
-                cap.style.bilingual_enabled = st["bilingualEnabled"].get<bool>();
-            } else if (st.contains("bilingual_enabled") && st["bilingual_enabled"].is_boolean()) {
-                cap.style.bilingual_enabled = st["bilingual_enabled"].get<bool>();
-            }
-            const char* bl_k = st.contains("bilingualLines") ? "bilingualLines" : (st.contains("bilingual_lines") ? "bilingual_lines" : nullptr);
-            if (bl_k && st[bl_k].is_object()) {
-                std::map<std::string, std::string> bl;
-                for (auto it = st[bl_k].begin(); it != st[bl_k].end(); ++it) {
-                    if (it.value().is_string()) bl[it.key()] = it.value().get<std::string>();
-                }
-                if (!bl.empty()) cap.style.bilingual_lines = std::move(bl);
-            }
-            if (st.contains("translationFingerprint") && st["translationFingerprint"].is_string() && !st["translationFingerprint"].get<std::string>().empty()) {
-                cap.style.translation_fingerprint = st["translationFingerprint"].get<std::string>();
-            } else if (st.contains("translation_fingerprint") && st["translation_fingerprint"].is_string() && !st["translation_fingerprint"].get<std::string>().empty()) {
-                cap.style.translation_fingerprint = st["translation_fingerprint"].get<std::string>();
-            }
-            if (st.contains("maxCharsPerLine") && st["maxCharsPerLine"].is_number_integer()) {
-                const int mc = st["maxCharsPerLine"].get<int>();
-                if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
-            } else if (st.contains("max_chars_per_line") && st["max_chars_per_line"].is_number_integer()) {
-                const int mc = st["max_chars_per_line"].get<int>();
-                if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
-            }
-            cap.style.extra_fields = extract_unknown(st, {
-                "size", "y", "highlight", "textColor", "highlightColor",
-                "outline", "outlineWidth", "outline_width", "outlineColor",
-                "preset", "motion", "anchor", "pillBg", "pill_bg", "pillColor", "pill_color",
-                "pillRadius", "pill_radius", "bilingualEnabled", "bilingual_enabled",
-                "bilingualLines", "bilingual_lines", "translationFingerprint", "translation_fingerprint",
-                "maxCharsPerLine", "max_chars_per_line"
-            });
-        }
-        if (cj.contains("overrides") && cj["overrides"].is_array()) {
-            for (const auto& ov : cj["overrides"]) {
-                if (ov.is_object()) {
-                    cap.overrides.push_back({ov.value("time", 0.0), ov.value("text", "")});
-                }
-            }
-        }
-        cap.extra_fields = extract_unknown(cj, {"hidden", "style", "overrides"});
-        p.captions = std::move(cap);
+        p.captions = captions_from_json(pj["captions"]);
     }
     if (pj.contains("folders") && pj["folders"].is_array()) {
         std::vector<MediaFolder> fs;
@@ -1431,11 +1875,47 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
     if (pj.contains("subtitleRenderEngine") && pj["subtitleRenderEngine"].is_string()) {
         p.subtitle_render_engine = pj["subtitleRenderEngine"].get<std::string>();
     }
+    if (pj.contains("frameQuantize") && pj["frameQuantize"].is_boolean()) {
+        p.frame_quantize = pj["frameQuantize"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    } else if (pj.contains("frame_quantize") && pj["frame_quantize"].is_boolean()) {
+        p.frame_quantize = pj["frame_quantize"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    }
+    if (pj.contains("magneticTimeline") && pj["magneticTimeline"].is_boolean()) {
+        p.magnetic_timeline = pj["magneticTimeline"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    } else if (pj.contains("magnetic_timeline") && pj["magnetic_timeline"].is_boolean()) {
+        p.magnetic_timeline = pj["magnetic_timeline"].get<bool>() ? std::optional<bool>(true) : std::nullopt;
+    }
+    if (pj.contains("linkage") && pj["linkage"].is_boolean()) {
+        p.linkage = pj["linkage"].get<bool>() ? std::nullopt : std::optional<bool>(false);
+    }
+    if (pj.contains("timelines") && pj["timelines"].is_array()) {
+        std::vector<TimelineSequence> tls;
+        for (const auto& tj : pj["timelines"]) {
+            if (tj.is_object()) tls.push_back(timeline_sequence_from_json(tj));
+        }
+        if (tls.size() >= 2) p.timelines = std::move(tls);
+    }
+    if (pj.contains("activeTimelineId") && pj["activeTimelineId"].is_string() && !pj["activeTimelineId"].get<std::string>().empty()) {
+        p.active_timeline_id = pj["activeTimelineId"].get<std::string>();
+    } else if (pj.contains("active_timeline_id") && pj["active_timeline_id"].is_string() && !pj["active_timeline_id"].get<std::string>().empty()) {
+        p.active_timeline_id = pj["active_timeline_id"].get<std::string>();
+    }
+    if (p.timelines.has_value() && p.timelines->size() >= 2 && !pj.contains("videoTracks")) {
+        const TimelineSequence* target = &(*p.timelines)[0];
+        if (p.active_timeline_id.has_value()) {
+            for (const auto& seq : *p.timelines) {
+                if (seq.id == *p.active_timeline_id) { target = &seq; break; }
+            }
+        }
+        p.apply_timeline_to_active(*target);
+    }
     p.extra_fields = extract_unknown(pj, {
         "width", "height", "fps", "hdr", "settingsLocked", "videoTracks", "audioTracks",
         "clips", "assets", "exportName", "exportDir", "markers", "inPoint", "outPoint", "captions",
         "folders", "hiddenMedia", "captionFixes", "magicHistory", "multicamGroups",
-        "masterFfmpegVf", "masterFfmpegAf", "subtitleRenderEngine"
+        "masterFfmpegVf", "masterFfmpegAf", "subtitleRenderEngine",
+        "frameQuantize", "frame_quantize", "magneticTimeline", "magnetic_timeline", "linkage",
+        "timelines", "activeTimelineId", "active_timeline_id"
     });
     p.sanitize();
     doc.project = std::move(p);

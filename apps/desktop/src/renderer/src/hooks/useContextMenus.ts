@@ -8,11 +8,14 @@ import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import {
+  canMergeClipsInProject,
   freezeClipAtPlayhead,
+  isFrameQuantizeEnabled,
   isTrackLocked,
   normalizeFolderAssetIds,
   normalizeLoadedProject,
   reverseClipsInProject,
+  snapToFrame,
   splitProjectAt,
   type Clip,
   type ColorGrade,
@@ -40,6 +43,7 @@ interface UseContextMenusOptions {
   silenceCutBusy: boolean
   mutateProject: (fn: (prev: Project) => Project) => void
   handleDuplicateClips: (ids?: Set<string>) => void
+  handleMergeClips: (ids?: Set<string>) => void
   handleCopyClips: (ids?: Set<string>) => void
   handleCutClips: (ids?: Set<string>) => void
   handlePasteClips: (atTime?: number) => void
@@ -80,6 +84,7 @@ export function useContextMenus({
   silenceCutBusy,
   mutateProject,
   handleDuplicateClips,
+  handleMergeClips,
   handleCopyClips,
   handleCutClips,
   handlePasteClips,
@@ -147,6 +152,7 @@ export function useContextMenus({
           ? selectedClipIdsRef.current
           : new Set([clip.id])
       const countSuffix = activeSet.size > 1 ? ` (${activeSet.size})` : ''
+      const canMerge = canMergeClipsInProject(projectRef.current, activeSet)
 
       const cleanCtx = (s: string): string => s.replace(/\s*\([^)]*\)\s*$/, '')
       const items: ContextMenuItem[] = [
@@ -154,7 +160,16 @@ export function useContextMenus({
           label: cleanCtx(tr.ctxSplitAtPlayhead),
           shortcut: 'B',
           disabled: !canSplit,
-          onSelect: () => mutateProject((prev) => splitProjectAt(prev, playheadRef.current, activeSet))
+          onSelect: () =>
+            mutateProject((prev) => {
+              const cutTime = isFrameQuantizeEnabled(prev) ? snapToFrame(playheadRef.current, prev.fps) : playheadRef.current
+              return splitProjectAt(prev, cutTime, activeSet)
+            })
+        },
+        {
+          label: `${wb.ctxMergeClips}${countSuffix}`,
+          disabled: !canMerge,
+          onSelect: () => handleMergeClips(activeSet)
         },
         {
           label: `${wb.ctxCopyClips}${countSuffix}`,
@@ -307,6 +322,7 @@ export function useContextMenus({
       handleCutClips,
       handleDeleteClips,
       handleDuplicateClips,
+      handleMergeClips,
       handleEvenOutAudioLevels,
       handlePasteAttributes,
       handlePasteClips,

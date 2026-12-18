@@ -67,7 +67,7 @@ struct alignas(16) LayerUniforms {
     float ds_offset_x;
     float ds_offset_y;
     float ds_blur;
-    uint32_t _ds_pad;
+    uint32_t blend_mode;
 
     // Wave 2 (v2.0.0): Layer rotation, 16 transitions, FlexCrop & BackgroundFill (48 bytes -> 192 bytes)
     float layer_rot_cos;
@@ -241,7 +241,7 @@ struct alignas(16) ShadowBlurUniforms {
 
     uint32_t pass_mode;
     float canvas_aspect;
-    uint32_t _pad0;
+    uint32_t flags;
     uint32_t _pad1;
 };
 static_assert(sizeof(ShadowBlurUniforms) == 112, "ShadowBlurUniforms must match WGSL 112-byte layout");
@@ -1405,7 +1405,7 @@ bool WgpuCompositor::compose_frame_into(
     const double dst_aspect = static_cast<double>(out_width) / std::max<uint32_t>(1, out_height);
     for (size_t i = layers.size(); i > 0; --i) {
         const auto& l = layers[i - 1];
-        if (l.has_alpha || l.wipe_enabled || l.transition_active || l.opacity < 0.999) continue;
+        if (l.has_alpha || l.wipe_enabled || l.transition_active || l.opacity < 0.999 || l.blend_mode != BlendMode::Normal) continue;
         if (l.green_screen.has_value() && l.green_screen->on) continue;
         if (l.mask.has_value() && l.mask->on) continue;
         if (l.flex_crop.has_value() && !l.flex_crop->is_identity()) continue;
@@ -1456,8 +1456,10 @@ bool WgpuCompositor::compose_frame_into(
             const double sy = std::max(1e-5, fit_sy * l.scale);
 
             auto sample_layer_alpha_cpu = [&](double u, double v) -> double {
-                const double su = (u - (0.5 + l.offset_x)) / sx + 0.5;
-                const double sv = (v - (0.5 + l.offset_y)) / sy + 0.5;
+                double su = (u - (0.5 + l.offset_x)) / sx + 0.5;
+                double sv = (v - (0.5 + l.offset_y)) / sy + 0.5;
+                if (l.flip_h) su = 1.0 - su;
+                if (l.flip_v) sv = 1.0 - sv;
                 if (su < 0.0 || su > 1.0 || sv < 0.0 || sv > 1.0) return 0.0;
                 double r = 0, g = 0, b = 0, a = 1;
                 if (l.is_solid) {
@@ -1545,12 +1547,14 @@ bool WgpuCompositor::compose_frame_into(
 
             for (uint32_t y = 0; y < out_height; ++y) {
                 const double v = (y + 0.5) / out_height;
-                const double sv = (v - (0.5 + l.offset_y)) / sy + 0.5;
+                double sv = (v - (0.5 + l.offset_y)) / sy + 0.5;
+                if (l.flip_v) sv = 1.0 - sv;
                 if (sv < 0.0 || sv > 1.0) continue;
                 for (uint32_t x = 0; x < out_width; ++x) {
                     const double u = (x + 0.5) / out_width;
                     if (l.wipe_enabled && u > l.wipe_progress) continue;
-                    const double su = (u - (0.5 + l.offset_x)) / sx + 0.5;
+                    double su = (u - (0.5 + l.offset_x)) / sx + 0.5;
+                    if (l.flip_h) su = 1.0 - su;
                     if (su < 0.0 || su > 1.0) continue;
 
                     double r = 0, g = 0, b = 0, a = 1;
@@ -1604,9 +1608,31 @@ bool WgpuCompositor::compose_frame_into(
                     }
                     const double alpha = std::clamp(a * key_alpha * mask_alpha * l.opacity, 0.0, 1.0);
                     const size_t co = (static_cast<size_t>(y) * out_width + x) * 4;
-                    canvas[co]     = static_cast<uint8_t>(std::lround((graded[0] * alpha + (canvas[co] / 255.0) * (1.0 - alpha)) * 255.0));
-                    canvas[co + 1] = static_cast<uint8_t>(std::lround((graded[1] * alpha + (canvas[co + 1] / 255.0) * (1.0 - alpha)) * 255.0));
-                    canvas[co + 2] = static_cast<uint8_t>(std::lround((graded[2] * alpha + (canvas[co + 2] / 255.0) * (1.0 - alpha)) * 255.0));
+                    auto blend_ch = [&](double b, double s) -> double {
+                        b = std::clamp(b, 0.0, 1.0);
+                        s = std::clamp(s, 0.0, 1.0);
+                        switch (l.blend_mode) {
+                            case BlendMode::Multiply:  return b * s;
+                            case BlendMode::Screen:    return 1.0 - (1.0 - b) * (1.0 - s);
+                            case BlendMode::Add:       return std::min(1.0, b + s);
+                            case BlendMode::Lighten:   return std::max(b, s);
+                            case BlendMode::Darken:    return std::min(b, s);
+                            case BlendMode::Overlay:   return (b <= 0.5) ? (2.0 * b * s) : (1.0 - 2.0 * (1.0 - b) * (1.0 - s));
+                            case BlendMode::SoftLight: {
+                                if (s <= 0.5) return b - (1.0 - 2.0 * s) * b * (1.0 - b);
+                                const double d = (b <= 0.25) ? (((16.0 * b - 12.0) * b + 4.0) * b) : std::sqrt(std::max(b, 0.0));
+                                return b + (2.0 * s - 1.0) * (d - b);
+                            }
+                            case BlendMode::Normal:
+                            default:                   return s;
+                        }
+                    };
+                    const double br = blend_ch(canvas[co] / 255.0, graded[0]);
+                    const double bg = blend_ch(canvas[co + 1] / 255.0, graded[1]);
+                    const double bb = blend_ch(canvas[co + 2] / 255.0, graded[2]);
+                    canvas[co]     = static_cast<uint8_t>(std::lround((br * alpha + (canvas[co] / 255.0) * (1.0 - alpha)) * 255.0));
+                    canvas[co + 1] = static_cast<uint8_t>(std::lround((bg * alpha + (canvas[co + 1] / 255.0) * (1.0 - alpha)) * 255.0));
+                    canvas[co + 2] = static_cast<uint8_t>(std::lround((bb * alpha + (canvas[co + 2] / 255.0) * (1.0 - alpha)) * 255.0));
                     canvas[co + 3] = 255;
                 }
             }
@@ -1762,6 +1788,8 @@ bool WgpuCompositor::compose_frame_into(
         }
 
         LayerUniforms u{};
+        const uint32_t flip_flags = (l.flip_h ? 32u : 0u) | (l.flip_v ? 64u : 0u);
+        u.blend_mode = static_cast<uint32_t>(l.blend_mode);
         u.scale_x = static_cast<float>(fit_sx * l.scale * l.scale_x);
         u.scale_y = static_cast<float>(fit_sy * l.scale * l.scale_y);
         u.offset_x = static_cast<float>(l.offset_x);
@@ -1885,7 +1913,8 @@ bool WgpuCompositor::compose_frame_into(
             us.ds_offset_y = static_cast<float>(ds.offset_y / 1080.0);
             us.ds_blur = static_cast<float>(std::clamp(ds.blur, 0.0, 200.0) / 1080.0);
             const bool use_sep = ds.blur > 0.5 && impl_->ensure_shadow_blur_pipeline();
-            us.flags = (pass_slot == 0 ? 1u : 0u) | 2u | 4u | (use_sep ? 8u : 0u);
+            us.blend_mode = 0u;
+            us.flags = (pass_slot == 0 ? 1u : 0u) | 2u | 4u | (use_sep ? 8u : 0u) | flip_flags;
             std::memcpy(impl_->uniform_staging.data() + static_cast<size_t>(pass_slot) * kUniformSlotStride, &us, sizeof(us));
 
             PreparedLayer pl;
@@ -1910,6 +1939,7 @@ bool WgpuCompositor::compose_frame_into(
                 sb.mask_rot_cos = u.mask_rot_cos; sb.mask_rot_sin = u.mask_rot_sin;
                 sb.mask_keep_outside = u.mask_keep_outside; sb.mask_erode = u.mask_erode;
                 sb.canvas_aspect = static_cast<float>(dst_aspect);
+                sb.flags = flip_flags;
                 pl.shadow.active = true;
                 pl.shadow.src_view = src_view;
                 pl.shadow.u0 = sb; pl.shadow.u0.pass_mode = 0u;
@@ -1922,7 +1952,7 @@ bool WgpuCompositor::compose_frame_into(
         }
 
         // First drawn pass clears base in-shader (flags bit0) instead of uploading a 33MB black frame.
-        u.flags = (pass_slot == 0 ? 1u : 0u) | (bypass_lut ? 2u : 0u);
+        u.flags = (pass_slot == 0 ? 1u : 0u) | (bypass_lut ? 2u : 0u) | flip_flags;
         std::memcpy(impl_->uniform_staging.data() + static_cast<size_t>(pass_slot) * kUniformSlotStride, &u, sizeof(u));
         PreparedLayer main_pl;
         main_pl.src_view = src_view;
@@ -2334,6 +2364,8 @@ std::vector<uint16_t> WgpuCompositor::compose_frame_rgba16f(
         }
 
         LayerUniforms u{};
+        const uint32_t flip_flags16 = (l.flip_h ? 32u : 0u) | (l.flip_v ? 64u : 0u);
+        u.blend_mode = static_cast<uint32_t>(l.blend_mode);
         u.scale_x = static_cast<float>(fsx * l.scale * l.scale_x); u.scale_y = static_cast<float>(fsy * l.scale * l.scale_y);
         u.offset_x = static_cast<float>(l.offset_x); u.offset_y = static_cast<float>(l.offset_y);
         u.opacity = static_cast<float>(std::clamp(l.opacity, 0.0, 1.0));
@@ -2418,7 +2450,7 @@ std::vector<uint16_t> WgpuCompositor::compose_frame_rgba16f(
             u.mask_keep_outside = l.mask->keep_outside ? 1u : 0u;
             u.mask_erode = static_cast<float>(std::clamp(l.mask->erode, 0.0, 100.0));
         }
-        u.flags = (slot == 0 ? 1u : 0u) | (bypass ? 2u : 0u);
+        u.flags = (slot == 0 ? 1u : 0u) | (bypass ? 2u : 0u) | flip_flags16;
         std::memcpy(impl_->uniform_staging.data() + static_cast<size_t>(slot) * kUniformSlotStride, &u, sizeof(u));
         prep.push_back({sv, lv, slot++, std::move(fx_chain)});
     }

@@ -6,7 +6,7 @@ import type { ProjectTabMeta } from '../components/TopTitleBar'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import type { TimelineCanvasHandle } from '../types/magicAnim'
-import { makeDefaultProject, makeUuid, normalizeLoadedProject, type Project } from '../types/project'
+import { makeDefaultProject, makeUuid, normalizeLoadedProject, serializeRoomDocument, type Project } from '../types/project'
 import { readBrandStorage, removeBrandStorage, writeBrandStorage } from '../../../shared/brand'
 
 const OPEN_TABS_STORAGE_KEY = 'directcut.openTabs.v1'
@@ -150,7 +150,7 @@ export function useProjectTabs({
     const timer = window.setTimeout(() => {
       if (activeTabIdRef.current !== tabIdAtSchedule || projectPathRef.current !== pathAtSchedule) return
       if (normScheduled && blockedAutoSavePathsRef.current.has(normScheduled)) return
-      const json = JSON.stringify({ version: 1, project: projectRef.current }, null, 2) + '\n'
+      const json = serializeRoomDocument(projectRef.current, true)
       void window.directCut.saveRoomSilent(pathAtSchedule, json).then((res) => {
         if (!res?.ok) return
         if (activeTabIdRef.current === tabIdAtSchedule) {
@@ -170,7 +170,7 @@ export function useProjectTabs({
     const titleAtSchedule = projectTitle
     const timer = window.setTimeout(() => {
       if (activeTabIdRef.current !== tabIdAtSchedule || projectPathRef.current) return
-      const json = JSON.stringify({ version: 1, project: projectRef.current })
+      const json = serializeRoomDocument(projectRef.current)
       void window.directCut.saveRecoverySnapshot?.(tabIdAtSchedule, titleAtSchedule, json)
     }, 2500)
     return () => window.clearTimeout(timer)
@@ -516,7 +516,7 @@ export function useProjectTabs({
       const curTitle = isActive ? projectTitleRef.current : (snap?.title ?? 'Untitled.room')
       if (!proj) return false
 
-      const json = JSON.stringify({ version: 1, project: proj }, null, 2) + '\n'
+      const json = serializeRoomDocument(proj, true)
       if (!forceSaveAs && curPath && window.directCut?.saveRoomSilent) {
         const res = await window.directCut.saveRoomSilent(curPath, json)
         if (res?.ok) {

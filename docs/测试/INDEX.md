@@ -1,4 +1,4 @@
-# 测试文档索引（`v2.0.0`）
+# 测试文档索引（`v1.5.0` · Wave 4）
 
 ## 已完成
 - [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 最新已扩展至 **252/252** 连续 2/2 轮全绿）
@@ -24,6 +24,7 @@
 - [21-DirectCut系统隐式不变量形式化证明与属性测试报告.md](21-DirectCut系统隐式不变量形式化证明与属性测试报告.md) — **Phase 1 + Phase 2 系统隐式不变量形式化证明与属性测试报告**：12 大核心系统隐式不变量、7 项形式化数学证明、审计与属性测试挖出的 **7 个真实源码级反例及修复**（Undo 媒体正交、`resolve_overlaps` 锁轨/Pass3 消解、`freeze_frame` 属性补全、`FlexCrop` 偏移豁免、`SpeedRamp` 内侧极限+排序、Bézier `de Casteljau` 手柄放宽至 `[-0.5, 1.5]`）、C++ 10 项 `PROP.*` + TS 6 项随机属性测试全绿（`59/59` TS 单测、`268/268` `--selftest`、`82/82` `test:mcp`、`14/14` `test:ui`）
 - [22-DirectCut热路径极限加速实测基准报告.md](22-DirectCut热路径极限加速实测基准报告.md) — **Phase 3 热路径极限加速实测基准报告**：时间轴/字幕 $O(\log N)$ 二分索引（`0.23 ms / 1,000 次` `5.10×`）、不可变帧 UID + GPU 静态源纹理 24 槽常驻零重传（4K 3 层 **`236.52 fps` / `4.23 ms`**，`2.20×–3.42×`）、导出内容指纹复用 + 3 槽 SPSC 双线程编码流水线（1080p 静态快路径 **`319.56 fps`** `reused=149/150`、1080p 动态 + LUT **`108.16 fps`**）及 `WorkerFlightGuard` 根治 `--scrub-test` 退出竞态；全量 5 大门禁全绿（`59/59` 单测、`271/271` `--selftest`、`format-check` PASS、`85/85` `test:mcp:full`、`14/14` `test:ui`）
 - [23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md](23-DirectCut-12种专业文字动效双轨自测与1080p60实拍验收报告.md) — **12 种专业文字动效双轨自测与 1080p60 实拍验收报告**：`pnpm selftest` **274/274**（`TEXT_ANIM.*` 全 12 预设像素演进与 `.room` 往返全绿）、`test:unit` **60/60**、`test:mcp` **83/83 (`called=83/83 missing=none`)**、`test:ui` **14/14 (`exceptions=0, consoleErrors=0`, 5 标签画廊 `text_anim=12`)**，并附 26s `1920×1080 @ 60fps` `h264_nvenc`（`7.58s` 导出）实拍校验与 12 宫格目视验收结论
+- [28-DirectCut-Wave4全栈7大门禁与89工具100%覆盖验收报告.md](28-DirectCut-Wave4全栈7大门禁与89工具100%覆盖验收报告.md) — **`DirectCut` Wave 4 全栈 7 大门禁与 89 工具 100% 覆盖验收报告**：`selftest` **299/299**、`format-check` PASS（`max_abs_err=1/255`）、`bench` PASS（4K 3 层 Resident Cache / Staging Ring）、`test:unit` **74/74**、`typecheck+build` **0 err**、`test:mcp:full` **95/95 (`called=89/89 missing=none`)**、`test:ui` **17/17 (`exceptions=0`)**、`make-icon --check & release:dry-run` PASS 及真机截图核验
 
 ## 未完成
-- 当前全部功能开发与验证报告（含 12 种专业文字动效双轨测试与实拍验收）已全部归档完毕。
+- 当前全部功能开发与验证报告（含 `v1.5.0` Wave 4 全栈 7 大门禁与 89 工具全覆盖验收）已全部归档完毕。

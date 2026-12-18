@@ -36,7 +36,7 @@ struct LayerUniforms {
     mask_corners : f32,  // 0..100
     mask_feather : f32,  // normalized fraction of height
     mask_shadow : f32,   // 0..100
-    flags : u32,         // bit0=clear_base, bit1=lut_bypass, bit2=shadow_pass, bit3=preblurred_shadow, bit4=bg_blur_fill
+    flags : u32,         // bit0=clear_base, bit1=lut_bypass, bit2=shadow_pass, bit3=preblurred_shadow, bit4=bg_blur_fill, bit5=flip_h, bit6=flip_v
 
     // Mask rotation (clockwise degrees -> cos/sin), invert flag (keepOutside), & inward erosion (0..100)
     mask_rot_cos : f32,
@@ -53,7 +53,7 @@ struct LayerUniforms {
     ds_offset_x : f32,       // canvas UV fraction (+right)
     ds_offset_y : f32,       // canvas UV fraction (+down)
     ds_blur : f32,           // canvas UV height fraction
-    _ds_pad : u32,
+    blend_mode : u32,        // 0=normal, 1=multiply, 2=screen, 3=add, 4=lighten, 5=darken, 6=overlay, 7=soft_light
 
     // Wave 2 (v2.0.0): Layer rotation, 16 transitions & FlexCrop (48 bytes -> total 192 bytes)
     layer_rot_cos : f32,
@@ -140,7 +140,46 @@ fn canvas_to_src_uv(canvas_uv : vec2<f32>, aspect : f32) -> vec2<f32> {
     let ay = centered.y;
     let rx = (ax * u.layer_rot_cos + ay * u.layer_rot_sin) / max(aspect, 0.01);
     let ry = -ax * u.layer_rot_sin + ay * u.layer_rot_cos;
-    return vec2<f32>(rx / max(u.scale_x, 1e-5), ry / max(u.scale_y, 1e-5)) + vec2<f32>(0.5);
+    var suv = vec2<f32>(rx / max(u.scale_x, 1e-5), ry / max(u.scale_y, 1e-5)) + vec2<f32>(0.5);
+    if ((u.flags & 32u) != 0u) { suv.x = 1.0 - suv.x; }
+    if ((u.flags & 64u) != 0u) { suv.y = 1.0 - suv.y; }
+    return suv;
+}
+
+fn soft_light_ch(b : f32, s : f32) -> f32 {
+    if (s <= 0.5) {
+        return b - (1.0 - 2.0 * s) * b * (1.0 - b);
+    }
+    let d = select(sqrt(max(b, 0.0)), ((16.0 * b - 12.0) * b + 4.0) * b, b <= 0.25);
+    return b + (2.0 * s - 1.0) * (d - b);
+}
+
+fn apply_blend_mode(base : vec3<f32>, src : vec3<f32>, mode : u32) -> vec3<f32> {
+    if (mode == 0u) { return src; }
+    let b = clamp(base, vec3<f32>(0.0), vec3<f32>(1.0));
+    let s = clamp(src, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (mode == 1u) { return b * s; }
+    if (mode == 2u) { return vec3<f32>(1.0) - (vec3<f32>(1.0) - b) * (vec3<f32>(1.0) - s); }
+    if (mode == 3u) { return min(b + s, vec3<f32>(1.0)); }
+    if (mode == 4u) { return max(b, s); }
+    if (mode == 5u) { return min(b, s); }
+    if (mode == 6u) {
+        let low = 2.0 * b * s;
+        let high = vec3<f32>(1.0) - 2.0 * (vec3<f32>(1.0) - b) * (vec3<f32>(1.0) - s);
+        return vec3<f32>(
+            select(high.r, low.r, b.r <= 0.5),
+            select(high.g, low.g, b.g <= 0.5),
+            select(high.b, low.b, b.b <= 0.5)
+        );
+    }
+    if (mode == 7u) {
+        return vec3<f32>(
+            soft_light_ch(b.r, s.r),
+            soft_light_ch(b.g, s.g),
+            soft_light_ch(b.b, s.b)
+        );
+    }
+    return src;
 }
 
 fn sample_layer_alpha_at(canvas_uv : vec2<f32>, aspect : f32) -> f32 {
@@ -619,8 +658,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     }
 
     graded = clamp(graded + trans_add_rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let blended = apply_blend_mode(out_px.rgb, graded, u.blend_mode);
+    let eff_fg = mix(graded, blended, clamp(out_px.a, 0.0, 1.0));
     let alpha = clamp(layer_px.a * key_alpha * mask_alpha * crop_alpha * trans_alpha * u.opacity, 0.0, 1.0);
-    let out_rgb = graded * alpha + out_px.rgb * (1.0 - alpha);
+    let out_rgb = eff_fg * alpha + out_px.rgb * (1.0 - alpha);
     let out_a = alpha + out_px.a * (1.0 - alpha);
 
     textureStore(dst_tex, vec2<i32>(gid.xy), vec4<f32>(out_rgb, out_a));

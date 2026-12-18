@@ -452,6 +452,19 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         if (c.text.animation_loop.has_value()) st["animation_loop"] = *c.text.animation_loop;
         if (c.text.animation_accent.has_value()) st["animation_accent"] = rgba_to_hex(*c.text.animation_accent);
         if (c.text.secondary_text.has_value() && !c.text.secondary_text->empty()) st["secondary_text"] = *c.text.secondary_text;
+        if (c.text.preset.has_value() && !c.text.preset->empty()) st["preset"] = *c.text.preset;
+        if (c.text.writing_direction.has_value() && !c.text.writing_direction->empty()) st["writing_direction"] = *c.text.writing_direction;
+        if (c.text.background.has_value() && c.text.background->on) {
+            const auto& bg = *c.text.background;
+            st["background"] = {
+                {"on", true},
+                {"color", rgba_to_hex(bg.color)},
+                {"opacity", round3(bg.opacity)},
+                {"padding_x", round3(bg.padding_x)},
+                {"padding_y", round3(bg.padding_y)},
+                {"radius", round3(bg.radius)}
+            };
+        }
         d["style"] = std::move(st);
     }
     if (c.kind == ClipKind::Solid) d["color"] = rgba_to_hex(c.color);
@@ -487,6 +500,8 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         if (std::abs(c.transform->rotation) > 1e-6) tj["rotation"] = round3(c.transform->rotation);
         if (std::abs(c.transform->scale_x - 1.0) > 1e-6) tj["scale_x"] = round3(c.transform->scale_x);
         if (std::abs(c.transform->scale_y - 1.0) > 1e-6) tj["scale_y"] = round3(c.transform->scale_y);
+        if (c.transform->flip_h) tj["flip_h"] = true;
+        if (c.transform->flip_v) tj["flip_v"] = true;
         if (c.transform->zoom.has_value()) {
             const auto& z = *c.transform->zoom;
             nlohmann::json zj = {{"mode", z.mode}, {"smooth", z.smooth}};
@@ -504,6 +519,9 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         if (c.transform->x_move.has_value()) tj["x_move"] = axis_json(*c.transform->x_move);
         if (c.transform->y_move.has_value()) tj["y_move"] = axis_json(*c.transform->y_move);
         d["transform"] = tj;
+    }
+    if (c.blend_mode.has_value() && *c.blend_mode != BlendMode::Normal) {
+        d["blend_mode"] = blend_mode_to_string(*c.blend_mode);
     }
     if (c.mask.has_value()) {
         const auto& m = *c.mask;
@@ -781,9 +799,45 @@ nlohmann::json McpEngine::project_to_mcp_json_locked(const Project& p, double ph
         for (const auto& hid : *p.hidden_media) hidden_j.push_back(hid);
     }
 
+    nlohmann::json timelines_j = nlohmann::json::array();
+    if (p.timelines.has_value() && p.timelines->size() >= 2) {
+        const std::string active_id = p.active_timeline_id.value_or((*p.timelines)[0].id);
+        for (const auto& seq : *p.timelines) {
+            timelines_j.push_back({
+                {"id", seq.id},
+                {"name", seq.name},
+                {"width", seq.width},
+                {"height", seq.height},
+                {"fps", seq.fps},
+                {"clip_count", seq.clips.size()},
+                {"duration", round3(seq.duration())},
+                {"active", seq.id == active_id}
+            });
+        }
+    } else {
+        timelines_j.push_back({
+            {"id", p.active_timeline_id.value_or("default")},
+            {"name", "Timeline 1"},
+            {"width", p.width},
+            {"height", p.height},
+            {"fps", p.fps},
+            {"clip_count", p.clips.size()},
+            {"duration", round3(p.duration())},
+            {"active", true}
+        });
+    }
+
     return {
         {"name", project_title_},
-        {"sequence", {{"width", p.width}, {"height", p.height}, {"fps", p.fps}, {"hdr", p.hdr.value_or(false)}, {"duration", round3(p.duration())}}},
+        {"active_timeline_id", p.active_timeline_id.has_value() ? nlohmann::json(*p.active_timeline_id) : nlohmann::json(nullptr)},
+        {"timelines", timelines_j},
+        {"sequence", {
+            {"width", p.width}, {"height", p.height}, {"fps", p.fps}, {"hdr", p.hdr.value_or(false)},
+            {"duration", round3(p.duration())},
+            {"frame_quantize", p.is_frame_quantize()},
+            {"magnetic_timeline", p.is_magnetic_timeline()},
+            {"linkage", p.is_linkage()}
+        }},
         {"playhead", round3(ph)},
         {"tracks", tracks},
         {"clips", clips_j},
@@ -1371,9 +1425,19 @@ nlohmann::json McpEngine::execute_tool_locked(
     // ---- 55. get_workspace_state ----
     if (name == "get_workspace_state") {
         const auto& gs = gpu_.summary();
+        nlohmann::json lang_presets_j = nlohmann::json::array();
+        for (const auto& lp : list_title_language_presets()) {
+            lang_presets_j.push_back({
+                {"id", lp.id},
+                {"label", lp.label},
+                {"writing_direction", lp.writing_direction},
+                {"sample_text", lp.sample_text}
+            });
+        }
         return json_content({
-            {"version", "1.4.0"},
+            {"version", "1.5.0"},
             {"tool_count", tool_definitions().size()},
+            {"title_language_presets", std::move(lang_presets_j)},
             {"engine", {
                 {"gpu_available", gs.available},
                 {"device_name", gs.device_name},
@@ -1390,6 +1454,9 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"height", p.height},
                 {"fps", p.fps},
                 {"hdr", p.hdr.value_or(false)},
+                {"frame_quantize", p.is_frame_quantize()},
+                {"magnetic_timeline", p.is_magnetic_timeline()},
+                {"linkage", p.is_linkage()},
                 {"duration", round3(p.duration())},
                 {"asset_count", p.assets.size()},
                 {"clip_count", p.clips.size()},
@@ -2124,7 +2191,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             return json_content({
                 {"action", "about"},
                 {"app_name", "DirectCut"},
-                {"version", "1.4.0"},
+                {"version", "1.5.0"},
                 {"license", "GPL-3.0-or-later OR Commercial"},
                 {"commercial_license", "COMMERCIAL_LICENSE.md"},
                 {"third_party_notices", "THIRD_PARTY_NOTICES.md"},
@@ -2140,7 +2207,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"ok", true},
                 {"checked", true},
                 {"packaged", false},
-                {"current_version", "1.4.0"},
+                {"current_version", "1.5.0"},
                 {"update_available", false},
                 {"auto_check", updater_auto_check_},
                 {"note", "Headless/unpackaged mode skips remote update network polling."}
@@ -2159,8 +2226,8 @@ nlohmann::json McpEngine::execute_tool_locked(
         // status
         return json_content({
             {"action", "status"},
-            {"version", "1.4.0"},
-            {"current_version", "1.4.0"},
+            {"version", "1.5.0"},
+            {"current_version", "1.5.0"},
             {"auto_check", updater_auto_check_},
             {"state", "idle"},
             {"update_available", false},

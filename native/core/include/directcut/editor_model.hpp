@@ -79,6 +79,14 @@ public:
     /// Returns the actual applied source delta in seconds.
     double slip_clip(const std::string& clip_id, double delta_sec);
 
+    /// Merges 2+ contiguous clips on the same unlocked track (and paired contiguous linked audio slices if present).
+    /// Returns the merged clip ID, or empty string on failure (populating `out_error`).
+    std::string merge_clips(
+        const std::vector<std::string>& clip_ids,
+        std::string* out_error = nullptr,
+        bool* out_linked_audio_merged = nullptr
+    );
+
 private:
     Project project_;
     std::vector<Project> undo_stack_;

@@ -7,8 +7,11 @@ import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import {
+  BLEND_MODES,
   computeTransitionHandleRoom,
   defaultColorGrade,
+  normalizeBlendMode,
+  type BlendMode,
   type Clip,
   type ColorGrade,
   type Project,
@@ -235,7 +238,10 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
     if (!selectedClip || selectedClip.kind === 'transition') return []
     const kfModified = Boolean(selectedClip.keyframes && Object.keys(selectedClip.keyframes).length > 0)
     const vidModified = Boolean(
-      selectedClip.fxStack?.length ||
+      (selectedClip.blendMode && selectedClip.blendMode !== 'normal') ||
+        selectedClip.transform?.flipH ||
+        selectedClip.transform?.flipV ||
+        selectedClip.fxStack?.length ||
         selectedClip.mask?.on ||
         selectedClip.greenScreen?.on ||
         selectedClip.portraitMatte?.on ||
@@ -634,6 +640,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                   mask: undefined,
                   dropShadow: undefined,
                   transform: { scale: 1, x: 0, y: 0 },
+                  blendMode: undefined,
                   voiceIsolation: undefined,
                   fxStack: undefined,
                   keyframes: undefined,
@@ -1361,6 +1368,42 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                 </div>
               )}
               </CollapsibleSection>
+            )}
+
+            {activeTab === 'video' && selectedClip.kind !== 'audio' && selectedClip.kind !== 'transition' && (
+              <div className="inspector-section" style={{ paddingBottom: 6 }}>
+                <div className="param-row" style={{ gridTemplateColumns: '68px 1fr' }}>
+                  <span style={{ color: 'var(--text-dim)' }}>{wb.lblBlendMode}</span>
+                  <select
+                    className="search-box"
+                    data-testid="select-blend-mode"
+                    style={{ margin: 0, height: 24, fontSize: 11 }}
+                    value={normalizeBlendMode(selectedClip.blendMode)}
+                    onChange={(e) => {
+                      const nextMode = normalizeBlendMode(e.target.value)
+                      onUpdateSelectedClip({ blendMode: nextMode === 'normal' ? undefined : nextMode })
+                    }}
+                  >
+                    {BLEND_MODES.map((m) => {
+                      const labelMap: Record<BlendMode, string> = {
+                        normal: wb.blendNormal,
+                        multiply: wb.blendMultiply,
+                        screen: wb.blendScreen,
+                        add: wb.blendAdd,
+                        lighten: wb.blendLighten,
+                        darken: wb.blendDarken,
+                        overlay: wb.blendOverlay,
+                        soft_light: wb.blendSoftLight
+                      }
+                      return (
+                        <option key={m} value={m}>
+                          {labelMap[m]}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+              </div>
             )}
 
             {selectedClip.kind !== 'transition' && activeTab !== 'motion' && (

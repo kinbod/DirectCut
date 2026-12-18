@@ -1140,9 +1140,94 @@ async function runUiSuite(cdp) {
   })
   await sleep(220)
   const narrowLayout = await collectLayoutMetrics()
+  const phase1ToolbarAudit = await evalJson(`(() => {
+    const tlBar = document.querySelector('.timeline-toolbar');
+    if (!tlBar) return null;
+    const tbRect = tlBar.getBoundingClientRect();
+    const ids = ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage', 'btn-merge-clips'];
+    const found = {};
+    for (const id of ids) {
+      const el = document.querySelector('[data-testid="' + id + '"]');
+      if (!el) return { missing: id };
+      const r = el.getBoundingClientRect();
+      found[id] = {
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        active: el.classList.contains('active'),
+        disabled: Boolean(el.disabled),
+        inBounds: r.width > 0 && r.height > 0 && r.left >= tbRect.left - 1 && r.right <= tbRect.right + 1 && r.top >= tbRect.top - 1 && r.bottom <= tbRect.bottom + 1
+      };
+    }
+    const btns = Array.from(tlBar.querySelectorAll('button')).map((b) => {
+      const r = b.getBoundingClientRect();
+      return { text: (b.textContent || '').trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height };
+    }).filter((b) => b.w > 0 && b.h > 0);
+    let overlapCount = 0;
+    let maxBtnH = 0;
+    for (let i = 0; i < btns.length; i++) {
+      maxBtnH = Math.max(maxBtnH, btns[i].h);
+      for (let j = i + 1; j < btns.length; j++) {
+        const a = btns[i];
+        const b = btns[j];
+        const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        if (yOverlap > 2 && xOverlap > 1) overlapCount++;
+      }
+    }
+    return {
+      overflow: Math.round(tlBar.scrollWidth - tlBar.clientWidth),
+      overlapCount,
+      maxBtnH: Math.round(maxBtnH),
+      found
+    };
+  })()`)
   await saveWindowScreenshot('ui_11_layout_1280x720.png')
   await cdp.send('Emulation.clearDeviceMetricsOverride')
   await sleep(180)
+
+  // Verify Phase 1 timeline toolbar toggles respond to real clicks and restore cleanly
+  const phase1ToggleResults = {}
+  for (const tid of ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage']) {
+    const before = await evalJson(`Boolean(document.querySelector('[data-testid="${tid}"]')?.classList.contains('active'))`)
+    await clickSelector(`[data-testid="${tid}"]`)
+    const afterRes = await waitFor(
+      () => evalJson(`(() => {
+        const el = document.querySelector('[data-testid="${tid}"]');
+        if (!el) return null;
+        const cur = el.classList.contains('active');
+        return cur !== ${JSON.stringify(before)} ? { active: cur } : null;
+      })()`),
+      `${tid} toggled`,
+      4000
+    )
+    // Restore original toggle state
+    await clickSelector(`[data-testid="${tid}"]`)
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="${tid}"]')?.classList.contains('active')) === ${JSON.stringify(before)}`),
+      `${tid} restored`,
+      4000
+    )
+    phase1ToggleResults[tid] = { before, after: afterRes.active }
+  }
+  const phase1ControlsOk = Boolean(
+    phase1ToolbarAudit &&
+      !phase1ToolbarAudit.missing &&
+      phase1ToolbarAudit.overflow <= 2 &&
+      phase1ToolbarAudit.overlapCount === 0 &&
+      phase1ToolbarAudit.maxBtnH <= 32 &&
+      ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage', 'btn-merge-clips'].every(
+        (id) => phase1ToolbarAudit.found?.[id]?.inBounds
+      ) &&
+      phase1ToolbarAudit.found?.['btn-merge-clips']?.disabled === true &&
+      Object.keys(phase1ToggleResults).length === 3
+  )
+  assertCheck(
+    'UI.15_phase1_timeline_toggles_and_merge_1280x720',
+    phase1ControlsOk,
+    phase1ToolbarAudit?.missing
+      ? `missing=${phase1ToolbarAudit.missing}`
+      : `ov=${phase1ToolbarAudit?.overflow} overlap=${phase1ToolbarAudit?.overlapCount} maxH=${phase1ToolbarAudit?.maxBtnH} toggles=${JSON.stringify(phase1ToggleResults)}`
+  )
 
   // Inspect MagicBar button geometry (no wrapped tall buttons, no horizontal overflow)
   await clickSelector('[data-testid="top-bar-magic"]')
@@ -1211,6 +1296,179 @@ async function runUiSuite(cdp) {
     'UI.12_layout_audit_zero_overlap_and_overflow',
     layoutAuditOk,
     `1280x720(tb=${narrowLayout.tbOverflow},tl=${narrowLayout.tlBarOverflow},margin=${narrowLayout.winOverlayMargin}px) magic(h=${magicAudit?.maxBtnH},rightOk=${magicAudit?.rightOk}) selectLuma=${selectBg?.luma} inspClipOv=${inspClipOverflow}`
+  )
+
+  // =========================================================================
+  // 11b. Phase 2 Multi-Timeline Tabs, 8 Blend Modes & Flip H/V Controls
+  // =========================================================================
+  // Ensure a visual clip is selected and Inspector video tab is active
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="select-blend-mode"]'))`))) {
+    const videoTabBtn = await getRect('[data-testid="inspector-tab-video"]')
+    if (videoTabBtn && videoTabBtn.width > 0) {
+      await clickSelector('[data-testid="inspector-tab-video"]')
+      await sleep(160)
+    }
+    if (!(await evalJson(`Boolean(document.querySelector('[data-testid="select-blend-mode"]'))`)) && tlRectForClick) {
+      await clickAt(tlRectForClick.x + 80, tlRectForClick.y + 36 + 56 * 2 + 28)
+      await sleep(180)
+      if (await getRect('[data-testid="inspector-tab-video"]')) {
+        await clickSelector('[data-testid="inspector-tab-video"]')
+        await sleep(160)
+      }
+    }
+  }
+
+  const blendAndFlipAudit = await evalJson(`(() => {
+    const sel = document.querySelector('[data-testid="select-blend-mode"]');
+    const fh = document.querySelector('[data-testid="btn-flip-h"]');
+    const fv = document.querySelector('[data-testid="btn-flip-v"]');
+    const insp = document.querySelector('[data-testid="inspector-pane"]');
+    if (!sel || !fh || !fv || !insp) return null;
+    const ir = insp.getBoundingClientRect();
+    const sr = sel.getBoundingClientRect();
+    const fhr = fh.getBoundingClientRect();
+    const fvr = fv.getBoundingClientRect();
+    const opts = Array.from(sel.querySelectorAll('option')).map((o) => o.value);
+    return {
+      optionCount: opts.length,
+      opts,
+      selVal: sel.value,
+      fhActive: fh.classList.contains('active'),
+      fvActive: fv.classList.contains('active'),
+      noOverflow: sr.right <= ir.right + 1 && fhr.right <= ir.right + 1 && fvr.right <= ir.right + 1 && fhr.right <= fvr.left + 1
+    };
+  })()`)
+
+  // Interact with Blend Mode select and Flip H/V buttons then restore
+  let blendFlipInteractOk = false
+  if (blendAndFlipAudit && blendAndFlipAudit.optionCount === 8) {
+    await evalJson(`(() => {
+      const sel = document.querySelector('[data-testid="select-blend-mode"]');
+      if (!sel) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      if (setter) setter.call(sel, 'multiply');
+      else sel.value = 'multiply';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+    const mulVal = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="select-blend-mode"]')?.value === 'multiply'`),
+      'blend mode changed to multiply',
+      4000
+    )
+    await evalJson(`(() => {
+      const sel = document.querySelector('[data-testid="select-blend-mode"]');
+      if (!sel) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      if (setter) setter.call(sel, 'normal');
+      else sel.value = 'normal';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
+
+    await clickSelector('[data-testid="btn-flip-h"]')
+    const fhToggled = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="btn-flip-h"]')?.classList.contains('active') !== ${JSON.stringify(blendAndFlipAudit.fhActive)}`),
+      'btn-flip-h toggled',
+      4000
+    )
+    await clickSelector('[data-testid="btn-flip-h"]')
+
+    await clickSelector('[data-testid="btn-flip-v"]')
+    const fvToggled = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="btn-flip-v"]')?.classList.contains('active') !== ${JSON.stringify(blendAndFlipAudit.fvActive)}`),
+      'btn-flip-v toggled',
+      4000
+    )
+    await clickSelector('[data-testid="btn-flip-v"]')
+
+    blendFlipInteractOk = Boolean(mulVal && fhToggled && fvToggled)
+  }
+
+  // Multi-timeline tabs: create second timeline, check 1280x720 zero-overflow/overlap, switch back, delete extra
+  const initTabs = await evalJson(`Array.from(document.querySelectorAll('[data-testid^="timeline-tab-"]')).map((el) => ({
+    id: (el.getAttribute('data-testid') || '').replace('timeline-tab-', ''),
+    active: el.getAttribute('data-active') === 'true'
+  }))`)
+  await clickSelector('[data-testid="btn-add-timeline"]')
+  const twoTabs = await waitFor(async () => {
+    return evalJson(`(() => {
+      const tabs = Array.from(document.querySelectorAll('[data-testid^="timeline-tab-"]')).map((el) => ({
+        id: (el.getAttribute('data-testid') || '').replace('timeline-tab-', ''),
+        active: el.getAttribute('data-active') === 'true'
+      }));
+      return tabs.length >= 2 ? tabs : null;
+    })()`)
+  }, 'second timeline tab created', 5000)
+
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 720,
+    deviceScaleFactor: 1,
+    mobile: false
+  })
+  await sleep(200)
+  const tabsBar1280Audit = await evalJson(`(() => {
+    const bar = document.querySelector('[data-testid="timeline-tabs-bar"]');
+    if (!bar) return null;
+    const br = bar.getBoundingClientRect();
+    const items = Array.from(bar.querySelectorAll('.timeline-tab-pill, .timeline-tabs-action-btn'))
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+    let overlaps = 0;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1) {
+          overlaps++;
+        }
+      }
+    }
+    return {
+      overflow: Math.round(bar.scrollWidth - bar.clientWidth),
+      overlaps,
+      inBounds: br.width > 0 && br.height > 0 && items.every((r) => r.right <= br.right + 2)
+    };
+  })()`)
+  await saveWindowScreenshot('ui_16_phase2_timelines_1280x720.png')
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await sleep(180)
+
+  const firstTab = (twoTabs || []).find((t) => !t.active) || twoTabs?.[0]
+  const firstTabId = firstTab?.id || ''
+  const secondTab = (twoTabs || []).find((t) => t.id !== firstTabId) || twoTabs?.[1]
+  if (firstTabId) {
+    await clickSelector(`[data-testid="timeline-tab-${firstTabId}"]`)
+    await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="timeline-tab-${firstTabId}"]')?.getAttribute('data-active') === 'true'`),
+      'switched back to first timeline tab',
+      4000
+    )
+  }
+  if (secondTab?.id) {
+    await clickSelector(`[data-testid="btn-delete-timeline-${secondTab.id}"]`)
+    await waitFor(
+      () => evalJson(`document.querySelectorAll('[data-testid^="timeline-tab-"]').length === 1`),
+      'extra timeline tab deleted cleanly',
+      4000
+    )
+  }
+
+  const phase2UiOk = Boolean(
+    blendAndFlipAudit &&
+      blendAndFlipAudit.optionCount === 8 &&
+      blendAndFlipAudit.noOverflow &&
+      blendFlipInteractOk &&
+      twoTabs &&
+      twoTabs.length === 2 &&
+      tabsBar1280Audit &&
+      tabsBar1280Audit.overflow <= 2 &&
+      tabsBar1280Audit.overlaps === 0 &&
+      tabsBar1280Audit.inBounds
+  )
+  assertCheck(
+    'UI.16_phase2_multi_timeline_blend_and_flip',
+    phase2UiOk,
+    `blendOpts=${blendAndFlipAudit?.optionCount} flipInteract=${blendFlipInteractOk} tabs=${twoTabs?.length} bar1280(ov=${tabsBar1280Audit?.overflow},overlaps=${tabsBar1280Audit?.overlaps})`
   )
 
   // =========================================================================
@@ -1297,6 +1555,164 @@ async function runUiSuite(cdp) {
     headerScrollAudit
       ? `rows=${headerScrollAudit.rowCount} headersH=${headerScrollAudit.headersH} wrapMinH=${headerScrollAudit.wrapMinH} bodyH=${headerScrollAudit.bodyClientH} last="${headerScrollAudit.lastText}" [${headerScrollAudit.lastTop}..${headerScrollAudit.lastBottom}] in [${headerScrollAudit.bodyTop}..${headerScrollAudit.bodyBottom}]`
       : 'missing timeline elements'
+  )
+
+  // =========================================================================
+  // 14. Phase 3: 15-Lang Text Presets, Backdrop, Writing Dir, Emoji & Shape
+  // =========================================================================
+  await clickSelector('[data-testid="dock-tab-text"]')
+  const presetCardsCount = await waitFor(
+    () => evalJson(`(() => { const n = document.querySelectorAll('[data-testid^="dock-title-preset-"]').length; return n === 15 ? n : null; })()`),
+    '15 multilingual title preset cards visible',
+    5000
+  )
+  await clickSelector('[data-testid="dock-title-preset-arabic"]')
+  await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="select-title-preset"]'))`),
+    'arabic title preset inserted and selected in inspector',
+    5000
+  )
+
+  const textAudit = await evalJson(`(() => {
+    const presetSel = document.querySelector('[data-testid="select-title-preset"]');
+    const dirSel = document.querySelector('[data-testid="select-writing-direction"]');
+    const bdToggle = document.querySelector('[data-testid="toggle-title-backdrop"]');
+    const emojiBtns = document.querySelectorAll('[data-testid^="btn-emoji-insert-"]');
+    const ta = document.querySelector('[data-testid="inspector-pane"] textarea.inspector-textarea');
+    if (!presetSel || !dirSel || !bdToggle || !ta) return null;
+    return {
+      presetVal: presetSel.value,
+      presetOptions: presetSel.querySelectorAll('option').length,
+      dirVal: dirSel.value,
+      dirOptions: dirSel.querySelectorAll('option').length,
+      bdChecked: bdToggle.checked,
+      emojiCount: emojiBtns.length,
+      textBefore: ta.value
+    };
+  })()`)
+
+  // Ensure backdrop is toggled ON so all 5 sub-controls render and verify zero overflow
+  if (textAudit && !textAudit.bdChecked) {
+    await clickSelector('[data-testid="toggle-title-backdrop"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="input-backdrop-color"]'))`), 'backdrop controls visible', 4000)
+  }
+  const backdropControlsOk = await evalJson(`(() => {
+    const ids = ['input-backdrop-color', 'input-backdrop-opacity', 'input-backdrop-padding-x', 'input-backdrop-padding-y', 'input-backdrop-radius'];
+    return ids.every((id) => Boolean(document.querySelector('[data-testid="' + id + '"]')));
+  })()`)
+
+  // Insert sparkles emoji via quick button & switch writing direction
+  await clickSelector('[data-testid="btn-emoji-insert-sparkles"]')
+  const textAfterEmoji = await waitFor(
+    () => evalJson(`(() => { const v = document.querySelector('[data-testid="inspector-pane"] textarea.inspector-textarea')?.value || ''; return v.includes('✨') ? v : null; })()`),
+    'sparkles emoji inserted into title textarea',
+    4000
+  )
+  await evalJson(`(() => {
+    const sel = document.querySelector('[data-testid="select-writing-direction"]');
+    if (!sel) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+    if (setter) setter.call(sel, 'ltr');
+    else sel.value = 'ltr';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`)
+  const dirChanged = await waitFor(
+    () => evalJson(`document.querySelector('[data-testid="select-writing-direction"]')?.value === 'ltr'`),
+    'writing direction changed to ltr',
+    4000
+  )
+
+  // Switch to Shapes dock tab, insert Star shape, and audit all shape params
+  await clickSelector('[data-testid="dock-tab-shapes"]')
+  await clickSelector('[data-testid="dock-shape-star"]')
+  await waitFor(
+    () => evalJson(`Boolean(document.querySelector('[data-testid="input-shape-points"]'))`),
+    'star shape inserted and selected in inspector',
+    5000
+  )
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="toggle-shape-gradient"]')?.checked)`))) {
+    await clickSelector('[data-testid="toggle-shape-gradient"]')
+  }
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="toggle-shape-stroke"]')?.checked)`))) {
+    await clickSelector('[data-testid="toggle-shape-stroke"]')
+  }
+  if (!(await evalJson(`Boolean(document.querySelector('[data-testid="toggle-shape-shadow"]')?.checked)`))) {
+    await clickSelector('[data-testid="toggle-shape-shadow"]')
+  }
+  await sleep(160)
+
+  const shapeControlsAudit = await evalJson(`(() => {
+    const ids = [
+      'input-shape-points',
+      'input-shape-inner-ratio',
+      'toggle-shape-gradient',
+      'input-shape-fill-end-color',
+      'input-shape-gradient-angle',
+      'toggle-shape-stroke',
+      'input-shape-stroke-color',
+      'input-shape-stroke-width',
+      'toggle-shape-shadow',
+      'input-shape-shadow-color',
+      'input-shape-shadow-opacity',
+      'input-shape-shadow-blur',
+      'input-shape-shadow-distance'
+    ];
+    const insp = document.querySelector('[data-testid="inspector-pane"]');
+    const missing = ids.filter((id) => !document.querySelector('[data-testid="' + id + '"]'));
+    return {
+      ok: missing.length === 0,
+      missing,
+      inspOverflow: insp ? Math.round(insp.scrollWidth - insp.clientWidth) : 999
+    };
+  })()`)
+
+  // Audit 1280x720 with active Phase 3 controls & capture final verification PNG
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 720,
+    deviceScaleFactor: 1,
+    mobile: false
+  })
+  await sleep(240)
+  const final1280Overflow = await evalJson(`(() => {
+    const insp = document.querySelector('[data-testid="inspector-pane"]');
+    const tb = document.querySelector('header.titlebar');
+    const tl = document.querySelector('.timeline-toolbar');
+    const tabs = document.querySelector('[data-testid="timeline-tabs-bar"]');
+    return {
+      insp: insp ? Math.round(insp.scrollWidth - insp.clientWidth) : 999,
+      tb: tb ? Math.round(tb.scrollWidth - tb.clientWidth) : 999,
+      tl: tl ? Math.round(tl.scrollWidth - tl.clientWidth) : 999,
+      tabs: tabs ? Math.round(tabs.scrollWidth - tabs.clientWidth) : 999
+    };
+  })()`)
+  const finalShot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true })
+  const finalShotPath = 'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544\\wave4_ui_final.png'
+  mkdirSync(dirname(finalShotPath), { recursive: true })
+  writeFileSync(finalShotPath, Buffer.from(finalShot.data || '', 'base64'))
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await sleep(180)
+
+  const phase3UiOk = Boolean(
+    presetCardsCount === 15 &&
+      textAudit &&
+      textAudit.presetVal === 'arabic' &&
+      textAudit.presetOptions === 16 &&
+      textAudit.emojiCount === 8 &&
+      backdropControlsOk &&
+      Boolean(textAfterEmoji) &&
+      dirChanged &&
+      shapeControlsAudit?.ok &&
+      shapeControlsAudit.inspOverflow <= 2 &&
+      final1280Overflow.insp <= 2 &&
+      final1280Overflow.tb <= 2 &&
+      final1280Overflow.tl <= 2 &&
+      final1280Overflow.tabs <= 2
+  )
+  assertCheck(
+    'UI.17_phase3_multilang_presets_backdrop_emoji_and_shape',
+    phase3UiOk,
+    `presets=${presetCardsCount} emoji=${textAudit?.emojiCount} bd=${backdropControlsOk} shapeOk=${shapeControlsAudit?.ok}(missing=${(shapeControlsAudit?.missing || []).join(',') || 'none'}) ov1280=${JSON.stringify(final1280Overflow)}`
   )
 
   // =========================================================================

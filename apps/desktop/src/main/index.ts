@@ -405,7 +405,7 @@ function showAboutDialog(): void {
   const isZh = lang.startsWith('zh')
   const isJa = lang.startsWith('ja')
   const isKo = lang.startsWith('ko')
-  const ver = getEngineStatus().version || '1.4.0'
+  const ver = getEngineStatus().version || '1.5.0'
   const opts = {
     type: 'info' as const,
     title: isZh ? `关于 ${BRAND_NAME}` : isJa ? `${BRAND_NAME} について` : isKo ? `${BRAND_NAME} 정보` : `About ${BRAND_NAME}`,

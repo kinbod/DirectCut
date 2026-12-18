@@ -45,6 +45,31 @@ const std::vector<TextAnimationPresetSpec>& list_text_animation_presets();
 /// Returns true if `anim_id` matches "none" or one of the 12 built-in pro text animation IDs.
 bool is_known_text_animation(const std::string& anim_id);
 
+/// Metadata specification for one of the 15 built-in multilingual & color-emoji title presets.
+struct TitleLanguagePresetSpec {
+    std::string id;
+    std::string label;             // native script display name
+    std::string writing_direction; // "ltr" | "rtl"
+    std::string sample_text;
+    std::string font_name;
+    bool bold = true;
+    double size = 96.0;
+    RGBA color = RGBA::white();
+    bool outline = true;
+    RGBA outline_color = RGBA::black();
+    double outline_width = 5.0;
+    bool shadow = true;
+    bool backdrop_on = false;
+    RGBA backdrop_color = RGBA::black();
+    double backdrop_opacity = 0.72;
+};
+
+/// Returns all 15 multilingual & color-emoji title presets (matching desktop UI).
+const std::vector<TitleLanguagePresetSpec>& list_title_language_presets();
+
+/// Looks up one of the 15 multilingual title presets by id (case-insensitive), or nullptr if unknown.
+const TitleLanguagePresetSpec* resolve_title_language_preset(const std::string& id);
+
 /// Computes the deterministic quantized 60Hz animation bucket (or -1 when static/holding) for cache keying.
 int64_t compute_text_animation_bucket(
     const TextStyle& style,

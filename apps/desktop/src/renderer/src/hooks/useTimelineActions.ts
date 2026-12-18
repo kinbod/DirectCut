@@ -9,6 +9,7 @@ import { getWaveBTranslations } from '../i18nWaveB'
 import {
   applyClipAttributesToProject,
   applyTimelineTrimClipsToProject,
+  applyTitleLanguagePreset,
   clampClipFades,
   clampTransformOffsets,
   hasClipFreeCropFreedom,
@@ -17,6 +18,7 @@ import {
   clipSourceTimeAt,
   cloneClipDeep,
   closeAllGaps,
+  closeTrackGapsInProject,
   defaultColorGrade,
   defaultShapeStyle,
   defaultTextStyle,
@@ -28,9 +30,13 @@ import {
   extractClipAttributes,
   fitClipTransform,
   freezeClipAtPlayhead,
+  isFrameQuantizeEnabled,
+  isLinkageEnabled,
   isTrackLocked,
   makeRoomForTransitions,
   makeUuid,
+  mergeClipsInProject,
+  minFrameDuration,
   normalizeFolderAssetIds,
   normalizeLoadedProject,
   projectDuration,
@@ -41,6 +47,7 @@ import {
   rippleTrimHead,
   rippleTrimTail,
   shiftClipTransform,
+  snapToFrame,
   splitProjectAt,
   type Clip,
   type ColorGrade,
@@ -48,6 +55,7 @@ import {
   type MediaAsset,
   type Project,
   type SpeedRamp,
+  type TextStyle,
   type Track,
   type TransitionKind
 } from '../types/project'
@@ -326,37 +334,53 @@ export function useTimelineActions({
     selectSingleClip(res.primaryClipId)
   }, [ex.toastTrackLocked, mutateProject, projectRef, selectSingleClip, showToast])
 
+  const insertTitleStyleAtPlayhead = useCallback(
+    (style: TextStyle) => {
+      const duration = 3.0
+      const newId = makeUuid()
+      mutateProject((prev) => {
+        const start = isFrameQuantizeEnabled(prev)
+          ? snapToFrame(Math.max(0, playheadRef.current), prev.fps)
+          : Math.max(0, playheadRef.current)
+        return resolveOverlapsInProject(
+          {
+            ...prev,
+            clips: [
+              ...prev.clips,
+              {
+                id: newId,
+                trackID: findAvailableVideoTrack(prev, start, duration, true),
+                kind: 'text',
+                start,
+                duration,
+                sourceStart: 0,
+                speed: 1,
+                fadeIn: 0.2,
+                fadeOut: 0.2,
+                gainDB: 0,
+                color: { r: 0, g: 0, b: 0, a: 0 },
+                text: style
+              }
+            ]
+          },
+          new Set([newId])
+        )
+      })
+      selectSingleClip(newId)
+    },
+    [mutateProject, playheadRef, selectSingleClip]
+  )
+
   const handleAddTitle = useCallback(() => {
-    const start = Math.max(0, playheadRef.current)
-    const duration = 3.0
-    const newId = makeUuid()
-    mutateProject((prev) =>
-      resolveOverlapsInProject(
-        {
-          ...prev,
-          clips: [
-            ...prev.clips,
-            {
-              id: newId,
-              trackID: findAvailableVideoTrack(prev, start, duration, true),
-              kind: 'text',
-              start,
-              duration,
-              sourceStart: 0,
-              speed: 1,
-              fadeIn: 0.2,
-              fadeOut: 0.2,
-              gainDB: 0,
-              color: { r: 0, g: 0, b: 0, a: 0 },
-              text: defaultTextStyle('New Title')
-            }
-          ]
-        },
-        new Set([newId])
-      )
-    )
-    selectSingleClip(newId)
-  }, [mutateProject, playheadRef, selectSingleClip])
+    insertTitleStyleAtPlayhead(defaultTextStyle('New Title'))
+  }, [insertTitleStyleAtPlayhead])
+
+  const handleAddTitlePreset = useCallback(
+    (presetId: string) => {
+      insertTitleStyleAtPlayhead(applyTitleLanguagePreset(defaultTextStyle(), presetId, true))
+    },
+    [insertTitleStyleAtPlayhead]
+  )
 
   const handleAddSolid = useCallback(() => {
     const start = Math.max(0, playheadRef.current)
@@ -712,13 +736,14 @@ export function useTimelineActions({
   }, [ex.toastCutSilencesDone, ex.toastNoSilences, mutateProject, showToast, silenceCutBusy])
 
   const handleRippleTrim = useCallback((side: 'head' | 'tail') => {
-    const t = playheadRef.current
     const curProj = projectRef.current
-    const minDur = 1 / Math.max(1, curProj.fps)
+    const fq = isFrameQuantizeEnabled(curProj)
+    const t = fq ? snapToFrame(playheadRef.current, curProj.fps) : playheadRef.current
+    const minDur = fq ? minFrameDuration(curProj.fps) : 1 / Math.max(1, curProj.fps)
     let target = selectedClipIdRef.current ? curProj.clips.find((c) => c.id === selectedClipIdRef.current) : undefined
-    if (!target || t <= target.start + minDur || t >= target.start + target.duration - minDur) {
+    if (!target || t <= target.start + minDur - 1e-6 || t >= target.start + target.duration - minDur + 1e-6) {
       target = curProj.clips.find(
-        (c) => !isTrackLocked(curProj, c.trackID) && t > c.start + minDur && t < c.start + c.duration - minDur
+        (c) => !isTrackLocked(curProj, c.trackID) && t > c.start + minDur - 1e-6 && t < c.start + c.duration - minDur + 1e-6
       )
     }
     if (!target) return
@@ -951,7 +976,7 @@ export function useTimelineActions({
       }
 
       const linkedAudioIds = hasAudioFields ? expandLinkedClipIds(prev, targets) : targets
-      const visualKeys = new Set(['grade', 'transform', 'mask', 'hueSaturation', 'levels', 'greenScreen', 'dropShadow'])
+      const visualKeys = new Set(['grade', 'mask', 'hueSaturation', 'levels', 'greenScreen', 'dropShadow'])
       const audioKeys = new Set(['gainDB', 'fadeIn', 'fadeOut', 'fadeInCurve', 'fadeOutCurve', 'voiceIsolation', 'preservePitch'])
       const patchEntries = Object.entries(patch) as Array<[keyof Clip, unknown]>
 
@@ -964,6 +989,7 @@ export function useTimelineActions({
           if (isTrackLocked(prev, c.trackID)) return c
 
           const isVisual = c.kind === 'video' || c.kind === 'image' || c.kind === 'solid'
+          const canTransformOrBlend = c.kind !== 'audio' && c.kind !== 'transition'
           const hasAudio = c.kind === 'video' || c.kind === 'audio'
           const effectiveMaskOn = hasClipFreeCropFreedom({
             mask: 'mask' in patch ? patch.mask : c.mask,
@@ -987,6 +1013,7 @@ export function useTimelineActions({
             if (k === 'text' && c.kind !== 'text') continue
             if (k === 'color' && c.kind !== 'solid') continue
             if (visualKeys.has(k) && !isVisual) continue
+            if ((k === 'transform' || k === 'blendMode') && !canTransformOrBlend) continue
             if (k === 'transitionIn' && c.kind === 'audio') continue
             if ((k === 'gainDB' || k === 'voiceIsolation' || k === 'preservePitch') && !hasAudio) continue
 
@@ -995,6 +1022,9 @@ export function useTimelineActions({
                 v as Clip['transform'] & object,
                 effectiveMaskOn
               )
+            } else if (k === 'blendMode') {
+              if (!v || v === 'normal') delete next.blendMode
+              else next.blendMode = v as Clip['blendMode']
             } else {
               ;(next as unknown as Record<string, unknown>)[k] = v
             }
@@ -1049,18 +1079,41 @@ export function useTimelineActions({
   }, [commitLive])
 
   const handleTimelineSplit = useCallback(() => {
-    mutateProject((prev) =>
-      splitProjectAt(
+    mutateProject((prev) => {
+      const cutTime = isFrameQuantizeEnabled(prev) ? snapToFrame(playheadRef.current, prev.fps) : playheadRef.current
+      return splitProjectAt(
         prev,
-        playheadRef.current,
+        cutTime,
         selectedClipIdsRef.current.size > 0
           ? selectedClipIdsRef.current
           : selectedClipIdRef.current
             ? new Set([selectedClipIdRef.current])
             : undefined
       )
-    )
+    })
   }, [mutateProject, playheadRef, selectedClipIdRef, selectedClipIdsRef])
+
+  const handleMergeClips = useCallback(
+    (clipIds?: Set<string>) => {
+      const targets =
+        clipIds && clipIds.size > 0
+          ? clipIds
+          : selectedClipIdsRef.current.size > 0
+            ? selectedClipIdsRef.current
+            : selectedClipIdRef.current
+              ? new Set([selectedClipIdRef.current])
+              : new Set<string>()
+      const res = mergeClipsInProject(projectRef.current, targets)
+      if (!res.ok || !res.mergedClipId) {
+        showToast(res.error || wb.toastMergeInvalid, 2400)
+        return
+      }
+      mutateProject(() => res.project)
+      selectSingleClip(res.mergedClipId)
+      showToast(`${wb.toastMergedClips} (${res.mergedCount ?? targets.size})`, 1800)
+    },
+    [mutateProject, projectRef, selectSingleClip, selectedClipIdRef, selectedClipIdsRef, showToast, wb.toastMergeInvalid, wb.toastMergedClips]
+  )
 
   const handleTimelineDelete = useCallback(() => {
     const targets = selectedClipIdsRef.current.size > 0
@@ -1108,8 +1161,8 @@ export function useTimelineActions({
               }
               return clampClipFades({
                 ...c,
-                start: Math.max(0, nextStart),
-                duration: Math.max(1e-3, nextDuration),
+                start: isFrameQuantizeEnabled(prev) ? snapToFrame(nextStart, prev.fps) : Math.max(0, nextStart),
+                duration: isFrameQuantizeEnabled(prev) ? Math.max(minFrameDuration(prev.fps), snapToFrame(nextDuration, prev.fps)) : Math.max(1e-3, nextDuration),
                 sourceStart: computedSource,
                 trackID: nextTrackID || c.trackID,
                 transform: nextTf
@@ -1117,7 +1170,8 @@ export function useTimelineActions({
             }
             if (stickyDelta !== undefined && c.trackID === current.trackID && !isTrackLocked(prev, c.trackID) && c.start >= oldEnd - 0.02) {
               pendingOverlapKeepIdsRef.current.add(c.id)
-              return { ...c, start: Math.max(0, c.start + delta) }
+              const shifted = Math.max(0, c.start + delta)
+              return { ...c, start: isFrameQuantizeEnabled(prev) ? snapToFrame(shifted, prev.fps) : shifted }
             }
             return c
           })
@@ -1155,14 +1209,18 @@ export function useTimelineActions({
     (moves: Array<{ clipId: string; start: number; trackID: string }>) => {
       const map = new Map(moves.map((m) => [m.clipId, m]))
       for (const m of moves) pendingOverlapKeepIdsRef.current.add(m.clipId)
-      liveProject((prev) => ({
-        ...prev,
-        clips: prev.clips.map((c) => {
-          const mv = map.get(c.id)
-          if (!mv || isTrackLocked(prev, c.trackID)) return c
-          return { ...c, start: Math.max(0, mv.start), trackID: mv.trackID || c.trackID }
-        })
-      }))
+      liveProject((prev) => {
+        const fq = isFrameQuantizeEnabled(prev)
+        return {
+          ...prev,
+          clips: prev.clips.map((c) => {
+            const mv = map.get(c.id)
+            if (!mv || isTrackLocked(prev, c.trackID)) return c
+            const nextStart = fq ? snapToFrame(mv.start, prev.fps) : Math.max(0, mv.start)
+            return { ...c, start: nextStart, trackID: mv.trackID || c.trackID }
+          })
+        }
+      })
     },
     [liveProject]
   )
@@ -1583,14 +1641,40 @@ export function useTimelineActions({
           }
         }
         if (nextStart === null || nextStart - prevEnd <= 0.01) return prev
+        const fq = isFrameQuantizeEnabled(prev)
         const gap = nextStart - prevEnd
+        const mainTrackId = prev.videoTracks[0]?.id
+        const shouldLink = Boolean(mainTrackId && trackId === mainTrackId && isLinkageEnabled(prev))
+        const upperTrackIds = shouldLink ? new Set(prev.videoTracks.slice(1).map((t) => t.id)) : new Set<string>()
+        const overlaySeeds = new Set<string>()
+        if (shouldLink) {
+          for (const c of prev.clips) {
+            if (upperTrackIds.has(c.trackID) && !isTrackLocked(prev, c.trackID) && c.start >= nextStart - 0.02) {
+              overlaySeeds.add(c.id)
+            }
+          }
+        }
+        const carriedSet = overlaySeeds.size > 0 ? expandLinkedClipIds(prev, overlaySeeds, false) : new Set<string>()
+        const qTime = (t: number): number => (fq ? snapToFrame(Math.max(0, t), prev.fps) : Math.max(0, t))
+        const nextClips = prev.clips.map((c) => {
+          if (c.trackID === trackId && c.start >= nextStart - 1e-4) {
+            return { ...c, start: qTime(c.start - gap) }
+          }
+          if (shouldLink && carriedSet.has(c.id) && c.trackID !== trackId && !isTrackLocked(prev, c.trackID)) {
+            return { ...c, start: qTime(c.start - gap) }
+          }
+          return c
+        })
+        const nextOverrides =
+          shouldLink && prev.captions?.overrides
+            ? prev.captions.overrides.map((ov) =>
+                ov.time >= nextStart! - 1e-4 ? { ...ov, time: qTime(ov.time - gap) } : ov
+              )
+            : prev.captions?.overrides
         return {
           ...prev,
-          clips: prev.clips.map((c) =>
-            c.trackID === trackId && c.start >= nextStart! - 1e-4
-              ? { ...c, start: Math.max(0, c.start - gap) }
-              : c
-          )
+          clips: nextClips,
+          ...(prev.captions ? { captions: { ...prev.captions, ...(nextOverrides ? { overrides: nextOverrides } : {}) } } : {})
         }
       })
       showToast(wb.toastDeletedGap, 1600)
@@ -1600,22 +1684,7 @@ export function useTimelineActions({
 
   const handleCloseTrackGaps = useCallback(
     (trackId: string) => {
-      mutateProject((prev) => {
-        if (isTrackLocked(prev, trackId)) return prev
-        const trackClips = prev.clips
-          .filter((c) => c.trackID === trackId)
-          .sort((a, b) => a.start - b.start)
-        let cursor = 0
-        const nextStarts = new Map<string, number>()
-        for (const c of trackClips) {
-          nextStarts.set(c.id, cursor)
-          cursor += c.duration
-        }
-        return {
-          ...prev,
-          clips: prev.clips.map((c) => (nextStarts.has(c.id) ? { ...c, start: nextStarts.get(c.id)! } : c))
-        }
-      })
+      mutateProject((prev) => closeTrackGapsInProject(prev, new Set([trackId])).project)
       showToast(ex.toastClosedGaps, 1800)
     },
     [ex.toastClosedGaps, mutateProject, showToast]
@@ -1754,6 +1823,7 @@ export function useTimelineActions({
     handleDeleteMediaAssets,
     handleMatchSequenceToAsset,
     handleAddTitle,
+    handleAddTitlePreset,
     handleAddSolid,
     handleAddShape,
     handleAddTransitionClip,
@@ -1786,6 +1856,7 @@ export function useTimelineActions({
     retimeSelectedClips,
     handleCommitInspectorEdit,
     handleTimelineSplit,
+    handleMergeClips,
     handleTimelineDelete,
     handleTimelineMoveOrTrim,
     handleTimelineTrimClips,

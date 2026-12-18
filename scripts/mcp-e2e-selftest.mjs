@@ -384,14 +384,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.0.0, exact 82 tools including #78..#82)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '1.4.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '1.5.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
     const serverVer = init.data?.result?.serverInfo?.version || ''
     assertCheck(
       'MCP.initialize_v2_0_0',
-      init.status === 200 && Boolean(sessionId) && serverName === 'DirectCut' && serverTitle === 'DirectCut' && serverVer === '1.4.0',
+      init.status === 200 && Boolean(sessionId) && serverName === 'DirectCut' && serverTitle === 'DirectCut' && serverVer === '1.5.0',
       `name=${serverName} title=${serverTitle} version=${serverVer}`
     )
 
@@ -431,12 +431,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'manage_shape',
       'set_clip_motion',
       'manage_transition_clip',
-      'sound_library'
+      'sound_library',
+      'merge_clips',
+      'manage_timelines'
     ]
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_87',
-      toolCount === 87 && missingTools.length === 0,
+      'MCP.tools_list_89',
+      toolCount === 89 && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
 
@@ -808,8 +810,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '1.4.0' &&
-        wsSys?.tool_count === 87 &&
+        wsSys?.version === '1.5.0' &&
+        wsSys?.tool_count === 89 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -1798,7 +1800,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '1.4.0',
+            ok: !r.isError && r.parsed?.version === '1.5.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3427,7 +3429,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upDl.isError &&
       !upInst.isError &&
       !upAbout.isError &&
-      (upSt.parsed?.current_version === '1.4.0' || upSt.parsed?.version === '1.4.0') &&
+      (upSt.parsed?.current_version === '1.5.0' || upSt.parsed?.version === '1.5.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -4896,22 +4898,406 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           Number(slExport.parsed?.measured_lufs ?? -99) > -50,
         `count=${slList.parsed?.count} verified=${slVerify.parsed?.verified} wav=${slWavBytes}B lufs=${slExport.parsed?.measured_lufs}`
       )
+
+      // 12h. Wave 4 Phase A: frame_quantize + magnetic_timeline + linkage + #88 merge_clips
+      await callTool('new_project', { title: 'Wave4PhaseAE2E.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lm4a = await callTool('list_media', {})
+      const vid4a = (Array.isArray(lm4a.parsed) ? lm4a.parsed : []).find((m) => m.kind === 'video')
+      const sqSet = await callTool('set_sequence', { frame_quantize: true, magnetic_timeline: true, linkage: true })
+      const addV4 = vid4a
+        ? await callTool('add_clip', { asset_id: vid4a.id, track: 'V1', start: 0.11, duration: 3.0, source_start: 0.0 })
+        : { isError: true }
+      const v4Id = addV4.parsed?.clip_id || addV4.parsed?.added?.[0]?.id || ''
+      const projAfterFq = (await callTool('get_project', {})).parsed
+      const v4Clip = (projAfterFq?.clips || []).find((c) => c.id === v4Id)
+      // At 30fps, 0.11s snaps to 3/30 = 0.1s
+      const fqSnappedOk = Boolean(v4Clip) && Math.abs((v4Clip?.start ?? -1) - 0.1) < 1e-4
+
+      if (v4Id) {
+        await callTool('move_clip', { clip_id: v4Id, start: 0.0 })
+        await callTool('set_audio', { clip_id: v4Id, fade_in: 0.2, fade_out: 0.35 })
+        await callTool('manage_keyframes', {
+          action: 'set',
+          clip_id: v4Id,
+          property: 'x',
+          points: [
+            { time: 0.0, value: -0.2, easing: 'linear' },
+            { time: 3.0, value: 0.4, easing: 'linear' }
+          ]
+        })
+      }
+      const sp4 = v4Id ? await callTool('split_clip', { clip_id: v4Id, at: 1.2 }) : { isError: true }
+      const v4RightId = sp4.parsed?.right?.[0]?.id || ''
+      const mergeOk = v4Id && v4RightId ? await callTool('merge_clips', { clip_ids: [v4RightId, v4Id] }) : { isError: true }
+      const mergedId = mergeOk.parsed?.clip_id || ''
+      const projAfterMerge = (await callTool('get_project', {})).parsed
+      const mergedClip = (projAfterMerge?.clips || []).find((c) => c.id === mergedId)
+      const kfX = mergedClip?.keyframes?.x || []
+
+      // Disjoint clip rejection
+      const disjointAdd = vid4a
+        ? await callTool('add_clip', { asset_id: vid4a.id, track: 'V1', start: 4.5, duration: 1.0, source_start: 0.0 })
+        : { isError: true }
+      const disjointId = disjointAdd.parsed?.clip_id || disjointAdd.parsed?.added?.[0]?.id || ''
+      const mergeReject =
+        mergedId && disjointId
+          ? await callTool('merge_clips', { clip_ids: [mergedId, disjointId] }, '', { expectError: true })
+          : { isError: false }
+
+      // Magnetic timeline + linkage moving overlays & captions
+      await callTool('new_project', { title: 'Wave4AMagnetic.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('set_sequence', { frame_quantize: true, magnetic_timeline: true, linkage: true })
+      await callTool('add_solid', { color: '#D94040', start: 0.0, duration: 2.0, track: 'V1' })
+      await callTool('add_solid', { color: '#40A0D9', start: 2.0, duration: 2.0, track: 'V1' })
+      await callTool('add_solid', { color: '#40D970', start: 4.0, duration: 2.0, track: 'V1' })
+      await callTool('add_title', { text: 'InsideOv', start: 2.2, duration: 1.0, track: 'V2' })
+      await callTool('add_title', { text: 'AfterOv', start: 4.2, duration: 1.0, track: 'V2' })
+      await callTool('set_captions', {
+        edit: [
+          { at: 2.5, text: 'CapInside' },
+          { at: 4.5, text: 'CapAfter' }
+        ]
+      })
+      const magInitProj = (await callTool('get_project', {})).parsed
+      const m1Clip = (magInitProj?.clips || []).find((c) => c.track === 'V1' && Math.abs(c.start - 0.0) < 0.05)
+      const m2Clip = (magInitProj?.clips || []).find((c) => c.track === 'V1' && Math.abs(c.start - 2.0) < 0.05)
+      const m3Clip = (magInitProj?.clips || []).find((c) => c.track === 'V1' && Math.abs(c.start - 4.0) < 0.05)
+
+      // Even with ripple: false, magnetic_timeline=true auto-ripples V1 and carries V2 + captions
+      const magDel = m2Clip ? await callTool('delete_clips', { clip_ids: [m2Clip.id], ripple: false }) : { isError: true }
+      const magAfterProj = (await callTool('get_project', {})).parsed
+      const m3After = (magAfterProj?.clips || []).find((c) => c.id === m3Clip?.id)
+      const ovInAfter = (magAfterProj?.clips || []).find((c) => c.text === 'InsideOv')
+      const ovAfter = (magAfterProj?.clips || []).find((c) => c.text === 'AfterOv')
+      const capAfterList = magAfterProj?.captions?.overrides || []
+      const magneticLinkageOk =
+        !magDel.isError &&
+        Boolean(m3After) &&
+        Math.abs((m3After?.start ?? -1) - 2.0) < 1e-3 &&
+        !ovInAfter &&
+        Boolean(ovAfter) &&
+        Math.abs((ovAfter?.start ?? -1) - 2.2) < 1e-3 &&
+        capAfterList.length === 1 &&
+        capAfterList[0]?.text === 'CapAfter' &&
+        Math.abs((capAfterList[0]?.at ?? -1) - 2.5) < 1e-3
+
+      // Save & reopen .dcut verifying sparse flags roundtrip, then disable linkage and delete M1
+      const w4aRoom = join(outDir, 'wave4a_flags.dcut').replace(/\\/g, '/')
+      const w4aSave = await callTool('save_project', { path: w4aRoom })
+      await callTool('new_project', { title: 'Empty', width: 320, height: 180, fps: 30 })
+      const w4aOpen = await callTool('open_project', { path: w4aRoom })
+      const w4aReopened = (await callTool('get_project', {})).parsed
+      const sqUnlink = await callTool('set_sequence', { linkage: false })
+      const delM1 = m1Clip ? await callTool('delete_clips', { clip_ids: [m1Clip.id], ripple: false }) : { isError: true }
+      const unlinkAfterProj = (await callTool('get_project', {})).parsed
+      const m3Unlink = (unlinkAfterProj?.clips || []).find((c) => c.id === m3Clip?.id)
+      const ovUnlink = (unlinkAfterProj?.clips || []).find((c) => c.text === 'AfterOv')
+      const capUnlink = unlinkAfterProj?.captions?.overrides || []
+      const unlinkOk =
+        !sqUnlink.isError &&
+        !delM1.isError &&
+        Boolean(m3Unlink) &&
+        Math.abs((m3Unlink?.start ?? -1) - 0.0) < 1e-3 &&
+        Boolean(ovUnlink) &&
+        Math.abs((ovUnlink?.start ?? -1) - 2.2) < 1e-3 &&
+        capUnlink.length === 1 &&
+        Math.abs((capUnlink[0]?.at ?? -1) - 2.5) < 1e-3
+
+      assertCheck(
+        'WAVE4A.frame_quantize_magnetic_linkage_and_merge_clips',
+        !sqSet.isError &&
+          fqSnappedOk &&
+          !sp4.isError &&
+          !mergeOk.isError &&
+          mergeOk.parsed?.ok === true &&
+          mergeOk.parsed?.merged_count === 2 &&
+          mergeOk.parsed?.linked_audio_merged === true &&
+          (projAfterMerge?.clips?.length ?? 0) === 2 &&
+          Math.abs((mergedClip?.duration ?? 0) - 3.0) < 1e-3 &&
+          kfX.length >= 2 &&
+          Math.abs((kfX[kfX.length - 1]?.time ?? 0) - 3.0) < 1e-3 &&
+          mergeReject.isError === true &&
+          magneticLinkageOk &&
+          !w4aSave.isError &&
+          !w4aOpen.isError &&
+          w4aReopened?.sequence?.frame_quantize === true &&
+          w4aReopened?.sequence?.magnetic_timeline === true &&
+          w4aReopened?.sequence?.linkage === true &&
+          unlinkOk,
+        `fq=${fqSnappedOk} merged=${mergeOk.parsed?.ok}(linked=${mergeOk.parsed?.linked_audio_merged}) reject=${mergeReject.isError} magLink=${magneticLinkageOk} unlink=${unlinkOk}`
+      )
+
+      // 12i. Wave 4 Phase B: #89 manage_timelines + 8 GPU Blend Modes + flip_h/flip_v
+      await callTool('new_project', { title: 'Wave4PhaseBE2E.dcut', width: 320, height: 180, fps: 30 })
+      const mtList1 = await callTool('manage_timelines', { action: 'list' })
+      await callTool('add_solid', { color: '#3366CC', start: 0.0, duration: 1.5, track: 'V1' })
+      const mtProj1 = (await callTool('get_project', {})).parsed
+      const seq1ClipId = mtProj1?.clips?.[0]?.id || ''
+
+      const mtCreate = await callTool('manage_timelines', {
+        action: 'create',
+        name: 'Vertical Cut',
+        width: 1080,
+        height: 1920,
+        fps: 24
+      })
+      const seq1Id = mtCreate.parsed?.timelines?.[0]?.id || ''
+      const seq2Id = mtCreate.parsed?.active_timeline_id || ''
+      const mtProj2 = (await callTool('get_project', {})).parsed
+      await callTool('add_solid', { color: '#CC5533', start: 0.0, duration: 1.0, track: 'V1' })
+      const mtProj2b = (await callTool('get_project', {})).parsed
+      const seq2ClipId = mtProj2b?.clips?.[0]?.id || ''
+
+      const mtDup = await callTool('manage_timelines', {
+        action: 'duplicate',
+        timeline_id: seq2Id,
+        name: 'Vertical Variant'
+      })
+      const seq3Id = mtDup.parsed?.active_timeline_id || ''
+      const mtRen = await callTool('manage_timelines', {
+        action: 'rename',
+        timeline_id: seq3Id,
+        name: 'Director Cut'
+      })
+      const mtSw = await callTool('manage_timelines', { action: 'switch', timeline_id: seq1Id })
+      const mtProjBack = (await callTool('get_project', {})).parsed
+
+      const w4bRoom = join(outDir, 'wave4b_multi_tl.dcut').replace(/\\/g, '/')
+      const w4bSave = await callTool('save_project', { path: w4bRoom })
+      await callTool('new_project', { title: 'Empty', width: 320, height: 180, fps: 30 })
+      const w4bOpen = await callTool('open_project', { path: w4bRoom })
+      const w4bReopen = (await callTool('get_project', {})).parsed
+      const mtDel2 = await callTool('manage_timelines', { action: 'delete', timeline_id: seq2Id })
+      const mtDel3 = await callTool('manage_timelines', { action: 'delete', timeline_id: seq3Id })
+
+      const multiTlOk =
+        !mtList1.isError &&
+        mtList1.parsed?.count === 1 &&
+        !mtCreate.isError &&
+        Boolean(seq1Id) &&
+        Boolean(seq2Id) &&
+        seq2Id !== seq1Id &&
+        (mtProj2?.clips?.length ?? -1) === 0 &&
+        mtProj2?.sequence?.width === 1080 &&
+        mtProj2?.sequence?.height === 1920 &&
+        Math.abs((mtProj2?.sequence?.fps ?? 0) - 24) < 1e-4 &&
+        !mtDup.isError &&
+        Boolean(seq3Id) &&
+        seq3Id !== seq2Id &&
+        !mtRen.isError &&
+        !mtSw.isError &&
+        mtProjBack?.active_timeline_id === seq1Id &&
+        (mtProjBack?.clips || []).some((c) => c.id === seq1ClipId) &&
+        !(mtProjBack?.clips || []).some((c) => c.id === seq2ClipId) &&
+        !w4bSave.isError &&
+        !w4bOpen.isError &&
+        (w4bReopen?.timelines?.length ?? 0) === 3 &&
+        w4bReopen?.active_timeline_id === seq1Id &&
+        !mtDel2.isError &&
+        !mtDel3.isError &&
+        mtDel3.parsed?.count === 1
+
+      // 8 GPU Blend Modes + flip_h / flip_v live frame pixel differences
+      await callTool('new_project', { title: 'Wave4BBlendFlip.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lm4b = await callTool('list_media', {})
+      const media4b = Array.isArray(lm4b.parsed) ? lm4b.parsed : []
+      const photo4b = media4b.find((m) => (m.name || '').includes('coffee')) || media4b.find((m) => m.kind === 'image')
+
+      await callTool('add_solid', { color: '#4080C0', start: 0.0, duration: 2.0, track: 'V1' })
+      await callTool('add_solid', { color: '#C06040', start: 0.0, duration: 2.0, track: 'V2' })
+      const blendProj0 = (await callTool('get_project', {})).parsed
+      const topBlendClip = (blendProj0?.clips || []).find((c) => c.track === 'V2')
+      const blendModes = ['normal', 'multiply', 'screen', 'add', 'lighten', 'darken', 'overlay', 'soft_light']
+      const blendFrames = {}
+      let blendSetOk = Boolean(topBlendClip)
+      for (const bm of blendModes) {
+        const res =
+          bm === 'screen'
+            ? await callTool('set_transform', { clip_id: topBlendClip.id, blend_mode: bm })
+            : await callTool('set_effects', { clip_id: topBlendClip.id, blend_mode: bm })
+        if (res.isError) blendSetOk = false
+        const fr = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+        blendFrames[bm] = fr.image?.data ? Buffer.from(fr.image.data, 'base64') : Buffer.alloc(0)
+      }
+      const nonNormalAllDiff = blendModes
+        .filter((bm) => bm !== 'normal')
+        .every(
+          (bm) =>
+            blendFrames[bm].length > 300 &&
+            blendFrames.normal.length > 300 &&
+            Buffer.compare(blendFrames[bm], blendFrames.normal) !== 0
+        )
+      const distinctCoreModes =
+        Buffer.compare(blendFrames.multiply, blendFrames.screen) !== 0 &&
+        Buffer.compare(blendFrames.screen, blendFrames.add) !== 0 &&
+        Buffer.compare(blendFrames.darken, blendFrames.lighten) !== 0
+
+      // Flip H / Flip V on real asymmetric photo
+      await callTool('new_project', { title: 'Wave4BFlip.dcut', width: 320, height: 180, fps: 30 })
+      await callTool('load_demo_media', {})
+      const lmFlip = await callTool('list_media', {})
+      const mediaFlip = Array.isArray(lmFlip.parsed) ? lmFlip.parsed : (lmFlip.parsed?.media || [])
+      const photoFlip = mediaFlip.find((m) => (m.name || '').includes('coffee')) || mediaFlip.find((m) => m.kind === 'image')
+      const addPhoto = photoFlip
+        ? await callTool('add_clip', { asset_id: photoFlip.id, track: 'V1', start: 0.0, duration: 1.5 })
+        : { isError: true }
+      const photoClipId =
+        addPhoto.parsed?.clip_id ||
+        addPhoto.parsed?.added?.[0]?.id ||
+        addPhoto.parsed?.[0]?.id ||
+        (await callTool('get_project', {})).parsed?.clips?.[0]?.id ||
+        ''
+      const getFlipFrame = async (fh, fv) => {
+        const tf = await callTool('set_transform', { clip_id: photoClipId, flip_h: fh, flip_v: fv, blend_mode: 'normal' })
+        const fr = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+        return { ok: !tf.isError, buf: fr.image?.data ? Buffer.from(fr.image.data, 'base64') : Buffer.alloc(0) }
+      }
+      const f00 = await getFlipFrame(false, false)
+      const f10 = await getFlipFrame(true, false)
+      const f01 = await getFlipFrame(false, true)
+      const f11 = await getFlipFrame(true, true)
+      const flipBufs = [f00.buf, f10.buf, f01.buf, f11.buf]
+      let flipAllDistinct = f00.ok && f10.ok && f01.ok && f11.ok && flipBufs.every((b) => b.length > 500)
+      for (let i = 0; i < flipBufs.length && flipAllDistinct; i++) {
+        for (let j = i + 1; j < flipBufs.length; j++) {
+          if (Buffer.compare(flipBufs[i], flipBufs[j]) === 0) flipAllDistinct = false
+        }
+      }
+
+      let fullFlipExportOk = true
+      if (FULL_MODE && photoClipId) {
+        await callTool('set_effects', { clip_id: photoClipId, blend_mode: 'overlay' })
+        const w4bMp4 = join(outDir, 'wave4b_flip_blend.mp4').replace(/\\/g, '/')
+        const expW4b = await callTool('export', { format: 'mp4', width: 320, height: 180, fps: 30, output_path: w4bMp4 })
+        const w4bBytes = existsSync(w4bMp4) ? statSync(w4bMp4).size : 0
+        fullFlipExportOk = !expW4b.isError && w4bBytes > 3000
+      }
+
+      assertCheck(
+        'WAVE4B.multi_timeline_8_blend_modes_and_flip_hv',
+        multiTlOk && blendSetOk && nonNormalAllDiff && distinctCoreModes && flipAllDistinct && fullFlipExportOk,
+        `multiTl=${multiTlOk} blend8=${blendSetOk && nonNormalAllDiff && distinctCoreModes} flip4=${flipAllDistinct} fullExp=${fullFlipExportOk}`
+      )
+
+      // 12j. Wave 4 Phase C: DirectWrite Color Emoji + 15 Multilingual Presets + RTL + Backdrop + Shape Full Params
+      const tsPresets = await callTool('set_title_style', { action: 'list_presets' })
+      const ws4c = await callTool('get_workspace_state', {})
+      const presetList = tsPresets.parsed?.presets || []
+      const wsPresets = ws4c.parsed?.title_language_presets || []
+
+      await callTool('new_project', { title: 'Wave4PhaseCE2E.dcut', width: 320, height: 180, fps: 30 })
+      const arTitle = await callTool('add_title', {
+        preset: 'arabic',
+        start: 0.0,
+        duration: 2.0,
+        track: 'V2'
+      })
+      const arClipId = arTitle.parsed?.clip_id || arTitle.parsed?.added?.id || ''
+      const fArabicRtl = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+      const arStyleLtr = arClipId
+        ? await callTool('set_title_style', {
+            clip_id: arClipId,
+            writing_direction: 'ltr',
+            text: '🔥✨🎬 DirectCut LTR',
+            background: { on: true, color: '#1E293B', opacity: 0.92, padding_x: 16, padding_y: 8, radius: 12 }
+          })
+        : { isError: true }
+      const fEmojiBg = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+      const projAfterBg = (await callTool('get_project', {})).parsed
+      const arClearBg = arClipId
+        ? await callTool('set_title_style', { clip_id: arClipId, background: false })
+        : { isError: true }
+      const projAfterClr = (await callTool('get_project', {})).parsed
+      const fNoBg = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+
+      // Re-enable backdrop and add star shape with gradient + stroke + shadow
+      if (arClipId) {
+        await callTool('set_title_style', {
+          clip_id: arClipId,
+          preset: 'chinese',
+          writing_direction: 'ltr',
+          background: { on: true, color: '#0F172A', opacity: 0.88, padding_x: 14, padding_y: 6, radius: 10 }
+        })
+      }
+      const starRes = await callTool('manage_shape', {
+        action: 'add',
+        shape: 'star',
+        start: 0.0,
+        duration: 2.0,
+        points: 6,
+        inner_ratio: 0.42,
+        fill: '#FF5500',
+        gradient: true,
+        fill_end: '#FFD700',
+        gradient_angle: 45,
+        stroke: true,
+        stroke_color: '#FFFFFF',
+        stroke_width: 4,
+        shadow: true,
+        shadow_color: '#000000',
+        shadow_opacity: 0.65,
+        shadow_blur: 8,
+        shadow_distance: 6
+      })
+      const starId = starRes.parsed?.clip_id || ''
+      const fStar = await callTool('get_frame', { time: 0.5, width: 160, height: 90 })
+
+      const w4cRoom = join(outDir, 'wave4c_text_shape.dcut').replace(/\\/g, '/')
+      const w4cSave = await callTool('save_project', { path: w4cRoom })
+      await callTool('new_project', { title: 'Empty', width: 320, height: 180, fps: 30 })
+      const w4cOpen = await callTool('open_project', { path: w4cRoom })
+      const w4cProj = (await callTool('get_project', {})).parsed
+      const reopenedAr = (w4cProj?.clips || []).find((c) => c.id === arClipId)
+      const reopenedStar = (w4cProj?.clips || []).find((c) => c.id === starId)
+
+      const bRtl = fArabicRtl.image?.data ? Buffer.from(fArabicRtl.image.data, 'base64') : Buffer.alloc(0)
+      const bBg = fEmojiBg.image?.data ? Buffer.from(fEmojiBg.image.data, 'base64') : Buffer.alloc(0)
+      const bNoBg = fNoBg.image?.data ? Buffer.from(fNoBg.image.data, 'base64') : Buffer.alloc(0)
+      const bStar = fStar.image?.data ? Buffer.from(fStar.image.data, 'base64') : Buffer.alloc(0)
+
+      assertCheck(
+        'WAVE4C.directwrite_color_emoji_15_presets_backdrop_rtl_and_shape',
+        !tsPresets.isError &&
+          presetList.length === 15 &&
+          wsPresets.length === 15 &&
+          !arTitle.isError &&
+          Boolean(arClipId) &&
+          !arStyleLtr.isError &&
+          !arClearBg.isError &&
+          bRtl.length > 400 &&
+          bBg.length > 400 &&
+          bNoBg.length > 400 &&
+          Buffer.compare(bBg, bNoBg) !== 0 &&
+          !starRes.isError &&
+          Boolean(starId) &&
+          bStar.length > 400 &&
+          Buffer.compare(bStar, bBg) !== 0 &&
+          !w4cSave.isError &&
+          !w4cOpen.isError &&
+          reopenedAr?.style?.background?.on === true &&
+          reopenedAr?.style?.writing_direction === 'ltr' &&
+          reopenedStar?.shape?.points === 6 &&
+          reopenedStar?.shape?.gradient === true,
+        `presets=${presetList.length}/${wsPresets.length} arErr=${arTitle.isError} ltrErr=${arStyleLtr.isError} clrErr=${arClearBg.isError} bgOn1=${Boolean(projAfterBg?.clips?.[0]?.style?.background?.on)} bgOn2=${Boolean(projAfterClr?.clips?.[0]?.style?.background?.on)} bBg=${bBg.length} bNoBg=${bNoBg.length} bgDiff=${Buffer.compare(bBg, bNoBg) !== 0} starDiff=${Buffer.compare(bStar, bBg) !== 0} save=${w4cSave.isError} open=${w4cOpen.isError} clips=${(w4cProj?.clips || []).length} starPts=${reopenedStar?.shape?.points}`
+      )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 87 advertised MCP tools MUST be called & verified
+    // 13. Mandatory Hard Gate: 100% of all 89 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all87Covered =
-      listedToolNames.length === 87 &&
-      calledTools.size === 87 &&
+    const all89Covered =
+      listedToolNames.length === 89 &&
+      calledTools.size === 89 &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_87_tools_called_and_passed',
-      all87Covered,
+      'MCP.100pct_all_89_tools_called_and_passed',
+      all89Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all87Covered) {
+    if (!all89Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

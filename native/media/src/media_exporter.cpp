@@ -129,6 +129,22 @@ uint64_t compute_text_cache_key(const TextStyle& ts, uint32_t w, uint32_t h, int
         if (has_sec) hash = fnv1a_str(hash, *ts.secondary_text);
         hash = fnv1a_val(hash, anim_bucket);
     }
+    const bool has_bg = ts.background.has_value() && ts.background->on;
+    hash = fnv1a_val(hash, has_bg);
+    if (has_bg) {
+        const auto& bg = *ts.background;
+        hash = fnv1a_val(hash, bg.color);
+        hash = fnv1a_val(hash, bg.opacity);
+        hash = fnv1a_val(hash, bg.padding_x);
+        hash = fnv1a_val(hash, bg.padding_y);
+        hash = fnv1a_val(hash, bg.radius);
+    }
+    const bool has_preset = ts.preset.has_value() && !ts.preset->empty();
+    hash = fnv1a_val(hash, has_preset);
+    if (has_preset) hash = fnv1a_str(hash, *ts.preset);
+    const bool has_wd = ts.writing_direction.has_value() && !ts.writing_direction->empty();
+    hash = fnv1a_val(hash, has_wd);
+    if (has_wd) hash = fnv1a_str(hash, *ts.writing_direction);
     return finalize_text_cache_key(hash);
 }
 
@@ -195,6 +211,7 @@ bool layers_semantically_equal(const std::vector<CompositeLayer>& a, const std::
         }
         if (l.opacity != r.opacity || l.scale != r.scale || l.scale_x != r.scale_x || l.scale_y != r.scale_y ||
             l.rotation != r.rotation || l.offset_x != r.offset_x || l.offset_y != r.offset_y ||
+            l.blend_mode != r.blend_mode || l.flip_h != r.flip_h || l.flip_v != r.flip_v ||
             l.wipe_enabled != r.wipe_enabled || l.wipe_progress != r.wipe_progress ||
             l.transition_active != r.transition_active || l.transition_kind != r.transition_kind ||
             l.transition_progress != r.transition_progress || l.transition_outgoing != r.transition_outgoing ||
@@ -1013,6 +1030,7 @@ void build_project_layers(
             CompositeLayer layer;
             layer.time_sec = time_sec;
             layer.opacity = std::clamp(opacity * evaluate_clip_keyframe(c, "opacity", local_t, 1.0), 0.0, 1.0);
+            layer.blend_mode = c.effective_blend_mode();
             layer.wipe_enabled = wipe_on;
             layer.wipe_progress = wipe_prog;
             layer.transition_active = trans_active;
@@ -1021,6 +1039,8 @@ void build_project_layers(
             layer.transition_outgoing = trans_outgoing;
             if (c.transform.has_value()) {
                 const auto& tf = *c.transform;
+                layer.flip_h = tf.flip_h;
+                layer.flip_v = tf.flip_v;
                 auto eval_curve = [](const std::string& mode, double p1, double p2, double p3, double p4, bool smooth, double t) -> double {
                     auto ramp_u = [smooth](double x) {
                         x = std::clamp(x, 0.0, 1.0);

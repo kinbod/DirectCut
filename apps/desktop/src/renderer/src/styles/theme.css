@@ -1006,6 +1006,117 @@ input[type='range'] {
   overflow: hidden;
 }
 
+.timeline-tabs-bar {
+  height: 26px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--stroke);
+  background: rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.timeline-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.timeline-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.timeline-tab-pill {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 210px;
+  transition: background 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.timeline-tab-pill:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.timeline-tab-pill.active {
+  background: var(--raised);
+  border-color: var(--stroke);
+  color: var(--text);
+}
+
+.timeline-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 116px;
+}
+
+.timeline-tab-rename-input {
+  width: 96px;
+  height: 16px;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--accent);
+  background: var(--field);
+  color: var(--text);
+  outline: none;
+}
+
+.timeline-tab-res {
+  font-size: 9.5px;
+  color: var(--text-faint);
+  opacity: 0.85;
+}
+
+.timeline-tab-close {
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.timeline-tab-close:hover {
+  background: rgba(255, 74, 28, 0.18);
+  color: #ff6b5b;
+}
+
+.timeline-tabs-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.timeline-tabs-action-btn {
+  height: 20px !important;
+  padding: 0 6px !important;
+  font-size: 10.5px !important;
+}
+
 .timeline-toolbar {
   height: 40px;
   padding: 0 8px;
@@ -2330,23 +2441,27 @@ input[type='range'] {
     width: 56px;
   }
   .timeline-toolbar {
-    padding: 0 6px;
-    gap: 4px;
+    padding: 0 5px;
+    gap: 3px;
   }
   .timeline-toolbar .tool-group {
-    gap: 2px;
+    gap: 1.5px;
+  }
+  .timeline-toolbar .tool-group + .tool-group {
+    padding-left: 4px;
+    margin-left: 1px;
   }
   .timeline-toolbar .tool-sep {
     margin: 0 1px;
   }
   .timeline-toolbar .tool-btn {
     height: 23px;
-    padding: 0 4.5px;
+    padding: 0 4px;
     font-size: 10px;
     gap: 2px;
   }
   .timeline-zoom-slider {
-    width: 42px;
+    width: 38px;
   }
 }
 

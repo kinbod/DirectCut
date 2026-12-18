@@ -12,7 +12,8 @@ import {
   type Wave2FxKind,
   type Wave2TransitionKind
 } from '../../../shared/wave2Catalog'
-import type { Clip } from '../types/project'
+import { getWaveBTranslations } from '../i18nWaveB'
+import { TITLE_LANGUAGE_PRESETS, type Clip } from '../types/project'
 import { ShapeSvgIcon } from './InspectorShape'
 import { MediaLibraryPane, type MediaLibraryPaneProps } from './MediaLibraryPane'
 import type { GalleryTab, SoundLibraryAssetInfo } from './VisualGalleryModal'
@@ -33,6 +34,7 @@ export interface ResourceDockPaneProps extends Omit<MediaLibraryPaneProps, 'embe
   ) => void
   onAddShape: (shapeKind: ShapeKind) => void
   onAddPlainTitle: () => void
+  onAddTitlePreset?: (presetId: string) => void
   onInsertSoundAsset: (item: {
     id: string
     name: string
@@ -77,12 +79,14 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
     onApplyTextAnimation,
     onAddShape,
     onAddPlainTitle,
+    onAddTitlePreset,
     onInsertSoundAsset,
     onOpenGallery,
     ...mediaProps
   } = props
 
   const zh = language.toLowerCase().startsWith('zh')
+  const wb = getWaveBTranslations(language)
   const [dockTab, setDockTab] = useState<DockTab>('media')
   const [dockSearch, setDockSearch] = useState('')
   const [fxCat, setFxCat] = useState<string>('all')
@@ -210,6 +214,19 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
     () =>
       TEXT_ANIMATION_PRESETS.filter(
         (ta) => !q || ta.id.includes(q) || ta.nameEn.toLowerCase().includes(q) || ta.nameZh.includes(q)
+      ),
+    [q]
+  )
+
+  const filteredTitleLangPresets = useMemo(
+    () =>
+      TITLE_LANGUAGE_PRESETS.filter(
+        (tp) =>
+          !q ||
+          tp.id.includes(q) ||
+          tp.nativeName.toLowerCase().includes(q) ||
+          tp.englishName.toLowerCase().includes(q) ||
+          tp.sampleText.toLowerCase().includes(q)
       ),
     [q]
   )
@@ -469,6 +486,60 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                   >
                     {zh ? '＋ 添加默认字幕 / 标题' : '＋ Add Title Overlay'}
                   </button>
+
+                  {filteredTitleLangPresets.length > 0 && (
+                    <div style={{ marginBottom: 10 }}>
+                      <div
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: 'var(--text-dim)',
+                          marginBottom: 5,
+                          letterSpacing: 0.2
+                        }}
+                      >
+                        {wb.dockMultilangPresets}
+                      </div>
+                      <div className="dock-card-grid">
+                        {filteredTitleLangPresets.map((tp) => (
+                          <button
+                            key={tp.id}
+                            type="button"
+                            data-testid={`dock-title-preset-${tp.id}`}
+                            className="dock-card"
+                            onClick={() => onAddTitlePreset?.(tp.id)}
+                            title={`${tp.nativeName} (${tp.englishName}) · ${tp.direction.toUpperCase()}`}
+                          >
+                            <div
+                              dir={tp.direction}
+                              style={{
+                                height: 34,
+                                borderRadius: 5,
+                                padding: '0 6px',
+                                background: `rgba(${Math.round(tp.backdropColor.r * 255)},${Math.round(tp.backdropColor.g * 255)},${Math.round(tp.backdropColor.b * 255)},0.92)`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontWeight: 700,
+                                fontSize: 11,
+                                color: `rgba(${Math.round(tp.textColor.r * 255)},${Math.round(tp.textColor.g * 255)},${Math.round(tp.textColor.b * 255)},1)`,
+                                overflow: 'hidden',
+                                whiteSpace: 'nowrap',
+                                textOverflow: 'ellipsis'
+                              }}
+                            >
+                              {tp.sampleText}
+                            </div>
+                            <span className="dock-card-title">{tp.nativeName}</span>
+                            <span className="dock-card-sub mono">
+                              {tp.id} · {tp.direction.toUpperCase()}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="dock-card-grid">
                     {filteredTextAnims.map((ta) => (
                       <button

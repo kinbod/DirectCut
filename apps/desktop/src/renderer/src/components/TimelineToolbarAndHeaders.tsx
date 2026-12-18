@@ -6,7 +6,7 @@ import type { AudioTrackMeter } from '../../../preload/index.d'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
-import type { Clip, Project, Track } from '../types/project'
+import type { Clip, Project, TimelineSequence, Track } from '../types/project'
 import { CAPTION_ROW_H } from '../utils/timelineLayout'
 import { BladeIcon, SelectIcon } from './Icons'
 
@@ -67,16 +67,158 @@ function fmtShortSec(sec: number): string {
   return m > 0 ? `${m}:${r.toFixed(1).padStart(4, '0')}` : `${r.toFixed(1)}s`
 }
 
+interface TimelineTabsBarProps {
+  language: AppLanguage
+  timelines: TimelineSequence[]
+  activeTimelineId: string
+  onSwitchTimeline: (id: string) => void
+  onCreateTimeline: () => void
+  onDuplicateTimeline: (vertical?: boolean) => void
+  onRenameTimeline: (id: string, name: string) => void
+  onDeleteTimeline: (id: string) => void
+}
+
+export const TimelineTabsBar: React.FC<TimelineTabsBarProps> = React.memo(({
+  language,
+  timelines,
+  activeTimelineId,
+  onSwitchTimeline,
+  onCreateTimeline,
+  onDuplicateTimeline,
+  onRenameTimeline,
+  onDeleteTimeline
+}) => {
+  const wb = getWaveBTranslations(language)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [draftName, setDraftName] = useState('')
+
+  const commitRename = (): void => {
+    if (!editingId) return
+    const trimmed = draftName.trim()
+    if (trimmed) onRenameTimeline(editingId, trimmed)
+    setEditingId(null)
+    setDraftName('')
+  }
+
+  return (
+    <div className="timeline-tabs-bar" data-testid="timeline-tabs-bar" role="tablist">
+      <div className="timeline-tabs-list">
+        {timelines.map((seq) => {
+          const isActive = seq.id === activeTimelineId
+          const resBadge =
+            seq.width === 1080 && seq.height === 1920
+              ? '9:16'
+              : seq.width === 1920 && seq.height === 1080
+                ? '1080p'
+                : seq.width === 3840 && seq.height === 2160
+                  ? '4K'
+                  : `${seq.width}×${seq.height}`
+          const isEditing = editingId === seq.id
+          return (
+            <div
+              key={seq.id}
+              role="tab"
+              aria-selected={isActive}
+              data-testid={`timeline-tab-${seq.id}`}
+              data-active={isActive ? 'true' : 'false'}
+              className={`timeline-tab-pill${isActive ? ' active' : ''}`}
+              onClick={() => {
+                if (!isEditing && !isActive) onSwitchTimeline(seq.id)
+              }}
+              onDoubleClick={() => {
+                setEditingId(seq.id)
+                setDraftName(seq.name)
+              }}
+              title={`${seq.name} · ${seq.width}×${seq.height} @ ${seq.fps}fps (${wb.timelineRenameHint})`}
+            >
+              {isEditing ? (
+                <input
+                  type="text"
+                  autoFocus
+                  className="timeline-tab-rename-input"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onClick={(e) => e.stopPropagation()}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitRename()
+                    else if (e.key === 'Escape') {
+                      setEditingId(null)
+                      setDraftName('')
+                    }
+                  }}
+                />
+              ) : (
+                <span className="timeline-tab-name">{seq.name}</span>
+              )}
+              <span className="timeline-tab-res mono">{resBadge}</span>
+              {timelines.length >= 2 && !isEditing && (
+                <button
+                  type="button"
+                  className="timeline-tab-close"
+                  data-testid={`btn-delete-timeline-${seq.id}`}
+                  title={wb.timelineDeleteTitle}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onDeleteTimeline(seq.id)
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <div className="timeline-tabs-actions">
+        <button
+          type="button"
+          className="tool-btn timeline-tabs-action-btn"
+          data-testid="btn-add-timeline"
+          onClick={onCreateTimeline}
+          title={wb.timelineNewBtn}
+        >
+          {wb.timelineNewBtn}
+        </button>
+        <button
+          type="button"
+          className="tool-btn timeline-tabs-action-btn"
+          data-testid="btn-duplicate-timeline"
+          onClick={() => onDuplicateTimeline(false)}
+          title={wb.timelineDupBtn}
+        >
+          {wb.timelineDupBtn}
+        </button>
+        <button
+          type="button"
+          className="tool-btn timeline-tabs-action-btn mono"
+          data-testid="btn-duplicate-vertical-timeline"
+          onClick={() => onDuplicateTimeline(true)}
+          title={`${wb.timelineDupVerticalBtn} (1080×1920)`}
+        >
+          {wb.timelineDupVerticalBtn}
+        </button>
+      </div>
+    </div>
+  )
+})
+
+TimelineTabsBar.displayName = 'TimelineTabsBar'
+
 interface TimelineToolbarProps {
   language: AppLanguage
   tool: 'select' | 'blade' | 'slip'
   hasSelection: boolean
+  canMergeClips?: boolean
   silenceCutBusy: boolean
   timelinePps: number
   stripMode: boolean
   snapOn: boolean
   stickyOn: boolean
   carryOverlays?: boolean
+  frameQuantizeOn?: boolean
+  magneticTimelineOn?: boolean
+  linkageOn?: boolean
   skimOn: boolean
   audioScrubOn?: boolean
   showSafeZones?: boolean
@@ -85,6 +227,7 @@ interface TimelineToolbarProps {
   totalDuration: number
   onSelectTool: (t: 'select' | 'blade' | 'slip') => void
   onSplit: () => void
+  onMergeClips?: () => void
   onDelete: () => void
   onUndo: () => void
   onRedo: () => void
@@ -99,6 +242,9 @@ interface TimelineToolbarProps {
   onToggleSnap: () => void
   onToggleSticky: () => void
   onToggleCarryOverlays?: () => void
+  onToggleFrameQuantize?: () => void
+  onToggleMagneticTimeline?: () => void
+  onToggleLinkage?: () => void
   onToggleSkim: () => void
   onToggleAudioScrub?: () => void
   onToggleSafeZones?: () => void
@@ -110,12 +256,16 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   language,
   tool,
   hasSelection,
+  canMergeClips = false,
   silenceCutBusy,
   timelinePps,
   stripMode,
   snapOn,
   stickyOn,
   carryOverlays = false,
+  frameQuantizeOn = true,
+  magneticTimelineOn = false,
+  linkageOn = true,
   skimOn,
   audioScrubOn = true,
   showSafeZones = false,
@@ -124,6 +274,7 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   totalDuration,
   onSelectTool,
   onSplit,
+  onMergeClips,
   onDelete,
   onUndo,
   onRedo,
@@ -138,6 +289,9 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   onToggleSnap,
   onToggleSticky,
   onToggleCarryOverlays,
+  onToggleFrameQuantize,
+  onToggleMagneticTimeline,
+  onToggleLinkage,
   onToggleSkim,
   onToggleAudioScrub,
   onToggleSafeZones,
@@ -173,6 +327,17 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
         <button className="tool-btn" onClick={onSplit} title={`${ex.scSplit} (B)`}>
           {tr.split}
         </button>
+        {onMergeClips && (
+          <button
+            className="tool-btn"
+            data-testid="btn-merge-clips"
+            disabled={!canMergeClips}
+            onClick={onMergeClips}
+            title={wb.mergeClipsTitle}
+          >
+            {wb.mergeClipsBtn}
+          </button>
+        )}
         <button
           className="tool-btn"
           disabled={!hasSelection}
@@ -323,7 +488,37 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
         )}
         <button className={`tool-btn ${stripMode ? 'active' : ''}`} onClick={onToggleStrip}>{tr.strip}</button>
         <button className={`tool-btn ${snapOn ? 'active' : ''}`} onClick={onToggleSnap} title={`${tr.snap} (S)`}>{tr.snap}</button>
+        {onToggleFrameQuantize && (
+          <button
+            className={`tool-btn ${frameQuantizeOn ? 'active' : ''}`}
+            data-testid="toggle-frame-quantize"
+            onClick={onToggleFrameQuantize}
+            title={wb.frameSnapTitle}
+          >
+            {wb.frameSnapToggle}
+          </button>
+        )}
         <button className={`tool-btn ${stickyOn ? 'active' : ''}`} onClick={onToggleSticky} title={`${tr.sticky} (R)`}>{tr.sticky}</button>
+        {onToggleMagneticTimeline && (
+          <button
+            className={`tool-btn ${magneticTimelineOn ? 'active' : ''}`}
+            data-testid="toggle-magnetic-timeline"
+            onClick={onToggleMagneticTimeline}
+            title={wb.magneticTitle}
+          >
+            {wb.magneticToggle}
+          </button>
+        )}
+        {onToggleLinkage && (
+          <button
+            className={`tool-btn ${linkageOn ? 'active' : ''}`}
+            data-testid="toggle-linkage"
+            onClick={onToggleLinkage}
+            title={wb.linkageTitle}
+          >
+            {wb.linkageToggle}
+          </button>
+        )}
         {onToggleCarryOverlays && (
           <button
             className={`tool-btn ${carryOverlays ? 'active' : ''}`}

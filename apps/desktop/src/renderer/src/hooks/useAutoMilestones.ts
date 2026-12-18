@@ -2,7 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { useEffect, useRef } from 'react'
-import type { Project } from '../types/project'
+import { serializeRoomDocument, type Project } from '../types/project'
 
 interface UseAutoMilestonesOptions {
   projectRef: React.MutableRefObject<Project>
@@ -75,7 +75,7 @@ export function useAutoMilestones({
       if (!proj || (proj.clips.length === 0 && proj.assets.length === 0)) return
       inFlightRef.current = true
       const revAtStart = editRevision
-      const roomJson = JSON.stringify({ version: 1, project: proj }, null, 2) + '\n'
+      const roomJson = serializeRoomDocument(proj, true)
       void window.directCut
         ?.versionsAction?.({
           action: 'save',

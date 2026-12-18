@@ -21,6 +21,38 @@ namespace directcut {
 
 constexpr double kPi = 3.14159265358979323846;
 
+/// Returns exact rational frame rate for NTSC rates (23.976->24000/1001, 29.97->30000/1001,
+/// 59.94->60000/1001, 119.88->120000/1001) and clamped positive fps otherwise.
+inline double effective_fps(double fps) {
+    if (!std::isfinite(fps) || fps <= 0.0) return 30.0;
+    const double f = std::clamp(fps, 1.0, 240.0);
+    if (std::abs(f - 23.976) < 0.01 || std::abs(f - 24000.0 / 1001.0) < 0.005) return 24000.0 / 1001.0;
+    if (std::abs(f - 29.97) < 0.01 || std::abs(f - 30000.0 / 1001.0) < 0.005) return 30000.0 / 1001.0;
+    if (std::abs(f - 59.94) < 0.01 || std::abs(f - 60000.0 / 1001.0) < 0.005) return 60000.0 / 1001.0;
+    if (std::abs(f - 119.88) < 0.01 || std::abs(f - 120000.0 / 1001.0) < 0.005) return 120000.0 / 1001.0;
+    return f;
+}
+
+/// Converts timeline seconds to non-negative nearest integer frame index.
+inline int64_t time_to_frame_index(double sec, double fps) {
+    if (!std::isfinite(sec) || sec <= 0.0) return 0;
+    const double ef = effective_fps(fps);
+    return std::max<int64_t>(0, static_cast<int64_t>(std::llround(sec * ef)));
+}
+
+/// Quantizes timeline seconds to the nearest frame boundary for the given frame rate.
+inline double snap_to_frame(double sec, double fps) {
+    if (!std::isfinite(sec) || sec <= 0.0) return 0.0;
+    const double ef = effective_fps(fps);
+    const double idx = static_cast<double>(time_to_frame_index(sec, ef));
+    return std::max(0.0, idx / ef);
+}
+
+/// Minimum valid clip duration (exactly 1 frame) for the given frame rate.
+inline double min_frame_duration(double fps) {
+    return 1.0 / effective_fps(fps);
+}
+
 /// Reads `DIRECTCUT_<suffix>` environment variable.
 inline std::string get_env_directcut(const char* suffix) {
     auto read_one = [](const std::string& key) -> std::string {
@@ -91,6 +123,50 @@ inline bool clip_uses_source(ClipKind k) {
     return k == ClipKind::Video || k == ClipKind::Audio;
 }
 
+/// Wave 4 Phase B: 8 GPU-accelerated layer blend modes.
+enum class BlendMode {
+    Normal = 0,
+    Multiply = 1,
+    Screen = 2,
+    Add = 3,
+    Lighten = 4,
+    Darken = 5,
+    Overlay = 6,
+    SoftLight = 7
+};
+
+inline std::string blend_mode_to_string(BlendMode m) {
+    switch (m) {
+        case BlendMode::Normal:    return "normal";
+        case BlendMode::Multiply:  return "multiply";
+        case BlendMode::Screen:    return "screen";
+        case BlendMode::Add:       return "add";
+        case BlendMode::Lighten:   return "lighten";
+        case BlendMode::Darken:    return "darken";
+        case BlendMode::Overlay:   return "overlay";
+        case BlendMode::SoftLight: return "soft_light";
+    }
+    return "normal";
+}
+
+inline std::optional<BlendMode> parse_blend_mode_opt(const std::string& raw) {
+    std::string k;
+    k.reserve(raw.size());
+    for (unsigned char ch : raw) {
+        if (ch == '_' || ch == '-' || ch == ' ') continue;
+        k.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (k == "normal" || k == "none") return BlendMode::Normal;
+    if (k == "multiply") return BlendMode::Multiply;
+    if (k == "screen") return BlendMode::Screen;
+    if (k == "add" || k == "lineardodge" || k == "pluslighter") return BlendMode::Add;
+    if (k == "lighten" || k == "max") return BlendMode::Lighten;
+    if (k == "darken" || k == "min") return BlendMode::Darken;
+    if (k == "overlay") return BlendMode::Overlay;
+    if (k == "softlight") return BlendMode::SoftLight;
+    return std::nullopt;
+}
+
 enum class FadeCurve { Linear, EaseIn, EaseOut, Smooth };
 
 inline double apply_fade_curve(FadeCurve curve, double x) {
@@ -120,6 +196,16 @@ struct TextShadow {
     bool operator==(const TextShadow&) const = default;
 };
 
+struct TextBackground {
+    bool on = false;
+    RGBA color = RGBA::black();
+    double opacity = 0.72;
+    double padding_x = 24.0;
+    double padding_y = 12.0;
+    double radius = 14.0;
+    bool operator==(const TextBackground&) const = default;
+};
+
 struct TextStyle {
     std::string text = "Text";
     std::string font_name = "Helvetica";
@@ -136,6 +222,10 @@ struct TextStyle {
     std::optional<bool> animation_loop;
     std::optional<RGBA> animation_accent;
     std::optional<std::string> secondary_text;
+    // Wave 4 Phase 3: Title Backdrop, 15 Language Presets & RTL Writing Direction (sparse optional)
+    std::optional<TextBackground> background;
+    std::optional<std::string> preset;
+    std::optional<std::string> writing_direction; // "ltr" | "rtl" (unset = auto-detect)
     nlohmann::json extra_fields = nlohmann::json::object();
 
     bool has_animation() const {
@@ -704,6 +794,8 @@ struct ClipTransform {
     double rotation = 0.0; // degrees clockwise
     double scale_x = 1.0;  // independent horizontal scale multiplier
     double scale_y = 1.0;  // independent vertical scale multiplier
+    bool flip_h = false;   // horizontal mirror flip
+    bool flip_v = false;   // vertical mirror flip
     std::optional<ZoomMove> zoom;
     std::optional<AxisMove> x_move;
     std::optional<AxisMove> y_move;
@@ -742,6 +834,7 @@ struct ClipTransform {
     bool is_identity() const {
         return std::abs(scale - 1.0) < 1e-6 && std::abs(x) < 1e-6 && std::abs(y) < 1e-6
             && std::abs(rotation) < 1e-6 && std::abs(scale_x - 1.0) < 1e-6 && std::abs(scale_y - 1.0) < 1e-6
+            && !flip_h && !flip_v
             && !zoom.has_value() && !x_move.has_value() && !y_move.has_value();
     }
 
@@ -1142,11 +1235,14 @@ struct Clip {
     std::optional<ClipMotion> motion;
     // Wave 3 Phase B optional extension (omitted from .room when unset)
     std::optional<TransitionClipStyle> transition_clip;
+    // Wave 4 Phase B optional extension (omitted from .room when Normal/unset)
+    std::optional<BlendMode> blend_mode;
     nlohmann::json extra_fields = nlohmann::json::object();
 
     double end() const { return start + duration; }
     bool is_freeze() const { return freeze.value_or(false); }
     bool is_reversed() const { return reversed.value_or(false); }
+    BlendMode effective_blend_mode() const { return blend_mode.value_or(BlendMode::Normal); }
     bool is_transformable() const { return kind == ClipKind::Video || kind == ClipKind::Image || kind == ClipKind::Solid || kind == ClipKind::Shape; }
     bool plays_source() const { return clip_uses_source(kind) && !is_freeze(); }
     bool is_ramped() const { return ramp.has_value() && plays_source(); }
@@ -1225,6 +1321,35 @@ struct Clip {
     bool operator==(const Clip&) const = default;
 };
 
+/// Wave 4 Phase B: Independent sequence inside a multi-timeline project (Scheme A).
+struct TimelineSequence {
+    std::string id;
+    std::string name;
+    int width = 1920;
+    int height = 1080;
+    double fps = 30.0;
+    std::optional<bool> hdr;
+    std::optional<bool> frame_quantize;
+    std::optional<bool> magnetic_timeline;
+    std::optional<bool> linkage;
+    std::vector<Track> video_tracks;
+    std::vector<Track> audio_tracks;
+    std::vector<Clip> clips;
+    std::optional<std::vector<Marker>> markers;
+    std::optional<double> in_point;
+    std::optional<double> out_point;
+    std::optional<CaptionTrack> captions;
+    nlohmann::json extra_fields = nlohmann::json::object();
+
+    double duration() const {
+        double max_end = 0.0;
+        for (const auto& c : clips) max_end = std::max(max_end, c.end());
+        return max_end;
+    }
+
+    bool operator==(const TimelineSequence&) const = default;
+};
+
 struct Project {
     int width = 1920;
     int height = 1080;
@@ -1251,6 +1376,13 @@ struct Project {
     std::optional<std::string> master_ffmpeg_vf;       // project master FFmpeg VF (e.g. "none" or filtergraph)
     std::optional<std::string> master_ffmpeg_af;       // project master FFmpeg AF (e.g. "none" or filtergraph)
     std::optional<std::string> subtitle_render_engine; // ""|"native"|"ffmpeg_ass"
+    // Wave 4A sparse timeline behavior flags (omitted from .room/.dcut when at defaults)
+    std::optional<bool> frame_quantize;    // effective default true (serialized only when false)
+    std::optional<bool> magnetic_timeline; // effective default false (serialized only when true)
+    std::optional<bool> linkage;           // effective default true (serialized only when false)
+    // Wave 4B sparse multi-timeline sequences (serialized ONLY when timelines->size() >= 2)
+    std::optional<std::vector<TimelineSequence>> timelines;
+    std::optional<std::string> active_timeline_id;
     nlohmann::json extra_fields = nlohmann::json::object();
 
     static Project make_default() {
@@ -1260,9 +1392,14 @@ struct Project {
         return p;
     }
 
+    bool is_frame_quantize() const { return frame_quantize.value_or(true); }
+    bool is_magnetic_timeline() const { return magnetic_timeline.value_or(false); }
+    bool is_linkage() const { return linkage.value_or(true); }
+
     double snap_frame(double t) const {
-        const double f = std::max(1.0, fps);
-        return std::round(t * f) / f;
+        if (!std::isfinite(t) || t <= 0.0) return 0.0;
+        if (!is_frame_quantize()) return t;
+        return snap_to_frame(t, fps);
     }
 
     const MediaAsset* find_asset(const std::string& id) const {
@@ -1597,6 +1734,8 @@ struct Project {
         out.clips.clear();
         out.in_point.reset();
         out.out_point.reset();
+        out.timelines.reset();
+        out.active_timeline_id.reset();
 
         if (s1 > s0 + 1e-6) {
             for (const auto& orig : clips) {
@@ -1658,6 +1797,19 @@ struct Project {
     }
 
     void sanitize();
+    void sync_active_to_timelines();
+    void apply_timeline_to_active(const TimelineSequence& seq);
+    std::string create_timeline(
+        const std::string& name,
+        std::optional<int> req_w = std::nullopt,
+        std::optional<int> req_h = std::nullopt,
+        std::optional<double> req_fps = std::nullopt,
+        bool duplicate_active = false,
+        bool switch_to = true
+    );
+    bool switch_timeline(const std::string& timeline_id);
+    bool rename_timeline(const std::string& timeline_id, const std::string& new_name);
+    bool delete_timeline(const std::string& timeline_id, std::string* out_error = nullptr);
     void stamp_relative_paths(const std::string& project_dir);
     int resolve_moved_media(const std::string& project_dir);
 

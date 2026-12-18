@@ -74,7 +74,7 @@ nlohmann::json make_tool(
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (87 MCP tools) are agent-controllable. Times are in seconds. "
+        "DirectCut is an AI-native cross-platform video editor where 100% of software capabilities (89 MCP tools) are agent-controllable. Times are in seconds. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
         "Placing, moving or trimming a clip, title, shape or solid over another on the same track overwrites what's underneath (and trims/cleans linked audio). "
@@ -194,9 +194,12 @@ nlohmann::json McpEngine::tool_definitions() {
             {"animation_duration", num_prop("Animation duration in seconds (0.15..5.0).")},
             {"animation_loop", bool_prop("Loop the text animation continuously during the clip (default false).")},
             {"animation_accent", str_prop("Optional hex accent color for underline/outline/split seam (e.g. #FFD61F).")},
-            {"secondary_text", str_prop("Optional second text shown after midpoint in cross_slide transition.")}
+            {"secondary_text", str_prop("Optional second text shown after midpoint in cross_slide transition.")},
+            {"preset", str_prop("Optional 15-language multilingual preset id (e.g. arabic, chinese, chinese_traditional, hindi, thai, japanese, korean, hebrew, persian, urdu, bengali, vietnamese, russian, ukrainian, greek). Call set_title_style(action='list_presets') for all 15.")},
+            {"writing_direction", enum_prop({"auto", "ltr", "rtl"}, "Optional reading/writing direction (default auto-detect RTL scripts).")},
+            {"background", {{"type", "object"}, {"description", "Optional rounded title backdrop card {on, color (#hex or {r,g,b,a}), opacity (0..1), padding_x, padding_y, radius}."}}}
         },
-        {"text"}));
+        {}));
 
     arr.push_back(make_tool("move_clip", "Move clip",
         "Moves a clip (and anything linked to it) in time, and optionally to another track of the same kind.",
@@ -345,12 +348,15 @@ nlohmann::json McpEngine::tool_definitions() {
         {"kind"}));
 
     arr.push_back(make_tool("set_sequence", "Set sequence",
-        "Sets the sequence width, height, fps and HDR flag.",
+        "Sets the sequence width, height, fps, HDR flag, and timeline behavior flags (frame_quantize, magnetic_timeline, linkage).",
         {
             {"width", int_prop("Frame width (16..8192).")},
             {"height", int_prop("Frame height (16..8192).")},
             {"fps", num_prop("Standard frame rate (23.976..120).")},
-            {"hdr", bool_prop("true for HDR (HLG), false for SDR.")}
+            {"hdr", bool_prop("true for HDR (HLG), false for SDR.")},
+            {"frame_quantize", bool_prop("Snap timeline edits to frame boundaries (default true).")},
+            {"magnetic_timeline", bool_prop("Auto-ripple delete and keep main track V1 gap-free (default false).")},
+            {"linkage", bool_prop("Automatically shift/carry upper overlays and caption overrides with main-track ripple/magnetic edits (default true).")}
         }));
 
     arr.push_back(make_tool("playback", "Playback",
@@ -455,18 +461,22 @@ nlohmann::json McpEngine::tool_definitions() {
             {"green_screen", {{"type", "object"}}},
             {"portrait_matte", {{"type", "object"}, {"description", "Green-screen-free AI portrait segmentation: {on, mode ('cutout' | 'text_behind'), threshold (0..100), feather (0..100), erode (-50..50)} or {remove:true}. Use mode='text_behind' to sandwich overlaid Text titles behind the speaker."}}},
             {"drop_shadow", {{"type", "object"}}},
-            {"voice_isolation", {{"type", "object"}}}
+            {"voice_isolation", {{"type", "object"}}},
+            {"blend_mode", enum_prop({"normal", "multiply", "screen", "add", "lighten", "darken", "overlay", "soft_light"}, "Layer blend mode (default 'normal').")}
         },
         {"clip_id"}));
 
     arr.push_back(make_tool("set_transform", "Position, scale, rotation and zoom",
-        "Moves, scales (uniform or non-uniform scale_x/scale_y), rotates (degrees) and animates zoom / pan / tilt on a video, image or solid clip.",
+        "Moves, scales (uniform or non-uniform scale_x/scale_y), flips (flip_h/flip_v), rotates (degrees) and animates zoom / pan / tilt on a video, image, solid or shape clip.",
         {
             {"clip_id", str_prop("A clip's id.")},
             {"scale", num_prop("Uniform scale factor (0.05..10).")},
             {"scale_x", num_prop("Independent horizontal scale multiplier (0.05..10, default 1).")},
             {"scale_y", num_prop("Independent vertical scale multiplier (0.05..10, default 1).")},
             {"rotation", num_prop("Clockwise rotation angle in degrees (-360..360, default 0).")},
+            {"flip_h", bool_prop("Mirror clip horizontally (default false).")},
+            {"flip_v", bool_prop("Mirror clip vertically (default false).")},
+            {"blend_mode", enum_prop({"normal", "multiply", "screen", "add", "lighten", "darken", "overlay", "soft_light"}, "Optional layer blend mode (default 'normal').")},
             {"x", num_prop("Horizontal offset.")},
             {"y", num_prop("Vertical offset.")},
             {"focus_x", num_prop("Focus point X (0..1).")},
@@ -494,11 +504,11 @@ nlohmann::json McpEngine::tool_definitions() {
         {"clip_id"}));
 
     arr.push_back(make_tool("set_title_style", "Title style",
-        "Changes a title clip's text, font, size, color, position, outline, shadow and 12 pro text animations, or queries presets / installed OS fonts (action='list_animations' | 'list_fonts').",
+        "Changes a title clip's text, font, size, color, position, outline, shadow, rounded backdrop, 15 language presets, writing direction and 12 pro text animations, or queries presets / installed OS fonts (action='list_presets' | 'list_animations' | 'list_fonts').",
         {
-            {"action", enum_prop({"set", "list_animations", "list_fonts"}, "Optional action: 'set' (default, requires clip_id), 'list_animations' (12 pro text animations), or 'list_fonts' (installed OS fonts).")},
+            {"action", enum_prop({"set", "list_animations", "list_fonts", "list_presets"}, "Optional action: 'set' (default, requires clip_id), 'list_presets' (15 multilingual & color-emoji presets), 'list_animations' (12 pro text animations), or 'list_fonts' (installed OS fonts).")},
             {"query", str_prop("Optional case-insensitive substring filter when action='list_fonts' (e.g. 'YaHei', 'HarmonyOS').")},
-            {"clip_id", str_prop("A title clip's id (required unless action is list_animations or list_fonts).")},
+            {"clip_id", str_prop("A title clip's id (required unless action is list_presets, list_animations or list_fonts).")},
             {"text", str_prop("Title words.")},
             {"font", str_prop("Font family name or \"System\".")},
             {"size", num_prop("Font size (12..600).")},
@@ -518,7 +528,10 @@ nlohmann::json McpEngine::tool_definitions() {
             {"animation_duration", num_prop("Animation duration in seconds (0.15..5.0).")},
             {"animation_loop", bool_prop("Loop animation continuously while clip is visible (default false).")},
             {"animation_accent", str_prop("Optional hex accent color for highlight_underline / outline_fill / slice_split (null to reset).")},
-            {"secondary_text", str_prop("Optional secondary text for cross_slide transition (null or '' to clear).")}
+            {"secondary_text", str_prop("Optional secondary text for cross_slide transition (null or '' to clear).")},
+            {"preset", str_prop("15-language multilingual preset id ('none' or null to clear; call action='list_presets' to inspect all 15).")},
+            {"writing_direction", enum_prop({"auto", "ltr", "rtl"}, "Reading direction ('auto', 'ltr', or 'rtl').")},
+            {"background", {{"type", "object"}, {"description", "Rounded title backdrop card {on, color (#hex or {r,g,b,a}), opacity (0..1), padding_x, padding_y, radius} (or null/false to remove)."}}}
         },
         {}));
 
@@ -1180,6 +1193,28 @@ nlohmann::json McpEngine::tool_definitions() {
         },
         {"action"}));
 
+    // 88: Merge contiguous clips (and paired contiguous linked audio slices)
+    arr.push_back(make_tool("merge_clips", "Merge contiguous clips",
+        "Merges 2 or more contiguous same-track clips (same kind, asset, speed, direction, contiguous timeline & source timestamps) and paired contiguous linked audio slices into one clip, preserving fades and time-remapped keyframes.",
+        {
+            {"clip_ids", str_arr_prop("2 or more contiguous clip IDs on the same unlocked track to merge.")}
+        },
+        {"clip_ids"}));
+
+    // 89: Multi-timeline management within a single project (Scheme A)
+    arr.push_back(make_tool("manage_timelines", "Manage multiple timelines in a project",
+        "Lists, creates, duplicates, switches, renames or deletes independent timelines (sequences) within the current project.",
+        {
+            {"action", enum_prop({"list", "create", "duplicate", "switch", "rename", "delete"}, "Operation to perform.")},
+            {"timeline_id", str_prop("Target timeline ID (or exact name) for switch/rename/delete/duplicate.")},
+            {"name", str_prop("Timeline name (for create/duplicate/rename).")},
+            {"width", int_prop("Optional sequence width (16..8192) for create/duplicate.")},
+            {"height", int_prop("Optional sequence height (16..8192) for create/duplicate.")},
+            {"fps", num_prop("Optional sequence fps (23.976..120) for create/duplicate.")},
+            {"switch_to", bool_prop("Switch active timeline immediately after create/duplicate (default true).")}
+        },
+        {"action"}));
+
     return arr;
 }
 
@@ -1219,7 +1254,7 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         return ok({
             {"protocolVersion", supported ? asked : kVersions[0]},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.4.0"}}},
+            {"serverInfo", {{"name", "DirectCut"}, {"title", "DirectCut"}, {"version", "1.5.0"}}},
             {"instructions", instructions()}
         });
     }

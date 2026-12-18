@@ -1139,7 +1139,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"1.4.0\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"1.5.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1151,7 +1151,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
         auto j = nlohmann::json::parse(list_resp.body);
         tool_count = static_cast<int>(j["result"]["tools"].size());
     }
-    check("MCP_TOOLS.exact_87", tool_count == 87, "count=" + std::to_string(tool_count));
+    check("MCP_TOOLS.exact_89", tool_count == 89, "count=" + std::to_string(tool_count));
 
     auto rpc_tool = [&](const std::string& name, const nlohmann::json& args, const std::string& draft_tok = "") -> nlohmann::json {
         const std::string p = draft_tok.empty() ? "/mcp" : ("/mcp?draft=" + draft_tok);
@@ -1327,8 +1327,8 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     check("MCP_TOOLS.ui_and_workspace_state",
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
-          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 87 &&
-          ws_j.value("version", "") == "1.4.0");
+          ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == 89 &&
+          ws_j.value("version", "") == "1.5.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1985,7 +1985,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "1.4.0" && ws_j.value("tool_count", 0) == 87 &&
+              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 89 &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -5055,7 +5055,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "1.4.0") version_131_ok = true;
+                if (wj.value("version", "") == "1.5.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -7114,8 +7114,8 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("get_telemetry") && names.count("quick_timeline_ops") &&
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_180",
-              names.size() == 87 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "1.4.0" && inst.find("87 MCP tools") != std::string::npos && has_new6,
+              names.size() == 89 && srv_name == "DirectCut" && srv_title == "DirectCut" &&
+              ver == "1.5.0" && inst.find("89 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7353,10 +7353,10 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "1.4.0" &&
+              u1_j.value("current_version", "") == "1.5.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "1.4.0" &&
-              u6_j.value("mcp_tools", 0) == 87 &&
+              u6_j.value("version", "") == "1.5.0" &&
+              u6_j.value("mcp_tools", 0) == 89 &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
     }
@@ -7644,8 +7644,8 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() == 87 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "1.4.0" &&
+              names.size() == 89 && has_new5 &&
+              init["result"]["serverInfo"].value("version", "") == "1.5.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
               mm_ok && mm_j["models"].size() == 11 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
@@ -8416,10 +8416,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() == 87 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "1.4.0" &&
+              names.size() == 89 && has_new5 &&
+              init["result"]["serverInfo"].value("version", "") == "1.5.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "1.4.0" && ws_j.value("tool_count", 0) == 87 &&
+              ws_j.value("version", "") == "1.5.0" && ws_j.value("tool_count", 0) == 89 &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -11378,6 +11378,1133 @@ void test_wave3_phase_d_sound_library_suite(WgpuCompositor& gpu) {
           " wav=" + std::to_string(wav_bytes) + "B lufs=" + std::to_string(lufs));
 }
 
+void test_wave4_phase_a_suite(WgpuCompositor& gpu) {
+    // 1. WAVE4A.frame_quantize_ntsc_and_integer_rates
+    {
+        const bool ntsc_ok =
+            std::abs(effective_fps(23.976) - 24000.0 / 1001.0) < 1e-9 &&
+            std::abs(effective_fps(29.97) - 30000.0 / 1001.0) < 1e-9 &&
+            std::abs(effective_fps(59.94) - 60000.0 / 1001.0) < 1e-9 &&
+            std::abs(effective_fps(24.0) - 24.0) < 1e-9 &&
+            std::abs(effective_fps(30.0) - 30.0) < 1e-9 &&
+            std::abs(effective_fps(60.0) - 60.0) < 1e-9;
+
+        const double ntsc23 = effective_fps(23.976);
+        const double t10 = 10.0 / ntsc23;
+        const bool round_ok =
+            time_to_frame_index(t10 + 0.004, 23.976) == 10 &&
+            std::abs(snap_to_frame(t10 + 0.004, 23.976) - t10) < 1e-9 &&
+            std::abs(min_frame_duration(23.976) - 1001.0 / 24000.0) < 1e-9 &&
+            time_to_frame_index(snap_to_frame(1.234, 30.0), 30.0) == 37 &&
+            std::abs(min_frame_duration(60.0) - 1.0 / 60.0) < 1e-9;
+
+        // Sparse .room roundtrip: default flags must NOT serialize; non-default flags MUST roundtrip cleanly.
+        SavedDocument def_doc;
+        def_doc.project = Project::make_default();
+        const nlohmann::json def_json = to_json_doc(def_doc);
+        const bool sparse_clean =
+            !def_json["project"].contains("frameQuantize") &&
+            !def_json["project"].contains("magneticTimeline") &&
+            !def_json["project"].contains("linkage");
+
+        SavedDocument nondef_doc;
+        nondef_doc.project = Project::make_default();
+        nondef_doc.project.frame_quantize = false;
+        nondef_doc.project.magnetic_timeline = true;
+        nondef_doc.project.linkage = false;
+        const std::string nd_raw = serialize_room(nondef_doc);
+        const nlohmann::json nd_json = nlohmann::json::parse(nd_raw);
+        const SavedDocument nd_rt = parse_room(nd_raw);
+        const bool nondef_rt_ok =
+            nd_json["project"].value("frameQuantize", true) == false &&
+            nd_json["project"].value("magneticTimeline", false) == true &&
+            nd_json["project"].value("linkage", true) == false &&
+            nd_rt.project.frame_quantize == std::optional<bool>(false) &&
+            nd_rt.project.magnetic_timeline == std::optional<bool>(true) &&
+            nd_rt.project.linkage == std::optional<bool>(false) &&
+            nd_rt.project == nondef_doc.project;
+
+        // EditorModel frame quantization enforcement vs frame_quantize=false sub-frame passthrough
+        Project qp = Project::make_default();
+        qp.fps = 30.0;
+        MediaAsset qa;
+        qa.id = "FQ_ASSET"; qa.kind = MediaKind::Video; qa.duration = 10.0; qa.fps = 30.0;
+        qp.assets.push_back(qa);
+        EditorModel qem(qp);
+        Clip qc;
+        qc.id = "FQ_CLIP";
+        qc.track_id = qp.video_tracks[0].id;
+        qc.kind = ClipKind::Video;
+        qc.asset_id = qa.id;
+        qc.start = 0.341;     // snaps to 10/30 = 0.3333...
+        qc.duration = 0.005;  // clamps up to min_frame_duration(30) = 1/30
+        qc.source_start = 1.0;
+        qem.add_clip(qc);
+        const Clip* added_q = qem.project().find_clip("FQ_CLIP");
+        const bool add_snapped_ok =
+            added_q != nullptr &&
+            std::abs(added_q->start - 10.0 / 30.0) < 1e-6 &&
+            std::abs(added_q->duration - 1.0 / 30.0) < 1e-6;
+
+        // Extend tail and test slip quantization + split quantization
+        qem.sticky_trim_tail("FQ_CLIP", 2.341); // snaps to 70/30 = 2.3333...
+        const double slip_applied = qem.slip_clip("FQ_CLIP", 0.172); // snaps to 5/30 = 0.1666...
+        const auto split_ids = qem.split_at(1.341); // snaps to 40/30 = 1.3333...
+        const Clip* left_q = qem.project().find_clip("FQ_CLIP");
+        const bool ops_snapped_ok =
+            std::abs(slip_applied - 5.0 / 30.0) < 1e-6 &&
+            split_ids.size() == 1 && left_q != nullptr &&
+            std::abs(left_q->duration - 1.0) < 1e-6;
+
+        // Disable frame_quantize -> preserves sub-frame timing
+        Project sub_p = Project::make_default();
+        sub_p.fps = 30.0;
+        sub_p.frame_quantize = false;
+        EditorModel sub_em(sub_p);
+        Clip sub_c;
+        sub_c.id = "SUB_CLIP";
+        sub_c.track_id = sub_p.video_tracks[0].id;
+        sub_c.kind = ClipKind::Solid;
+        sub_c.start = 0.125;
+        sub_c.duration = 0.755;
+        sub_em.add_clip(sub_c);
+        const Clip* sub_found = sub_em.project().find_clip("SUB_CLIP");
+        const bool sub_ok = sub_found && std::abs(sub_found->start - 0.125) < 1e-6 && std::abs(sub_found->duration - 0.755) < 1e-6;
+
+        check("WAVE4A.frame_quantize_ntsc_and_integer_rates",
+              ntsc_ok && round_ok && sparse_clean && nondef_rt_ok && add_snapped_ok && ops_snapped_ok && sub_ok,
+              "ntsc=" + std::to_string(ntsc_ok) + " sparse=" + std::to_string(sparse_clean) +
+              " nondef=" + std::to_string(nondef_rt_ok) + " add=" + std::to_string(add_snapped_ok) +
+              " ops=" + std::to_string(ops_snapped_ok) + " sub=" + std::to_string(sub_ok));
+    }
+
+    // 2. WAVE4A.magnetic_timeline_and_linked_overlays_captions
+    {
+        Project mp = Project::make_default();
+        mp.fps = 30.0;
+        mp.magnetic_timeline = true;
+        mp.linkage = true;
+        const std::string v1 = mp.video_tracks[0].id;
+        const std::string v2 = mp.video_tracks[1].id;
+
+        Clip m1; m1.id = "M1"; m1.track_id = v1; m1.kind = ClipKind::Solid; m1.start = 0.0; m1.duration = 2.0;
+        Clip m2; m2.id = "M2"; m2.track_id = v1; m2.kind = ClipKind::Solid; m2.start = 2.0; m2.duration = 2.0;
+        Clip m3; m3.id = "M3"; m3.track_id = v1; m3.kind = ClipKind::Solid; m3.start = 4.0; m3.duration = 2.0;
+
+        Clip ov_in; ov_in.id = "OV_IN"; ov_in.track_id = v2; ov_in.kind = ClipKind::Text; ov_in.start = 2.2; ov_in.duration = 1.2; ov_in.text.text = "Inside";
+        Clip ov_after; ov_after.id = "OV_AFTER"; ov_after.track_id = v2; ov_after.kind = ClipKind::Text; ov_after.start = 4.2; ov_after.duration = 1.0; ov_after.text.text = "After";
+
+        CaptionTrack ct;
+        ct.overrides = {{2.5, "ShouldRemove"}, {4.5, "ShouldShift"}};
+        mp.captions = ct;
+        mp.clips = {m1, m2, m3, ov_in, ov_after};
+
+        EditorModel em(mp);
+        // Even with ripple=false, magnetic_timeline=true auto-ripples main track and carries overlays + captions!
+        const bool rm_ok = em.remove_clips({"M2"}, false);
+        const Project& after1 = em.project();
+        const Clip* m3_a = after1.find_clip("M3");
+        const Clip* ovin_a = after1.find_clip("OV_IN");
+        const Clip* ovaft_a = after1.find_clip("OV_AFTER");
+        const bool magnetic_linkage_ok =
+            rm_ok && m3_a != nullptr && std::abs(m3_a->start - 2.0) < 1e-6 &&
+            ovin_a == nullptr &&
+            ovaft_a != nullptr && std::abs(ovaft_a->start - 2.2) < 1e-6 &&
+            after1.captions.has_value() && after1.captions->overrides.size() == 1 &&
+            after1.captions->overrides[0].text == "ShouldShift" &&
+            std::abs(after1.captions->overrides[0].time - 2.5) < 1e-6;
+
+        // Test ripple_trim_tail extension (+1.0s on M1) shifts downstream M3, OV_AFTER, and caption override right!
+        const bool ext_ok = em.ripple_trim_tail("M1", 3.0);
+        const Project& after2 = em.project();
+        const Clip* m3_b = after2.find_clip("M3");
+        const Clip* ovaft_b = after2.find_clip("OV_AFTER");
+        const bool ripple_right_ok =
+            ext_ok && m3_b && std::abs(m3_b->start - 3.0) < 1e-6 &&
+            ovaft_b && std::abs(ovaft_b->start - 3.2) < 1e-6 &&
+            after2.captions.has_value() && after2.captions->overrides.size() == 1 &&
+            std::abs(after2.captions->overrides[0].time - 3.5) < 1e-6;
+
+        // Disable linkage -> ripple edit moves main track ONLY, leaving overlay & caption untouched
+        em.mutate([](Project& q) { q.linkage = false; });
+        const bool unlink_ok = em.remove_clips({"M1"}, false);
+        const Project& after3 = em.project();
+        const Clip* m3_c = after3.find_clip("M3");
+        const Clip* ovaft_c = after3.find_clip("OV_AFTER");
+        const bool linkage_off_ok =
+            unlink_ok && m3_c && std::abs(m3_c->start - 0.0) < 1e-6 &&
+            ovaft_c && std::abs(ovaft_c->start - 3.2) < 1e-6 &&
+            after3.captions.has_value() && after3.captions->overrides.size() == 1 &&
+            std::abs(after3.captions->overrides[0].time - 3.5) < 1e-6;
+
+        check("WAVE4A.magnetic_timeline_and_linked_overlays_captions",
+              magnetic_linkage_ok && ripple_right_ok && linkage_off_ok,
+              "mag=" + std::to_string(magnetic_linkage_ok) +
+              " right=" + std::to_string(ripple_right_ok) +
+              " unlink=" + std::to_string(linkage_off_ok));
+    }
+
+    // 3. WAVE4A.merge_clips_continuous_and_reject_disjoint
+    {
+        const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave4a_merge_" + generate_uuid().substr(0, 8));
+        std::error_code ec;
+        fs::create_directories(tmp_dir, ec);
+        const std::string mp4 = path_to_generic_utf8(tmp_dir / "merge_src.mp4");
+        const bool made = generate_synthetic_test_mp4(mp4, 320, 180, 30.0, 4.0, 440.0);
+
+        DecoderPool pool(2);
+        McpEngine eng(pool, gpu);
+        auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 501}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+            const auto resp = eng.dispatch_jsonrpc(req, "WAVE4A").response;
+            if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+            return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+        };
+
+        call_json("new_project", {{"title", "Wave4A_Merge"}, {"width", 320}, {"height", 180}, {"fps", 30.0}});
+        auto [imp_ok, imp_j] = call_json("import_media", {{"paths", nlohmann::json::array({mp4})}});
+        const std::string aid = (imp_ok && !imp_j["imported"].empty()) ? imp_j["imported"][0].value("id", "") : "";
+        auto [add_ok, add_j] = call_json("add_clip", {{"asset_id", aid}, {"start", 0.0}, {"duration", 3.0}, {"track", "V1"}});
+        const std::string vid1 = (add_ok && !add_j["added"].empty()) ? add_j["added"][0].value("id", "") : "";
+
+        // Configure fades & keyframes before splitting so tail fade_out and split keyframes get tested across merge.
+        call_json("set_audio", {{"clip_id", vid1}, {"fade_in", 0.2}, {"fade_out", 0.35}, {"fade_out_curve", "smooth"}});
+        call_json("manage_keyframes", {
+            {"action", "set"}, {"clip_id", vid1}, {"property", "x"},
+            {"points", nlohmann::json::array({
+                {{"time", 0.0}, {"value", -0.2}, {"easing", "linear"}},
+                {{"time", 3.0}, {"value",  0.4}, {"easing", "linear"}}
+            })}
+        });
+
+        // Split at 1.2s, then call MCP #88 merge_clips on the two contiguous halves (and verify paired audio merges too)
+        auto [sp_ok, sp_j] = call_json("split_clip", {{"clip_id", vid1}, {"at", 1.2}});
+        const std::string vid2 = (sp_ok && sp_j.contains("right") && !sp_j["right"].empty()) ? sp_j["right"][0].value("id", "") : "";
+        auto [m_ok, m_j] = call_json("merge_clips", {{"clip_ids", {vid2, vid1}}});
+        const Project after_merge = eng.snapshot_project();
+        const Clip* merged_c = after_merge.find_clip(m_j.value("clip_id", ""));
+        bool merged_ok =
+            made && m_ok && m_j.value("ok", false) &&
+            m_j.value("merged_count", 0) == 2 &&
+            m_j.value("linked_audio_merged", false) == true &&
+            after_merge.clips.size() == 2 && // 1 merged video + 1 merged linked audio
+            merged_c != nullptr && std::abs(merged_c->duration - 3.0) < 1e-4 &&
+            std::abs(merged_c->fade_in - 0.2) < 1e-4 &&
+            std::abs(merged_c->fade_out - 0.35) < 1e-4 &&
+            merged_c->fade_out_curve == std::optional<FadeCurve>(FadeCurve::Smooth) &&
+            merged_c->keyframes.has_value() && merged_c->keyframes->count("x") == 1 &&
+            merged_c->keyframes->at("x").size() >= 2 &&
+            std::abs(merged_c->keyframes->at("x").back().time - 3.0) < 1e-4;
+
+        // Reject disjoint clips (timeline gap, non-contiguous source time, different track, speed mismatch)
+        Project rp = Project::make_default();
+        rp.fps = 30.0;
+        rp.assets.push_back(after_merge.assets[0]);
+        const std::string v1 = rp.video_tracks[0].id;
+        const std::string v2 = rp.video_tracks[1].id;
+        Clip g1; g1.id = "G1"; g1.track_id = v1; g1.kind = ClipKind::Video; g1.asset_id = aid; g1.start = 0.0; g1.duration = 1.0; g1.source_start = 0.0;
+        Clip g2_gap; g2_gap.id = "G2_GAP"; g2_gap.track_id = v1; g2_gap.kind = ClipKind::Video; g2_gap.asset_id = aid; g2_gap.start = 1.2; g2_gap.duration = 1.0; g2_gap.source_start = 1.0;
+        Clip g2_src; g2_src.id = "G2_SRC"; g2_src.track_id = v1; g2_src.kind = ClipKind::Video; g2_src.asset_id = aid; g2_src.start = 1.0; g2_src.duration = 1.0; g2_src.source_start = 2.5;
+        Clip g2_trk; g2_trk.id = "G2_TRK"; g2_trk.track_id = v2; g2_trk.kind = ClipKind::Video; g2_trk.asset_id = aid; g2_trk.start = 1.0; g2_trk.duration = 1.0; g2_trk.source_start = 1.0;
+        Clip g2_spd; g2_spd.id = "G2_SPD"; g2_spd.track_id = v1; g2_spd.kind = ClipKind::Video; g2_spd.asset_id = aid; g2_spd.start = 1.0; g2_spd.duration = 1.0; g2_spd.source_start = 1.0; g2_spd.speed = 2.0;
+
+        auto rejects = [&](const std::vector<Clip>& cs, const std::vector<std::string>& ids) {
+            Project tp = rp;
+            tp.clips = cs;
+            EditorModel tem(tp);
+            std::string err;
+            const std::string res = tem.merge_clips(ids, &err);
+            return res.empty() && !err.empty() && tem.project().clips.size() == cs.size();
+        };
+        const bool rej_ok =
+            rejects({g1, g2_gap}, {"G1", "G2_GAP"}) &&
+            rejects({g1, g2_src}, {"G1", "G2_SRC"}) &&
+            rejects({g1, g2_trk}, {"G1", "G2_TRK"}) &&
+            rejects({g1, g2_spd}, {"G1", "G2_SPD"});
+
+        // Also verify set_sequence reads/writes frame_quantize, magnetic_timeline, linkage & get_project exposes them
+        auto [sq_ok, sq_j] = call_json("set_sequence", {{"frame_quantize", true}, {"magnetic_timeline", true}, {"linkage", false}});
+        auto [gp_ok, gp_j] = call_json("get_project", nlohmann::json::object());
+        const bool seq_mcp_ok =
+            sq_ok && gp_ok &&
+            sq_j.value("magnetic_timeline", false) == true &&
+            sq_j.value("linkage", true) == false &&
+            gp_j["sequence"].value("frame_quantize", false) == true &&
+            gp_j["sequence"].value("magnetic_timeline", false) == true &&
+            gp_j["sequence"].value("linkage", true) == false;
+
+        fs::remove_all(tmp_dir, ec);
+        check("WAVE4A.merge_clips_continuous_and_reject_disjoint",
+              merged_ok && rej_ok && seq_mcp_ok,
+              "merged=" + std::to_string(merged_ok) + " reject=" + std::to_string(rej_ok) + " seq_mcp=" + std::to_string(seq_mcp_ok));
+    }
+
+    // 4. WAVE4A.preview_export_frame_parity
+    {
+        const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave4a_parity_" + generate_uuid().substr(0, 8));
+        std::error_code ec;
+        fs::create_directories(tmp_dir, ec);
+        const std::string out_mp4 = path_to_generic_utf8(tmp_dir / "parity.mp4");
+
+        constexpr uint32_t W = 320, H = 180;
+        constexpr double kFps = 30.0;
+        Project pp = Project::make_default();
+        pp.width = static_cast<int>(W);
+        pp.height = static_cast<int>(H);
+        pp.fps = kFps;
+        pp.video_tracks.push_back(Track::make(TrackKind::Video)); // V3 for title
+
+        const std::string v1 = pp.video_tracks[0].id;
+        const std::string v2 = pp.video_tracks[1].id;
+        const std::string v3 = pp.video_tracks[2].id;
+
+        // Cut 1 [0.0, 0.5): muted warm red; Cut 2 [0.5, 1.0): muted cobalt blue
+        Clip c1; c1.id = generate_uuid(); c1.track_id = v1; c1.kind = ClipKind::Solid; c1.start = 0.0; c1.duration = 0.5; c1.color = RGBA{0.82, 0.20, 0.20, 1.0};
+        Clip c2; c2.id = generate_uuid(); c2.track_id = v1; c2.kind = ClipKind::Solid; c2.start = 0.5; c2.duration = 0.5; c2.color = RGBA{0.20, 0.36, 0.82, 1.0};
+
+        // Upper overlay on V2 [0.25, 0.90): green solid box scaled to 0.35 in top-right quadrant
+        Clip ov; ov.id = generate_uuid(); ov.track_id = v2; ov.kind = ClipKind::Solid; ov.start = 0.25; ov.duration = 0.65;
+        ov.color = RGBA{0.22, 0.78, 0.30, 1.0};
+        ov.transform = ClipTransform{0.35, 0.25, -0.25};
+
+        // Title on V3 [0.0, 1.0)
+        Clip ttl; ttl.id = generate_uuid(); ttl.track_id = v3; ttl.kind = ClipKind::Text; ttl.start = 0.0; ttl.duration = 1.0;
+        ttl.text.text = "PARITY"; ttl.text.size = 44.0; ttl.text.y = 0.80;
+
+        pp.clips = {c1, c2, ov, ttl};
+
+        ExportOptions eopts;
+        eopts.output_path = out_mp4;
+        eopts.format = ExportFormat::Mp4;
+        eopts.codec = ExportCodec::H264;
+        eopts.width = W;
+        eopts.height = H;
+        eopts.fps = kFps;
+        eopts.include_audio = false;
+        const auto eres = export_project(pp, gpu, eopts);
+
+        DecoderPool pool(2);
+        bool parity_ok = false;
+        double worst_mae = 0.0;
+        std::string detail;
+        if (eres.ok && fs::exists(utf8_to_path(out_mp4), ec)) {
+            const std::vector<int> sample_frames = {4, 10, 20};
+            bool all_ok = true;
+            for (int fi : sample_frames) {
+                const double t = static_cast<double>(fi) / kFps;
+                const auto prev_rgba = render_project_frame(pp, t, W, H, pool, gpu);
+                std::shared_ptr<const VideoFrameRGBA> exp_frame;
+                const bool dec_ok = pool.decode_frame_shared(out_mp4, t, W, exp_frame);
+                if (!dec_ok || !exp_frame || exp_frame->width != W || exp_frame->height != H ||
+                    prev_rgba.size() != static_cast<size_t>(W) * H * 4 ||
+                    exp_frame->rgba.size() != static_cast<size_t>(W) * H * 4) {
+                    all_ok = false;
+                    detail = "decode/size mismatch at fi=" + std::to_string(fi);
+                    break;
+                }
+                double sum_abs = 0.0;
+                const size_t n_px = static_cast<size_t>(W) * H;
+                for (size_t i = 0; i < n_px; ++i) {
+                    sum_abs += std::abs(static_cast<int>(prev_rgba[i * 4 + 0]) - static_cast<int>(exp_frame->rgba[i * 4 + 0]));
+                    sum_abs += std::abs(static_cast<int>(prev_rgba[i * 4 + 1]) - static_cast<int>(exp_frame->rgba[i * 4 + 1]));
+                    sum_abs += std::abs(static_cast<int>(prev_rgba[i * 4 + 2]) - static_cast<int>(exp_frame->rgba[i * 4 + 2]));
+                }
+                const double mae = (sum_abs / static_cast<double>(n_px * 3)) / 255.0;
+                worst_mae = std::max(worst_mae, mae);
+
+                // Cut attribution check at background pixel (x=24, y=24)
+                const size_t bg_o = (24u * W + 24u) * 4u;
+                const bool prev_red = prev_rgba[bg_o + 0] > prev_rgba[bg_o + 2] + 80;
+                const bool exp_red  = exp_frame->rgba[bg_o + 0] > exp_frame->rgba[bg_o + 2] + 80;
+                const bool prev_blue = prev_rgba[bg_o + 2] > prev_rgba[bg_o + 0] + 80;
+                const bool exp_blue  = exp_frame->rgba[bg_o + 2] > exp_frame->rgba[bg_o + 0] + 80;
+                const bool cut_match = (fi < 15) ? (prev_red && exp_red) : (prev_blue && exp_blue);
+                if (!cut_match || mae >= 6.0 / 255.0) {
+                    all_ok = false;
+                    detail = "fi=" + std::to_string(fi) + " mae=" + std::to_string(mae * 255.0) + "/255 cut=" + std::to_string(cut_match);
+                    break;
+                }
+            }
+            parity_ok = all_ok;
+            if (detail.empty()) detail = "worst_mae=" + std::to_string(worst_mae * 255.0) + "/255";
+        } else {
+            detail = "export failed: " + eres.error;
+        }
+        fs::remove_all(tmp_dir, ec);
+        check("WAVE4A.preview_export_frame_parity", parity_ok, detail);
+    }
+}
+
+void test_wave4_phase_b_suite(WgpuCompositor& gpu) {
+    // 1. WAVE4B.multi_timeline_create_duplicate_switch_roundtrip
+    {
+        const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave4b_mtl_" + generate_uuid().substr(0, 8));
+        std::error_code ec;
+        fs::create_directories(tmp_dir, ec);
+        const std::string mp4 = path_to_generic_utf8(tmp_dir / "mtl_src.mp4");
+        const bool made = generate_synthetic_test_mp4(mp4, 320, 180, 30.0, 2.0, 440.0);
+
+        DecoderPool pool(2);
+        McpEngine eng(pool, gpu);
+        auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 601}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+            const auto resp = eng.dispatch_jsonrpc(req, "WAVE4B").response;
+            if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+            return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+        };
+
+        call_json("new_project", {{"title", "Wave4B_MTL"}, {"width", 1280}, {"height", 720}, {"fps", 30.0}});
+        auto [imp_ok, imp_j] = call_json("import_media", {{"paths", nlohmann::json::array({mp4})}});
+        const std::string aid = (imp_ok && !imp_j["imported"].empty()) ? imp_j["imported"][0].value("id", "") : "";
+
+        // Single-timeline project must keep timelines/activeTimelineId sparse (absent in JSON)
+        SavedDocument doc1; doc1.project = eng.snapshot_project();
+        const auto j1 = to_json_doc(doc1);
+        const bool single_sparse_ok = j1.contains("project") &&
+                                      !j1["project"].contains("timelines") &&
+                                      !j1["project"].contains("activeTimelineId");
+
+        // List initial timeline
+        auto [l1_ok, l1_j] = call_json("manage_timelines", {{"action", "list"}});
+        const bool list1_ok = l1_ok && l1_j.value("count", 0) == 1 &&
+                              l1_j.contains("active_timeline_id") && l1_j["active_timeline_id"].is_null();
+
+        // Add clip to initial timeline (video + linked audio = 2 clips)
+        auto [am_ok, am_j] = call_json("add_clip", {{"asset_id", aid}, {"start", 0.0}, {"duration", 1.5}, {"track", "V1"}});
+        const std::string main_cid = (am_ok && !am_j["added"].empty()) ? am_j["added"][0].value("id", "") : "";
+        const size_t main_cnt = am_ok ? am_j["added"].size() : 0;
+
+        // Create second timeline (24fps 1920x1080) & switch to it automatically
+        auto [cr_ok, cr_j] = call_json("manage_timelines", {{"action", "create"}, {"name", "B-Roll Cut"}, {"fps", 24.0}, {"width", 1920}, {"height", 1080}});
+        const std::string seq1_id = (cr_ok && cr_j.contains("timelines") && cr_j["timelines"].size() >= 2)
+                                        ? cr_j["timelines"][0].value("id", "")
+                                        : "";
+        const std::string seq2_id = (cr_ok && cr_j.contains("active_timeline_id") && cr_j["active_timeline_id"].is_string())
+                                        ? cr_j["active_timeline_id"].get<std::string>()
+                                        : "";
+        auto [gp2_ok, gp2_j] = call_json("get_project", nlohmann::json::object());
+        const bool create_ok = made && cr_ok && main_cnt == 2 && !seq1_id.empty() && !seq2_id.empty() && seq2_id != seq1_id &&
+                               gp2_ok && gp2_j["clips"].empty() &&
+                               std::abs(gp2_j["sequence"].value("fps", 0.0) - 24.0) < 1e-6 &&
+                               gp2_j["sequence"].value("width", 0) == 1920;
+
+        // Add distinct clip in seq2
+        auto [ab_ok, ab_j] = call_json("add_clip", {{"asset_id", aid}, {"start", 0.0}, {"duration", 1.0}, {"track", "V1"}});
+        const std::string b_cid = (ab_ok && !ab_j["added"].empty()) ? ab_j["added"][0].value("id", "") : "";
+        const size_t b_cnt = ab_ok ? ab_j["added"].size() : 0;
+
+        auto has_clip_id = [](const nlohmann::json& arr, const std::string& cid) {
+            for (const auto& item : arr) {
+                if (item.value("id", "") == cid) return true;
+            }
+            return false;
+        };
+
+        // Duplicate seq2 -> seq3 (deep copy with new clip IDs)
+        auto [dup_ok, dup_j] = call_json("manage_timelines", {{"action", "duplicate"}, {"timeline_id", seq2_id}, {"name", "B-Roll Variant"}});
+        const std::string seq3_id = (dup_ok && dup_j.contains("active_timeline_id") && dup_j["active_timeline_id"].is_string())
+                                        ? dup_j["active_timeline_id"].get<std::string>()
+                                        : "";
+        auto [gp3_ok, gp3_j] = call_json("get_project", nlohmann::json::object());
+        const bool dup_valid = dup_ok && !seq3_id.empty() && seq3_id != seq2_id &&
+                               gp3_ok && b_cnt == 2 && gp3_j["clips"].size() == b_cnt &&
+                               !has_clip_id(gp3_j["clips"], b_cid) &&
+                               gp3_j.value("timelines", nlohmann::json::array()).size() == 3;
+
+        // Rename seq3 & switch back to seq1 -> must isolate clips
+        auto [ren_ok, ren_j] = call_json("manage_timelines", {{"action", "rename"}, {"timeline_id", seq3_id}, {"name", "Director Cut"}});
+        auto [sw_ok, sw_j] = call_json("manage_timelines", {{"action", "switch"}, {"timeline_id", seq1_id}});
+        auto [gpm_ok, gpm_j] = call_json("get_project", nlohmann::json::object());
+        const bool switch_ok = ren_ok && sw_ok && gpm_ok &&
+                               gpm_j.contains("active_timeline_id") && gpm_j["active_timeline_id"].is_string() &&
+                               gpm_j["active_timeline_id"].get<std::string>() == seq1_id &&
+                               gpm_j["clips"].size() == main_cnt &&
+                               has_clip_id(gpm_j["clips"], main_cid) &&
+                               !has_clip_id(gpm_j["clips"], b_cid) &&
+                               main_cid != b_cid;
+
+        // Room/dcut lossless roundtrip with 3 timelines
+        SavedDocument doc3; doc3.project = eng.snapshot_project();
+        const auto j3 = to_json_doc(doc3);
+        const std::string room_txt = serialize_room(doc3);
+        const SavedDocument parsed3 = parse_room(room_txt);
+        const bool rt_ok = j3.contains("project") &&
+                           j3["project"].contains("timelines") && j3["project"]["timelines"].size() == 3 &&
+                           j3["project"].value("activeTimelineId", "") == seq1_id &&
+                           parsed3.project.timelines.has_value() &&
+                           parsed3.project.timelines->size() == 3 &&
+                           parsed3.project.active_timeline_id.value_or("") == seq1_id &&
+                           (*parsed3.project.timelines)[1].clips.size() == b_cnt &&
+                           (*parsed3.project.timelines)[2].name == "Director Cut" &&
+                           parsed3.project.clips.size() == main_cnt &&
+                           parsed3.project.clips[0].id == main_cid;
+
+        // Delete extra timelines back to 1 -> sparse JSON again
+        auto [d2_ok, d2_j] = call_json("manage_timelines", {{"action", "delete"}, {"timeline_id", seq2_id}});
+        auto [d3_ok, d3_j] = call_json("manage_timelines", {{"action", "delete"}, {"timeline_id", seq3_id}});
+        SavedDocument doc_back; doc_back.project = eng.snapshot_project();
+        const auto j_back = to_json_doc(doc_back);
+        const bool del_sparse_ok = d2_ok && d3_ok && d3_j.value("count", 0) == 1 &&
+                                   j_back.contains("project") &&
+                                   !j_back["project"].contains("timelines") &&
+                                   !j_back["project"].contains("activeTimelineId") &&
+                                   doc_back.project.clips.size() == main_cnt;
+
+        fs::remove_all(tmp_dir, ec);
+        check("WAVE4B.multi_timeline_create_duplicate_switch_roundtrip",
+              single_sparse_ok && list1_ok && create_ok && dup_valid && switch_ok && rt_ok && del_sparse_ok,
+              "sparse=" + std::to_string(single_sparse_ok) + " create=" + std::to_string(create_ok) +
+              " dup=" + std::to_string(dup_valid) + " sw=" + std::to_string(switch_ok) +
+              " rt=" + std::to_string(rt_ok) + " del=" + std::to_string(del_sparse_ok));
+    }
+
+    // 2. WAVE4B.blend_modes_8_gpu_exact_math
+    {
+        constexpr uint32_t W = 64, H = 64;
+        constexpr uint8_t bR = 160, bG = 120, bB = 80;
+        constexpr uint8_t sR = 120, sG = 200, sB = 60;
+        std::vector<uint8_t> base_px(static_cast<size_t>(W) * H * 4);
+        std::vector<uint8_t> top_px(static_cast<size_t>(W) * H * 4);
+        for (size_t i = 0; i < static_cast<size_t>(W) * H; ++i) {
+            base_px[i * 4 + 0] = bR; base_px[i * 4 + 1] = bG; base_px[i * 4 + 2] = bB; base_px[i * 4 + 3] = 255;
+            top_px[i * 4 + 0]  = sR; top_px[i * 4 + 1]  = sG; top_px[i * 4 + 2]  = sB; top_px[i * 4 + 3]  = 255;
+        }
+
+        auto eval_ch = [](BlendMode bm, double b, double s) -> double {
+            switch (bm) {
+                case BlendMode::Normal:    return s;
+                case BlendMode::Multiply:  return b * s;
+                case BlendMode::Screen:    return 1.0 - (1.0 - b) * (1.0 - s);
+                case BlendMode::Add:       return std::min(1.0, b + s);
+                case BlendMode::Lighten:   return std::max(b, s);
+                case BlendMode::Darken:    return std::min(b, s);
+                case BlendMode::Overlay:   return b < 0.5 ? (2.0 * b * s) : (1.0 - 2.0 * (1.0 - b) * (1.0 - s));
+                case BlendMode::SoftLight: {
+                    const double d = (b <= 0.25) ? (((16.0 * b - 12.0) * b + 4.0) * b) : std::sqrt(b);
+                    return (s <= 0.5) ? (b - (1.0 - 2.0 * s) * b * (1.0 - b)) : (b + (2.0 * s - 1.0) * (d - b));
+                }
+            }
+            return s;
+        };
+
+        const std::vector<BlendMode> modes = {
+            BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen, BlendMode::Add,
+            BlendMode::Lighten, BlendMode::Darken, BlendMode::Overlay, BlendMode::SoftLight
+        };
+        bool all_modes_ok = true;
+        int max_diff_q = 0;
+        std::string bad_detail;
+        for (BlendMode bm : modes) {
+            CompositeLayer l_base;
+            l_base.is_solid = false;
+            l_base.has_alpha = false;
+            l_base.src_width = W;
+            l_base.src_height = H;
+            l_base.src_rgba = base_px.data();
+
+            CompositeLayer l_top;
+            l_top.is_solid = false;
+            l_top.has_alpha = false; // opaque layer must still not be culled when blend_mode != Normal
+            l_top.src_width = W;
+            l_top.src_height = H;
+            l_top.src_rgba = top_px.data();
+            l_top.blend_mode = bm;
+
+            const auto out = gpu.compose_frame({l_base, l_top}, W, H, false);
+            if (out.size() != static_cast<size_t>(W) * H * 4) {
+                all_modes_ok = false;
+                bad_detail = "bad size";
+                break;
+            }
+            const size_t c_off = (32u * W + 32u) * 4u;
+            const int got_r = out[c_off + 0];
+            const int got_g = out[c_off + 1];
+            const int got_b = out[c_off + 2];
+            const int exp_r = static_cast<int>(std::llround(eval_ch(bm, bR / 255.0, sR / 255.0) * 255.0));
+            const int exp_g = static_cast<int>(std::llround(eval_ch(bm, bG / 255.0, sG / 255.0) * 255.0));
+            const int exp_b = static_cast<int>(std::llround(eval_ch(bm, bB / 255.0, sB / 255.0) * 255.0));
+            const int d = std::max({std::abs(got_r - exp_r), std::abs(got_g - exp_g), std::abs(got_b - exp_b)});
+            max_diff_q = std::max(max_diff_q, d);
+            if (d > 2) {
+                all_modes_ok = false;
+                bad_detail = std::string(blend_mode_to_string(bm)) + " got=(" + std::to_string(got_r) + "," +
+                             std::to_string(got_g) + "," + std::to_string(got_b) + ") exp=(" +
+                             std::to_string(exp_r) + "," + std::to_string(exp_g) + "," + std::to_string(exp_b) + ")";
+                break;
+            }
+        }
+        if (bad_detail.empty()) bad_detail = "max_q_err=" + std::to_string(max_diff_q) + "/255";
+        check("WAVE4B.blend_modes_8_gpu_exact_math", all_modes_ok, bad_detail);
+    }
+
+    // 3. WAVE4B.flip_h_flip_v_pixel_mirror_and_export
+    {
+        // Build asymmetric 4-quadrant 64x64 RGBA texture & 24-bit BMP:
+        // Top-Left=Red(220,40,40), Top-Right=Green(40,220,40),
+        // Bottom-Left=Blue(40,40,220), Bottom-Right=Yellow(220,220,40)
+        constexpr uint32_t W = 64, H = 64;
+        std::vector<uint8_t> quad_rgba(static_cast<size_t>(W) * H * 4, 255);
+        for (uint32_t y = 0; y < H; ++y) {
+            for (uint32_t x = 0; x < W; ++x) {
+                const bool left = x < W / 2;
+                const bool top = y < H / 2;
+                uint8_t r = 0, g = 0, b = 0;
+                if (top && left) { r = 220; g = 40; b = 40; }        // Red
+                else if (top && !left) { r = 40; g = 220; b = 40; }  // Green
+                else if (!top && left) { r = 40; g = 40; b = 220; }  // Blue
+                else { r = 220; g = 220; b = 40; }                   // Yellow
+                const size_t o = (static_cast<size_t>(y) * W + x) * 4u;
+                quad_rgba[o + 0] = r; quad_rgba[o + 1] = g; quad_rgba[o + 2] = b; quad_rgba[o + 3] = 255;
+            }
+        }
+
+        auto sample_q = [](const std::vector<uint8_t>& buf, uint32_t bw, uint32_t px, uint32_t py) -> std::array<int, 3> {
+            const size_t o = (static_cast<size_t>(py) * bw + px) * 4u;
+            return {buf[o + 0], buf[o + 1], buf[o + 2]};
+        };
+        auto near_rgb = [](const std::array<int, 3>& a, int r, int g, int b, int tol = 30) {
+            return std::abs(a[0] - r) <= tol && std::abs(a[1] - g) <= tol && std::abs(a[2] - b) <= tol;
+        };
+
+        // Direct GPU mirror checks: flip_h only, flip_v only
+        CompositeLayer lh;
+        lh.src_width = W; lh.src_height = H; lh.src_rgba = quad_rgba.data(); lh.flip_h = true; lh.flip_v = false;
+        const auto out_h = gpu.compose_frame({lh}, W, H, false);
+        const bool gpu_h_ok =
+            near_rgb(sample_q(out_h, W, 16, 16), 40, 220, 40) &&   // TL <- TR Green
+            near_rgb(sample_q(out_h, W, 48, 16), 220, 40, 40) &&   // TR <- TL Red
+            near_rgb(sample_q(out_h, W, 16, 48), 220, 220, 40) &&  // BL <- BR Yellow
+            near_rgb(sample_q(out_h, W, 48, 48), 40, 40, 220);     // BR <- BL Blue
+
+        CompositeLayer lv;
+        lv.src_width = W; lv.src_height = H; lv.src_rgba = quad_rgba.data(); lv.flip_h = false; lv.flip_v = true;
+        const auto out_v = gpu.compose_frame({lv}, W, H, false);
+        const bool gpu_v_ok =
+            near_rgb(sample_q(out_v, W, 16, 16), 40, 40, 220) &&   // TL <- BL Blue
+            near_rgb(sample_q(out_v, W, 48, 16), 220, 220, 40) &&  // TR <- BR Yellow
+            near_rgb(sample_q(out_v, W, 16, 48), 220, 40, 40) &&   // BL <- TL Red
+            near_rgb(sample_q(out_v, W, 48, 48), 40, 220, 40);     // BR <- TR Green
+
+        // End-to-end Project + MCP set_transform(flip_h=true, flip_v=true) + MediaExporter MP4 check
+        const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_wave4b_flip_" + generate_uuid().substr(0, 8));
+        std::error_code ec;
+        fs::create_directories(tmp_dir, ec);
+        const fs::path bmp_path = tmp_dir / "quad.bmp";
+        const std::string out_mp4 = path_to_generic_utf8(tmp_dir / "flipped.mp4");
+        {
+            const uint32_t img_bytes = W * H * 3;
+            const uint32_t file_size = 54u + img_bytes;
+            std::vector<uint8_t> bmp(file_size, 0);
+            bmp[0] = 'B'; bmp[1] = 'M';
+            std::memcpy(&bmp[2], &file_size, 4);
+            const uint32_t off = 54, bih = 40;
+            const uint16_t planes = 1, bpp = 24;
+            const int32_t bw = static_cast<int32_t>(W);
+            const int32_t bh = static_cast<int32_t>(H); // positive = bottom-up rows
+            std::memcpy(&bmp[10], &off, 4);
+            std::memcpy(&bmp[14], &bih, 4);
+            std::memcpy(&bmp[18], &bw, 4);
+            std::memcpy(&bmp[22], &bh, 4);
+            std::memcpy(&bmp[26], &planes, 2);
+            std::memcpy(&bmp[28], &bpp, 2);
+            std::memcpy(&bmp[34], &img_bytes, 4);
+            for (uint32_t row = 0; row < H; ++row) {
+                const uint32_t src_y = (H - 1u) - row;
+                for (uint32_t x = 0; x < W; ++x) {
+                    const size_t so = (static_cast<size_t>(src_y) * W + x) * 4u;
+                    const size_t bo = 54u + (static_cast<size_t>(row) * W + x) * 3u;
+                    bmp[bo + 0] = quad_rgba[so + 2]; // B
+                    bmp[bo + 1] = quad_rgba[so + 1]; // G
+                    bmp[bo + 2] = quad_rgba[so + 0]; // R
+                }
+            }
+            std::ofstream ofs(bmp_path, std::ios::binary | std::ios::trunc);
+            ofs.write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
+        }
+
+        DecoderPool pool(2);
+        McpEngine eng(pool, gpu);
+        auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 602}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+            const auto resp = eng.dispatch_jsonrpc(req, "WAVE4B").response;
+            if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+            return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+        };
+
+        call_json("new_project", {{"title", "Wave4B_Flip"}, {"width", 160}, {"height", 160}, {"fps", 30.0}});
+        auto [imp_ok, imp_j] = call_json("import_media", {{"paths", nlohmann::json::array({path_to_generic_utf8(bmp_path)})}});
+        const std::string aid = (imp_ok && !imp_j["imported"].empty()) ? imp_j["imported"][0].value("id", "") : "";
+        auto [add_ok, add_j] = call_json("add_clip", {{"asset_id", aid}, {"start", 0.0}, {"duration", 0.5}, {"track", "V1"}});
+        const std::string cid = (add_ok && !add_j["added"].empty()) ? add_j["added"][0].value("id", "") : "";
+        auto [tf_ok, tf_j] = call_json("set_transform", {{"clip_id", cid}, {"flip_h", true}, {"flip_v", true}, {"blend_mode", "screen"}});
+        auto [gp_ok, gp_j] = call_json("get_project", nlohmann::json::object());
+        const bool mcp_flip_ok =
+            tf_ok && gp_ok && !gp_j["clips"].empty() &&
+            gp_j["clips"][0]["transform"].value("flip_h", false) == true &&
+            gp_j["clips"][0]["transform"].value("flip_v", false) == true &&
+            gp_j["clips"][0].value("blend_mode", "") == "screen";
+
+        // Reset blend_mode to normal for pure flip export check (still flip_h + flip_v)
+        call_json("set_effects", {{"clip_id", cid}, {"blend_mode", "normal"}});
+        const Project exp_proj = eng.snapshot_project();
+        ExportOptions eopts;
+        eopts.output_path = out_mp4;
+        eopts.format = ExportFormat::Mp4;
+        eopts.codec = ExportCodec::H264;
+        eopts.width = 160;
+        eopts.height = 160;
+        eopts.fps = 30.0;
+        eopts.include_audio = false;
+        const auto eres = export_project(exp_proj, gpu, eopts);
+
+        bool exp_flip_ok = false;
+        if (eres.ok && fs::exists(utf8_to_path(out_mp4), ec)) {
+            std::shared_ptr<const VideoFrameRGBA> dec;
+            if (pool.decode_frame_shared(out_mp4, 0.25, 160, dec) && dec && dec->width == 160 && dec->height == 160) {
+                // Both flip_h & flip_v active: TL<-Yellow, TR<-Blue, BL<-Green, BR<-Red
+                exp_flip_ok =
+                    near_rgb(sample_q(dec->rgba, 160, 35, 35), 220, 220, 40) &&
+                    near_rgb(sample_q(dec->rgba, 160, 125, 35), 40, 40, 220) &&
+                    near_rgb(sample_q(dec->rgba, 160, 35, 125), 40, 220, 40) &&
+                    near_rgb(sample_q(dec->rgba, 160, 125, 125), 220, 40, 40);
+            }
+        }
+        fs::remove_all(tmp_dir, ec);
+        check("WAVE4B.flip_h_flip_v_pixel_mirror_and_export",
+              gpu_h_ok && gpu_v_ok && mcp_flip_ok && exp_flip_ok,
+              "gpuH=" + std::to_string(gpu_h_ok) + " gpuV=" + std::to_string(gpu_v_ok) +
+              " mcp=" + std::to_string(mcp_flip_ok) + " exp=" + std::to_string(exp_flip_ok));
+    }
+}
+
+void test_wave4_phase_c_suite(WgpuCompositor& gpu) {
+    auto count_visible_pixels = [](const std::vector<uint8_t>& rgba) -> size_t {
+        size_t cnt = 0;
+        for (size_t i = 3; i < rgba.size(); i += 4) {
+            if (rgba[i] > 16) ++cnt;
+        }
+        return cnt;
+    };
+
+    // 1. WAVE4C.text_color_emoji_has_chroma
+    {
+        TextStyle ts;
+        ts.text = "DirectCut \xE2\x9C\xA8\xF0\x9F\x94\xA5\xF0\x9F\x8E\xAC"; // ✨🔥🎬
+        ts.font_name = "Segoe UI";
+        ts.size = 110.0;
+        ts.color = RGBA::white(); // neutral gray/white text -> chroma must come from color emoji
+        ts.outline = TextOutline{true, RGBA::black(), 6.0};
+        ts.shadow = TextShadow{true, RGBA::black(), 0.5, 10.0, 4.0};
+
+        const auto img = render_text_layer_rgba(ts, 960, 360);
+        size_t chroma_px = 0;
+        int max_chroma = 0;
+        for (size_t i = 0; i + 3 < img.size(); i += 4) {
+            if (img[i + 3] < 32) continue;
+            const int r = img[i + 0];
+            const int g = img[i + 1];
+            const int b = img[i + 2];
+            const int ch = std::max({std::abs(r - g), std::abs(g - b), std::abs(r - b)});
+            max_chroma = std::max(max_chroma, ch);
+            if (ch > 40) ++chroma_px;
+        }
+        check("WAVE4C.text_color_emoji_has_chroma",
+              chroma_px >= 25 && max_chroma > 40,
+              "chroma_px=" + std::to_string(chroma_px) + " max_chroma=" + std::to_string(max_chroma));
+    }
+
+    // 2. WAVE4C.text_multilingual_15_presets_and_rtl
+    {
+        const std::vector<std::string> expected_ids = {
+            "arabic", "chinese", "chinese_traditional", "hindi", "thai",
+            "japanese", "korean", "hebrew", "persian", "urdu",
+            "bengali", "vietnamese", "russian", "ukrainian", "greek"
+        };
+        const auto& presets = list_title_language_presets();
+        bool ids_ok = (presets.size() == 15);
+        for (const auto& eid : expected_ids) {
+            const auto* spec = resolve_title_language_preset(eid);
+            if (!spec || spec->id != eid || spec->sample_text.empty() || spec->label.empty()) {
+                ids_ok = false;
+                break;
+            }
+        }
+
+        // Verify all 15 language presets render non-empty readable glyphs
+        int rendered_ok_cnt = 0;
+        for (const auto& spec : presets) {
+            TextStyle ts;
+            ts.text = spec.sample_text;
+            ts.font_name = spec.font_name;
+            ts.bold = spec.bold;
+            ts.size = spec.size;
+            ts.color = spec.color;
+            ts.writing_direction = spec.writing_direction;
+            if (spec.outline) ts.outline = TextOutline{true, spec.outline_color, spec.outline_width};
+            if (spec.backdrop_on) {
+                TextBackground bg;
+                bg.on = true; bg.color = spec.backdrop_color; bg.opacity = spec.backdrop_opacity;
+                ts.background = bg;
+            }
+            const auto buf = render_text_layer_rgba(ts, 800, 260);
+            if (count_visible_pixels(buf) > 50) ++rendered_ok_cnt;
+        }
+
+        // RTL vs LTR layout measurable difference on mixed bidi string
+        TextStyle ltr_s;
+        ltr_s.text = "Hello \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7\xD9\x8B!";
+        ltr_s.font_name = "Segoe UI";
+        ltr_s.size = 78.0;
+        ltr_s.writing_direction = "ltr";
+        TextStyle rtl_s = ltr_s;
+        rtl_s.writing_direction = "rtl";
+        const auto img_ltr = render_text_layer_rgba(ltr_s, 720, 220);
+        const auto img_rtl = render_text_layer_rgba(rtl_s, 720, 220);
+        size_t bidi_diff_px = 0;
+        for (size_t i = 0; i < img_ltr.size() && i < img_rtl.size(); i += 4) {
+            if (std::abs(static_cast<int>(img_ltr[i + 3]) - static_cast<int>(img_rtl[i + 3])) > 32) {
+                ++bidi_diff_px;
+            }
+        }
+
+        // MCP set_title_style(list_presets) + add_title(preset/background/writing_direction) + sparse .room roundtrip
+        DecoderPool pool(2);
+        McpEngine eng(pool, gpu);
+        auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 701}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+            const auto resp = eng.dispatch_jsonrpc(req, "WAVE4C").response;
+            if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+            return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+        };
+        call_json("new_project", {{"title", "Wave4C_Text"}, {"width", 1280}, {"height", 720}, {"fps", 30.0}});
+        auto [lp_ok, lp_j] = call_json("set_title_style", {{"action", "list_presets"}});
+        auto [at_ok, at_j] = call_json("add_title", {{"preset", "arabic"}, {"start", 0.0}, {"duration", 2.0}});
+        auto [at_plain_ok, at_plain_j] = call_json("add_title", {{"text", "Clean"}, {"start", 2.0}, {"duration", 1.0}});
+        const auto p_snap = eng.snapshot_project();
+        SavedDocument sd; sd.project = p_snap;
+        const auto j_doc = to_json_doc(sd);
+        const SavedDocument rt = parse_room(serialize_room(sd));
+        bool sparse_clean_ok = false, rich_rt_ok = false;
+        if (j_doc.contains("project") && j_doc["project"].contains("clips") && j_doc["project"]["clips"].size() == 2) {
+            const auto& j_rich = j_doc["project"]["clips"][0]["text"];
+            const auto& j_plain = j_doc["project"]["clips"][1]["text"];
+            sparse_clean_ok = !j_plain.contains("background") && !j_plain.contains("preset") && !j_plain.contains("writingDirection");
+            rich_rt_ok = j_rich.value("preset", "") == "arabic" &&
+                         j_rich.value("writingDirection", "") == "rtl" &&
+                         j_rich.contains("background") && j_rich["background"].value("on", false) == true &&
+                         rt.project.clips.size() == 2 &&
+                         rt.project.clips[0].text.preset.value_or("") == "arabic" &&
+                         rt.project.clips[0].text.writing_direction.value_or("") == "rtl" &&
+                         rt.project.clips[0].text.background.has_value() &&
+                         rt.project.clips[0].text.background->on;
+        }
+        const bool mcp_presets_ok = lp_ok && lp_j.value("count", 0) == 15 && at_ok && at_plain_ok;
+
+        check("WAVE4C.text_multilingual_15_presets_and_rtl",
+              ids_ok && rendered_ok_cnt == 15 && bidi_diff_px >= 120 && mcp_presets_ok && sparse_clean_ok && rich_rt_ok,
+              "ids=" + std::to_string(ids_ok) + " rend=" + std::to_string(rendered_ok_cnt) + "/15" +
+              " rtl_diff=" + std::to_string(bidi_diff_px) + " sparse=" + std::to_string(sparse_clean_ok) +
+              " rt=" + std::to_string(rich_rt_ok));
+    }
+
+    // 3. WAVE4C.text_backdrop_pill_and_outline_shadow
+    {
+        TextStyle no_bg;
+        no_bg.text = "BACKDROP";
+        no_bg.font_name = "Segoe UI";
+        no_bg.size = 90.0;
+        no_bg.color = RGBA::white();
+        no_bg.outline = TextOutline{true, RGBA::black(), 5.0};
+        no_bg.shadow = TextShadow{true, RGBA::black(), 0.7, 10.0, 4.0};
+
+        TextStyle with_bg = no_bg;
+        with_bg.background = TextBackground{true, RGBA{0.08, 0.28, 0.78, 1.0}, 0.90, 42.0, 20.0, 18.0};
+
+        const auto img_no = render_text_layer_rgba(no_bg, 640, 240);
+        const auto img_yes = render_text_layer_rgba(with_bg, 640, 240);
+        size_t blue_bg_px = 0;
+        for (size_t i = 0; i + 3 < img_yes.size(); i += 4) {
+            if (img_yes[i + 3] > 100 && img_no[i + 3] < 10 &&
+                static_cast<int>(img_yes[i + 2]) > static_cast<int>(img_yes[i + 0]) + 60) {
+                ++blue_bg_px;
+            }
+        }
+        // Verify animated preset also supports Title Backdrop without crashing
+        TextStyle anim_bg = with_bg;
+        anim_bg.animation = "mask_reveal";
+        const auto img_anim = render_text_layer_rgba_animated(anim_bg, 640, 240, 0.25, 2.0);
+        size_t anim_blue_px = 0;
+        for (size_t i = 0; i + 3 < img_anim.size(); i += 4) {
+            if (img_anim[i + 3] > 40 && static_cast<int>(img_anim[i + 2]) > static_cast<int>(img_anim[i + 0]) + 40) {
+                ++anim_blue_px;
+            }
+        }
+        // Also verify GPU static texture cache invalidation when toggling backdrop on -> off via render_project_frame
+        DecoderPool pool(2);
+        Project gp_p = Project::make_default();
+        gp_p.width = 640; gp_p.height = 240; gp_p.fps = 30.0;
+        Clip tc; tc.id = generate_uuid(); tc.track_id = gp_p.video_tracks[0].id; tc.kind = ClipKind::Text;
+        tc.start = 0.0; tc.duration = 2.0; tc.text = with_bg;
+        gp_p.clips.push_back(tc);
+        const auto f_bg_on = render_project_frame(gp_p, 0.5, 640, 240, pool, gpu);
+        gp_p.clips[0].text.background.reset();
+        const auto f_bg_off = render_project_frame(gp_p, 0.5, 640, 240, pool, gpu);
+        size_t gpu_bg_diff_px = 0;
+        for (size_t i = 0; i + 3 < f_bg_on.size() && i + 3 < f_bg_off.size(); i += 4) {
+            if (std::abs(static_cast<int>(f_bg_on[i + 2]) - static_cast<int>(f_bg_off[i + 2])) > 40) {
+                ++gpu_bg_diff_px;
+            }
+        }
+        check("WAVE4C.text_backdrop_pill_and_outline_shadow",
+              blue_bg_px >= 400 && anim_blue_px >= 200 && gpu_bg_diff_px >= 400,
+              "blue_bg_px=" + std::to_string(blue_bg_px) + " anim_blue_px=" + std::to_string(anim_blue_px) +
+              " gpu_bg_diff=" + std::to_string(gpu_bg_diff_px));
+    }
+
+    // 4. WAVE4C.shape_star_gradient_stroke_shadow_bounds
+    {
+        ShapeStyle s5;
+        s5.kind = "star";
+        s5.points = 5;
+        s5.inner_ratio = 0.35;
+        s5.width = 0.42;
+        s5.height = 0.42;
+        s5.gradient = true;
+        s5.fill = RGBA{1.0, 0.2, 0.2, 1.0};
+        s5.fill_end = RGBA{0.1, 0.5, 1.0, 1.0};
+        s5.gradient_angle = 0.0;
+        s5.stroke = true;
+        s5.stroke_color = RGBA::white();
+        s5.stroke_width = 12.0;
+        s5.shadow = true;
+        s5.shadow_color = RGBA::black();
+        s5.shadow_opacity = 0.7;
+        s5.shadow_blur = 24.0;
+        s5.shadow_distance = 14.0;
+
+        ShapeStyle s12 = s5;
+        s12.points = 12;
+        s12.inner_ratio = 0.65;
+        s12.gradient_angle = 90.0;
+
+        const auto buf5 = render_shape_layer_rgba_shared(s5, 360, 360);
+        const auto buf12 = render_shape_layer_rgba_shared(s12, 360, 360);
+        size_t diff_px = 0;
+        for (size_t i = 0; i + 3 < buf5->size(); i += 4) {
+            const int dr = std::abs(static_cast<int>((*buf5)[i + 0]) - static_cast<int>((*buf12)[i + 0]));
+            const int dg = std::abs(static_cast<int>((*buf5)[i + 1]) - static_cast<int>((*buf12)[i + 1]));
+            const int db = std::abs(static_cast<int>((*buf5)[i + 2]) - static_cast<int>((*buf12)[i + 2]));
+            if (dr + dg + db > 45) ++diff_px;
+        }
+        // Check outer 2px border of canvas is completely clean (zero clipping of stroke/shadow)
+        bool unclipped_ok = true;
+        for (uint32_t x = 0; x < 360; ++x) {
+            if ((*buf5)[(0 * 360 + x) * 4 + 3] != 0 || (*buf5)[(359 * 360 + x) * 4 + 3] != 0) unclipped_ok = false;
+        }
+        for (uint32_t y = 0; y < 360; ++y) {
+            if ((*buf5)[(y * 360 + 0) * 4 + 3] != 0 || (*buf5)[(y * 360 + 359) * 4 + 3] != 0) unclipped_ok = false;
+        }
+        // Also verify MCP manage_shape exposes star points/inner_ratio/gradient/stroke/shadow
+        DecoderPool pool(2);
+        McpEngine eng(pool, gpu);
+        auto call_json = [&](const std::string& name, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+            nlohmann::json req = {{"jsonrpc", "2.0"}, {"id", 702}, {"method", "tools/call"}, {"params", {{"name", name}, {"arguments", args}}}};
+            const auto resp = eng.dispatch_jsonrpc(req, "WAVE4C").response;
+            if (!resp.contains("result") || resp["result"].value("isError", false)) return {false, resp};
+            return {true, nlohmann::json::parse(resp["result"]["content"][0]["text"].get<std::string>())};
+        };
+        call_json("new_project", {{"title", "Wave4C_Shape"}, {"width", 1280}, {"height", 720}, {"fps", 30.0}});
+        auto [ms_ok, ms_j] = call_json("manage_shape", {
+            {"action", "add"}, {"shape", "star"}, {"points", 8}, {"inner_ratio", 0.38},
+            {"gradient", true}, {"fill", "#FF5522"}, {"fill_end", "#4466FF"}, {"gradient_angle", 90.0},
+            {"stroke", true}, {"stroke_width", 8.0}, {"shadow", true}, {"shadow_blur", 20.0}
+        });
+        const bool mcp_shape_ok = ms_ok && ms_j["added"]["shape"].value("points", 0) == 8 &&
+                                  ms_j["added"]["shape"].value("gradient", false) == true &&
+                                  std::abs(ms_j["added"]["shape"].value("gradient_angle", 0.0) - 90.0) < 1e-4;
+
+        check("WAVE4C.shape_star_gradient_stroke_shadow_bounds",
+              diff_px > 3000 && unclipped_ok && mcp_shape_ok,
+              "diff_px=" + std::to_string(diff_px) + " unclipped=" + std::to_string(unclipped_ok) +
+              " mcp=" + std::to_string(mcp_shape_ok));
+    }
+
+    // 5. Generate 3 visual QA verification PNG artifacts in brain scratch/artifact dir
+    {
+        std::error_code ec;
+        const fs::path out_dir = utf8_to_path("C:/Users/admin/.gemini/antigravity/brain/ad484bfc-ffa4-48a9-ad10-a3aad1376544");
+        if (fs::exists(out_dir, ec) || fs::create_directories(out_dir, ec)) {
+            auto save_png_file = [&](const fs::path& p, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
+                const auto png = encode_rgba_to_png(rgba.data(), w, h);
+                std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+                ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+            };
+
+            constexpr uint32_t W = 1280, H = 720;
+
+            // (A) wave4_verify_multilingual_emoji.png
+            {
+                std::vector<std::shared_ptr<const std::vector<uint8_t>>> pin;
+                std::vector<CompositeLayer> layers;
+                CompositeLayer bg;
+                bg.is_solid = true; bg.solid_color = RGBA{0.08, 0.10, 0.15, 1.0};
+                layers.push_back(bg);
+
+                auto push_title = [&](const std::string& pid, const std::string& txt, double y, bool force_bg) {
+                    TextStyle ts;
+                    if (const auto* sp = resolve_title_language_preset(pid)) {
+                        ts.font_name = sp->font_name; ts.bold = sp->bold; ts.color = sp->color;
+                        ts.writing_direction = sp->writing_direction;
+                        ts.outline = TextOutline{true, sp->outline_color, sp->outline_width};
+                        if (sp->backdrop_on || force_bg) {
+                            ts.background = TextBackground{true, sp->backdrop_color, sp->backdrop_opacity, 28.0, 14.0, 16.0};
+                        }
+                    }
+                    ts.text = txt;
+                    ts.size = 64.0;
+                    ts.y = y;
+                    ts.shadow = TextShadow{true, RGBA::black(), 0.65, 10.0, 4.0};
+                    auto buf = render_text_layer_rgba_shared(ts, W, H);
+                    pin.push_back(buf);
+                    CompositeLayer l;
+                    l.has_alpha = true; l.src_width = W; l.src_height = H; l.src_rgba = buf->data();
+                    layers.push_back(l);
+                };
+                push_title("chinese", "\xE4\xBD\xA0\xE5\xA5\xBD\xEF\xBC\x8C\xE4\xB8\x96\xE7\x95\x8C \xF0\x9F\x8E\xAC  DirectCut Studio \xE2\x9C\xA8", 0.15, true);
+                push_title("arabic", "\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7\xD9\x8B \xD8\xA8\xD8\xA7\xD9\x84\xD8\xB9\xD8\xA7\xD9\x84\xD9\x85 \xE2\x9C\xA8 (RTL Arabic)", 0.33, true);
+                push_title("hindi", "\xE0\xA4\xA8\xE0\xA4\xAE\xE0\xA4\xB8\xE0\xA5\x8D\xE0\xA4\xA4\xE0\xA5\x87 \xE0\xA4\xA6\xE0\xA5\x81\xE0\xA4\xA8\xE0\xA4\xBF\xE0\xA4\xAF\xE0\xA4\xBE \xF0\x9F\x94\xA5  \xE0\xB8\xAA\xE0\xB8\xA7\xE0\xB8\xB1\xE0\xB8\xAA\xE0\xB8\x94\xE0\xB8\xB5 \xF0\x9F\x8E\xAC", 0.51, false);
+                push_title("japanese", "\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF\xE4\xB8\x96\xE7\x95\x8C \xE2\x9C\xA8  |  \xEC\x95\x88\xEB\x85\x95\xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94 \xF0\x9F\x94\xA5", 0.69, false);
+                push_title("ukrainian", "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD1\x96\xD1\x82, \xD1\x81\xD0\xB2\xD1\x96\xD1\x82\xD0\xB5 \xF0\x9F\x9A\x80  |  \xCE\x93\xCE\xB5\xCE\xB9\xCE\xB1 \xCF\x83\xCE\xBF\xCF\x85 \xF0\x9F\x8E\x89", 0.86, true);
+
+                const auto frame = gpu.compose_frame(layers, W, H, false);
+                save_png_file(out_dir / "wave4_verify_multilingual_emoji.png", frame, W, H);
+            }
+
+            // (B) wave4_verify_blend_flip.png
+            {
+                constexpr uint32_t TW = 180, TH = 140;
+                auto base_tex = std::make_shared<std::vector<uint8_t>>(TW * TH * 4, 255);
+                auto top_tex = std::make_shared<std::vector<uint8_t>>(TW * TH * 4, 255);
+                auto quad_tex = std::make_shared<std::vector<uint8_t>>(TW * TH * 4, 255);
+                for (uint32_t y = 0; y < TH; ++y) {
+                    for (uint32_t x = 0; x < TW; ++x) {
+                        const double u = static_cast<double>(x) / TW;
+                        const double v = static_cast<double>(y) / TH;
+                        const size_t o = (y * TW + x) * 4u;
+                        (*base_tex)[o + 0] = static_cast<uint8_t>(220 - 150 * u);
+                        (*base_tex)[o + 1] = static_cast<uint8_t>(90 + 110 * v);
+                        (*base_tex)[o + 2] = static_cast<uint8_t>(70 + 170 * u);
+                        (*top_tex)[o + 0]  = static_cast<uint8_t>(80 + 160 * v);
+                        (*top_tex)[o + 1]  = static_cast<uint8_t>(210 - 120 * u);
+                        (*top_tex)[o + 2]  = static_cast<uint8_t>(110 + 110 * (1.0 - v));
+                        const bool left = x < TW / 2, top = y < TH / 2;
+                        (*quad_tex)[o + 0] = (left && top) ? 220 : (!left && !top ? 220 : 40);
+                        (*quad_tex)[o + 1] = (!left && top) ? 220 : (!left && !top ? 220 : 40);
+                        (*quad_tex)[o + 2] = (left && !top) ? 220 : 40;
+                    }
+                }
+                std::vector<std::shared_ptr<const std::vector<uint8_t>>> pin{base_tex, top_tex, quad_tex};
+                std::vector<CompositeLayer> layers;
+                CompositeLayer bg; bg.is_solid = true; bg.solid_color = RGBA{0.09, 0.10, 0.13, 1.0};
+                layers.push_back(bg);
+
+                const std::vector<BlendMode> bms = {
+                    BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen, BlendMode::Add,
+                    BlendMode::Lighten, BlendMode::Darken, BlendMode::Overlay, BlendMode::SoftLight
+                };
+                for (size_t i = 0; i < bms.size(); ++i) {
+                    const int col = static_cast<int>(i % 4);
+                    const int row = static_cast<int>(i / 4);
+                    const double ox = -0.34 + col * 0.226;
+                    const double oy = (row == 0) ? -0.25 : 0.04;
+                    CompositeLayer lb;
+                    lb.src_width = TW; lb.src_height = TH; lb.src_rgba = base_tex->data();
+                    lb.scale_x = static_cast<double>(TW) / W; lb.scale_y = static_cast<double>(TH) / H;
+                    lb.offset_x = ox; lb.offset_y = oy;
+                    layers.push_back(lb);
+
+                    CompositeLayer lt = lb;
+                    lt.src_rgba = top_tex->data();
+                    lt.blend_mode = bms[i];
+                    layers.push_back(lt);
+
+                    TextStyle lbl;
+                    lbl.text = blend_mode_to_string(bms[i]);
+                    lbl.font_name = "Segoe UI"; lbl.size = 34.0; lbl.color = RGBA::white();
+                    lbl.x = 0.5 + ox; lbl.y = 0.5 + oy + 0.12;
+                    lbl.outline = TextOutline{true, RGBA::black(), 4.0};
+                    auto lbuf = render_text_layer_rgba_shared(lbl, W, H);
+                    pin.push_back(lbuf);
+                    CompositeLayer ll; ll.has_alpha = true; ll.src_width = W; ll.src_height = H; ll.src_rgba = lbuf->data();
+                    layers.push_back(ll);
+                }
+                const struct { bool fh; bool fv; const char* cap; } flips[4] = {
+                    {false, false, "Orig"}, {true, false, "Flip H"}, {false, true, "Flip V"}, {true, true, "Flip H+V"}
+                };
+                for (int fi = 0; fi < 4; ++fi) {
+                    const double ox = -0.34 + fi * 0.226;
+                    const double oy = 0.33;
+                    CompositeLayer lq;
+                    lq.src_width = TW; lq.src_height = TH; lq.src_rgba = quad_tex->data();
+                    lq.scale_x = 0.12; lq.scale_y = 0.16; lq.offset_x = ox; lq.offset_y = oy;
+                    lq.flip_h = flips[fi].fh; lq.flip_v = flips[fi].fv;
+                    layers.push_back(lq);
+
+                    TextStyle lbl; lbl.text = flips[fi].cap; lbl.font_name = "Segoe UI"; lbl.size = 30.0;
+                    lbl.x = 0.5 + ox; lbl.y = 0.5 + oy + 0.11; lbl.outline = TextOutline{true, RGBA::black(), 4.0};
+                    auto lbuf = render_text_layer_rgba_shared(lbl, W, H);
+                    pin.push_back(lbuf);
+                    CompositeLayer ll; ll.has_alpha = true; ll.src_width = W; ll.src_height = H; ll.src_rgba = lbuf->data();
+                    layers.push_back(ll);
+                }
+                const auto frame = gpu.compose_frame(layers, W, H, false);
+                save_png_file(out_dir / "wave4_verify_blend_flip.png", frame, W, H);
+            }
+
+            // (C) wave4_verify_shape_star_grad.png
+            {
+                std::vector<std::shared_ptr<const std::vector<uint8_t>>> pin;
+                std::vector<CompositeLayer> layers;
+                CompositeLayer bg; bg.is_solid = true; bg.solid_color = RGBA{0.08, 0.09, 0.12, 1.0};
+                layers.push_back(bg);
+
+                auto push_shape = [&](ShapeStyle sh, const std::string& cap, double lx, double ly) {
+                    sh.x = lx; sh.y = ly;
+                    auto sbuf = render_shape_layer_rgba_shared(sh, W, H);
+                    pin.push_back(sbuf);
+                    CompositeLayer l; l.has_alpha = true; l.src_width = W; l.src_height = H; l.src_rgba = sbuf->data();
+                    layers.push_back(l);
+
+                    TextStyle ts; ts.text = cap; ts.font_name = "Segoe UI"; ts.size = 34.0;
+                    ts.x = lx; ts.y = ly + 0.21; ts.outline = TextOutline{true, RGBA::black(), 4.0};
+                    auto tbuf = render_text_layer_rgba_shared(ts, W, H);
+                    pin.push_back(tbuf);
+                    CompositeLayer lt; lt.has_alpha = true; lt.src_width = W; lt.src_height = H; lt.src_rgba = tbuf->data();
+                    layers.push_back(lt);
+                };
+
+                ShapeStyle s1; s1.kind = "star"; s1.points = 5; s1.inner_ratio = 0.42; s1.width = 0.24; s1.height = 0.34;
+                s1.gradient = true; s1.fill = RGBA{1.0, 0.30, 0.28, 1.0}; s1.fill_end = RGBA{1.0, 0.85, 0.20, 1.0}; s1.gradient_angle = 45.0;
+                s1.stroke = true; s1.stroke_color = RGBA::white(); s1.stroke_width = 7.0;
+                s1.shadow = true; s1.shadow_opacity = 0.65; s1.shadow_blur = 20.0; s1.shadow_distance = 10.0;
+                push_shape(s1, "5-Point Star (45deg Grad)", 0.26, 0.26);
+
+                ShapeStyle s2 = s1; s2.points = 8; s2.inner_ratio = 0.56; s2.fill = RGBA{0.13, 0.83, 0.93, 1.0}; s2.fill_end = RGBA{0.39, 0.40, 0.95, 1.0}; s2.gradient_angle = 90.0;
+                push_shape(s2, "8-Point Star (90deg Grad)", 0.74, 0.26);
+
+                ShapeStyle s3 = s1; s3.points = 12; s3.inner_ratio = 0.30; s3.fill = RGBA{0.93, 0.28, 0.60, 1.0}; s3.fill_end = RGBA{0.98, 0.45, 0.09, 1.0}; s3.gradient_angle = 135.0;
+                push_shape(s3, "12-Point Star (0.30 Ratio)", 0.26, 0.72);
+
+                ShapeStyle s4 = s1; s4.kind = "arrow"; s4.width = 0.28; s4.height = 0.24; s4.fill = RGBA{0.20, 0.86, 0.52, 1.0}; s4.fill_end = RGBA{0.05, 0.55, 0.85, 1.0}; s4.gradient_angle = 0.0;
+                push_shape(s4, "Arrow Gradient + Stroke", 0.74, 0.72);
+
+                const auto frame = gpu.compose_frame(layers, W, H, false);
+                save_png_file(out_dir / "wave4_verify_shape_star_grad.png", frame, W, H);
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -11427,7 +12554,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 1.4.0 (87 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 30 Offline AI Audio Assets, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 1.5.0 (89 MCP Tools, 44 WGSL FX, 32 Cinematic Transitions, Movable Transition Clips, Universal Clip Motion & Shapes, 36 Film Looks, 30 Offline AI Audio Assets, 19 Captions + libass, 12 Pro Text Animations, Green-Screen-Free AI Portrait Matte & Text Behind Person, FFmpeg libavfilter & alimiter, Cubic Bezier Keyframes, FlexCrop/Layouts/Pixel-Slot/Auto-Reframe, 18x32 Safe Zones & NCC Tracker, Multicam & Slip | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -11521,7 +12648,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v1.4.0) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v1.5.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -11564,6 +12691,9 @@ int main(int argc, char** argv) {
         test_wave3_phase_b_transition_clips_suite(gpu);
         test_wave3_phase_c_112_effects_suite(gpu);
         test_wave3_phase_d_sound_library_suite(gpu);
+        test_wave4_phase_a_suite(gpu);
+        test_wave4_phase_b_suite(gpu);
+        test_wave4_phase_c_suite(gpu);
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";
@@ -11575,7 +12705,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v1.4.0\n"
+    std::cout << "DirectCut Native CLI v1.5.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

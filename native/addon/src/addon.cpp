@@ -492,7 +492,7 @@ Napi::Value GetCoreInfo(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     Napi::Object obj = Napi::Object::New(env);
     obj.Set("name", "directcut_core");
-    obj.Set("version", "1.4.0");
+    obj.Set("version", "1.5.0");
     obj.Set("cppStandard", "C++20");
     obj.Set("gpuEngine", "wgpu-native + WGSL");
     obj.Set("mediaEngine", "FFmpeg 9.1 LGPL (D3D11VA/NVENC)");
@@ -575,7 +575,7 @@ Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
             obj.Set("backendName", out.summary.backend_name);
             obj.Set("gpuError", out.summary.error);
             obj.Set("audioAvailable", out.audio_ok);
-            obj.Set("version", "1.4.0");
+            obj.Set("version", "1.5.0");
             obj.Set("ffmpegVersion", out.ff.avfilter_version.empty() ? std::string("9.1") : out.ff.avfilter_version);
             obj.Set("avfilterAvailable", out.ff.avfilter_available);
             obj.Set("libassAvailable", out.ff.filters.count("ass") ? out.ff.filters.at("ass") : false);

@@ -13,8 +13,12 @@ import {
   collectCarriedClipIds,
   expandLinkedClipIds,
   hasCustomColorGrade,
+  isFrameQuantizeEnabled,
+  isMagneticTimelineEnabled,
+  minFrameDuration,
   projectDuration,
   slipProjectClip,
+  snapToFrame,
   type Clip,
   type DynamicCaptionBlock,
   type Marker,
@@ -751,9 +755,10 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
   }, [fitSignal])
 
   const snapTime = (rawTime: number, excludeIds?: Set<string>): number => {
+    const fq = isFrameQuantizeEnabled(project)
     if (!snapOn) {
       snapLineXRef.current = null
-      return Math.max(0, rawTime)
+      return fq ? snapToFrame(rawTime, project.fps) : Math.max(0, rawTime)
     }
     const candidates: number[] = [0, playheadRef.current]
     for (const m of project.markers ?? []) candidates.push(m.time)
@@ -777,7 +782,8 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
       }
     }
     snapLineXRef.current = hitX
-    return Math.max(0, bestT)
+    const resolved = Math.max(0, bestT)
+    return hitX === null && fq ? snapToFrame(resolved, project.fps) : resolved
   }
 
   const computeCaptionBlockBox = (block: DynamicCaptionBlock): { cx: number; cw: number } => {
@@ -2482,7 +2488,9 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         onMoveOrTrimClip(d.clipId, Math.max(0, d.origStart + appliedDt), d.origDuration, -1, targetTrackID)
       }
     } else if (d.kind === 'trim-left') {
-      const minDur = 0.1
+      const fq = isFrameQuantizeEnabled(project)
+      const minDur = fq ? minFrameDuration(project.fps) : 0.1
+      const effectiveSticky = stickyOn || (isMagneticTimelineEnabled(project) && project.videoTracks[0]?.id === d.trackID)
       const groupExclude = new Set(d.group.map((g) => g.clipId))
       let minAllowedDelta = -d.origStart
       let maxAllowedDelta = d.origDuration - minDur
@@ -2504,7 +2512,7 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         return { clipId: g.clipId, start: nextStart, duration: nextDur, sourceStart: nextSource }
       })
       if (onTrimClips) {
-        onTrimClips(edits, stickyOn ? d.trackID : undefined, 'left')
+        onTrimClips(edits, effectiveSticky ? d.trackID : undefined, 'left')
       } else {
         const primaryEdit = edits.find((ed) => ed.clipId === d.clipId) ?? edits[0]
         if (primaryEdit) onMoveOrTrimClip(primaryEdit.clipId, primaryEdit.start, primaryEdit.duration, primaryEdit.sourceStart, '')
@@ -2524,7 +2532,9 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         }
       }
     } else if (d.kind === 'trim-right') {
-      const minDur = 0.1
+      const fq = isFrameQuantizeEnabled(project)
+      const minDur = fq ? minFrameDuration(project.fps) : 0.1
+      const effectiveSticky = stickyOn || (isMagneticTimelineEnabled(project) && project.videoTracks[0]?.id === d.trackID)
       const groupExclude = new Set(d.group.map((g) => g.clipId))
       let minAllowedDelta = minDur - d.origDuration
       for (const g of d.group) {
@@ -2537,7 +2547,7 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
       )
       // Detect trim-right collision against adjacent next clip on the same track (when not sticky) and draw red blocker
       const blockers: Array<{ x: number; y0: number; y1: number }> = []
-      if (!stickyOn) {
+      if (!effectiveSticky) {
         let nextNeighborStart = Infinity
         for (const c of project.clips) {
           if (groupExclude.has(c.id) || c.trackID !== d.trackID) continue
@@ -2568,9 +2578,9 @@ const TimelineCanvasInner = forwardRef<TimelineCanvasHandle, TimelineCanvasProps
         sourceStart: -1
       }))
       if (onTrimClips) {
-        onTrimClips(edits, stickyOn ? d.trackID : undefined, 'right')
+        onTrimClips(edits, effectiveSticky ? d.trackID : undefined, 'right')
       } else {
-        const stickyDelta = stickyOn ? nextDur - d.origDuration : undefined
+        const stickyDelta = effectiveSticky ? nextDur - d.origDuration : undefined
         onMoveOrTrimClip(d.clipId, d.origStart, nextDur, -1, '', stickyDelta)
       }
       if (onTrimSourcePreview) {

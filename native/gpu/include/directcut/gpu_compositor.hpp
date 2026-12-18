@@ -54,6 +54,9 @@ struct CompositeLayer {
     double offset_x = 0.0; // fraction of canvas width
     double offset_y = 0.0; // fraction of canvas height
     double opacity = 1.0;  // 0...1 (includes fade & dissolve/dip)
+    BlendMode blend_mode = BlendMode::Normal; // 8 GPU blend modes (Wave 4B)
+    bool flip_h = false;   // horizontal mirror flip (Wave 4B)
+    bool flip_v = false;   // vertical mirror flip (Wave 4B)
 
     bool wipe_enabled = false;
     double wipe_progress = 1.0; // smoothstep progress 0...1

@@ -10,8 +10,31 @@ import {
 } from '../../../shared/wave2Catalog'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
-import type { Clip, RGBA, TextOutline, TextShadow, TextStyle } from '../types/project'
+import { getWaveBTranslations } from '../i18nWaveB'
+import {
+  applyTitleLanguagePreset,
+  defaultTextBackground,
+  TITLE_LANGUAGE_PRESETS,
+  type Clip,
+  type RGBA,
+  type TextBackground,
+  type TextOutline,
+  type TextShadow,
+  type TextStyle,
+  type TitleWritingDirection
+} from '../types/project'
 import { FontPicker, ParamValueInput } from './InspectorPrimitives'
+
+const QUICK_COLOR_EMOJIS: ReadonlyArray<{ id: string; emoji: string }> = [
+  { id: 'fire', emoji: '🔥' },
+  { id: 'party', emoji: '🎉' },
+  { id: 'sparkles', emoji: '✨' },
+  { id: 'clapper', emoji: '🎬' },
+  { id: 'rocket', emoji: '🚀' },
+  { id: 'bulb', emoji: '💡' },
+  { id: 'heart', emoji: '❤️' },
+  { id: 'thumbsup', emoji: '👍' }
+]
 
 const SWATCH_COLORS: Array<{ label: string; rgba: RGBA; hex: string }> = [
   { label: 'Black', rgba: { r: 0.04, g: 0.04, b: 0.05, a: 1 }, hex: '#0a0a0d' },
@@ -61,6 +84,7 @@ export const TextInspectorSection: React.FC<TextInspectorProps> = ({
   onCommit
 }) => {
   const ex = getExtraTranslations(language)
+  const wb = getWaveBTranslations(language)
   const text: TextStyle = clip.text ?? {
     string: 'Title',
     fontName: 'Helvetica',
@@ -82,6 +106,7 @@ export const TextInspectorSection: React.FC<TextInspectorProps> = ({
     blur: 14,
     distance: 5
   }
+  const backdrop: TextBackground = text.background ?? defaultTextBackground()
 
   const updateText = (patch: Partial<TextStyle>, commit = false): void => {
     onUpdateClipLive({ text: { ...text, ...patch } })
@@ -93,12 +118,81 @@ export const TextInspectorSection: React.FC<TextInspectorProps> = ({
       <div className="section-label" style={{ marginBottom: 8 }}>{ex.secTitleText}</div>
       <textarea
         className="inspector-textarea"
+        data-testid="input-title-text"
+        dir={text.writingDirection ?? 'auto'}
         rows={2}
         value={text.string}
         placeholder={ex.txtPlaceholder}
         onChange={(e) => updateText({ string: e.target.value })}
         onBlur={onCommit}
       />
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 10.5, color: 'var(--text-dim)', marginRight: 2 }}>{wb.lblQuickEmoji}</span>
+        {QUICK_COLOR_EMOJIS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="tool-btn"
+            data-testid={`btn-emoji-insert-${item.id}`}
+            style={{ height: 22, padding: '0 5px', fontSize: 12 }}
+            onClick={() => updateText({ string: `${text.string}${item.emoji}` }, true)}
+            title={item.emoji}
+          >
+            {item.emoji}
+          </button>
+        ))}
+      </div>
+
+      <div className="param-row" style={{ gridTemplateColumns: '68px 1fr', marginTop: 6 }}>
+        <span style={{ color: 'var(--text-dim)' }}>{wb.lblTitlePreset}</span>
+        <select
+          className="inspector-select"
+          data-testid="select-title-preset"
+          value={text.preset ?? 'none'}
+          onChange={(e) => {
+            const nextId = e.target.value
+            if (nextId === 'none') {
+              const next: TextStyle = { ...text }
+              delete next.preset
+              onUpdateClipLive({ text: next })
+              onCommit()
+              return
+            }
+            const next = applyTitleLanguagePreset(text, nextId, true)
+            onUpdateClipLive({ text: next })
+            onCommit()
+          }}
+        >
+          <option value="none">{wb.presetCustom}</option>
+          {TITLE_LANGUAGE_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nativeName} ({p.englishName})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="param-row" style={{ gridTemplateColumns: '68px 1fr' }}>
+        <span style={{ color: 'var(--text-dim)' }}>{wb.lblWritingDirection}</span>
+        <select
+          className="inspector-select"
+          data-testid="select-writing-direction"
+          value={text.writingDirection ?? 'auto'}
+          onChange={(e) => {
+            const val = e.target.value as 'auto' | TitleWritingDirection
+            const next: TextStyle = { ...text }
+            if (val === 'ltr' || val === 'rtl') next.writingDirection = val
+            else delete next.writingDirection
+            onUpdateClipLive({ text: next })
+            onCommit()
+          }}
+        >
+          <option value="auto">{wb.dirAuto}</option>
+          <option value="ltr">{wb.dirLtr}</option>
+          <option value="rtl">{wb.dirRtl}</option>
+        </select>
+      </div>
 
       <div className="param-row" style={{ gridTemplateColumns: '64px 1fr auto', marginTop: 6 }}>
         <span style={{ color: 'var(--text-dim)' }}>{ex.lblFont}</span>
@@ -384,6 +478,148 @@ export const TextInspectorSection: React.FC<TextInspectorProps> = ({
               display={`${Math.round(shadow.distance)}`}
               language={language}
               onChange={(v) => updateText({ shadow: { ...shadow, on: true, distance: v } })}
+              onCommit={onCommit}
+            />
+          </div>
+        </>
+      )}
+
+      <div className="inspector-subrow" style={{ marginTop: 4 }}>
+        <label className="inspector-check">
+          <input
+            type="checkbox"
+            data-testid="toggle-title-backdrop"
+            checked={backdrop.on}
+            onChange={(e) => {
+              if (e.target.checked) {
+                updateText({ background: { ...backdrop, on: true } }, true)
+              } else {
+                const next: TextStyle = { ...text }
+                delete next.background
+                onUpdateClipLive({ text: next })
+                onCommit()
+              }
+            }}
+          />
+          <span>{wb.lblBackdrop}</span>
+        </label>
+        {backdrop.on && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input
+              type="color"
+              className="color-picker-input"
+              data-testid="input-backdrop-color"
+              value={rgbaToHex(backdrop.color)}
+              onChange={(e) =>
+                updateText({ background: { ...backdrop, on: true, color: hexToRgba(e.target.value, 1) } })
+              }
+              onBlur={onCommit}
+            />
+            <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+              {Math.round(backdrop.opacity * 100)}%
+            </span>
+          </div>
+        )}
+      </div>
+      {backdrop.on && (
+        <>
+          <div className="param-row">
+            <span style={{ color: 'var(--text-dim)' }}>{ex.lblOpacity}</span>
+            <input
+              type="range"
+              data-testid="input-backdrop-opacity"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={backdrop.opacity}
+              onChange={(e) =>
+                updateText({ background: { ...backdrop, on: true, opacity: Number(e.target.value) } })
+              }
+              onMouseUp={onCommit}
+            />
+            <ParamValueInput
+              value={Math.round(backdrop.opacity * 100)}
+              min={10}
+              max={100}
+              step={5}
+              display={`${Math.round(backdrop.opacity * 100)}%`}
+              language={language}
+              onChange={(v) => updateText({ background: { ...backdrop, on: true, opacity: v / 100 } })}
+              onCommit={onCommit}
+            />
+          </div>
+          <div className="param-row">
+            <span style={{ color: 'var(--text-dim)' }}>{wb.lblPaddingX}</span>
+            <input
+              type="range"
+              data-testid="input-backdrop-padding-x"
+              min={0}
+              max={120}
+              step={2}
+              value={backdrop.paddingX}
+              onChange={(e) =>
+                updateText({ background: { ...backdrop, on: true, paddingX: Number(e.target.value) } })
+              }
+              onMouseUp={onCommit}
+            />
+            <ParamValueInput
+              value={Math.round(backdrop.paddingX)}
+              min={0}
+              max={120}
+              step={2}
+              display={`${Math.round(backdrop.paddingX)}px`}
+              language={language}
+              onChange={(v) => updateText({ background: { ...backdrop, on: true, paddingX: v } })}
+              onCommit={onCommit}
+            />
+          </div>
+          <div className="param-row">
+            <span style={{ color: 'var(--text-dim)' }}>{wb.lblPaddingY}</span>
+            <input
+              type="range"
+              data-testid="input-backdrop-padding-y"
+              min={0}
+              max={80}
+              step={2}
+              value={backdrop.paddingY}
+              onChange={(e) =>
+                updateText({ background: { ...backdrop, on: true, paddingY: Number(e.target.value) } })
+              }
+              onMouseUp={onCommit}
+            />
+            <ParamValueInput
+              value={Math.round(backdrop.paddingY)}
+              min={0}
+              max={80}
+              step={2}
+              display={`${Math.round(backdrop.paddingY)}px`}
+              language={language}
+              onChange={(v) => updateText({ background: { ...backdrop, on: true, paddingY: v } })}
+              onCommit={onCommit}
+            />
+          </div>
+          <div className="param-row">
+            <span style={{ color: 'var(--text-dim)' }}>{wb.lblRadius}</span>
+            <input
+              type="range"
+              data-testid="input-backdrop-radius"
+              min={0}
+              max={64}
+              step={1}
+              value={backdrop.radius}
+              onChange={(e) =>
+                updateText({ background: { ...backdrop, on: true, radius: Number(e.target.value) } })
+              }
+              onMouseUp={onCommit}
+            />
+            <ParamValueInput
+              value={Math.round(backdrop.radius)}
+              min={0}
+              max={64}
+              step={1}
+              display={`${Math.round(backdrop.radius)}px`}
+              language={language}
+              onChange={(v) => updateText({ background: { ...backdrop, on: true, radius: v } })}
               onCommit={onCommit}
             />
           </div>

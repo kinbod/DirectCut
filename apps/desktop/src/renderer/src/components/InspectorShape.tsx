@@ -4,6 +4,7 @@
 import React from 'react'
 import { SHAPE_PRESETS, type ShapeKind } from '../../../shared/clipMotion'
 import type { AppLanguage } from '../i18n'
+import { getExtraTranslations } from '../i18nExtra'
 import { defaultShapeStyle, type Clip, type ShapeStyle } from '../types/project'
 import { hexToRgba, rgbaToHex } from './InspectorTextSolid'
 
@@ -79,6 +80,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
   onCommit
 }) => {
   const zh = language.toLowerCase().startsWith('zh')
+  const ex = getExtraTranslations(language)
   const sh: ShapeStyle = clip.shape ?? defaultShapeStyle('rounded_rect')
 
   const updateShape = (patch: Partial<ShapeStyle>, commit = false): void => {
@@ -137,6 +139,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <span style={{ color: 'var(--text-dim)' }}>{zh ? '位置 X' : 'Pos X'}</span>
         <input
           type="range"
+          data-testid="input-shape-x"
           min={0.05}
           max={0.95}
           step={0.01}
@@ -151,6 +154,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <span style={{ color: 'var(--text-dim)' }}>{zh ? '位置 Y' : 'Pos Y'}</span>
         <input
           type="range"
+          data-testid="input-shape-y"
           min={0.05}
           max={0.95}
           step={0.01}
@@ -165,6 +169,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <span style={{ color: 'var(--text-dim)' }}>{zh ? '宽度' : 'Width'}</span>
         <input
           type="range"
+          data-testid="input-shape-width"
           min={0.04}
           max={1.0}
           step={0.01}
@@ -179,6 +184,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <span style={{ color: 'var(--text-dim)' }}>{zh ? '高度' : 'Height'}</span>
         <input
           type="range"
+          data-testid="input-shape-height"
           min={0.04}
           max={1.0}
           step={0.01}
@@ -194,6 +200,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
           <span style={{ color: 'var(--text-dim)' }}>{zh ? '圆角' : 'Radius'}</span>
           <input
             type="range"
+            data-testid="input-shape-corner-radius"
             min={0}
             max={0.5}
             step={0.01}
@@ -211,8 +218,9 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
             <span style={{ color: 'var(--text-dim)' }}>{zh ? '星角数' : 'Points'}</span>
             <input
               type="range"
+              data-testid="input-shape-points"
               min={3}
-              max={12}
+              max={16}
               step={1}
               value={sh.points}
               onChange={(e) => updateShape({ points: Number(e.target.value) })}
@@ -224,8 +232,9 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
             <span style={{ color: 'var(--text-dim)' }}>{zh ? '内径比' : 'Inner'}</span>
             <input
               type="range"
-              min={0.2}
-              max={0.8}
+              data-testid="input-shape-inner-ratio"
+              min={0.15}
+              max={0.9}
               step={0.02}
               value={sh.innerRatio}
               onChange={(e) => updateShape({ innerRatio: Number(e.target.value) })}
@@ -241,12 +250,14 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <input
             type="color"
+            data-testid="input-shape-fill-color"
             value={rgbaToHex(sh.fill)}
             onChange={(e) => updateShape({ fill: hexToRgba(e.target.value, sh.fill.a) }, true)}
           />
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>
             <input
               type="checkbox"
+              data-testid="toggle-shape-gradient"
               checked={sh.gradient}
               onChange={(e) => updateShape({ gradient: e.target.checked }, true)}
             />
@@ -255,6 +266,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
           {sh.gradient && (
             <input
               type="color"
+              data-testid="input-shape-fill-end-color"
               value={rgbaToHex(sh.fillEnd)}
               onChange={(e) => updateShape({ fillEnd: hexToRgba(e.target.value, sh.fillEnd.a) }, true)}
             />
@@ -267,6 +279,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
           <span style={{ color: 'var(--text-dim)' }}>{zh ? '渐变角' : 'Angle'}</span>
           <input
             type="range"
+            data-testid="input-shape-gradient-angle"
             min={0}
             max={360}
             step={5}
@@ -283,6 +296,7 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <input
             type="checkbox"
+            data-testid="toggle-shape-stroke"
             checked={sh.stroke}
             onChange={(e) => updateShape({ stroke: e.target.checked }, true)}
           />
@@ -290,11 +304,13 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
             <>
               <input
                 type="color"
+                data-testid="input-shape-stroke-color"
                 value={rgbaToHex(sh.strokeColor)}
                 onChange={(e) => updateShape({ strokeColor: hexToRgba(e.target.value, 1) }, true)}
               />
               <input
                 type="range"
+                data-testid="input-shape-stroke-width"
                 min={1}
                 max={32}
                 step={1}
@@ -314,13 +330,21 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <input
             type="checkbox"
+            data-testid="toggle-shape-shadow"
             checked={sh.shadow}
             onChange={(e) => updateShape({ shadow: e.target.checked }, true)}
           />
           {sh.shadow && (
             <>
               <input
+                type="color"
+                data-testid="input-shape-shadow-color"
+                value={rgbaToHex(sh.shadowColor)}
+                onChange={(e) => updateShape({ shadowColor: hexToRgba(e.target.value, 1) }, true)}
+              />
+              <input
                 type="range"
+                data-testid="input-shape-shadow-opacity"
                 min={0.1}
                 max={1.0}
                 step={0.05}
@@ -334,6 +358,39 @@ export const InspectorShapeSection: React.FC<InspectorShapeProps> = ({
           )}
         </div>
       </div>
+
+      {sh.shadow && (
+        <>
+          <div className="param-row" style={{ gridTemplateColumns: '64px 1fr 48px' }}>
+            <span style={{ color: 'var(--text-dim)' }}>{ex.lblBlur}</span>
+            <input
+              type="range"
+              data-testid="input-shape-shadow-blur"
+              min={0}
+              max={64}
+              step={1}
+              value={sh.shadowBlur}
+              onChange={(e) => updateShape({ shadowBlur: Number(e.target.value) })}
+              onMouseUp={onCommit}
+            />
+            <span className="mono">{Math.round(sh.shadowBlur)}px</span>
+          </div>
+          <div className="param-row" style={{ gridTemplateColumns: '64px 1fr 48px' }}>
+            <span style={{ color: 'var(--text-dim)' }}>{ex.lblDistance}</span>
+            <input
+              type="range"
+              data-testid="input-shape-shadow-distance"
+              min={0}
+              max={48}
+              step={1}
+              value={sh.shadowDistance}
+              onChange={(e) => updateShape({ shadowDistance: Number(e.target.value) })}
+              onMouseUp={onCommit}
+            />
+            <span className="mono">{Math.round(sh.shadowDistance)}px</span>
+          </div>
+        </>
+      )}
     </div>
   )
 }

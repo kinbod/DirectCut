@@ -4,9 +4,11 @@
 #include "directcut/editor_model.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace directcut {
 
@@ -94,10 +96,273 @@ std::string EditorModel::add_asset(MediaAsset asset) {
     return id;
 }
 
+namespace {
+
+std::string to_upper_ascii(std::string s) {
+    for (char& ch : s) {
+        if (static_cast<unsigned char>(ch) < 0x80) {
+            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+    }
+    return s;
+}
+
+double quantize_time(const Project& p, double t) {
+    if (!std::isfinite(t) || t <= 0.0) return 0.0;
+    return p.is_frame_quantize() ? snap_to_frame(t, p.fps) : t;
+}
+
+double effective_min_duration(const Project& p) {
+    return p.is_frame_quantize() ? min_frame_duration(p.fps) : EditorModel::kMinClipDuration;
+}
+
+std::string main_video_track_id(const Project& p) {
+    return p.video_tracks.empty() ? std::string{} : p.video_tracks[0].id;
+}
+
+bool is_unlocked_overlay_video_track(const Project& p, const std::string& track_id) {
+    if (p.video_tracks.size() <= 1) return false;
+    for (size_t i = 1; i < p.video_tracks.size(); ++i) {
+        if (p.video_tracks[i].id == track_id) return !p.video_tracks[i].locked;
+    }
+    return false;
+}
+
+/// Collapses `[span_start, span_end)` on main track for unlocked upper video overlays (and their
+/// unlocked linked audio partners) and `captions->overrides`.
+/// When `remove_contained == true`, overlays/overrides inside `[span_start, span_end)` are trimmed/removed;
+/// when `false` (closing an empty gap on main track), overlays/overrides strictly after `span_end` shift left
+/// without deleting overlays placed inside the empty gap, clamped against preceding overlays to avoid overlap.
+void apply_main_span_collapse_linkage(
+    Project& p,
+    double span_start,
+    double span_end,
+    bool remove_contained,
+    const std::set<std::string>& exclude_ids
+) {
+    if (!p.is_linkage()) return;
+    const double s0 = quantize_time(p, span_start);
+    const double s1 = quantize_time(p, std::max(span_start, span_end));
+    const double delta = s1 - s0;
+    if (delta <= 1e-7) return;
+
+    const double min_dur = effective_min_duration(p);
+    const double eps = EditorModel::kTouchEps;
+
+    std::set<std::string> remove_ids;
+    std::set<std::string> remove_links;
+    std::unordered_map<std::string, double> shifted_link_delta;
+
+    // Group unlocked overlay clips by track so gap-close clamping can stay strictly non-overlapping.
+    std::unordered_map<std::string, std::vector<size_t>> overlay_by_track;
+    for (size_t i = 0; i < p.clips.size(); ++i) {
+        const auto& c = p.clips[i];
+        if (exclude_ids.count(c.id)) continue;
+        if (is_unlocked_overlay_video_track(p, c.track_id)) {
+            overlay_by_track[c.track_id].push_back(i);
+        }
+    }
+
+    for (auto& [tid, idxs] : overlay_by_track) {
+        (void)tid;
+        std::sort(idxs.begin(), idxs.end(), [&](size_t a, size_t b) {
+            return p.clips[a].start < p.clips[b].start;
+        });
+
+        if (remove_contained) {
+            for (size_t idx : idxs) {
+                Clip& c = p.clips[idx];
+                const double cs = c.start;
+                const double ce = c.end();
+                if (ce <= s0 + eps) continue;
+
+                if (cs >= s1 - eps) {
+                    const double ns = quantize_time(p, cs - delta);
+                    const double actual_shift = ns - cs;
+                    c.start = ns;
+                    if (c.link_id.has_value()) shifted_link_delta[*c.link_id] = actual_shift;
+                } else if (cs >= s0 - eps && ce <= s1 + eps) {
+                    remove_ids.insert(c.id);
+                    if (c.link_id.has_value()) remove_links.insert(*c.link_id);
+                } else if (cs >= s0 - eps && ce > s1 + eps) {
+                    c.trim_head_to(s1);
+                    c.start = s0;
+                    c.duration = quantize_time(p, c.duration);
+                    if (c.duration < min_dur - 1e-6) {
+                        remove_ids.insert(c.id);
+                        if (c.link_id.has_value()) remove_links.insert(*c.link_id);
+                    }
+                } else if (cs < s0 - eps && ce <= s1 + eps) {
+                    c.trim_tail_to(s0);
+                    c.duration = quantize_time(p, c.duration);
+                    if (c.duration < min_dur - 1e-6) {
+                        remove_ids.insert(c.id);
+                        if (c.link_id.has_value()) remove_links.insert(*c.link_id);
+                    }
+                } else {
+                    // Spans across [s0, s1]: shorten tail by delta to stay synchronized & non-overlapping.
+                    const double target_end = quantize_time(p, ce - delta);
+                    c.trim_tail_to(std::max(cs + min_dur, target_end));
+                    c.duration = quantize_time(p, c.duration);
+                    if (c.duration < min_dur - 1e-6) {
+                        remove_ids.insert(c.id);
+                        if (c.link_id.has_value()) remove_links.insert(*c.link_id);
+                    }
+                }
+            }
+        } else {
+            double floor_end = 0.0;
+            for (size_t idx : idxs) {
+                Clip& c = p.clips[idx];
+                if (c.start >= s1 - eps) {
+                    const double desired = quantize_time(p, c.start - delta);
+                    const double ns = std::max(floor_end, desired);
+                    const double actual_shift = ns - c.start;
+                    c.start = ns;
+                    if (c.link_id.has_value()) shifted_link_delta[*c.link_id] = actual_shift;
+                }
+                floor_end = std::max(floor_end, c.end());
+            }
+        }
+    }
+
+    // Propagate removals/shifts to unlocked linked partners not on main track.
+    const std::string main_id = main_video_track_id(p);
+    if (!remove_links.empty() || !shifted_link_delta.empty()) {
+        for (auto& c : p.clips) {
+            if (exclude_ids.count(c.id) || c.track_id == main_id || p.is_track_locked(c.track_id)) continue;
+            if (is_unlocked_overlay_video_track(p, c.track_id)) continue;
+            if (!c.link_id.has_value()) continue;
+            if (remove_links.count(*c.link_id)) {
+                remove_ids.insert(c.id);
+            } else {
+                auto sit = shifted_link_delta.find(*c.link_id);
+                if (sit != shifted_link_delta.end()) {
+                    c.start = quantize_time(p, c.start + sit->second);
+                }
+            }
+        }
+    }
+
+    if (!remove_ids.empty()) {
+        p.clips.erase(std::remove_if(p.clips.begin(), p.clips.end(), [&](const Clip& c) {
+            return remove_ids.count(c.id) > 0;
+        }), p.clips.end());
+    }
+
+    if (p.captions.has_value() && !p.captions->overrides.empty()) {
+        std::vector<CaptionOverride> next_ov;
+        next_ov.reserve(p.captions->overrides.size());
+        for (auto ov : p.captions->overrides) {
+            if (remove_contained && ov.time >= s0 - eps && ov.time < s1 - eps) {
+                continue;
+            }
+            if (ov.time >= s1 - eps) {
+                ov.time = quantize_time(p, ov.time - delta);
+            } else if (p.is_frame_quantize()) {
+                ov.time = quantize_time(p, ov.time);
+            }
+            next_ov.push_back(std::move(ov));
+        }
+        p.captions->overrides = std::move(next_ov);
+    }
+}
+
+/// Shifts unlocked upper video overlays (and their unlocked linked partners) plus `captions->overrides`
+/// at/after `pivot` right by `shift > 0`.
+void apply_main_shift_right_linkage(
+    Project& p,
+    double pivot,
+    double shift,
+    const std::set<std::string>& already_moved_ids
+) {
+    if (!p.is_linkage() || shift <= 1e-7) return;
+    const double piv = quantize_time(p, pivot);
+    const double eps = EditorModel::kTouchEps;
+
+    std::set<std::string> moved_links;
+    for (auto& c : p.clips) {
+        if (already_moved_ids.count(c.id)) continue;
+        if (is_unlocked_overlay_video_track(p, c.track_id) && c.start >= piv - eps) {
+            c.start = quantize_time(p, c.start + shift);
+            if (c.link_id.has_value()) moved_links.insert(*c.link_id);
+        }
+    }
+    if (!moved_links.empty()) {
+        const std::string main_id = main_video_track_id(p);
+        for (auto& c : p.clips) {
+            if (already_moved_ids.count(c.id) || c.track_id == main_id || p.is_track_locked(c.track_id)) continue;
+            if (is_unlocked_overlay_video_track(p, c.track_id)) continue;
+            if (c.link_id.has_value() && moved_links.count(*c.link_id)) {
+                c.start = quantize_time(p, c.start + shift);
+            }
+        }
+    }
+    if (p.captions.has_value() && !p.captions->overrides.empty()) {
+        for (auto& ov : p.captions->overrides) {
+            if (ov.time >= piv - eps) {
+                ov.time = quantize_time(p, ov.time + shift);
+            }
+        }
+    }
+}
+
+/// Closes any remaining gaps on `main_id` (used when `magnetic_timeline == true`),
+/// propagating collapsed gap spans to linked overlays and caption overrides if `linkage` is true.
+void compact_main_track_magnetic(Project& p) {
+    if (!p.is_magnetic_timeline()) return;
+    const std::string main_id = main_video_track_id(p);
+    if (main_id.empty() || p.is_track_locked(main_id)) return;
+
+    std::vector<size_t> indices;
+    for (size_t i = 0; i < p.clips.size(); ++i) {
+        if (p.clips[i].track_id == main_id) indices.push_back(i);
+    }
+    if (indices.empty()) return;
+
+    std::sort(indices.begin(), indices.end(), [&](size_t a, size_t b) {
+        return p.clips[a].start < p.clips[b].start;
+    });
+
+    // Collect gaps from original layout first so linkage collapses them right-to-left cleanly.
+    std::vector<std::pair<double, double>> gaps;
+    double cursor = 0.0;
+    for (size_t idx : indices) {
+        const double st = quantize_time(p, p.clips[idx].start);
+        const double dur = std::max(effective_min_duration(p), quantize_time(p, p.clips[idx].duration));
+        if (st > cursor + EditorModel::kTouchEps) {
+            gaps.emplace_back(cursor, st);
+        }
+        cursor = std::max(cursor, st) + dur;
+    }
+
+    // Apply compact layout on main track.
+    double write_cursor = 0.0;
+    for (size_t idx : indices) {
+        p.clips[idx].start = quantize_time(p, write_cursor);
+        if (p.is_frame_quantize()) {
+            p.clips[idx].duration = std::max(effective_min_duration(p), quantize_time(p, p.clips[idx].duration));
+        }
+        write_cursor = p.clips[idx].end();
+    }
+
+    if (p.is_linkage() && !gaps.empty()) {
+        for (auto it = gaps.rbegin(); it != gaps.rend(); ++it) {
+            apply_main_span_collapse_linkage(p, it->first, it->second, /*remove_contained=*/false, {});
+        }
+    }
+}
+
+} // namespace
+
 std::string EditorModel::add_clip(Clip clip) {
     if (clip.id.empty()) clip.id = generate_uuid();
     const std::string id = clip.id;
     mutate([&](Project& p) {
+        if (p.is_frame_quantize()) {
+            clip.start = snap_to_frame(std::max(0.0, clip.start), p.fps);
+            clip.duration = std::max(min_frame_duration(p.fps), snap_to_frame(clip.duration, p.fps));
+        }
         p.clips.push_back(clip);
     });
     return id;
@@ -106,11 +371,14 @@ std::string EditorModel::add_clip(Clip clip) {
 std::vector<std::string> EditorModel::split_at(double time, const std::set<std::string>& filter_ids) {
     std::vector<std::string> created_ids;
     mutate([&](Project& p) {
+        const bool qz = p.is_frame_quantize();
+        const double split_t = qz ? snap_to_frame(time, p.fps) : time;
+        const double min_dur = effective_min_duration(p);
         std::vector<Clip> additions;
         std::unordered_map<std::string, std::string> new_links;
         for (auto& c : p.clips) {
             if (!filter_ids.empty() && !filter_ids.count(c.id)) continue;
-            if (time <= c.start + kMinClipDuration || time >= c.end() - kMinClipDuration) continue;
+            if (split_t < c.start + min_dur - 1e-6 || split_t > c.end() - min_dur + 1e-6) continue;
 
             Clip right = c;
             right.id = generate_uuid();
@@ -124,9 +392,14 @@ std::vector<std::string> EditorModel::split_at(double time, const std::set<std::
                     right.link_id = it->second;
                 }
             }
-            right.trim_head_to(time);
+            right.trim_head_to(split_t);
             right.transition_in.reset();
-            c.trim_tail_to(time);
+            c.trim_tail_to(split_t);
+            if (qz) {
+                right.start = snap_to_frame(right.start, p.fps);
+                right.duration = std::max(min_dur, snap_to_frame(right.duration, p.fps));
+                c.duration = std::max(min_dur, snap_to_frame(c.duration, p.fps));
+            }
 
             created_ids.push_back(right.id);
             additions.push_back(std::move(right));
@@ -139,30 +412,47 @@ std::vector<std::string> EditorModel::split_at(double time, const std::set<std::
 bool EditorModel::remove_clips(const std::set<std::string>& ids, bool ripple) {
     if (ids.empty()) return false;
     return mutate([&](Project& p) {
+        const std::string main_id = main_video_track_id(p);
+        const bool magnetic_main = p.is_magnetic_timeline() && !main_id.empty() && !p.is_track_locked(main_id);
+
         struct Hole { std::string track_id; double start; double duration; };
         std::vector<Hole> holes;
         std::vector<Clip> kept;
         for (const auto& c : p.clips) {
             if (ids.count(c.id)) {
-                if (ripple) holes.push_back({c.track_id, c.start, c.duration});
+                if (ripple || (magnetic_main && c.track_id == main_id)) {
+                    holes.push_back({c.track_id, c.start, c.duration});
+                }
             } else {
                 kept.push_back(c);
             }
         }
-        if (ripple && !holes.empty()) {
-            // Sort holes right-to-left so shifting downstream clips composes cleanly.
+        p.clips = std::move(kept);
+
+        if (!holes.empty()) {
+            // Sort holes right-to-left so shifting downstream clips & linked overlays composes cleanly.
             std::sort(holes.begin(), holes.end(), [](const Hole& a, const Hole& b) {
                 return a.start > b.start;
             });
             for (const auto& h : holes) {
-                for (auto& c : kept) {
+                const double h_start = quantize_time(p, h.start);
+                const double h_dur = p.is_frame_quantize()
+                    ? std::max(min_frame_duration(p.fps), snap_to_frame(h.duration, p.fps))
+                    : h.duration;
+                for (auto& c : p.clips) {
                     if (c.track_id == h.track_id && c.start >= h.start + h.duration - kTouchEps) {
-                        c.start = std::max(0.0, c.start - h.duration);
+                        c.start = quantize_time(p, c.start - h_dur);
                     }
+                }
+                if (h.track_id == main_id && p.is_linkage()) {
+                    apply_main_span_collapse_linkage(p, h_start, h_start + h_dur, /*remove_contained=*/true, {});
                 }
             }
         }
-        p.clips = std::move(kept);
+
+        if (magnetic_main) {
+            compact_main_track_magnetic(p);
+        }
     });
 }
 
@@ -174,9 +464,11 @@ double EditorModel::sticky_trim_tail(const std::string& clip_id, double target_e
         auto it = std::find_if(p.clips.begin(), p.clips.end(), [&](const Clip& c) { return c.id == clip_id; });
         if (it == p.clips.end()) return;
 
+        const bool qz = p.is_frame_quantize();
+        const double min_dur = effective_min_duration(p);
         const double old_end = it->end();
-        double min_end = it->start + kMinClipDuration;
-        double max_end = target_end;
+        const double min_end = it->start + min_dur;
+        double max_end = qz ? snap_to_frame(target_end, p.fps) : target_end;
 
         // Enforce source length upper bound if asset is known.
         if (it->plays_source() && it->asset_id.has_value()) {
@@ -267,11 +559,26 @@ double EditorModel::sticky_trim_tail(const std::string& clip_id, double target_e
             fits_delta(desired_delta, &trim_blockers_);
         }
 
-        applied_end = old_end + safe_delta;
+        if (qz) {
+            const double ef = effective_fps(p.fps);
+            const double q_end = snap_to_frame(old_end + safe_delta, p.fps);
+            double q_delta = q_end - old_end;
+            if (!fits_delta(q_delta, nullptr) || old_end + q_delta < min_end - 1e-6) {
+                q_delta = (safe_delta >= 0.0)
+                    ? (std::floor(safe_delta * ef + 1e-6) / ef)
+                    : (std::ceil(safe_delta * ef - 1e-6) / ef);
+            }
+            if (fits_delta(q_delta, nullptr) && old_end + q_delta >= min_end - 1e-6) {
+                safe_delta = q_delta;
+            }
+        }
+
+        applied_end = quantize_time(p, old_end + safe_delta);
+        if (applied_end < min_end - 1e-6) applied_end = min_end;
         it->trim_tail_to(applied_end);
         for (auto& c : p.clips) {
             if (carried.count(c.id)) {
-                c.start = std::max(0.0, c.start + safe_delta);
+                c.start = quantize_time(p, c.start + (applied_end - old_end));
             }
         }
     });
@@ -375,11 +682,13 @@ double solve_safe_ripple_shift(
         else hi = mid;
     }
 
-    const double fps = std::max(1.0, p.fps);
-    const double snapped = (lo >= 0.0)
-        ? (std::floor(lo * fps + 1e-6) / fps)
-        : (std::ceil(lo * fps - 1e-6) / fps);
-    if (std::abs(snapped) > 1e-6 && is_safe(snapped)) return snapped;
+    if (p.is_frame_quantize()) {
+        const double ef = effective_fps(p.fps);
+        const double snapped = (lo >= 0.0)
+            ? (std::floor(lo * ef + 1e-6) / ef)
+            : (std::ceil(lo * ef - 1e-6) / ef);
+        if (std::abs(snapped) > 1e-6 && is_safe(snapped)) return snapped;
+    }
     return is_safe(lo) ? lo : 0.0;
 }
 
@@ -390,12 +699,18 @@ bool EditorModel::ripple_trim_head(const std::string& clip_id, double target_sta
         const Clip* main = p.find_clip(clip_id);
         if (!main || p.is_track_locked(main->track_id)) return;
 
-        const double min_dur = std::max(kMinClipDuration, 1.0 / std::max(1.0, p.fps));
+        const bool qz = p.is_frame_quantize();
+        const double min_dur = effective_min_duration(p);
+        const std::string main_id = main_video_track_id(p);
+        const bool is_main_track = (!main_id.empty() && main->track_id == main_id);
+        const double orig_main_start = main->start;
+        const double orig_main_end = main->end();
+
         const auto group = p.unlocked_ids(p.linked_ids({clip_id}));
         if (group.empty()) return;
 
         // Compute allowable delta = target_start - main->start bounded by source bounds and min duration across linked group.
-        double desired_delta = p.snap_frame(target_start) - main->start;
+        double desired_delta = quantize_time(p, target_start) - main->start;
         double min_delta = -1e12;
         double max_delta = 1e12;
         for (const auto& c : p.clips) {
@@ -419,12 +734,23 @@ bool EditorModel::ripple_trim_head(const std::string& clip_id, double target_sta
             if (!group.count(c.id)) continue;
             const double orig_start = c.start;
             c.trim_head_to(orig_start + applied_delta);
-            c.start = std::max(0.0, orig_start);
+            c.start = quantize_time(p, orig_start);
+            if (qz) c.duration = std::max(min_dur, snap_to_frame(c.duration, p.fps));
         }
 
         for (auto& c : p.clips) {
             if (downstream.count(c.id)) {
-                c.start = std::max(0.0, c.start + safe_shift);
+                c.start = quantize_time(p, c.start + safe_shift);
+            }
+        }
+
+        if (is_main_track && p.is_linkage()) {
+            std::set<std::string> excl = group;
+            excl.insert(downstream.begin(), downstream.end());
+            if (safe_shift < 0.0) {
+                apply_main_span_collapse_linkage(p, orig_main_start, orig_main_start + applied_delta, /*remove_contained=*/true, excl);
+            } else {
+                apply_main_shift_right_linkage(p, orig_main_end, safe_shift, excl);
             }
         }
     });
@@ -435,11 +761,16 @@ bool EditorModel::ripple_trim_tail(const std::string& clip_id, double target_end
         const Clip* main = p.find_clip(clip_id);
         if (!main || p.is_track_locked(main->track_id)) return;
 
-        const double min_dur = std::max(kMinClipDuration, 1.0 / std::max(1.0, p.fps));
+        const bool qz = p.is_frame_quantize();
+        const double min_dur = effective_min_duration(p);
+        const std::string main_id = main_video_track_id(p);
+        const bool is_main_track = (!main_id.empty() && main->track_id == main_id);
+        const double orig_main_end = main->end();
+
         const auto group = p.unlocked_ids(p.linked_ids({clip_id}));
         if (group.empty()) return;
 
-        double desired_delta = p.snap_frame(target_end) - main->end();
+        double desired_delta = quantize_time(p, target_end) - main->end();
         double min_delta = -1e12;
         double max_delta = 1e12;
         for (const auto& c : p.clips) {
@@ -463,11 +794,22 @@ bool EditorModel::ripple_trim_tail(const std::string& clip_id, double target_end
         for (auto& c : p.clips) {
             if (!group.count(c.id)) continue;
             c.trim_tail_to(c.end() + safe_shift);
+            if (qz) c.duration = std::max(min_dur, snap_to_frame(c.duration, p.fps));
         }
 
         for (auto& c : p.clips) {
             if (downstream.count(c.id)) {
-                c.start = std::max(0.0, c.start + safe_shift);
+                c.start = quantize_time(p, c.start + safe_shift);
+            }
+        }
+
+        if (is_main_track && p.is_linkage()) {
+            std::set<std::string> excl = group;
+            excl.insert(downstream.begin(), downstream.end());
+            if (safe_shift < 0.0) {
+                apply_main_span_collapse_linkage(p, orig_main_end + safe_shift, orig_main_end, /*remove_contained=*/true, excl);
+            } else {
+                apply_main_shift_right_linkage(p, orig_main_end, safe_shift, excl);
             }
         }
     });
@@ -475,6 +817,14 @@ bool EditorModel::ripple_trim_tail(const std::string& clip_id, double target_end
 
 bool EditorModel::close_all_gaps(const std::string& track_id) {
     return mutate([&](Project& p) {
+        const std::string main_id = main_video_track_id(p);
+        if (p.is_magnetic_timeline() && track_id == main_id && !p.is_track_locked(track_id)) {
+            compact_main_track_magnetic(p);
+            return;
+        }
+
+        const bool qz = p.is_frame_quantize();
+        const double min_dur = effective_min_duration(p);
         std::vector<size_t> indices;
         for (size_t i = 0; i < p.clips.size(); ++i) {
             if (p.clips[i].track_id == track_id) indices.push_back(i);
@@ -484,7 +834,10 @@ bool EditorModel::close_all_gaps(const std::string& track_id) {
         });
         double cursor = 0.0;
         for (size_t idx : indices) {
-            p.clips[idx].start = cursor;
+            p.clips[idx].start = quantize_time(p, cursor);
+            if (qz) {
+                p.clips[idx].duration = std::max(min_dur, snap_to_frame(p.clips[idx].duration, p.fps));
+            }
             cursor = p.clips[idx].end();
         }
     });
@@ -517,7 +870,12 @@ double EditorModel::slip_clip(const std::string& clip_id, double delta_sec) {
             }
         }
         if (min_delta > max_delta) return;
-        const double clamped = std::clamp(delta_sec, min_delta, max_delta);
+        double req_delta = delta_sec;
+        if (p.is_frame_quantize()) {
+            const double ef = effective_fps(p.fps);
+            req_delta = std::round(delta_sec * ef) / ef;
+        }
+        const double clamped = std::clamp(req_delta, min_delta, max_delta);
         if (std::abs(clamped) < 1e-6) return;
         applied_delta = clamped;
         for (auto& c : p.clips) {
@@ -532,6 +890,282 @@ double EditorModel::slip_clip(const std::string& clip_id, double delta_sec) {
         }
     });
     return applied_delta;
+}
+
+std::string EditorModel::merge_clips(
+    const std::vector<std::string>& clip_ids,
+    std::string* out_error,
+    bool* out_linked_audio_merged
+) {
+    if (out_error) out_error->clear();
+    if (out_linked_audio_merged) *out_linked_audio_merged = false;
+
+    auto fail = [&](const std::string& msg) -> std::string {
+        if (out_error) *out_error = msg;
+        return {};
+    };
+
+    if (clip_ids.size() < 2) {
+        return fail("Need at least 2 clips to merge.");
+    }
+
+    const Project& cur = project_;
+    std::vector<const Clip*> selected;
+    std::unordered_set<std::string> seen_ids;
+    for (const auto& raw_id : clip_ids) {
+        const Clip* found = cur.find_clip(raw_id);
+        if (!found) {
+            const std::string up = to_upper_ascii(raw_id);
+            for (const auto& c : cur.clips) {
+                if (to_upper_ascii(c.id) == up) {
+                    found = &c;
+                    break;
+                }
+            }
+        }
+        if (!found) return fail("Clip not found: " + raw_id);
+        if (seen_ids.insert(found->id).second) selected.push_back(found);
+    }
+    if (selected.size() < 2) {
+        return fail("Need at least 2 distinct clips to merge.");
+    }
+
+    std::stable_sort(selected.begin(), selected.end(), [](const Clip* a, const Clip* b) {
+        return a->start < b->start;
+    });
+
+    const Clip& head = *selected.front();
+    if (cur.is_track_locked(head.track_id)) {
+        return fail("Track is locked.");
+    }
+
+    const double ef = effective_fps(cur.fps);
+    const double tl_tol = std::max(1e-3, 0.5 / ef);
+    const double src_tol = std::max(0.05, 1.5 / ef);
+
+    auto validate_chain = [&](const std::vector<const Clip*>& chain, std::string& err) -> bool {
+        if (chain.size() < 2) {
+            err = "Need at least 2 clips to merge.";
+            return false;
+        }
+        const Clip& first = *chain.front();
+        if (cur.is_track_locked(first.track_id)) {
+            err = "Track is locked.";
+            return false;
+        }
+        for (size_t i = 0; i < chain.size(); ++i) {
+            const Clip& c = *chain[i];
+            if (c.track_id != first.track_id) {
+                err = "All clips to merge must be on the same track.";
+                return false;
+            }
+            if (c.kind != first.kind) {
+                err = "All clips to merge must have the same clip kind.";
+                return false;
+            }
+            if (c.is_freeze() != first.is_freeze()) {
+                err = "Cannot merge freeze-frame clips with regular clips.";
+                return false;
+            }
+            if (clip_uses_source(first.kind)) {
+                if (!c.asset_id.has_value() || !first.asset_id.has_value() || *c.asset_id != *first.asset_id) {
+                    err = "All source clips to merge must reference the same media asset.";
+                    return false;
+                }
+            }
+            if (std::abs(c.speed - first.speed) > 1e-4 || c.is_reversed() != first.is_reversed()) {
+                err = "All clips to merge must have matching speed and direction.";
+                return false;
+            }
+            if (c.is_ramped() || first.is_ramped()) {
+                err = "Cannot merge clips with speed ramps.";
+                return false;
+            }
+            if (i > 0) {
+                const Clip& prev = *chain[i - 1];
+                if (std::abs(prev.end() - c.start) > tl_tol) {
+                    err = "Clips are not contiguous on the timeline.";
+                    return false;
+                }
+                if (prev.plays_source()) {
+                    const double prev_src_end = prev.source_time_at(prev.end());
+                    if (std::abs(prev_src_end - c.source_start) > src_tol) {
+                        err = "Source timestamps are not contiguous.";
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
+    std::string val_err;
+    if (!validate_chain(selected, val_err)) {
+        return fail(val_err);
+    }
+
+    // Check if every clip has a paired contiguous linked audio slice on an unlocked audio track.
+    std::vector<const Clip*> linked_audio;
+    bool can_merge_linked_audio = false;
+    if (head.kind != ClipKind::Audio) {
+        bool all_have_partner = true;
+        std::unordered_set<std::string> seen_audio_ids;
+        for (const Clip* mc : selected) {
+            if (!mc->link_id.has_value() || mc->link_id->empty()) {
+                all_have_partner = false;
+                break;
+            }
+            const Clip* partner = nullptr;
+            for (const auto& cand : cur.clips) {
+                if (cand.id == mc->id || seen_ids.count(cand.id)) continue;
+                if (cand.kind == ClipKind::Audio && cand.link_id == mc->link_id && !cur.is_track_locked(cand.track_id)) {
+                    partner = &cand;
+                    break;
+                }
+            }
+            if (!partner || !seen_audio_ids.insert(partner->id).second) {
+                all_have_partner = false;
+                break;
+            }
+            linked_audio.push_back(partner);
+        }
+        if (all_have_partner && linked_audio.size() == selected.size()) {
+            std::stable_sort(linked_audio.begin(), linked_audio.end(), [](const Clip* a, const Clip* b) {
+                return a->start < b->start;
+            });
+            std::string audio_err;
+            if (validate_chain(linked_audio, audio_err)) {
+                can_merge_linked_audio = true;
+            }
+        }
+    }
+
+    auto build_merged = [](const std::vector<const Clip*>& pieces, const Project& p) -> Clip {
+        Clip merged = *pieces.front();
+        const Clip& tail = *pieces.back();
+        const bool qz = p.is_frame_quantize();
+        const double min_dur = effective_min_duration(p);
+        const double m_start = qz ? snap_to_frame(std::max(0.0, merged.start), p.fps) : std::max(0.0, merged.start);
+        const double m_end = qz ? snap_to_frame(std::max(m_start, tail.end()), p.fps) : std::max(m_start, tail.end());
+        merged.start = m_start;
+        merged.duration = std::max(min_dur, qz ? snap_to_frame(m_end - m_start, p.fps) : (m_end - m_start));
+        merged.fade_out = tail.fade_out;
+        merged.fade_out_curve = tail.fade_out_curve;
+        merged.clamp_fades();
+
+        std::map<std::string, std::vector<KeyframePoint>> merged_kf;
+        for (const Clip* piece : pieces) {
+            if (!piece->keyframes.has_value()) continue;
+            const double offset = piece->start - merged.start;
+            for (const auto& [prop, pts] : *piece->keyframes) {
+                auto& dst = merged_kf[prop];
+                for (KeyframePoint kp : pts) {
+                    kp.time = std::clamp(kp.time + offset, 0.0, merged.duration);
+                    if (!dst.empty() &&
+                        std::abs(dst.back().time - kp.time) <= 1e-4 &&
+                        std::abs(dst.back().value - kp.value) <= 1e-5) {
+                        continue;
+                    }
+                    dst.push_back(std::move(kp));
+                }
+            }
+        }
+        if (!merged_kf.empty()) {
+            for (auto& [_, pts] : merged_kf) {
+                std::stable_sort(pts.begin(), pts.end(), [](const KeyframePoint& a, const KeyframePoint& b) {
+                    return a.time < b.time;
+                });
+            }
+            merged.keyframes = std::move(merged_kf);
+        } else {
+            merged.keyframes.reset();
+        }
+        if (merged.transform.has_value()) {
+            merged.transform->fit(merged.duration);
+        }
+        return merged;
+    };
+
+    const std::string merged_id = head.id;
+    std::unordered_set<std::string> remove_set = seen_ids;
+    std::vector<std::string> audio_id_order;
+    if (can_merge_linked_audio) {
+        for (const Clip* ac : linked_audio) {
+            remove_set.insert(ac->id);
+            audio_id_order.push_back(ac->id);
+        }
+    }
+    std::vector<std::string> main_id_order;
+    main_id_order.reserve(selected.size());
+    for (const Clip* mc : selected) main_id_order.push_back(mc->id);
+
+    const bool did_merge = mutate([&](Project& p) {
+        std::vector<const Clip*> main_ptrs;
+        main_ptrs.reserve(main_id_order.size());
+        for (const auto& cid : main_id_order) {
+            const Clip* mc = p.find_clip(cid);
+            if (!mc) return;
+            main_ptrs.push_back(mc);
+        }
+        Clip merged_main = build_merged(main_ptrs, p);
+
+        std::optional<Clip> merged_audio;
+        std::set<std::string> old_links;
+        for (const Clip* mc : main_ptrs) {
+            if (mc->link_id.has_value()) old_links.insert(*mc->link_id);
+        }
+
+        if (can_merge_linked_audio) {
+            std::vector<const Clip*> audio_ptrs;
+            audio_ptrs.reserve(audio_id_order.size());
+            for (const auto& aid : audio_id_order) {
+                const Clip* ac = p.find_clip(aid);
+                if (ac) audio_ptrs.push_back(ac);
+            }
+            if (audio_ptrs.size() == main_ptrs.size()) {
+                Clip ma = build_merged(audio_ptrs, p);
+                const std::string lid = (merged_main.link_id.has_value() && !merged_main.link_id->empty())
+                    ? *merged_main.link_id
+                    : generate_uuid();
+                merged_main.link_id = lid;
+                ma.link_id = lid;
+                merged_audio = std::move(ma);
+            }
+        }
+        if (!merged_audio.has_value()) {
+            merged_main.link_id.reset();
+        }
+
+        p.clips.erase(std::remove_if(p.clips.begin(), p.clips.end(), [&](const Clip& c) {
+            return remove_set.count(c.id) > 0;
+        }), p.clips.end());
+
+        // Clear any orphaned single-member link_id left behind when only main clips merged.
+        if (!merged_audio.has_value() && !old_links.empty()) {
+            std::unordered_map<std::string, int> lcnt;
+            for (const auto& c : p.clips) {
+                if (c.link_id.has_value() && old_links.count(*c.link_id)) lcnt[*c.link_id] += 1;
+            }
+            for (auto& c : p.clips) {
+                if (c.link_id.has_value() && old_links.count(*c.link_id) && lcnt[*c.link_id] < 2) {
+                    c.link_id.reset();
+                }
+            }
+        }
+
+        p.clips.push_back(std::move(merged_main));
+        if (merged_audio.has_value()) {
+            p.clips.push_back(std::move(*merged_audio));
+        }
+    });
+
+    if (!did_merge) {
+        return fail("Failed to commit clip merge.");
+    }
+    if (out_linked_audio_merged) {
+        *out_linked_audio_merged = can_merge_linked_audio;
+    }
+    return merged_id;
 }
 
 } // namespace directcut

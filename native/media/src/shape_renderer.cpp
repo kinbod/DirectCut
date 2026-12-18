@@ -308,16 +308,20 @@ std::shared_ptr<const std::vector<uint8_t>> render_shape_layer_rgba_shared(
     const double half_stroke = st.stroke ? std::max(0.5, st.stroke_width * scale_1080 * 0.5) : 0.0;
     const double aa = 0.75;
 
+    const double eff_hw = (st.kind == "circle" || st.kind == "star") ? std::min(hw, hh) : hw;
+    const double eff_hh = (st.kind == "circle" || st.kind == "star") ? std::min(hw, hh) : hh;
     const std::vector<Pt2> poly = build_polygon_vertices(st, hw, hh);
     const double grad_rad = st.gradient_angle * kPi / 180.0;
     const double gx = std::cos(grad_rad);
     const double gy = std::sin(grad_rad);
-    const double grad_span = std::max(4.0, std::abs(gx) * hw * 2.0 + std::abs(gy) * hh * 2.0);
+    const double grad_span = std::max(4.0, std::abs(gx) * eff_hw * 2.0 + std::abs(gy) * eff_hh * 2.0);
 
-    // Bounding box to skip untouched empty background rows/columns
+    // Bounding box to skip untouched empty background rows/columns without clipping stroke or blur halo
     const double sh_dist = st.shadow ? st.shadow_distance * scale_1080 : 0.0;
     const double sh_blur = st.shadow ? st.shadow_blur * scale_1080 : 0.0;
-    const int pad_px = static_cast<int>(std::ceil(half_stroke + sh_blur * 2.0 + sh_dist + 4.0));
+    const int blur_rad = st.shadow ? std::clamp(static_cast<int>(std::lround(sh_blur * 0.55)), 1, 36) : 0;
+    const double blur_reach = st.shadow ? static_cast<double>(blur_rad + std::max(1, blur_rad / 2)) * 1.15 : 0.0;
+    const int pad_px = static_cast<int>(std::ceil(half_stroke + std::max(sh_blur * 2.0, blur_reach) + sh_dist + 6.0));
     const int x0 = std::clamp(static_cast<int>(std::floor(cx - hw - pad_px)), 0, W);
     const int x1 = std::clamp(static_cast<int>(std::ceil(cx + hw + pad_px)), 0, W);
     const int y0 = std::clamp(static_cast<int>(std::floor(cy - hh - pad_px)), 0, H);
@@ -338,7 +342,6 @@ std::shared_ptr<const std::vector<uint8_t>> render_shape_layer_rgba_shared(
                 sh_mask[static_cast<size_t>(yy) * bw + xx] = static_cast<float>(smooth_aa(d, aa));
             }
         }
-        const int blur_rad = std::clamp(static_cast<int>(std::lround(sh_blur * 0.55)), 1, 36);
         box_blur_separable(sh_mask, bw, bh, blur_rad);
         box_blur_separable(sh_mask, bw, bh, std::max(1, blur_rad / 2));
     }
@@ -353,7 +356,6 @@ std::shared_ptr<const std::vector<uint8_t>> render_shape_layer_rgba_shared(
             const double d = eval_shape_sdf(st, poly, px, py, hw, hh);
 
             // Fill coverage
-            const double fill_a_cov = smooth_aa(d, aa) * st.fill.a;
             double fr = st.fill.r, fg = st.fill.g, fb = st.fill.b, fa = st.fill.a;
             if (st.gradient) {
                 const double proj = (px * gx + py * gy) / grad_span + 0.5;
@@ -404,7 +406,6 @@ std::shared_ptr<const std::vector<uint8_t>> render_shape_layer_rgba_shared(
                 dst[idx + 2] = to_u8(out_b);
                 dst[idx + 3] = to_u8(out_a);
             }
-            (void)fill_a_cov;
         }
     }
 

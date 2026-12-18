@@ -164,4 +164,99 @@ inline bool is_supported_media_ext(const std::filesystem::path& p) {
     return kExts.count(to_lower(p.extension().string())) > 0;
 }
 
+inline void apply_title_language_preset_to_style(
+    const TitleLanguagePresetSpec& spec,
+    TextStyle& ts,
+    bool replace_text
+) {
+    ts.preset = spec.id;
+    ts.writing_direction = spec.writing_direction;
+    if (replace_text) ts.text = spec.sample_text;
+    ts.font_name = spec.font_name;
+    ts.bold = spec.bold;
+    ts.size = spec.size;
+    ts.color = spec.color;
+    if (spec.outline) {
+        ts.outline = TextOutline{true, spec.outline_color, spec.outline_width};
+    } else {
+        ts.outline.reset();
+    }
+    if (spec.shadow) {
+        ts.shadow = TextShadow{true, RGBA::black(), 0.65, 12.0, 5.0};
+    }
+    if (spec.backdrop_on) {
+        TextBackground bg = ts.background.value_or(TextBackground{});
+        bg.on = true;
+        bg.color = spec.backdrop_color;
+        bg.opacity = spec.backdrop_opacity;
+        ts.background = bg;
+    } else {
+        ts.background.reset();
+    }
+}
+
+inline void apply_title_backdrop_and_direction_args(const nlohmann::json& args, TextStyle& ts) {
+    if (args.contains("writing_direction")) {
+        const auto& wd_j = args["writing_direction"];
+        if (wd_j.is_null()) {
+            ts.writing_direction.reset();
+        } else if (wd_j.is_string()) {
+            const std::string wd = to_lower(trim_str(wd_j.get<std::string>()));
+            if (wd.empty() || wd == "auto") {
+                ts.writing_direction.reset();
+            } else if (wd == "ltr" || wd == "rtl") {
+                ts.writing_direction = wd;
+            } else {
+                throw ToolError("writing_direction must be 'auto', 'ltr' or 'rtl'.");
+            }
+        } else {
+            throw ToolError("writing_direction must be a string ('auto', 'ltr', or 'rtl').");
+        }
+    }
+    if (args.contains("background")) {
+        const auto& bj = args["background"];
+        if (bj.is_null()) {
+            ts.background.reset();
+        } else if (bj.is_boolean()) {
+            if (bj.get<bool>()) {
+                TextBackground bg = ts.background.value_or(TextBackground{});
+                bg.on = true;
+                ts.background = bg;
+            } else {
+                ts.background.reset();
+            }
+        } else if (bj.is_object()) {
+            TextBackground bg = ts.background.value_or(TextBackground{});
+            const bool next_on = bj.contains("on") && bj["on"].is_boolean() ? bj["on"].get<bool>() : true;
+            if (!next_on) {
+                ts.background.reset();
+            } else {
+                bg.on = true;
+                if (bj.contains("color")) {
+                    if (bj["color"].is_string()) {
+                        if (auto col = parse_hex_color(bj["color"])) bg.color = *col;
+                    } else if (bj["color"].is_object()) {
+                        const auto& co = bj["color"];
+                        bg.color = RGBA{
+                            std::clamp(co.value("r", bg.color.r), 0.0, 1.0),
+                            std::clamp(co.value("g", bg.color.g), 0.0, 1.0),
+                            std::clamp(co.value("b", bg.color.b), 0.0, 1.0),
+                            std::clamp(co.value("a", bg.color.a), 0.0, 1.0)
+                        };
+                    }
+                }
+                if (auto op = opt_num(bj, "opacity")) bg.opacity = std::clamp(*op, 0.0, 1.0);
+                if (auto px = opt_num(bj, "padding_x")) bg.padding_x = std::clamp(*px, 0.0, 160.0);
+                else if (auto px2 = opt_num(bj, "paddingX")) bg.padding_x = std::clamp(*px2, 0.0, 160.0);
+                if (auto py = opt_num(bj, "padding_y")) bg.padding_y = std::clamp(*py, 0.0, 160.0);
+                else if (auto py2 = opt_num(bj, "paddingY")) bg.padding_y = std::clamp(*py2, 0.0, 160.0);
+                if (auto rad = opt_num(bj, "radius")) bg.radius = std::clamp(*rad, 0.0, 120.0);
+                ts.background = bg;
+            }
+        } else {
+            throw ToolError("background must be a boolean or {on, color, opacity, padding_x, padding_y, radius} object.");
+        }
+    }
+}
+
 } // namespace directcut::mcp_detail

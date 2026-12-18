@@ -32,7 +32,7 @@ import {
 import type { SettingsTabId, TimeDisplayStyle } from './components/SettingsModal'
 import { TimelineCanvas } from './components/TimelineCanvas'
 import { RowScaleBar, ZoomScrollBar } from './components/TimelineScrollBars'
-import { paintPerTrackLedMeters, TimelineToolbar, TrackHeaders } from './components/TimelineToolbarAndHeaders'
+import { paintPerTrackLedMeters, TimelineTabsBar, TimelineToolbar, TrackHeaders } from './components/TimelineToolbarAndHeaders'
 import { TopTitleBar, type ResolvedTheme, type ThemeMode } from './components/TopTitleBar'
 import type { GalleryTab } from './components/VisualGalleryModal'
 import type { ActiveCanvasCaption, SafeZoneRect, SlipPreviewState } from './components/ViewerOverlay'
@@ -55,8 +55,17 @@ import { getWaveBTranslations } from './i18nWaveB'
 import type { TimelineCanvasHandle } from './types/magicAnim'
 import {
   amendUndoStep,
+  canMergeClipsInProject,
+  closeMainTrackGaps,
+  createTimelineInProject,
   defaultColorGrade,
   defaultTextStyle,
+  deleteTimelineInProject,
+  effectiveFps,
+  getProjectTimelines,
+  isFrameQuantizeEnabled,
+  isLinkageEnabled,
+  isMagneticTimelineEnabled,
   makeDefaultProject,
   makeUuid,
   normalizeFolderAssetIds,
@@ -64,8 +73,16 @@ import {
   normalizeMagicHistory,
   normalizeMediaFolderDiskPath,
   projectDuration,
+  renameTimelineInProject,
   resolveOverlapsInProject,
+  serializeRoomDocument,
+  setProjectFrameQuantize,
+  setProjectLinkage,
+  setProjectMagneticTimeline,
+  snapToFrame,
   splitProjectAt,
+  switchTimelineInProject,
+  syncActiveTimelineIntoProject,
   type MagicHistoryEntry,
   type MediaAsset,
   type MediaFolder,
@@ -1361,7 +1378,7 @@ export function App(): React.ReactElement {
     if (!window.directCut) return
     if (localSyncSeqRef.current === syncedSeqRef.current) return
     syncedSeqRef.current = localSyncSeqRef.current
-    const json = JSON.stringify({ version: 1, project: projectRef.current })
+    const json = serializeRoomDocument(projectRef.current)
     await window.directCut.syncProject(json, projectTitleRef.current, projectPathRef.current)
     void paintPreviewAt(playheadRef.current)
   }, [paintPreviewAt, projectPathRef, projectTitleRef])
@@ -1695,8 +1712,9 @@ export function App(): React.ReactElement {
       markDirty()
       setMilestoneRev((v) => v + 1)
       setProject((prev) => {
-        const next = fn(prev)
-        if (next === prev) return prev
+        const rawNext = fn(prev)
+        if (rawNext === prev) return prev
+        const next = syncActiveTimelineIntoProject(rawNext)
         if (amendTag) {
           const res = amendUndoStep(undoStackRef.current, prev, undoAmendMetaRef.current, amendTag, Date.now(), 1200, 200)
           undoAmendMetaRef.current = res.nextMeta
@@ -1717,7 +1735,7 @@ export function App(): React.ReactElement {
     localSyncSeqRef.current += 1
     setProject((prev) => {
       if (!liveBaseRef.current) liveBaseRef.current = prev
-      return fn(prev)
+      return syncActiveTimelineIntoProject(fn(prev))
     })
   }, [])
 
@@ -1973,6 +1991,7 @@ export function App(): React.ReactElement {
     handleDeleteMediaAssets,
     handleMatchSequenceToAsset,
     handleAddTitle,
+    handleAddTitlePreset,
     handleAddSolid,
     handleAddShape,
     handleAddTransitionClip,
@@ -2005,6 +2024,7 @@ export function App(): React.ReactElement {
     retimeSelectedClips,
     handleCommitInspectorEdit,
     handleTimelineSplit,
+    handleMergeClips,
     handleTimelineDelete,
     handleTimelineMoveOrTrim,
     handleTimelineTrimClips,
@@ -2514,6 +2534,7 @@ export function App(): React.ReactElement {
     silenceCutBusy,
     mutateProject,
     handleDuplicateClips,
+    handleMergeClips,
     handleCopyClips,
     handleCutClips,
     handlePasteClips,
@@ -2565,6 +2586,91 @@ export function App(): React.ReactElement {
     setSettingsInitialTab(tab)
     setShowSettings(true)
   }, [])
+
+  const canMergeClips = useMemo(() => {
+    const targets =
+      selectedClipIds.size > 0 ? selectedClipIds : selectedClipId ? new Set([selectedClipId]) : new Set<string>()
+    return canMergeClipsInProject(project, targets)
+  }, [project, selectedClipIds, selectedClipId])
+
+  const frameQuantizeOn = isFrameQuantizeEnabled(project)
+  const magneticTimelineOn = isMagneticTimelineEnabled(project)
+  const linkageOn = isLinkageEnabled(project)
+
+  const handleToggleFrameQuantize = useCallback(() => {
+    mutateProject((prev) => setProjectFrameQuantize(prev, !isFrameQuantizeEnabled(prev)))
+  }, [mutateProject])
+
+  const handleToggleMagneticTimeline = useCallback(() => {
+    mutateProject((prev) => {
+      const nextEnabled = !isMagneticTimelineEnabled(prev)
+      const updated = setProjectMagneticTimeline(prev, nextEnabled)
+      return nextEnabled ? closeMainTrackGaps(updated).project : updated
+    })
+  }, [mutateProject])
+
+  const handleToggleLinkage = useCallback(() => {
+    mutateProject((prev) => setProjectLinkage(prev, !isLinkageEnabled(prev)))
+  }, [mutateProject])
+
+  const { timelines: projectTimelines, activeTimelineId } = useMemo(() => getProjectTimelines(project), [project])
+
+  const handleSwitchTimeline = useCallback(
+    (targetId: string) => {
+      void stopPlayback()
+      mutateProject((prev) => switchTimelineInProject(prev, targetId).project)
+      updateSelection(new Set(), null)
+      seekTo(0)
+    },
+    [mutateProject, seekTo, stopPlayback, updateSelection]
+  )
+
+  const handleCreateTimeline = useCallback(() => {
+    void stopPlayback()
+    mutateProject((prev) => createTimelineInProject(prev, { switchToNew: true }).project)
+    updateSelection(new Set(), null)
+    seekTo(0)
+    showToast(wb.toastTimelineCreated, 1800)
+  }, [mutateProject, seekTo, showToast, stopPlayback, updateSelection, wb.toastTimelineCreated])
+
+  const handleDuplicateTimeline = useCallback(
+    (vertical = false) => {
+      void stopPlayback()
+      mutateProject((prev) => {
+        const { timelines, activeTimelineId: curId } = getProjectTimelines(prev)
+        const activeName = timelines.find((t) => t.id === curId)?.name || 'Timeline'
+        return createTimelineInProject(prev, {
+          duplicateActive: true,
+          width: vertical ? 1080 : prev.width,
+          height: vertical ? 1920 : prev.height,
+          name: vertical ? `${activeName} (9:16)` : `${activeName} Copy`,
+          switchToNew: true
+        }).project
+      })
+      updateSelection(new Set(), null)
+      seekTo(0)
+      showToast(wb.toastTimelineCreated, 1800)
+    },
+    [mutateProject, seekTo, showToast, stopPlayback, updateSelection, wb.toastTimelineCreated]
+  )
+
+  const handleRenameTimeline = useCallback(
+    (timelineId: string, nextName: string) => {
+      mutateProject((prev) => renameTimelineInProject(prev, timelineId, nextName))
+    },
+    [mutateProject]
+  )
+
+  const handleDeleteTimeline = useCallback(
+    (timelineId: string) => {
+      void stopPlayback()
+      mutateProject((prev) => deleteTimelineInProject(prev, timelineId).project)
+      updateSelection(new Set(), null)
+      seekTo(0)
+      showToast(wb.toastTimelineDeleted, 1800)
+    },
+    [mutateProject, seekTo, showToast, stopPlayback, updateSelection, wb.toastTimelineDeleted]
+  )
 
   // Subscribe to native macOS / Windows / Linux application menu actions
   const menuActionRef = useRef<(action: string, payload?: unknown) => void>(() => {})
@@ -3612,6 +3718,7 @@ export function App(): React.ReactElement {
           onApplyTextAnimation={handleApplyGalleryTextAnimation}
           onAddShape={(shapeKind) => handleAddShape(shapeKind)}
           onAddPlainTitle={handleAddTitle}
+          onAddTitlePreset={handleAddTitlePreset}
           onInsertSoundAsset={handleInsertSoundAsset}
           onOpenGallery={(tab) => {
             setGalleryInitialTab(tab)
@@ -3723,8 +3830,9 @@ export function App(): React.ReactElement {
           onNextEdit={() => jumpToAdjacentEdit('next')}
           onStepFrame={(deltaFrames) => {
             void stopPlayback()
-            const dt = deltaFrames / Math.max(1, project.fps || 30)
-            seekTo(playheadRef.current + dt)
+            const ef = effectiveFps(project.fps)
+            const nextT = Math.max(0, playheadRef.current + deltaFrames / ef)
+            seekTo(isFrameQuantizeEnabled(project) ? snapToFrame(nextT, project.fps) : nextT)
           }}
           onSeek={(sec) => {
             void stopPlayback()
@@ -3800,16 +3908,31 @@ export function App(): React.ReactElement {
         data-shortcut-surface="timeline"
         style={{ height: timelineHeight }}
       >
+        <TimelineTabsBar
+          language={language}
+          timelines={projectTimelines}
+          activeTimelineId={activeTimelineId}
+          onSwitchTimeline={handleSwitchTimeline}
+          onCreateTimeline={handleCreateTimeline}
+          onDuplicateTimeline={handleDuplicateTimeline}
+          onRenameTimeline={handleRenameTimeline}
+          onDeleteTimeline={handleDeleteTimeline}
+        />
+
         <TimelineToolbar
           language={language}
           tool={tool}
           hasSelection={selectedClipIds.size > 0 || Boolean(selectedClipId)}
+          canMergeClips={canMergeClips}
           silenceCutBusy={silenceCutBusy}
           timelinePps={timelinePps}
           stripMode={stripMode}
           snapOn={snapOn}
           stickyOn={stickyOn}
           carryOverlays={carryOverlays}
+          frameQuantizeOn={frameQuantizeOn}
+          magneticTimelineOn={magneticTimelineOn}
+          linkageOn={linkageOn}
           skimOn={skimOn}
           audioScrubOn={audioScrubOn}
           showSafeZones={showSafeZones}
@@ -3818,6 +3941,7 @@ export function App(): React.ReactElement {
           totalDuration={totalDur}
           onSelectTool={setTool}
           onSplit={handleTimelineSplit}
+          onMergeClips={() => handleMergeClips()}
           onDelete={handleTimelineDelete}
           onUndo={doUndo}
           onRedo={doRedo}
@@ -3832,6 +3956,9 @@ export function App(): React.ReactElement {
           onToggleSnap={() => setSnapOn((v) => !v)}
           onToggleSticky={() => setStickyOn((v) => !v)}
           onToggleCarryOverlays={() => setCarryOverlays((v) => !v)}
+          onToggleFrameQuantize={handleToggleFrameQuantize}
+          onToggleMagneticTimeline={handleToggleMagneticTimeline}
+          onToggleLinkage={handleToggleLinkage}
           onToggleSkim={() => setSkimOn((v) => !v)}
           onToggleAudioScrub={toggleAudioScrubbing}
           onToggleSafeZones={handleToggleSafeZones}
@@ -3902,7 +4029,13 @@ export function App(): React.ReactElement {
             onSeek={(t, scrubAudio) => seekTo(t, Boolean(scrubAudio))}
             onSelectionChange={updateSelection}
             onSplitAt={(t, clipId) =>
-              mutateProject((prev) => splitProjectAt(prev, t, clipId ? new Set([clipId]) : undefined))
+              mutateProject((prev) =>
+                splitProjectAt(
+                  prev,
+                  isFrameQuantizeEnabled(prev) ? snapToFrame(t, prev.fps) : t,
+                  clipId ? new Set([clipId]) : undefined
+                )
+              )
             }
             onMoveOrTrimClip={handleTimelineMoveOrTrim}
             onTrimClips={handleTimelineTrimClips}

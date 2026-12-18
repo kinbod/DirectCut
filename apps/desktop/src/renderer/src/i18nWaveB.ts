@@ -133,6 +133,54 @@ export interface WaveBTranslations {
   magicInOutMention: string
   magicFolderMention: string
   magicShiftEnterHint: string
+
+  // Phase 1: Frame-Exact, Magnetic Timeline, Linkage & Merge Clips
+  mergeClipsBtn: string
+  mergeClipsTitle: string
+  ctxMergeClips: string
+  magneticToggle: string
+  magneticTitle: string
+  linkageToggle: string
+  linkageTitle: string
+  frameSnapToggle: string
+  frameSnapTitle: string
+  toastMergedClips: string
+  toastMergeInvalid: string
+
+  // Phase 2: Multi-Timeline, 8 Blend Modes & Flip H/V
+  timelineNewBtn: string
+  timelineDupBtn: string
+  timelineDupVerticalBtn: string
+  timelineDeleteTitle: string
+  timelineRenameHint: string
+  lblBlendMode: string
+  blendNormal: string
+  blendMultiply: string
+  blendScreen: string
+  blendAdd: string
+  blendLighten: string
+  blendDarken: string
+  blendOverlay: string
+  blendSoftLight: string
+  lblFlip: string
+  btnFlipH: string
+  btnFlipV: string
+  toastTimelineCreated: string
+  toastTimelineDeleted: string
+
+  // Phase 3: Title Backdrop, 15 Language Presets, Writing Direction, Emoji & Shape Full Params
+  lblTitlePreset: string
+  presetCustom: string
+  lblWritingDirection: string
+  dirAuto: string
+  dirLtr: string
+  dirRtl: string
+  lblBackdrop: string
+  lblPaddingX: string
+  lblPaddingY: string
+  lblRadius: string
+  lblQuickEmoji: string
+  dockMultilangPresets: string
 }
 
 const EN: WaveBTranslations = {
@@ -259,7 +307,52 @@ const EN: WaveBTranslations = {
   tabCloseOthers: 'Close Other Tabs',
   magicInOutMention: 'In / Out Range',
   magicFolderMention: 'Media Folder',
-  magicShiftEnterHint: 'Enter to run · Shift+Enter newline · ↑/↓ history'
+  magicShiftEnterHint: 'Enter to run · Shift+Enter newline · ↑/↓ history',
+
+  mergeClipsBtn: 'Merge',
+  mergeClipsTitle: 'Merge selected contiguous clips',
+  ctxMergeClips: 'Merge Clips',
+  magneticToggle: 'Mag',
+  magneticTitle: 'Magnetic Timeline (main track V1 auto-ripple & gapless)',
+  linkageToggle: 'Link',
+  linkageTitle: 'Linked Overlays & Captions (carry upper tracks & overrides on V1 edits)',
+  frameSnapToggle: 'Frame',
+  frameSnapTitle: 'Frame Snap (quantize edits & cuts to exact frames)',
+  toastMergedClips: 'Merged clips',
+  toastMergeInvalid: 'Select 2+ contiguous compatible clips on the same unlocked track',
+
+  timelineNewBtn: '+ Timeline',
+  timelineDupBtn: 'Duplicate',
+  timelineDupVerticalBtn: '+ 9:16',
+  timelineDeleteTitle: 'Delete Timeline',
+  timelineRenameHint: 'Double-click to rename timeline',
+  lblBlendMode: 'Blend Mode',
+  blendNormal: 'Normal',
+  blendMultiply: 'Multiply',
+  blendScreen: 'Screen',
+  blendAdd: 'Add (Linear Dodge)',
+  blendLighten: 'Lighten',
+  blendDarken: 'Darken',
+  blendOverlay: 'Overlay',
+  blendSoftLight: 'Soft Light',
+  lblFlip: 'Flip',
+  btnFlipH: 'Flip H',
+  btnFlipV: 'Flip V',
+  toastTimelineCreated: 'Created timeline',
+  toastTimelineDeleted: 'Deleted timeline',
+
+  lblTitlePreset: 'Language Preset',
+  presetCustom: 'None (Custom)',
+  lblWritingDirection: 'Direction',
+  dirAuto: 'Auto',
+  dirLtr: 'LTR (Left to Right)',
+  dirRtl: 'RTL (Right to Left)',
+  lblBackdrop: 'Backdrop Pill',
+  lblPaddingX: 'Padding X',
+  lblPaddingY: 'Padding Y',
+  lblRadius: 'Radius',
+  lblQuickEmoji: 'Quick Emoji',
+  dockMultilangPresets: 'Multilingual Presets (15 Languages)'
 }
 
 const ZH: WaveBTranslations = {
@@ -386,7 +479,52 @@ const ZH: WaveBTranslations = {
   tabCloseOthers: '关闭其他标签页',
   magicInOutMention: '入出点区间',
   magicFolderMention: '素材文件夹',
-  magicShiftEnterHint: 'Enter 执行 · Shift+Enter 换行 · ↑/↓ 回溯历史'
+  magicShiftEnterHint: 'Enter 执行 · Shift+Enter 换行 · ↑/↓ 回溯历史',
+
+  mergeClipsBtn: '合并',
+  mergeClipsTitle: '合并选中的连续相邻片段',
+  ctxMergeClips: '合并选中片段',
+  magneticToggle: '磁吸',
+  magneticTitle: '磁吸时间轴（主轨 V1 自动波纹闭合，消除黑场空隙）',
+  linkageToggle: '联动',
+  linkageTitle: '叠层与字幕联动（主轨波纹/磁吸编辑同步移动上层叠层与字幕）',
+  frameSnapToggle: '帧对齐',
+  frameSnapTitle: '帧精确对齐（剪辑、裁边与切分自动量化到整数帧）',
+  toastMergedClips: '已合并片段',
+  toastMergeInvalid: '请选择同一未锁定轨道上 2 个及以上连续且同源的片段',
+
+  timelineNewBtn: '+ 新序列',
+  timelineDupBtn: '复制',
+  timelineDupVerticalBtn: '+ 9:16 竖屏',
+  timelineDeleteTitle: '删除此时间线',
+  timelineRenameHint: '双击重命名时间线',
+  lblBlendMode: '混合模式',
+  blendNormal: '正常 (Normal)',
+  blendMultiply: '正片叠底 (Multiply)',
+  blendScreen: '滤色 (Screen)',
+  blendAdd: '线性减淡 / 相加 (Add)',
+  blendLighten: '变亮 (Lighten)',
+  blendDarken: '变暗 (Darken)',
+  blendOverlay: '叠加 (Overlay)',
+  blendSoftLight: '柔光 (Soft Light)',
+  lblFlip: '画面翻转',
+  btnFlipH: '水平翻转',
+  btnFlipV: '垂直翻转',
+  toastTimelineCreated: '已新建时间线',
+  toastTimelineDeleted: '已删除时间线',
+
+  lblTitlePreset: '语言预设',
+  presetCustom: '自定义（无预设）',
+  lblWritingDirection: '书写方向',
+  dirAuto: '自动检测',
+  dirLtr: '从左到右 (LTR)',
+  dirRtl: '从右到左 (RTL)',
+  lblBackdrop: '标题底板 (Backdrop)',
+  lblPaddingX: '水平内边距',
+  lblPaddingY: '垂直内边距',
+  lblRadius: '圆角半径',
+  lblQuickEmoji: '彩色表情',
+  dockMultilangPresets: '多语言预设 (15 语言)'
 }
 
 const JA: WaveBTranslations = {
@@ -513,7 +651,52 @@ const JA: WaveBTranslations = {
   tabCloseOthers: '他のタブを閉じる',
   magicInOutMention: 'イン/アウト範囲',
   magicFolderMention: 'フォルダ',
-  magicShiftEnterHint: 'Enter 実行 · Shift+Enter 改行 · ↑/↓ 履歴'
+  magicShiftEnterHint: 'Enter 実行 · Shift+Enter 改行 · ↑/↓ 履歴',
+
+  mergeClipsBtn: '結合',
+  mergeClipsTitle: '選択した連続クリップを結合',
+  ctxMergeClips: 'クリップを結合',
+  magneticToggle: '磁気',
+  magneticTitle: 'マグネティックタイムライン（V1 自動リップル＆ギャップ解消）',
+  linkageToggle: '連動',
+  linkageTitle: 'オーバーレイ・字幕連動（V1 編集時に上層クリップと字幕を追従）',
+  frameSnapToggle: 'フレーム',
+  frameSnapTitle: 'フレーム単位スナップ（編集点を厳密フレーム化）',
+  toastMergedClips: 'クリップを結合しました',
+  toastMergeInvalid: 'ロック解除された同一トラック上の連続した2つ以上のクリップを選択してください',
+
+  timelineNewBtn: '+ 新規',
+  timelineDupBtn: '複製',
+  timelineDupVerticalBtn: '+ 9:16',
+  timelineDeleteTitle: 'タイムラインを削除',
+  timelineRenameHint: 'ダブルクリックで名前を変更',
+  lblBlendMode: '描画モード',
+  blendNormal: '通常 (Normal)',
+  blendMultiply: '乗算 (Multiply)',
+  blendScreen: 'スクリーン (Screen)',
+  blendAdd: '加算 (Add)',
+  blendLighten: '比較 (明)',
+  blendDarken: '比較 (暗)',
+  blendOverlay: 'オーバーレイ (Overlay)',
+  blendSoftLight: 'ソフトライト (Soft Light)',
+  lblFlip: '反転',
+  btnFlipH: '左右反転',
+  btnFlipV: '上下反転',
+  toastTimelineCreated: 'タイムラインを作成しました',
+  toastTimelineDeleted: 'タイムラインを削除しました',
+
+  lblTitlePreset: '言語プリセット',
+  presetCustom: 'カスタム（なし）',
+  lblWritingDirection: '文字方向',
+  dirAuto: '自動検出',
+  dirLtr: '左から右 (LTR)',
+  dirRtl: '右から左 (RTL)',
+  lblBackdrop: '背景プレート',
+  lblPaddingX: '横パディング',
+  lblPaddingY: '縦パディング',
+  lblRadius: '角丸',
+  lblQuickEmoji: '絵文字',
+  dockMultilangPresets: '多言語プリセット (15 言語)'
 }
 
 const FR: WaveBTranslations = {
@@ -640,7 +823,52 @@ const FR: WaveBTranslations = {
   tabCloseOthers: 'Fermer les autres',
   magicInOutMention: 'Plage In/Out',
   magicFolderMention: 'Dossier média',
-  magicShiftEnterHint: 'Entrée exécuter · Maj+Entrée ligne · ↑/↓ historique'
+  magicShiftEnterHint: 'Entrée exécuter · Maj+Entrée ligne · ↑/↓ historique',
+
+  mergeClipsBtn: 'Fusion',
+  mergeClipsTitle: 'Fusionner les clips contigus sélectionnés',
+  ctxMergeClips: 'Fusionner les clips',
+  magneticToggle: 'Magn.',
+  magneticTitle: 'Timeline magnétique (V1 auto-ripple sans espace)',
+  linkageToggle: 'Lier',
+  linkageTitle: 'Liaison calques & sous-titres (suivre les éditions V1)',
+  frameSnapToggle: 'Image',
+  frameSnapTitle: 'Alignement à l’image près (quantification exacte)',
+  toastMergedClips: 'Clips fusionnés',
+  toastMergeInvalid: 'Sélectionnez 2+ clips contigus compatibles sur la même piste',
+
+  timelineNewBtn: '+ Séquence',
+  timelineDupBtn: 'Dupliquer',
+  timelineDupVerticalBtn: '+ 9:16',
+  timelineDeleteTitle: 'Supprimer la séquence',
+  timelineRenameHint: 'Double-cliquer pour renommer',
+  lblBlendMode: 'Mode de fusion',
+  blendNormal: 'Normal',
+  blendMultiply: 'Produit',
+  blendScreen: 'Superposition',
+  blendAdd: 'Addition',
+  blendLighten: 'Éclaircir',
+  blendDarken: 'Obscurcir',
+  blendOverlay: 'Incrustation',
+  blendSoftLight: 'Lumière tamisée',
+  lblFlip: 'Symétrie',
+  btnFlipH: 'Miroir H',
+  btnFlipV: 'Miroir V',
+  toastTimelineCreated: 'Séquence créée',
+  toastTimelineDeleted: 'Séquence supprimée',
+
+  lblTitlePreset: 'Préréglage langue',
+  presetCustom: 'Personnalisé',
+  lblWritingDirection: 'Direction',
+  dirAuto: 'Auto',
+  dirLtr: 'Gauche à droite (LTR)',
+  dirRtl: 'Droite à gauche (RTL)',
+  lblBackdrop: 'Fond de titre',
+  lblPaddingX: 'Marge X',
+  lblPaddingY: 'Marge Y',
+  lblRadius: 'Rayon',
+  lblQuickEmoji: 'Émojis',
+  dockMultilangPresets: 'Préréglages multilingues (15 langues)'
 }
 
 const DE: WaveBTranslations = {
@@ -767,7 +995,52 @@ const DE: WaveBTranslations = {
   tabCloseOthers: 'Andere Tabs schließen',
   magicInOutMention: 'In/Out-Bereich',
   magicFolderMention: 'Medienordner',
-  magicShiftEnterHint: 'Enter starten · Shift+Enter Umbruch · ↑/↓ Verlauf'
+  magicShiftEnterHint: 'Enter starten · Shift+Enter Umbruch · ↑/↓ Verlauf',
+
+  mergeClipsBtn: 'Vereinen',
+  mergeClipsTitle: 'Ausgewählte angrenzende Clips vereinen',
+  ctxMergeClips: 'Clips vereinen',
+  magneticToggle: 'Magnet',
+  magneticTitle: 'Magnetische Timeline (V1 Auto-Ripple ohne Lücken)',
+  linkageToggle: 'Kopplung',
+  linkageTitle: 'Overlay- & Untertitel-Kopplung (V1-Edits folgen)',
+  frameSnapToggle: 'Frame',
+  frameSnapTitle: 'Frame-genaues Einrasten (exakte Frame-Quantisierung)',
+  toastMergedClips: 'Clips vereint',
+  toastMergeInvalid: 'Mindestens 2 angrenzende kompatible Clips derselben entsperrten Spur wählen',
+
+  timelineNewBtn: '+ Sequenz',
+  timelineDupBtn: 'Duplizieren',
+  timelineDupVerticalBtn: '+ 9:16',
+  timelineDeleteTitle: 'Sequenz löschen',
+  timelineRenameHint: 'Doppelklick zum Umbenennen',
+  lblBlendMode: 'Mischmodus',
+  blendNormal: 'Normal',
+  blendMultiply: 'Multiplizieren',
+  blendScreen: 'Negativ multiplizieren',
+  blendAdd: 'Addieren',
+  blendLighten: 'Aufhellen',
+  blendDarken: 'Abdunkeln',
+  blendOverlay: 'Ineinanderkopieren',
+  blendSoftLight: 'Weiches Licht',
+  lblFlip: 'Spiegeln',
+  btnFlipH: 'Horizontal',
+  btnFlipV: 'Vertikal',
+  toastTimelineCreated: 'Sequenz erstellt',
+  toastTimelineDeleted: 'Sequenz gelöscht',
+
+  lblTitlePreset: 'Sprachvorlage',
+  presetCustom: 'Benutzerdefiniert',
+  lblWritingDirection: 'Schriftrichtung',
+  dirAuto: 'Automatisch',
+  dirLtr: 'Links nach rechts (LTR)',
+  dirRtl: 'Rechts nach links (RTL)',
+  lblBackdrop: 'Titel-Hintergrund',
+  lblPaddingX: 'Abstand X',
+  lblPaddingY: 'Abstand Y',
+  lblRadius: 'Radius',
+  lblQuickEmoji: 'Emoji',
+  dockMultilangPresets: 'Mehrsprachige Vorlagen (15 Sprachen)'
 }
 
 const KO: WaveBTranslations = {
@@ -894,7 +1167,52 @@ const KO: WaveBTranslations = {
   tabCloseOthers: '다른 탭 닫기',
   magicInOutMention: '인/아웃 구간',
   magicFolderMention: '미디어 폴더',
-  magicShiftEnterHint: 'Enter 실행 · Shift+Enter 줄바꿈 · ↑/↓ 기록'
+  magicShiftEnterHint: 'Enter 실행 · Shift+Enter 줄바꿈 · ↑/↓ 기록',
+
+  mergeClipsBtn: '병합',
+  mergeClipsTitle: '선택한 연속 클립 병합',
+  ctxMergeClips: '클립 병합',
+  magneticToggle: '자석',
+  magneticTitle: '마그네틱 타임라인 (V1 자동 리플 및 빈 공간 제거)',
+  linkageToggle: '연동',
+  linkageTitle: '오버레이·자막 연동 (V1 편집 시 상위 트랙·자막 함께 이동)',
+  frameSnapToggle: '프레임',
+  frameSnapTitle: '프레임 스냅 (편집 및 컷을 정확한 프레임에 정렬)',
+  toastMergedClips: '클립을 병합했습니다',
+  toastMergeInvalid: '잠금 해제된 같은 트랙의 연속된 호환 클립 2개 이상을 선택하세요',
+
+  timelineNewBtn: '+ 새 타임라인',
+  timelineDupBtn: '복제',
+  timelineDupVerticalBtn: '+ 9:16',
+  timelineDeleteTitle: '타임라인 삭제',
+  timelineRenameHint: '더블클릭하여 이름 변경',
+  lblBlendMode: '블렌드 모드',
+  blendNormal: '표준 (Normal)',
+  blendMultiply: '곱하기 (Multiply)',
+  blendScreen: '스크린 (Screen)',
+  blendAdd: '더하기 (Add)',
+  blendLighten: '밝게 (Lighten)',
+  blendDarken: '어둡게 (Darken)',
+  blendOverlay: '오버레이 (Overlay)',
+  blendSoftLight: '소프트 라이트 (Soft Light)',
+  lblFlip: '반전',
+  btnFlipH: '좌우 반전',
+  btnFlipV: '상하 반전',
+  toastTimelineCreated: '타임라인이 생성되었습니다',
+  toastTimelineDeleted: '타임라인이 삭제되었습니다',
+
+  lblTitlePreset: '언어 프리셋',
+  presetCustom: '사용자 지정 (없음)',
+  lblWritingDirection: '쓰기 방향',
+  dirAuto: '자동 감지',
+  dirLtr: '왼쪽 → 오른쪽 (LTR)',
+  dirRtl: '오른쪽 → 왼쪽 (RTL)',
+  lblBackdrop: '배경 박스 (Backdrop)',
+  lblPaddingX: '가로 여백',
+  lblPaddingY: '세로 여백',
+  lblRadius: '모서리 둥글기',
+  lblQuickEmoji: '컬러 이모지',
+  dockMultilangPresets: '다국어 프리셋 (15개 언어)'
 }
 
 const WAVEB_MAP: Record<AppLanguage, WaveBTranslations> = {

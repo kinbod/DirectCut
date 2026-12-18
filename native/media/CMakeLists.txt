@@ -24,7 +24,7 @@ target_link_libraries(directcut_media PUBLIC
 )
 
 if(WIN32)
-    target_link_libraries(directcut_media PRIVATE gdiplus)
+    target_link_libraries(directcut_media PRIVATE gdiplus d2d1 dwrite windowscodecs)
 elseif(APPLE)
     target_link_libraries(directcut_media PRIVATE "-framework CoreText" "-framework CoreGraphics" "-framework CoreFoundation")
 else()

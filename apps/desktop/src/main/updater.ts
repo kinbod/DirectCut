@@ -130,7 +130,7 @@ export class DesktopUpdater {
     } catch {
       // ignore
     }
-    return '1.4.0'
+    return '1.5.0'
   }
 
   private prefsPath(): string {

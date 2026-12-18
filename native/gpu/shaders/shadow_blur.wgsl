@@ -39,7 +39,7 @@ struct ShadowBlurUniforms {
 
     pass_mode : u32,    // 0 = extract alpha, 1 = horiz blur, 2 = vert blur
     canvas_aspect : f32,
-    _pad0 : u32,
+    flags : u32,        // bit5=flip_h (32u), bit6=flip_v (64u)
     _pad1 : u32,
 };
 
@@ -82,7 +82,9 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         // Extract offset layer alpha into 1/4-res texture.
         let canvas_uv = uv - vec2<f32>(u.ds_offset_x, u.ds_offset_y);
         let centered = canvas_uv - vec2<f32>(0.5 + u.offset_x, 0.5 + u.offset_y);
-        let suv = vec2<f32>(centered.x / max(u.scale_x, 1e-5), centered.y / max(u.scale_y, 1e-5)) + vec2<f32>(0.5);
+        var suv = vec2<f32>(centered.x / max(u.scale_x, 1e-5), centered.y / max(u.scale_y, 1e-5)) + vec2<f32>(0.5);
+        if ((u.flags & 32u) != 0u) { suv.x = 1.0 - suv.x; }
+        if ((u.flags & 64u) != 0u) { suv.y = 1.0 - suv.y; }
         var a = 0.0;
         if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
             var lpx : vec4<f32>;

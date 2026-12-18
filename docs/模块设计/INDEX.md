@@ -1,4 +1,4 @@
-# 模块设计索引（`v2.0.0`）
+# 模块设计索引（`v1.5.0` · Wave 4）
 
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
@@ -10,6 +10,7 @@
 - [07-DirectCut-v2.0.0-Wave2原生引擎与82工具MCP架构设计.md](07-DirectCut-v2.0.0-Wave2原生引擎与82工具MCP架构设计.md) — **`DirectCut v2.0.0`（Wave 2）原生引擎与 82 工具 MCP 架构设计**：`fx_post.wgsl` 18 特效 + 16 电影级转场（SDR/HDR16F 双通）+ 14 胶片 Look + 18 爆款字幕模板/胶囊/5 动效/3×3 锚点/CJK 断行/UTF-16 djb2 双语指纹 + 9 属性贝塞尔 de Casteljau 分裂 + `FlexCrop`/`BackgroundFill`/8 布局/Auto-Reframe + `18×32` 单调栈安全区 & 两级金字塔 NCC 追踪 + 多机位三级同步（局部零均值 Pearson+能量门控）与可逆切机位 + `Slip` 滑移 + `#78–#82` 协议契约
 - [FFmpeg原生集成与电影级渲染管线设计.md](FFmpeg原生集成与电影级渲染管线设计.md) — **FFmpeg 9.1 LGPL 原生集成与电影级渲染管线设计**：`libavfilter` 6 套 LGPL 预设与 RGBA/48kHz 零漂移滤波、`libass` `cinema_clean` 单行字幕、闭式 `compute_pixel_slot_placement`、4× 超采样 `alimiter` 防 AAC MDCT 过冲（`<= -1.3 dBTP`）、`#83 ffmpeg_filter` 协议及 EP-Tech05 747.5s 全长复刻 A/B 验收实测
 - [08-DirectCut-12种专业文字动效引擎与MCP架构设计.md](08-DirectCut-12种专业文字动效引擎与MCP架构设计.md) — **12 种专业文字动效引擎与 MCP 架构设计**：4 大类 12 种预设（遮罩浮现/虚焦清晰/字距呼吸/弹性坠落/急速缩放/重点划线/逐字渐显/波浪律动/描边转实心/交错滑切/水平分割/宽窄形变）、Windows GDI+ 矢量与预乘 ROI 模糊、UTF-16 安全拆字、60Hz 量化桶与 `.room` 零污染稀疏序列化、5 标签画廊与 `add_title`/`set_title_style` MCP 控制契约
+- [10-DirectCut-Wave4帧精确磁性多时间线混合模式与DirectWrite排版架构设计.md](10-DirectCut-Wave4帧精确磁性多时间线混合模式与DirectWrite排版架构设计.md) — **`DirectCut` Wave 4 架构设计**：帧精确 NTSC 对齐、磁性时间轴与叠层/字幕联动、`#88 merge_clips`、单项目多时间线（`TimelineSequence` & `#89 manage_timelines`）、8 种 GPU 混合模式（192B `LayerUniforms` 复用 + 非 Normal 旁路剔除）与 `flip_h`/`flip_v`、Windows DirectWrite + Direct2D 彩色 Emoji/15 语言预设/RTL BiDi/标题底板与 `ShapeRenderer` 精修
 
 ## 未完成
-- `DirectCut v1.0.0+` 全部核心架构与模块设计文档已归档完毕。
+- `DirectCut v1.5.0`（含 Wave 4）全部核心架构与模块设计文档已归档完毕。

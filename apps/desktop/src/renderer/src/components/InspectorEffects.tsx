@@ -261,6 +261,8 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
     if (merged.rotation !== undefined && Math.abs(merged.rotation) < 1e-4) delete merged.rotation
     if (merged.scaleX !== undefined && Math.abs(merged.scaleX - 1) < 1e-4) delete merged.scaleX
     if (merged.scaleY !== undefined && Math.abs(merged.scaleY - 1) < 1e-4) delete merged.scaleY
+    if (merged.flipH !== true) delete merged.flipH
+    if (merged.flipV !== true) delete merged.flipV
     onUpdateClipLive({ transform: merged })
   }
 
@@ -481,6 +483,7 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
     Math.abs(tf.rotation ?? 0) > 1e-3 ||
     Math.abs((tf.scaleX ?? 1) - 1) > 1e-3 ||
     Math.abs((tf.scaleY ?? 1) - 1) > 1e-3 ||
+    Boolean(tf.flipH || tf.flipV) ||
     Boolean(tf.zoom || tf.xMove || tf.yMove)
   const flexCropModified =
     flexCrop.top > 1e-3 ||
@@ -1934,6 +1937,33 @@ export const InspectorEffects: React.FC<InspectorEffectsProps> = React.memo(({
                 onChange={(v) => updateTransform({ scaleY: v })}
                 onCommit={onCommit}
               />
+            </div>
+            <div className="param-row" style={{ gridTemplateColumns: '68px 1fr 1fr', gap: 4 }}>
+              <span style={{ color: 'var(--text-dim)' }}>{wb.lblFlip}</span>
+              <button
+                type="button"
+                className={`tool-btn ${tf.flipH ? 'active' : ''}`}
+                data-testid="btn-flip-h"
+                style={{ height: 22, fontSize: 10.5, justifyContent: 'center' }}
+                onClick={() => {
+                  updateTransform({ flipH: tf.flipH ? undefined : true })
+                  onCommit()
+                }}
+              >
+                ⇄ {wb.btnFlipH}
+              </button>
+              <button
+                type="button"
+                className={`tool-btn ${tf.flipV ? 'active' : ''}`}
+                data-testid="btn-flip-v"
+                style={{ height: 22, fontSize: 10.5, justifyContent: 'center' }}
+                onClick={() => {
+                  updateTransform({ flipV: tf.flipV ? undefined : true })
+                  onCommit()
+                }}
+              >
+                ⇅ {wb.btnFlipV}
+              </button>
             </div>
             <div style={{ display: 'flex', gap: 3, margin: '6px 0' }}>
               {(['off', 'in', 'inOut', 'out'] as const).map((m) => (

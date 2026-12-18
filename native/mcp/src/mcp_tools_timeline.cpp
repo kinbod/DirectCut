@@ -72,7 +72,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             }
         }
         const double req_len = opt_num(args, "duration").value_or(max_timeline_dur);
-        const double dur = p.snap_frame(std::clamp(req_len, 1.0 / std::max(1.0, p.fps), max_timeline_dur));
+        const double min_dur = p.is_frame_quantize() ? min_frame_duration(p.fps) : (1.0 / std::max(1.0, p.fps));
+        const double dur = std::max(min_dur, p.snap_frame(std::clamp(req_len, min_dur, std::max(min_dur, max_timeline_dur))));
         const std::optional<double> gain_db_opt = opt_num(args, "gain_db");
         const std::string req_clip_id = (args.contains("clip_id") && args["clip_id"].is_string())
             ? trim_str(args["clip_id"].get<std::string>()) : "";
@@ -238,7 +239,18 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
 
     // ---- 12. add_title ----
     if (name == "add_title") {
-        const std::string words = trim_str(args.value("text", ""));
+        const TitleLanguagePresetSpec* lang_spec = nullptr;
+        if (args.contains("preset") && args["preset"].is_string()) {
+            const std::string pid = to_lower(trim_str(args["preset"].get<std::string>()));
+            if (!pid.empty() && pid != "none") {
+                lang_spec = resolve_title_language_preset(pid);
+                if (!lang_spec) {
+                    throw ToolError("Unknown title language preset '" + pid + "'. Call set_title_style(action='list_presets') to inspect all 15.");
+                }
+            }
+        }
+        std::string words = trim_str(args.value("text", ""));
+        if (words.empty() && lang_spec) words = lang_spec->sample_text;
         if (words.empty()) throw ToolError("The title needs some text.");
         std::optional<std::string> req_anim;
         if (args.contains("animation") && args["animation"].is_string()) {
@@ -252,6 +264,10 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             ? parse_hex_color(args["animation_accent"])
             : std::nullopt;
         auto req_color = args.contains("color") ? parse_hex_color(args["color"]) : std::nullopt;
+        TextStyle seed_style;
+        if (lang_spec) apply_title_language_preset_to_style(*lang_spec, seed_style, true);
+        seed_style.text = words;
+        apply_title_backdrop_and_direction_args(args, seed_style);
         const double start = p.snap_frame(std::max(0.0, opt_num(args, "start").value_or(0.0)));
         const double dur = p.snap_frame(std::max(0.2, opt_num(args, "duration").value_or(3.0)));
         std::string explicit_track;
@@ -276,7 +292,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             tc.kind = ClipKind::Text;
             tc.start = start;
             tc.duration = dur;
-            tc.text.text = words;
+            tc.text = seed_style;
             if (auto sz = opt_num(args, "size")) tc.text.size = std::clamp(*sz, 12.0, 600.0);
             if (auto tx = opt_num(args, "x")) tc.text.x = std::clamp(*tx, 0.0, 1.0);
             if (auto ty = opt_num(args, "y")) tc.text.y = std::clamp(*ty, 0.0, 1.0);
@@ -423,7 +439,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             }
             ne = p.snap_frame(std::min(latest, *end_opt));
         }
-        if (ne - ns < 1.0 / std::max(1.0, p.fps)) throw ToolError("That would leave the clip with no length.");
+        const double min_dur = p.is_frame_quantize() ? min_frame_duration(p.fps) : (1.0 / std::max(1.0, p.fps));
+        if (ne - ns < min_dur - 1e-6) throw ToolError("That would leave the clip with no length.");
         mutate([&](Project& q) {
             for (auto& clip : q.clips) {
                 if (!ids.count(clip.id)) continue;
@@ -439,13 +456,242 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
     if (name == "split_clip") {
         const auto& c = find_clip_arg(args, p);
         const double at = p.snap_frame(req_num(args, "at"));
-        if (at <= c.start + 0.5 / std::max(1.0, p.fps) || at >= c.end() - 0.5 / std::max(1.0, p.fps)) {
+        const double min_dur = p.is_frame_quantize() ? min_frame_duration(p.fps) : (0.5 / std::max(1.0, p.fps));
+        if (at < c.start + min_dur - 1e-6 || at > c.end() - min_dur + 1e-6) {
             throw ToolError("Split time isn't inside the clip.");
         }
         const auto ids = p.unlocked_ids(p.linked_ids({c.id}));
         const auto created = active.split_at(at, ids);
         if (!created.empty() && !draft) meta.live_project_mutated = true;
         return json_content({{"left", clips_json_by_ids({ids.begin(), ids.end()})}, {"right", clips_json_by_ids(created)}});
+    }
+
+    // ---- 88. merge_clips ----
+    if (name == "merge_clips") {
+        if (!args.contains("clip_ids") || !args["clip_ids"].is_array()) {
+            throw ToolError("clip_ids array is required.");
+        }
+        std::vector<std::string> req_ids;
+        std::set<std::string> seen_upper;
+        for (const auto& cj : args["clip_ids"]) {
+            if (!cj.is_string()) continue;
+            const std::string raw = trim_str(cj.get<std::string>());
+            if (raw.empty()) continue;
+            if (seen_upper.insert(to_upper(raw)).second) req_ids.push_back(raw);
+        }
+        if (req_ids.size() < 2) {
+            throw ToolError("At least 2 distinct clip_ids are required to merge.");
+        }
+        std::string err;
+        bool linked_audio_merged = false;
+        const std::string merged_id = active.merge_clips(req_ids, &err, &linked_audio_merged);
+        if (merged_id.empty()) {
+            throw ToolError(err.empty() ? "Failed to merge clips." : err);
+        }
+        if (!draft) meta.live_project_mutated = true;
+        const Clip* merged = active.project().find_clip(merged_id);
+        return json_content({
+            {"ok", true},
+            {"clip_id", merged_id},
+            {"merged_count", req_ids.size()},
+            {"duration", merged ? round3(merged->duration) : 0.0},
+            {"linked_audio_merged", linked_audio_merged}
+        });
+    }
+
+    // ---- 89. manage_timelines ----
+    if (name == "manage_timelines") {
+        const std::string action = to_lower(trim_str(args.value("action", "")));
+        if (action != "list" && action != "create" && action != "duplicate" &&
+            action != "switch" && action != "rename" && action != "delete") {
+            throw ToolError("action must be list, create, duplicate, switch, rename or delete.");
+        }
+
+        auto build_timelines_arr = [&](const Project& proj) {
+            nlohmann::json arr = nlohmann::json::array();
+            if (proj.timelines.has_value() && proj.timelines->size() >= 2) {
+                const std::string aid = proj.active_timeline_id.value_or((*proj.timelines)[0].id);
+                for (const auto& seq : *proj.timelines) {
+                    arr.push_back({
+                        {"id", seq.id},
+                        {"name", seq.name},
+                        {"width", seq.width},
+                        {"height", seq.height},
+                        {"fps", seq.fps},
+                        {"clip_count", seq.clips.size()},
+                        {"duration", round3(seq.duration())},
+                        {"active", seq.id == aid}
+                    });
+                }
+            } else {
+                arr.push_back({
+                    {"id", proj.active_timeline_id.value_or("default")},
+                    {"name", "Timeline 1"},
+                    {"width", proj.width},
+                    {"height", proj.height},
+                    {"fps", proj.fps},
+                    {"clip_count", proj.clips.size()},
+                    {"duration", round3(proj.duration())},
+                    {"active", true}
+                });
+            }
+            return arr;
+        };
+
+        auto resolve_tl_id = [&](const Project& proj, const std::string& raw) -> std::string {
+            const std::string tr = trim_str(raw);
+            if (tr.empty() || !proj.timelines.has_value()) return "";
+            const std::string up = to_upper(tr);
+            for (const auto& seq : *proj.timelines) {
+                if (to_upper(seq.id) == up || seq.name == tr) return seq.id;
+            }
+            return "";
+        };
+
+        auto reset_playhead_after_switch = [&]() {
+            if (draft) {
+                draft->playhead = 0.0;
+            } else {
+                playhead_ = 0.0;
+                playing_ = false;
+                ui_state_["selected_clip_id"] = nullptr;
+                meta.playback_changed = true;
+                meta.playback_action = "seek";
+                meta.playback_time = 0.0;
+                meta.ui_changed = true;
+                meta.ui_patch["selected_clip_id"] = nullptr;
+            }
+        };
+
+        if (action == "list") {
+            const nlohmann::json tls = build_timelines_arr(p);
+            return json_content({
+                {"ok", true},
+                {"action", "list"},
+                {"active_timeline_id", p.active_timeline_id.has_value() ? nlohmann::json(*p.active_timeline_id) : nlohmann::json(nullptr)},
+                {"count", tls.size()},
+                {"timelines", tls}
+            });
+        }
+
+        if (action == "create" || action == "duplicate") {
+            const bool is_dup = (action == "duplicate");
+            const std::string req_name = args.contains("name") && args["name"].is_string()
+                ? trim_str(args["name"].get<std::string>()) : "";
+            std::optional<int> req_w;
+            std::optional<int> req_h;
+            if (args.contains("width") && args["width"].is_number_integer()) {
+                const int w = args["width"].get<int>();
+                if (w < 16 || w > 8192) throw ToolError("width must be 16..8192.");
+                req_w = w;
+            }
+            if (args.contains("height") && args["height"].is_number_integer()) {
+                const int h = args["height"].get<int>();
+                if (h < 16 || h > 8192) throw ToolError("height must be 16..8192.");
+                req_h = h;
+            }
+            std::optional<double> req_fps;
+            if (auto f = opt_num(args, "fps")) req_fps = standard_fps(*f);
+            const bool switch_to = args.value("switch_to", true);
+            const std::string src_tl_raw = args.contains("timeline_id") && args["timeline_id"].is_string()
+                ? trim_str(args["timeline_id"].get<std::string>()) : "";
+
+            std::string created_id;
+            mutate([&](Project& q) {
+                std::string prev_active = q.active_timeline_id.value_or("");
+                if (is_dup && !src_tl_raw.empty() && q.timelines.has_value() && q.timelines->size() >= 2) {
+                    const std::string src_id = resolve_tl_id(q, src_tl_raw);
+                    if (src_id.empty()) throw ToolError("Timeline not found: " + src_tl_raw);
+                    if (src_id != prev_active) q.switch_timeline(src_id);
+                }
+                created_id = q.create_timeline(req_name, req_w, req_h, req_fps, is_dup, switch_to);
+                if (!switch_to && !prev_active.empty() && q.active_timeline_id.value_or("") != prev_active) {
+                    q.switch_timeline(prev_active);
+                }
+            });
+            if (switch_to) reset_playhead_after_switch();
+            const Project& cur = active.project();
+            const nlohmann::json tls = build_timelines_arr(cur);
+            return json_content({
+                {"ok", true},
+                {"action", action},
+                {"timeline_id", created_id},
+                {"active_timeline_id", cur.active_timeline_id.has_value() ? nlohmann::json(*cur.active_timeline_id) : nlohmann::json(nullptr)},
+                {"count", tls.size()},
+                {"timelines", tls}
+            });
+        }
+
+        if (action == "switch") {
+            const std::string raw_id = args.contains("timeline_id") && args["timeline_id"].is_string()
+                ? trim_str(args["timeline_id"].get<std::string>()) : "";
+            if (raw_id.empty()) throw ToolError("timeline_id is required for switch.");
+            const std::string target_id = resolve_tl_id(p, raw_id);
+            if (target_id.empty()) throw ToolError("Timeline not found: " + raw_id);
+            mutate([&](Project& q) {
+                if (!q.switch_timeline(target_id)) throw ToolError("Failed to switch timeline.");
+            });
+            reset_playhead_after_switch();
+            const Project& cur = active.project();
+            const nlohmann::json tls = build_timelines_arr(cur);
+            return json_content({
+                {"ok", true},
+                {"action", "switch"},
+                {"timeline_id", target_id},
+                {"active_timeline_id", cur.active_timeline_id.has_value() ? nlohmann::json(*cur.active_timeline_id) : nlohmann::json(nullptr)},
+                {"width", cur.width},
+                {"height", cur.height},
+                {"fps", cur.fps},
+                {"timelines", tls}
+            });
+        }
+
+        if (action == "rename") {
+            const std::string new_name = args.contains("name") && args["name"].is_string()
+                ? trim_str(args["name"].get<std::string>()) : "";
+            if (new_name.empty()) throw ToolError("name is required for rename.");
+            const std::string raw_id = args.contains("timeline_id") && args["timeline_id"].is_string()
+                ? trim_str(args["timeline_id"].get<std::string>()) : p.active_timeline_id.value_or("");
+            const std::string target_id = resolve_tl_id(p, raw_id);
+            if (target_id.empty()) throw ToolError("Timeline not found (or only default single timeline exists).");
+            mutate([&](Project& q) {
+                if (!q.rename_timeline(target_id, new_name)) throw ToolError("Failed to rename timeline.");
+            });
+            const Project& cur = active.project();
+            const nlohmann::json tls = build_timelines_arr(cur);
+            return json_content({
+                {"ok", true},
+                {"action", "rename"},
+                {"timeline_id", target_id},
+                {"name", new_name},
+                {"timelines", tls}
+            });
+        }
+
+        // action == "delete"
+        const std::string raw_id = args.contains("timeline_id") && args["timeline_id"].is_string()
+            ? trim_str(args["timeline_id"].get<std::string>()) : "";
+        if (raw_id.empty()) throw ToolError("timeline_id is required for delete.");
+        const std::string target_id = resolve_tl_id(p, raw_id);
+        if (target_id.empty()) throw ToolError("Timeline not found: " + raw_id);
+        const bool was_active = (p.active_timeline_id.has_value() && *p.active_timeline_id == target_id);
+        mutate([&](Project& q) {
+            std::string err;
+            if (!q.delete_timeline(target_id, &err)) {
+                throw ToolError(err.empty() ? "Failed to delete timeline." : err);
+            }
+        });
+        if (was_active) reset_playhead_after_switch();
+        const Project& cur = active.project();
+        const nlohmann::json tls = build_timelines_arr(cur);
+        return json_content({
+            {"ok", true},
+            {"action", "delete"},
+            {"deleted_timeline_id", target_id},
+            {"active_timeline_id", cur.active_timeline_id.has_value() ? nlohmann::json(*cur.active_timeline_id) : nlohmann::json(nullptr)},
+            {"count", tls.size()},
+            {"timelines", tls}
+        });
     }
 
     // ---- 18. delete_clips ----
@@ -635,14 +881,27 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
         auto fps = opt_num(args, "fps");
         std::optional<bool> hdr;
         if (args.contains("hdr") && args["hdr"].is_boolean()) hdr = args["hdr"].get<bool>();
+        std::optional<bool> fq;
+        if (args.contains("frame_quantize") && args["frame_quantize"].is_boolean()) fq = args["frame_quantize"].get<bool>();
+        std::optional<bool> mag;
+        if (args.contains("magnetic_timeline") && args["magnetic_timeline"].is_boolean()) mag = args["magnetic_timeline"].get<bool>();
+        std::optional<bool> lnk;
+        if (args.contains("linkage") && args["linkage"].is_boolean()) lnk = args["linkage"].get<bool>();
         mutate([&](Project& q) {
-            if (sz) { q.width = sz->first; q.height = sz->second; }
-            if (fps) q.fps = standard_fps(*fps);
-            if (hdr) q.hdr = *hdr ? std::optional<bool>(true) : std::nullopt;
-            q.settings_locked = true;
+            if (sz) { q.width = sz->first; q.height = sz->second; q.settings_locked = true; }
+            if (fps) { q.fps = standard_fps(*fps); q.settings_locked = true; }
+            if (hdr) { q.hdr = *hdr ? std::optional<bool>(true) : std::nullopt; q.settings_locked = true; }
+            if (fq) q.frame_quantize = *fq ? std::nullopt : std::optional<bool>(false);
+            if (mag) q.magnetic_timeline = *mag ? std::optional<bool>(true) : std::nullopt;
+            if (lnk) q.linkage = *lnk ? std::nullopt : std::optional<bool>(false);
         });
         const Project& cur = active.project();
-        return json_content({{"width", cur.width}, {"height", cur.height}, {"fps", cur.fps}, {"hdr", cur.hdr.value_or(false)}});
+        return json_content({
+            {"width", cur.width}, {"height", cur.height}, {"fps", cur.fps}, {"hdr", cur.hdr.value_or(false)},
+            {"frame_quantize", cur.is_frame_quantize()},
+            {"magnetic_timeline", cur.is_magnetic_timeline()},
+            {"linkage", cur.is_linkage()}
+        });
     }
 
     // ---- 35. set_marker ----

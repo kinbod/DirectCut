@@ -7,27 +7,44 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  BLEND_MODES,
+  TITLE_LANGUAGE_PRESETS,
   amendUndoStep,
   applyClipAttributesToProject,
   applyTimelineTrimClipsToProject,
+  applyTitleLanguagePreset,
   buildDynamicCaptionBlocks,
+  canMergeClipsInProject,
   clampTransformOffsets,
+  cleanProjectForSerialization,
   clipReversedFrom,
   cloneClipDeep,
   closeAllGaps,
+  closeMainTrackGaps,
   collectCarriedClipIds,
   computeTransitionHandleRoom,
+  createTimelineInProject,
   cropProjectToRange,
   defaultCaptionTrack,
   defaultColorGrade,
+  defaultTextBackground,
   defaultTextStyle,
+  deleteTimelineInProject,
+  effectiveFps,
   expandLinkedClipIds,
   extractClipAttributes,
   fitClipTransform,
   freezeClipAtPlayhead,
+  getProjectTimelines,
   hasCustomColorGrade,
+  isFrameQuantizeEnabled,
+  isLinkageEnabled,
+  isMagneticTimelineEnabled,
   makeDefaultProject,
   makeRoomForTransitions,
+  mergeClipsInProject,
+  minFrameDuration,
+  normalizeBlendMode,
   normalizeCaptionStyle,
   normalizeLoadedProject,
   normalizeMagicHistory,
@@ -35,17 +52,27 @@ import {
   normalizeModelRegistryData,
   normalizeProjectTransitionKind,
   pullLeftAvoidingObstacles,
+  removeClipsFromProject,
+  renameTimelineInProject,
   resolveCaptionOutline,
   resolveOverlapsInProject,
   retimeClipDuration,
   rippleTrimHead,
   rippleTrimTail,
+  serializeRoomDocument,
+  setProjectFrameQuantize,
+  setProjectLinkage,
+  setProjectMagneticTimeline,
   shiftClipTransform,
   slipProjectClip,
+  snapToFrame,
   speedRampMirrored,
   speedRampSourceAt,
   speedRampSpan,
   splitProjectAt,
+  switchTimelineInProject,
+  syncActiveTimelineIntoProject,
+  timeToFrameIndex,
   trimClipHeadTo,
   trimClipTailTo,
   validateLocalBrainSlots,
@@ -1193,12 +1220,12 @@ describe('v1.8.0 Desktop MCP bridge helpers & shared registry mirror', () => {
     assert.equal(j1?.progress, 0.75)
     assert.equal(j1?.filename, 'cut.mp4')
 
-    const about = buildMcpAboutPayload('1.4.0', { addonLoaded: true, version: '1.4.0' })
+    const about = buildMcpAboutPayload('1.5.0', { addonLoaded: true, version: '1.5.0' })
     assert.equal(about.ok, true)
     assert.equal(about.app_name, 'DirectCut')
     assert.equal(about.name, 'DirectCut')
     assert.equal(about.repository, 'https://github.com/superfang-119/DirectCut')
-    assert.equal(about.version, '1.4.0')
+    assert.equal(about.version, '1.5.0')
     assert.equal(about.mcp_tools, 83)
     assert.equal(about.ffmpeg_lgpl_dynamic, true)
 
@@ -2189,5 +2216,448 @@ describe('Wave 2 + Wave 3 Phase C Creative Suite: 44 FX, 32 transitions, 36 look
     const norm = normalizeLoadedProject({ ...base, clips: [animatedClip] })
     assert.equal(norm.clips[0].text.animation, 'cross_slide')
     assert.equal(norm.clips[0].text.secondaryText, 'NEXT')
+  })
+})
+
+describe('Phase 1: Frame-Exact Quantization, Sparse Flags, Magnetic Timeline + Linkage & Merge Clips', () => {
+  it('computes effectiveFps and snapToFrame accurately for integer and NTSC rational rates', () => {
+    approx(effectiveFps(30), 30, 1e-9)
+    approx(effectiveFps(24), 24, 1e-9)
+    approx(effectiveFps(23.976), 24000 / 1001, 1e-9)
+    approx(effectiveFps(29.97), 30000 / 1001, 1e-9)
+    approx(effectiveFps(59.94), 60000 / 1001, 1e-9)
+
+    // Integer 30fps snap
+    approx(snapToFrame(1.016, 30), 30 / 30, 1e-6)
+    approx(snapToFrame(1.02, 30), 31 / 30, 1e-6)
+    assert.equal(snapToFrame(-0.5, 30), 0)
+
+    // NTSC 29.97fps (30000/1001) snap & frame index
+    const ntscFps = 30000 / 1001
+    const frame30 = 30 / ntscFps
+    approx(snapToFrame(frame30 + 0.004, 29.97), frame30, 1e-6)
+    assert.equal(timeToFrameIndex(frame30, 29.97), 30)
+    approx(minFrameDuration(29.97), 1001 / 30000, 1e-8)
+  })
+
+  it('round-trips frameQuantize, magneticTimeline, and linkage sparsely in .room JSON', () => {
+    const defProj = makeDefaultProject()
+    assert.equal(isFrameQuantizeEnabled(defProj), true)
+    assert.equal(isMagneticTimelineEnabled(defProj), false)
+    assert.equal(isLinkageEnabled(defProj), true)
+
+    // Explicit defaults must be omitted from serialized .room JSON
+    const explicitDefault: Project = {
+      ...defProj,
+      frameQuantize: true,
+      magneticTimeline: false,
+      linkage: true
+    }
+    const cleanJson = serializeRoomDocument(explicitDefault)
+    const parsedClean = JSON.parse(cleanJson) as { project: Record<string, unknown> }
+    assert.equal('frameQuantize' in parsedClean.project, false)
+    assert.equal('magneticTimeline' in parsedClean.project, false)
+    assert.equal('linkage' in parsedClean.project, false)
+
+    // Non-default values must serialize and round-trip cleanly
+    let custom = setProjectFrameQuantize(defProj, false)
+    custom = setProjectMagneticTimeline(custom, true)
+    custom = setProjectLinkage(custom, false)
+    const customParsed = JSON.parse(serializeRoomDocument(custom)) as { project: Project }
+    assert.equal(customParsed.project.frameQuantize, false)
+    assert.equal(customParsed.project.magneticTimeline, true)
+    assert.equal(customParsed.project.linkage, false)
+
+    const loaded = normalizeLoadedProject(customParsed.project)
+    assert.equal(isFrameQuantizeEnabled(loaded), false)
+    assert.equal(isMagneticTimelineEnabled(loaded), true)
+    assert.equal(isLinkageEnabled(loaded), false)
+
+    // Resetting back to defaults removes the keys cleanly
+    const reset = cleanProjectForSerialization(
+      setProjectLinkage(setProjectMagneticTimeline(setProjectFrameQuantize(loaded, true), false), true)
+    )
+    assert.equal('frameQuantize' in reset, false)
+    assert.equal('magneticTimeline' in reset, false)
+    assert.equal('linkage' in reset, false)
+  })
+
+  it('auto-ripples main track V1 when magneticTimeline=true and shifts unlocked overlays & caption overrides when linkage=true', () => {
+    const v1a = makeVideoClip({ id: 'V1-A', trackID: 'V1', start: 0, duration: 4, sourceStart: 0 })
+    const v1b = makeVideoClip({ id: 'V1-B', trackID: 'V1', start: 4, duration: 5, sourceStart: 4 })
+    const v2Overlay = makeVideoClip({
+      id: 'V2-OV',
+      trackID: 'V2',
+      kind: 'text',
+      assetID: undefined,
+      start: 5,
+      duration: 2,
+      linkID: 'OV-LNK'
+    })
+    const a1OverlayAudio = makeVideoClip({
+      id: 'A1-OV',
+      trackID: 'A1',
+      kind: 'audio',
+      start: 5,
+      duration: 2,
+      linkID: 'OV-LNK'
+    })
+    const lockedOverlay = makeVideoClip({
+      id: 'V3-LOCK',
+      trackID: 'V3',
+      kind: 'text',
+      assetID: undefined,
+      start: 5,
+      duration: 2
+    })
+
+    const base: Project = {
+      ...makeMinimalProject([v1a, v1b, v2Overlay, a1OverlayAudio, lockedOverlay]),
+      videoTracks: [
+        { id: 'V1', kind: 'video', hidden: false, muted: false, gainDB: 0, solo: false, locked: false, duckDB: -12 },
+        { id: 'V2', kind: 'video', hidden: false, muted: false, gainDB: 0, solo: false, locked: false, duckDB: -12 },
+        { id: 'V3', kind: 'video', hidden: false, muted: false, gainDB: 0, solo: false, locked: true, duckDB: -12 }
+      ],
+      magneticTimeline: true,
+      captions: {
+        ...defaultCaptionTrack(),
+        overrides: [
+          { time: 1.5, text: 'inside deleted clip' },
+          { time: 5.5, text: 'after deleted clip' }
+        ]
+      }
+    }
+
+    // Even with ripple=false, magneticTimeline=true auto-ripples main track V1 and carries V2/A1 overlays & caption overrides
+    const afterRemove = removeClipsFromProject(base, new Set(['V1-A']), false)
+    approx(afterRemove.clips.find((c) => c.id === 'V1-B')?.start ?? -1, 0, 1e-6)
+    approx(afterRemove.clips.find((c) => c.id === 'V2-OV')?.start ?? -1, 1.0, 1e-6)
+    approx(afterRemove.clips.find((c) => c.id === 'A1-OV')?.start ?? -1, 1.0, 1e-6)
+    approx(afterRemove.clips.find((c) => c.id === 'V3-LOCK')?.start ?? -1, 5.0, 1e-6, 'locked overlay track must stay put')
+    assert.equal(afterRemove.captions?.overrides?.length, 1)
+    assert.equal(afterRemove.captions?.overrides?.[0].text, 'after deleted clip')
+    approx(afterRemove.captions?.overrides?.[0].time ?? -1, 1.5, 1e-6)
+
+    // With linkage=false, V1 still ripples but overlays and caption overrides stay stationary
+    const unlinked = removeClipsFromProject(setProjectLinkage(base, false), new Set(['V1-A']), false)
+    approx(unlinked.clips.find((c) => c.id === 'V1-B')?.start ?? -1, 0, 1e-6)
+    approx(unlinked.clips.find((c) => c.id === 'V2-OV')?.start ?? -1, 5.0, 1e-6)
+    assert.equal(unlinked.captions?.overrides?.length, 2)
+    approx(unlinked.captions?.overrides?.[1].time ?? -1, 5.5, 1e-6)
+
+    // Ripple tail trim on main track V1 also shifts downstream overlays & caption overrides
+    const tailTrimmed = rippleTrimTail(base, 'V1-A', 2.0)
+    assert.equal(tailTrimmed.trimmed, true)
+    approx(tailTrimmed.project.clips.find((c) => c.id === 'V1-B')?.start ?? -1, 2.0, 1e-6)
+    approx(tailTrimmed.project.clips.find((c) => c.id === 'V2-OV')?.start ?? -1, 3.0, 1e-6)
+    approx(tailTrimmed.project.captions?.overrides?.[1].time ?? -1, 3.5, 1e-6)
+
+    // closeMainTrackGaps closes V1 gaps and shifts anchored overlays & overrides
+    const gapped: Project = {
+      ...base,
+      clips: [
+        makeVideoClip({ id: 'V1-A', trackID: 'V1', start: 0, duration: 2 }),
+        makeVideoClip({ id: 'V1-B', trackID: 'V1', start: 5, duration: 3 }),
+        makeVideoClip({ id: 'V2-OV', trackID: 'V2', kind: 'text', assetID: undefined, start: 6, duration: 1 })
+      ],
+      captions: { ...defaultCaptionTrack(), overrides: [{ time: 6.5, text: 'gapped cap' }] }
+    }
+    const closedMain = closeMainTrackGaps(gapped)
+    assert.equal(closedMain.changed, true)
+    approx(closedMain.project.clips.find((c) => c.id === 'V1-B')?.start ?? -1, 2.0, 1e-6)
+    approx(closedMain.project.clips.find((c) => c.id === 'V2-OV')?.start ?? -1, 3.0, 1e-6)
+    approx(closedMain.project.captions?.overrides?.[0].time ?? -1, 3.5, 1e-6)
+  })
+
+  it('merges contiguous split clips (preserving fades, keyframes & linked audio) and rejects disjoint/mismatched clips', () => {
+    const vOrig = makeVideoClip({
+      id: 'V-ORIG',
+      trackID: 'V1',
+      start: 0,
+      duration: 6,
+      sourceStart: 1,
+      speed: 1,
+      fadeIn: 0.4,
+      fadeInCurve: 'easeIn',
+      fadeOut: 0.6,
+      fadeOutCurve: 'easeOut',
+      linkID: 'AV-LINK',
+      keyframes: {
+        scale: [
+          { time: 0, value: 1.0, easing: 'linear' },
+          { time: 6, value: 1.6, easing: 'linear' }
+        ]
+      }
+    })
+    const aOrig = makeVideoClip({
+      id: 'A-ORIG',
+      trackID: 'A1',
+      kind: 'audio',
+      start: 0,
+      duration: 6,
+      sourceStart: 1,
+      speed: 1,
+      fadeIn: 0.2,
+      fadeOut: 0.5,
+      linkID: 'AV-LINK'
+    })
+    const proj = makeMinimalProject([vOrig, aOrig])
+
+    // Split at 2.5s into (V_L, A_L) + (V_R, A_R)
+    const splitProj = splitProjectAt(proj, 2.5, new Set(['V-ORIG', 'A-ORIG']))
+    const vSlices = splitProj.clips.filter((c) => c.trackID === 'V1').sort((a, b) => a.start - b.start)
+    assert.equal(vSlices.length, 2)
+    assert.equal(canMergeClipsInProject(splitProj, vSlices.map((c) => c.id)), true)
+
+    const mergedRes = mergeClipsInProject(splitProj, vSlices.map((c) => c.id))
+    assert.equal(mergedRes.ok, true)
+    assert.equal(mergedRes.mergedCount, 2)
+    assert.equal(mergedRes.linkedAudioMerged, true)
+    assert.equal(mergedRes.project.clips.length, 2, 'both V1 and A1 split pairs should merge back to 2 clips')
+
+    const vMerged = mergedRes.project.clips.find((c) => c.id === mergedRes.mergedClipId)!
+    const aMerged = mergedRes.project.clips.find((c) => c.trackID === 'A1')!
+    approx(vMerged.start, 0, 1e-6)
+    approx(vMerged.duration, 6.0, 1e-6)
+    approx(vMerged.sourceStart, 1.0, 1e-6)
+    approx(vMerged.fadeIn, 0.4, 1e-6)
+    assert.equal(vMerged.fadeInCurve, 'easeIn')
+    approx(vMerged.fadeOut, 0.6, 1e-6)
+    assert.equal(vMerged.fadeOutCurve, 'easeOut')
+    assert.ok(vMerged.linkID && vMerged.linkID === aMerged.linkID, 'merged V1 and A1 stay linked')
+    approx(aMerged.duration, 6.0, 1e-6)
+    const scaleKfs = vMerged.keyframes?.scale ?? []
+    assert.ok(scaleKfs.length >= 2)
+    approx(scaleKfs[0].time, 0, 1e-5)
+    approx(scaleKfs[0].value, 1.0, 1e-5)
+    approx(scaleKfs[scaleKfs.length - 1].time, 6.0, 1e-5)
+    approx(scaleKfs[scaleKfs.length - 1].value, 1.6, 1e-5)
+
+    // Disjoint timeline gap rejection
+    const disjointProj = makeMinimalProject([
+      makeVideoClip({ id: 'D1', trackID: 'V1', start: 0, duration: 2, sourceStart: 0 }),
+      makeVideoClip({ id: 'D2', trackID: 'V1', start: 2.5, duration: 2, sourceStart: 2.5 })
+    ])
+    assert.equal(canMergeClipsInProject(disjointProj, ['D1', 'D2']), false)
+    assert.equal(mergeClipsInProject(disjointProj, ['D1', 'D2']).ok, false)
+
+    // Disjoint source time rejection (timeline adjacent, source jump)
+    const srcJumpProj = makeMinimalProject([
+      makeVideoClip({ id: 'S1', trackID: 'V1', start: 0, duration: 2, sourceStart: 0 }),
+      makeVideoClip({ id: 'S2', trackID: 'V1', start: 2, duration: 2, sourceStart: 5.0 })
+    ])
+    assert.equal(mergeClipsInProject(srcJumpProj, ['S1', 'S2']).ok, false)
+
+    // Different speed / different track / locked track rejections
+    const speedMismatch = makeMinimalProject([
+      makeVideoClip({ id: 'SP1', trackID: 'V1', start: 0, duration: 2, sourceStart: 0, speed: 1 }),
+      makeVideoClip({ id: 'SP2', trackID: 'V1', start: 2, duration: 2, sourceStart: 2, speed: 2 })
+    ])
+    assert.equal(mergeClipsInProject(speedMismatch, ['SP1', 'SP2']).ok, false)
+
+    const lockedProj = makeMinimalProject([
+      makeVideoClip({ id: 'L1', trackID: 'V2', start: 0, duration: 2, sourceStart: 0 }),
+      makeVideoClip({ id: 'L2', trackID: 'V2', start: 2, duration: 2, sourceStart: 2 })
+    ])
+    assert.equal(mergeClipsInProject(lockedProj, ['L1', 'L2']).ok, false)
+  })
+})
+
+describe('Phase 2: Multi-Timeline Sequence Sync, 8 GPU Blend Modes & Flip H/V Sparse Parity', () => {
+  it('sparsely omits normal blendMode and false flipH/flipV while round-tripping all 8 blend modes and active flips', () => {
+    assert.equal(BLEND_MODES.length, 8)
+    assert.equal(normalizeBlendMode('softLight'), 'soft_light')
+    assert.equal(normalizeBlendMode('unknown_mode'), 'normal')
+
+    const base = makeDefaultProject()
+    base.clips[0] = {
+      ...base.clips[0],
+      id: 'C-DEF',
+      blendMode: 'normal',
+      transform: { scale: 1, x: 0, y: 0, flipH: false, flipV: false }
+    }
+    base.clips[1] = {
+      ...base.clips[1],
+      id: 'C-CUSTOM',
+      blendMode: 'soft_light',
+      transform: { scale: 1.2, x: 0.05, y: -0.05, flipH: true, flipV: true }
+    }
+
+    const serialized = serializeRoomDocument(base)
+    const parsed = JSON.parse(serialized) as { project: Project }
+    const cDef = parsed.project.clips.find((c) => c.id === 'C-DEF')!
+    const cCustom = parsed.project.clips.find((c) => c.id === 'C-CUSTOM')!
+
+    // Default values must NEVER pollute .room JSON
+    assert.equal('blendMode' in cDef, false)
+    assert.equal('flipH' in (cDef.transform ?? {}), false)
+    assert.equal('flipV' in (cDef.transform ?? {}), false)
+
+    // Non-default values must round-trip losslessly
+    assert.equal(cCustom.blendMode, 'soft_light')
+    assert.equal(cCustom.transform?.flipH, true)
+    assert.equal(cCustom.transform?.flipV, true)
+
+    // Copy / paste attributes preserves blendMode & flip flags
+    const copied = extractClipAttributes(cCustom, 'custom')
+    const pasted = applyClipAttributesToProject(normalizeLoadedProject(parsed.project), new Set(['C-DEF']), copied)
+    const cDefAfterPaste = pasted.project.clips.find((c) => c.id === 'C-DEF')!
+    assert.equal(cDefAfterPaste.blendMode, 'soft_light')
+    assert.equal(cDefAfterPaste.transform?.flipH, true)
+    assert.equal(cDefAfterPaste.transform?.flipV, true)
+
+    // Check all 8 blend modes survive normalization
+    for (const bm of BLEND_MODES) {
+      const p = makeDefaultProject()
+      p.clips[0] = { ...p.clips[0], blendMode: bm }
+      const norm = normalizeLoadedProject(p)
+      if (bm === 'normal') {
+        assert.equal('blendMode' in norm.clips[0], false)
+      } else {
+        assert.equal(norm.clips[0].blendMode, bm)
+      }
+    }
+  })
+
+  it('keeps single-timeline projects zero-pollution and syncs create/duplicate/switch/rename/delete across multi-timelines', () => {
+    const p0 = makeDefaultProject()
+    const singleInfo = getProjectTimelines(p0)
+    assert.equal(singleInfo.timelines.length, 1)
+    const singleJson = JSON.parse(serializeRoomDocument(p0)) as { project: Record<string, unknown> }
+    assert.equal('timelines' in singleJson.project, false)
+    assert.equal('activeTimelineId' in singleJson.project, false)
+
+    // Duplicate active 16:9 timeline into a 9:16 vertical timeline
+    const created = createTimelineInProject(p0, {
+      duplicateActive: true,
+      width: 1080,
+      height: 1920,
+      name: 'Shorts 9:16',
+      switchToNew: true
+    })
+    const p2 = created.project
+    assert.equal(p2.width, 1080)
+    assert.equal(p2.height, 1920)
+    assert.equal(p2.timelines?.length, 2)
+    assert.equal(p2.activeTimelineId, created.timelineId)
+    assert.equal(p2.clips.length, p0.clips.length)
+
+    // Mutate top-level clips on the active 9:16 timeline (e.g. add blendMode + flipH) and sync
+    const editedVertical: Project = syncActiveTimelineIntoProject({
+      ...p2,
+      clips: p2.clips.map((c, idx) => (idx === 0 ? { ...c, blendMode: 'multiply', transform: { scale: 1, x: 0, y: 0, flipH: true } } : c))
+    })
+
+    // Switch back to the original 1920x1080 timeline
+    const firstId = editedVertical.timelines![0].id
+    const switchedBack = switchTimelineInProject(editedVertical, firstId)
+    assert.equal(switchedBack.switched, true)
+    assert.equal(switchedBack.project.width, 1920)
+    assert.equal(switchedBack.project.height, 1080)
+    assert.equal('blendMode' in switchedBack.project.clips[0], false)
+
+    // Rename the 9:16 timeline and serialize/reload .room JSON
+    const renamed = renameTimelineInProject(switchedBack.project, created.timelineId, 'Douyin Master')
+    const roundTripped = normalizeLoadedProject(JSON.parse(serializeRoomDocument(renamed)).project as Project)
+    assert.equal(roundTripped.timelines?.length, 2)
+    assert.equal(roundTripped.timelines?.find((t) => t.id === created.timelineId)?.name, 'Douyin Master')
+
+    // Switch back to the 9:16 timeline after roundtrip: edits must be intact
+    const switchedVertical = switchTimelineInProject(roundTripped, created.timelineId)
+    assert.equal(switchedVertical.switched, true)
+    assert.equal(switchedVertical.project.width, 1080)
+    assert.equal(switchedVertical.project.clips[0].blendMode, 'multiply')
+    assert.equal(switchedVertical.project.clips[0].transform?.flipH, true)
+
+    // Deleting one timeline leaving only 1 strips top-level `timelines` and `activeTimelineId` cleanly
+    const deleted = deleteTimelineInProject(switchedVertical.project, firstId)
+    assert.equal(deleted.deleted, true)
+    assert.equal('timelines' in deleted.project, false)
+    assert.equal('activeTimelineId' in deleted.project, false)
+    assert.equal(deleted.project.width, 1080)
+    assert.equal(deleted.project.clips[0].blendMode, 'multiply')
+  })
+})
+
+describe('Phase 3: Title Backdrop, 15 Multilingual Presets, Writing Direction & Emoji Sparse Parity', () => {
+  it('exposes all 15 multilingual presets with exact IDs, directions, and applies backdrop + emoji text cleanly', () => {
+    const expectedIds = [
+      'arabic',
+      'chinese',
+      'chinese_traditional',
+      'hindi',
+      'thai',
+      'japanese',
+      'korean',
+      'hebrew',
+      'persian',
+      'urdu',
+      'bengali',
+      'vietnamese',
+      'russian',
+      'ukrainian',
+      'greek'
+    ]
+    assert.equal(TITLE_LANGUAGE_PRESETS.length, 15)
+    assert.deepEqual(
+      TITLE_LANGUAGE_PRESETS.map((p) => p.id),
+      expectedIds
+    )
+
+    const rtlIds = new Set(TITLE_LANGUAGE_PRESETS.filter((p) => p.direction === 'rtl').map((p) => p.id))
+    assert.deepEqual(Array.from(rtlIds).sort(), ['arabic', 'hebrew', 'persian', 'urdu'])
+
+    const appliedArabic = applyTitleLanguagePreset(defaultTextStyle(), 'arabic', true)
+    assert.equal(appliedArabic.preset, 'arabic')
+    assert.equal(appliedArabic.writingDirection, 'rtl')
+    assert.equal(appliedArabic.string, 'مرحباً بالعالم ✨')
+    assert.equal(appliedArabic.background?.on, true)
+    assert.ok((appliedArabic.background?.paddingX ?? 0) > 0)
+  })
+
+  it('round-trips TextStyle.background, preset, and writingDirection sparsely in .room JSON', () => {
+    const p = makeDefaultProject()
+    p.clips[0] = {
+      ...p.clips[0],
+      id: 'T-DEF',
+      kind: 'text',
+      text: {
+        ...defaultTextStyle('Plain'),
+        preset: '',
+        background: defaultTextBackground() // on: false
+      }
+    }
+    p.clips[1] = {
+      ...p.clips[1],
+      id: 'T-RICH',
+      kind: 'text',
+      text: applyTitleLanguagePreset(defaultTextStyle(), 'korean', true)
+    }
+
+    const serialized = serializeRoomDocument(p)
+    const parsed = JSON.parse(serialized) as { project: Project }
+    const tDef = parsed.project.clips.find((c) => c.id === 'T-DEF')!
+    const tRich = parsed.project.clips.find((c) => c.id === 'T-RICH')!
+
+    // Disabled backdrop / empty preset / unset writingDirection must NOT pollute JSON
+    assert.equal('background' in tDef.text, false)
+    assert.equal('preset' in tDef.text, false)
+    assert.equal('writingDirection' in tDef.text, false)
+
+    // Active backdrop, preset, and writingDirection round-trip cleanly
+    assert.equal(tRich.text.preset, 'korean')
+    assert.equal(tRich.text.writingDirection, 'ltr')
+    assert.equal(tRich.text.string, '안녕하세요 세계 🔥')
+    assert.equal(tRich.text.background?.on, true)
+    assert.equal(tRich.text.background?.radius, 14)
+
+    const loaded = normalizeLoadedProject(parsed.project)
+    const loadedRich = loaded.clips.find((c) => c.id === 'T-RICH')!
+    assert.equal(loadedRich.text.preset, 'korean')
+    assert.equal(loadedRich.text.background?.on, true)
+
+    const cloned = cloneClipDeep(loadedRich)
+    assert.ok(cloned.text.background && cloned.text.background !== loadedRich.text.background)
+    assert.ok(cloned.text.background.color !== loadedRich.text.background!.color)
   })
 })
