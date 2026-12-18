@@ -1795,6 +1795,9 @@ struct Clip {
     std::optional<VoiceFxConfig> voice_fx;
     // Wave 6 optional extensions (omitted from .room when unset/default)
     std::optional<InteractiveMatteConfig> interactive_matte;
+    // DirectCut v2.0.0 optional studio link metadata (omitted from .room/.dcut when unset)
+    std::optional<std::string> studio_shot_id; // JSON key: "studioShotId"
+    std::optional<std::string> studio_take_id; // JSON key: "studioTakeId"
     nlohmann::json extra_fields = nlohmann::json::object();
 
     std::vector<ClipMaskItem> effective_masks() const {
@@ -1971,6 +1974,8 @@ struct Project {
     std::optional<std::string> active_timeline_id;
     // Wave 5 sparse proxy toggle (serialized ONLY when true)
     std::optional<bool> proxy_enabled;
+    // DirectCut v2.0.0 optional link to sibling DirectStudio project (.dstudio; prefer relative path)
+    std::optional<std::string> studio_project_path; // JSON key: "studioProjectPath"
     nlohmann::json extra_fields = nlohmann::json::object();
 
     static Project make_default() {

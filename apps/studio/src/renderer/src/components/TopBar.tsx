@@ -1,26 +1,28 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectStudio
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React from 'react'
-import type { McpStatus, TelaHardwareStatus } from '@shared/studioTypes'
+import React, { useEffect, useRef, useState } from 'react'
+import type { WorkspaceMode } from '@shared/studioTypes'
+import { getStageDef, type StudioStage } from '../shell/stages'
 
 interface TopBarProps {
   projectName: string
   projectPath: string
-  theme: 'dark' | 'light'
+  activeStage: StudioStage
+  workspaceMode: WorkspaceMode
   canUndo: boolean
   canRedo: boolean
   busy: boolean
-  hwStatus: TelaHardwareStatus | null
-  mcpStatus: McpStatus
+  onChangeWorkspaceMode: (mode: WorkspaceMode) => void
+  onOpenCommandPalette: () => void
+  onStagePrimaryAction: (stage: StudioStage) => void
   onNewProject: () => void
+  onOpenTemplatesModal: () => void
   onOpenProject: () => void
   onSaveProject: () => void
+  onExportBundle: () => void
   onUndo: () => void
   onRedo: () => void
-  onToggleTheme: () => void
-  onOpenMcpModal: () => void
-  onOpenTelaModal: () => void
   onOpenAboutModal: () => void
   onSendToDirectCut: () => void
 }
@@ -28,33 +30,43 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   projectName,
   projectPath,
-  theme,
+  activeStage,
+  workspaceMode,
   canUndo,
   canRedo,
   busy,
-  hwStatus,
-  mcpStatus,
+  onChangeWorkspaceMode,
+  onOpenCommandPalette,
+  onStagePrimaryAction,
   onNewProject,
+  onOpenTemplatesModal,
   onOpenProject,
   onSaveProject,
+  onExportBundle,
   onUndo,
   onRedo,
-  onToggleTheme,
-  onOpenMcpModal,
-  onOpenTelaModal,
   onOpenAboutModal,
   onSendToDirectCut
 }) => {
-  const gpuLabel = hwStatus?.gpu?.ok
-    ? `${hwStatus.gpu.name.replace('NVIDIA ', '').replace(' Workstation Edition', '')} · ${Math.round(hwStatus.gpu.totalVramMiB / 1024)}G`
-    : 'Tela GPU 检测中'
-  const planBadge = hwStatus?.executionPlan?.mode === 'high_vram_split_workers'
-    ? '防驱逐分治'
-    : hwStatus?.executionPlan?.recommendedVramBudget || 'auto'
+  const [projMenuOpen, setProjMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!projMenuOpen) return
+    const onDocDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setProjMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onDocDown)
+    return () => window.removeEventListener('mousedown', onDocDown)
+  }, [projMenuOpen])
+
+  const stageDef = getStageDef(activeStage)
 
   return (
-    <header className="topbar" data-testid="region-topbar">
-      <div className="topbar-group">
+    <header className="topbar-compact" data-testid="region-topbar">
+      <div className="topbar-compact-left">
         <div
           className="brand-badge"
           data-testid="btn-about-studio"
@@ -71,35 +83,159 @@ export const TopBar: React.FC<TopBarProps> = ({
           title="关于 DirectStudio 与开源许可 (v1.0.0)"
         >
           <span className="brand-dot">S</span>
-          <span>DirectStudio</span>
         </div>
-        <div className="proj-pill" title={projectPath || '未保存工程'}>
-          {projectName || 'Untitled DirectStudio'}
+
+        <div className="proj-menu-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className={`proj-menu-trigger ${projMenuOpen ? 'open' : ''}`}
+            data-testid="btn-project-menu"
+            onClick={() => setProjMenuOpen((v) => !v)}
+            title={projectPath || '工程菜单（新建 / 模板 / 打开 / 保存 / 导出包）'}
+          >
+            <span className="proj-menu-name">{projectName || 'Untitled DirectStudio'}</span>
+            <span style={{ fontSize: 9, color: 'var(--text-2)' }}>▾</span>
+          </button>
+
+          {projMenuOpen && (
+            <div className="proj-menu-popover" data-testid="project-menu-popover">
+              <button
+                type="button"
+                className="proj-menu-item"
+                disabled={busy}
+                onClick={() => {
+                  setProjMenuOpen(false)
+                  onNewProject()
+                }}
+              >
+                <span>＋ 新建空白工程</span>
+              </button>
+              <button
+                type="button"
+                className="proj-menu-item"
+                data-testid="btn-templates"
+                disabled={busy}
+                onClick={() => {
+                  setProjMenuOpen(false)
+                  onOpenTemplatesModal()
+                }}
+              >
+                <span>📚 从 18 套模板新建...</span>
+              </button>
+              <div className="proj-menu-divider" />
+              <button
+                type="button"
+                className="proj-menu-item"
+                disabled={busy}
+                onClick={() => {
+                  setProjMenuOpen(false)
+                  onOpenProject()
+                }}
+              >
+                <span>📂 打开工程 (.dstudio / .zip)</span>
+              </button>
+              <button
+                type="button"
+                className="proj-menu-item"
+                disabled={busy}
+                onClick={() => {
+                  setProjMenuOpen(false)
+                  onSaveProject()
+                }}
+              >
+                <span>💾 保存工程</span>
+                <kbd>Ctrl+S</kbd>
+              </button>
+              <button
+                type="button"
+                className="proj-menu-item"
+                data-testid="btn-export-bundle"
+                disabled={busy}
+                onClick={() => {
+                  setProjMenuOpen(false)
+                  onExportBundle()
+                }}
+              >
+                <span>📦 导出便携包 (.dstudio.zip)</span>
+              </button>
+            </div>
+          )}
         </div>
-        <button className="btn btn-xs" onClick={onNewProject} disabled={busy}>新建</button>
-        <button className="btn btn-xs" onClick={onOpenProject} disabled={busy}>打开</button>
-        <button className="btn btn-xs" onClick={onSaveProject} disabled={busy}>保存</button>
-        <button className="btn btn-xs" data-testid="btn-undo" onClick={onUndo} disabled={!canUndo || busy} title="Ctrl+Z">撤销</button>
-        <button className="btn btn-xs" data-testid="btn-redo" onClick={onRedo} disabled={!canRedo || busy} title="Ctrl+Y">重做</button>
+
+        <button
+          type="button"
+          className="btn btn-xs"
+          data-testid="btn-undo"
+          onClick={onUndo}
+          disabled={!canUndo || busy}
+          title="撤销 (Ctrl+Z)"
+        >
+          ↶ 撤销
+        </button>
+        <button
+          type="button"
+          className="btn btn-xs"
+          data-testid="btn-redo"
+          onClick={onRedo}
+          disabled={!canRedo || busy}
+          title="重做 (Ctrl+Y)"
+        >
+          ↷ 重做
+        </button>
       </div>
 
-      <div className="topbar-group">
-        <button className="status-pill" data-testid="btn-tela-status" onClick={onOpenTelaModal} title={hwStatus?.executionPlan?.rationale || 'Tela 硬件体检与常驻管理'}>
-          <span className={`dot ${hwStatus?.gpu?.ok ? '' : 'warn'}`} />
-          <span>{gpuLabel}</span>
-          <span style={{ color: 'var(--text-2)' }}>· {planBadge}</span>
+      <div className="topbar-compact-center">
+        <span className="stage-breadcrumb">
+          <span>{stageDef.icon}</span>
+          <span>{stageDef.label}</span>
+          <span>›</span>
+        </span>
+        <div className="stage-subtabs" role="tablist" aria-label="阶段子视图切换">
+          {stageDef.subModes.map((sub) => (
+            <button
+              key={sub.mode}
+              type="button"
+              className={`stage-subtab-btn ${workspaceMode === sub.mode ? 'active' : ''}`}
+              data-testid={sub.testId}
+              onClick={() => onChangeWorkspaceMode(sub.mode)}
+              title={sub.title}
+            >
+              <span>{sub.icon}</span>
+              <span>{sub.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="topbar-compact-right">
+        <button
+          type="button"
+          className="cmd-trigger-btn"
+          data-testid="btn-command-palette"
+          onClick={onOpenCommandPalette}
+          title="打开全局命令面板 (Ctrl+K)"
+        >
+          <span>⌘ 命令</span>
+          <kbd>Ctrl+K</kbd>
         </button>
 
-        <button className="btn btn-xs" data-testid="btn-theme-toggle" onClick={onToggleTheme}>
-          {theme === 'dark' ? '☀ 亮色' : '🌙 暗黑'}
+        <button
+          type="button"
+          className="btn btn-xs btn-accent"
+          data-testid="btn-stage-primary-action"
+          disabled={busy}
+          onClick={() => onStagePrimaryAction(activeStage)}
+        >
+          {stageDef.primaryActionLabel}
         </button>
 
-        <button className="status-pill" data-testid="btn-mcp-status" onClick={onOpenMcpModal} title="一键接入 Claude Code / Codex / Cursor / Antigravity">
-          <span className={`dot ${mcpStatus.running ? '' : 'warn'}`} />
-          <span>MCP {mcpStatus.toolCount} ({mcpStatus.running ? `:${mcpStatus.port}` : '离线'})</span>
-        </button>
-
-        <button className="btn btn-white" data-testid="btn-send-directcut" onClick={onSendToDirectCut} disabled={busy}>
+        <button
+          type="button"
+          className="btn btn-white topbar-directcut-btn"
+          data-testid="btn-send-directcut"
+          onClick={onSendToDirectCut}
+          disabled={busy}
+        >
           送入 DirectCut →
         </button>
       </div>

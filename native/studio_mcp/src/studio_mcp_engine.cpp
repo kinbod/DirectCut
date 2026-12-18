@@ -2,9 +2,14 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directstudio/studio_mcp_engine.hpp"
+#include "directstudio/kitty_preview.hpp"
 #include "directstudio/prompt_compiler.hpp"
+#include "directstudio/studio_audit.hpp"
+#include "directstudio/studio_features.hpp"
+#include "directstudio/studio_templates.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <stdexcept>
 
@@ -47,6 +52,26 @@ nlohmann::json StudioMcpEngine::tool_ok(const nlohmann::json& payload) {
         {"content", nlohmann::json::array({
             {{"type", "text"}, {"text", payload.dump(2)}}
         })},
+        {"isError", false}
+    };
+}
+
+nlohmann::json StudioMcpEngine::tool_ok_with_image(
+    const nlohmann::json& payload,
+    const std::string& base64_data,
+    const std::string& mime_type) {
+    nlohmann::json content = nlohmann::json::array({
+        {{"type", "text"}, {"text", payload.dump(2)}}
+    });
+    if (!base64_data.empty()) {
+        content.push_back({
+            {"type", "image"},
+            {"data", base64_data},
+            {"mimeType", mime_type}
+        });
+    }
+    return {
+        {"content", std::move(content)},
         {"isError", false}
     };
 }
@@ -119,7 +144,10 @@ StudioMcpEngine::DispatchResult StudioMcpEngine::handle_jsonrpc(const nlohmann::
             {"id", id},
             {"result", {
                 {"protocolVersion", "2025-03-26"},
-                {"capabilities", {{"tools", nlohmann::json::object()}}},
+                {"capabilities", {
+                    {"tools", nlohmann::json::object()},
+                    {"resources", {{"subscribe", false}, {"listChanged", false}}}
+                }},
                 {"serverInfo", {{"name", "directstudio"}, {"version", "1.0.0"}}},
                 {"instructions", instructions()}
             }}
@@ -129,6 +157,44 @@ StudioMcpEngine::DispatchResult StudioMcpEngine::handle_jsonrpc(const nlohmann::
 
     if (method == "ping") {
         res.response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", nlohmann::json::object()}};
+        return res;
+    }
+
+    if (method == "resources/list") {
+        res.response = {
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"result", {{"resources", all_resource_descriptors()}}}
+        };
+        return res;
+    }
+
+    if (method == "resources/read") {
+        const std::string uri = (req.contains("params") && req.at("params").is_object())
+            ? req.at("params").value("uri", "")
+            : std::string();
+        if (uri.empty()) {
+            res.response = {
+                {"jsonrpc", "2.0"},
+                {"id", id},
+                {"error", {{"code", -32602}, {"message", "Missing uri in resources/read params"}}}
+            };
+            return res;
+        }
+        const nlohmann::json contents = read_resource(uri);
+        if (contents.is_null()) {
+            res.response = {
+                {"jsonrpc", "2.0"},
+                {"id", id},
+                {"error", {{"code", -32002}, {"message", "Resource not found: " + uri}}}
+            };
+            return res;
+        }
+        res.response = {
+            {"jsonrpc", "2.0"},
+            {"id", id},
+            {"result", {{"contents", nlohmann::json::array({contents})}}}
+        };
         return res;
     }
 
@@ -182,6 +248,12 @@ nlohmann::json StudioMcpEngine::call_tool(const std::string& name, const nlohman
         if (auto out = dispatch_core_tool(name, args); out.has_value()) {
             return *out;
         }
+        if (auto out = dispatch_byoa_tool(name, args); out.has_value()) {
+            return *out;
+        }
+        if (auto out = dispatch_features_tool(name, args); out.has_value()) {
+            return *out;
+        }
         if (auto out = dispatch_render_qa_tool(name, args); out.has_value()) {
             return *out;
         }
@@ -203,6 +275,9 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             else if (j.status == JobStatus::Completed) ++completed;
             else if (j.status == JobStatus::Failed) ++failed;
         }
+        const auto& tcfg = model_.project().tela_config;
+        nlohmann::json tpl_arr = nlohmann::json::array();
+        for (const auto& tp : list_all_studio_templates(workspace_dir_)) tpl_arr.push_back(to_json(tp));
         return tool_ok({
             {"workspaceDir", workspace_dir_},
             {"projectFilePath", model_.project_file_path()},
@@ -210,7 +285,15 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             {"canRedo", model_.can_redo()},
             {"undoDepth", model_.undo_depth()},
             {"uiState", ui_state_},
+            {"availableTemplates", tpl_arr},
+            {"previewConfig", {
+                {"previewMode", tcfg.preview_mode},
+                {"previewProto", tcfg.preview_proto},
+                {"previewScale", tcfg.preview_scale},
+                {"terminalKittySupported", detect_kitty_terminal_support()}
+            }},
             {"jobSummary", {{"running", running}, {"queued", queued}, {"completed", completed}, {"failed", failed}}},
+            {"legacyPathsToAdopt", tcfg.legacy_paths_to_adopt},
             {"project", to_json(model_.project())}
         });
     }
@@ -222,7 +305,19 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             std::error_code ec;
             fs::create_directories(directcut::utf8_to_path(workspace_dir_), ec);
         }
-        StudioProject p = StudioProject::make_default(args.value("name", "Untitled DirectStudio"));
+        const std::string tpl_id = args.value("templateId", "");
+        const std::string req_name = args.value("name", "");
+        StudioProject p;
+        if (!tpl_id.empty()) {
+            std::string tpl_err;
+            auto tpl_proj = instantiate_any_template(workspace_dir_, tpl_id, req_name, &tpl_err);
+            if (!tpl_proj.has_value()) {
+                return tool_error(tpl_err.empty() ? ("Unknown templateId: " + tpl_id) : tpl_err);
+            }
+            p = std::move(*tpl_proj);
+        } else {
+            p = StudioProject::make_default(req_name.empty() ? "Untitled DirectStudio" : req_name);
+        }
         if (args.contains("width") && args.at("width").is_number_integer()) p.target_width = args.at("width").get<int>();
         if (args.contains("height") && args.at("height").is_number_integer()) p.target_height = args.at("height").get<int>();
         if (args.contains("fps") && args.at("fps").is_number()) p.target_fps = args.at("fps").get<double>();
@@ -233,11 +328,16 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
         runtime_.set_config(model_.project().tela_config);
         if (!path.empty()) {
             save_studio_file(path, model_.project());
+            record_recent_project(workspace_dir_, model_.project(), path, "", tpl_id);
+        } else if (!tpl_id.empty()) {
+            record_recent_project(workspace_dir_, model_.project(), "", "", tpl_id);
         }
         return tool_ok({
             {"ok", true},
             {"projectId", p.id},
             {"name", p.name},
+            {"templateId", tpl_id},
+            {"shotCount", p.shots.size()},
             {"projectPath", path},
             {"workspaceDir", workspace_dir_}
         });
@@ -246,28 +346,81 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
     if (name == "open_studio_project") {
         const std::string path = args.value("path", "");
         if (path.empty()) return tool_error("open_studio_project requires 'path'");
+        std::string low = path;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool is_zip = (low.size() >= 4 && low.compare(low.size() - 4, 4, ".zip") == 0);
+        if (is_zip) {
+            std::string ex_dir;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                const std::string req_ex = args.value("extractDir", "");
+                ex_dir = req_ex.empty()
+                    ? resolve_work_path("imported_" + directcut::generate_uuid().substr(0, 8), "imports")
+                    : resolve_work_path(req_ex, "imports");
+            }
+            StudioProject loaded;
+            std::string dstudio_path;
+            std::string err;
+            if (!import_portable_studio_zip(path, ex_dir, loaded, dstudio_path, err)) {
+                return tool_error("Failed to import .dstudio.zip: " + err);
+            }
+            std::lock_guard<std::mutex> lk(mu_);
+            model_.reset(loaded, dstudio_path);
+            runtime_.set_config(model_.project().tela_config);
+            record_recent_project(workspace_dir_, model_.project(), dstudio_path);
+            return tool_ok({
+                {"ok", true},
+                {"importedFromZip", true},
+                {"zipPath", path},
+                {"extractedDir", ex_dir},
+                {"path", dstudio_path},
+                {"name", loaded.name},
+                {"assetCount", loaded.assets.size()},
+                {"shotCount", loaded.shots.size()}
+            });
+        }
         StudioProject loaded = load_studio_file(path);
         std::lock_guard<std::mutex> lk(mu_);
         model_.reset(loaded, path);
         runtime_.set_config(model_.project().tela_config);
+        record_recent_project(workspace_dir_, model_.project(), path);
         return tool_ok({
             {"ok", true},
             {"path", path},
             {"name", loaded.name},
             {"assetCount", loaded.assets.size()},
-            {"shotCount", loaded.shots.size()}
+            {"shotCount", loaded.shots.size()},
+            {"legacyPathsToAdopt", loaded.tela_config.legacy_paths_to_adopt}
         });
     }
 
     if (name == "save_studio_project") {
         std::lock_guard<std::mutex> lk(mu_);
         std::string path = args.value("path", "");
+        const bool req_bundle = args.value("bundle", false);
+        const bool include_takes = args.value("includeTakes", true);
+        std::string low = path;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const bool is_zip = req_bundle || (low.size() >= 4 && low.compare(low.size() - 4, 4, ".zip") == 0);
+        if (is_zip) {
+            if (path.empty()) {
+                path = resolve_work_path("project.dstudio.zip", "");
+            } else if (low.size() < 4 || low.compare(low.size() - 4, 4, ".zip") != 0) {
+                path += ".zip";
+            }
+            std::string err;
+            if (!export_portable_studio_zip(model_.project(), path, include_takes, err)) {
+                return tool_error("Failed to export portable .dstudio.zip: " + err);
+            }
+            return tool_ok({{"ok", true}, {"bundledZip", true}, {"includeTakes", include_takes}, {"path", path}});
+        }
         if (path.empty()) path = model_.project_file_path();
         if (path.empty()) {
             path = resolve_work_path("project.dstudio", "");
         }
         save_studio_file(path, model_.project());
         model_.set_project_file_path(path);
+        record_recent_project(workspace_dir_, model_.project(), path);
         return tool_ok({{"ok", true}, {"path", path}});
     }
 
@@ -357,10 +510,36 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             else return tool_error("Invalid preferredTier: " + args.at("preferredTier").get<std::string>());
         }
         s.prompt = args.value("prompt", "");
-        if (args.contains("width") && args.at("width").is_number_integer()) s.width = args.at("width").get<int>();
-        if (args.contains("height") && args.at("height").is_number_integer()) s.height = args.at("height").get<int>();
-        if (args.contains("frames") && args.at("frames").is_number_integer()) s.frames = args.at("frames").get<int>();
+        s.speaker = args.value("speaker", "");
+        s.dialogue = args.value("dialogue", "");
+        if (args.contains("audioPrompt") && args.at("audioPrompt").is_string()) {
+            s.audio_prompt = args.at("audioPrompt").get<std::string>();
+        }
         if (args.contains("fps") && args.at("fps").is_number()) s.fps = args.at("fps").get<double>();
+        if (args.contains("resolution") && args.at("resolution").is_string()) {
+            s.video_resolution = args.at("resolution").get<std::string>();
+        } else if (args.contains("videoResolution") && args.at("videoResolution").is_string()) {
+            s.video_resolution = args.at("videoResolution").get<std::string>();
+        }
+        if (args.contains("aspectRatio") && args.at("aspectRatio").is_string()) {
+            s.video_aspect_ratio = args.at("aspectRatio").get<std::string>();
+        } else if (args.contains("videoAspectRatio") && args.at("videoAspectRatio").is_string()) {
+            s.video_aspect_ratio = args.at("videoAspectRatio").get<std::string>();
+        }
+        const bool has_explicit_w = args.contains("width") && args.at("width").is_number_integer();
+        const bool has_explicit_h = args.contains("height") && args.at("height").is_number_integer();
+        if (has_explicit_w) s.width = args.at("width").get<int>();
+        if (has_explicit_h) s.height = args.at("height").get<int>();
+        if (!has_explicit_w && !has_explicit_h && s.mode != ShotMode::Image && s.video_resolution != "custom") {
+            const auto dims = resolve_video_preset_dims(s.video_resolution, s.video_aspect_ratio);
+            s.width = dims.first;
+            s.height = dims.second;
+        }
+        if (args.contains("frames") && args.at("frames").is_number_integer()) {
+            s.frames = args.at("frames").get<int>();
+        } else if (args.contains("durationSec") && args.at("durationSec").is_number()) {
+            s.frames = frames_from_duration_sec(args.at("durationSec").get<double>(), s.fps);
+        }
         if (args.contains("steps") && args.at("steps").is_number_integer()) s.steps = args.at("steps").get<int>();
         if (args.contains("seed") && args.at("seed").is_number_integer()) s.seed = args.at("seed").get<int64_t>();
         if (args.contains("spark") && args.at("spark").is_boolean()) s.spark = args.at("spark").get<bool>();
@@ -372,6 +551,62 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
         if (args.contains("lastFrameAssetId") && args.at("lastFrameAssetId").is_string()) {
             const std::string lid = args.at("lastFrameAssetId").get<std::string>();
             if (!lid.empty()) s.last_frame_asset_id = lid;
+        }
+        if (args.contains("motionVideoAssetId") && args.at("motionVideoAssetId").is_string()) {
+            const std::string mid = args.at("motionVideoAssetId").get<std::string>();
+            if (!mid.empty()) s.motion_video_asset_id = mid;
+        }
+        if (args.contains("motionVideoPath") && args.at("motionVideoPath").is_string()) {
+            s.motion_video_path = args.at("motionVideoPath").get<std::string>();
+        }
+        if (args.contains("motionEngine") && args.at("motionEngine").is_string()) {
+            s.motion_engine = args.at("motionEngine").get<std::string>();
+        }
+        if (args.contains("motionStrength") && args.at("motionStrength").is_number()) {
+            s.motion_strength = std::clamp(args.at("motionStrength").get<double>(), 0.1, 2.0);
+        }
+        if (args.contains("motionEndPct") && args.at("motionEndPct").is_number()) {
+            s.motion_end_pct = std::clamp(args.at("motionEndPct").get<double>(), 0.1, 1.0);
+        }
+        if (args.contains("motionAudioMode") && args.at("motionAudioMode").is_string()) {
+            s.motion_audio_mode = args.at("motionAudioMode").get<std::string>();
+        }
+        if (args.contains("refCacheDna") && args.at("refCacheDna").is_boolean()) {
+            s.ref_cache_dna = args.at("refCacheDna").get<bool>();
+        }
+        if (args.contains("videoEngine") && args.at("videoEngine").is_string()) {
+            s.video_engine = args.at("videoEngine").get<std::string>();
+        }
+        if (args.contains("twoStageUpscaler") && args.at("twoStageUpscaler").is_string()) {
+            s.two_stage_upscaler = args.at("twoStageUpscaler").get<std::string>();
+        }
+        if (args.contains("viggleQuant") && args.at("viggleQuant").is_string()) {
+            s.viggle_quant = args.at("viggleQuant").get<std::string>();
+        }
+        if (args.contains("vigglePins") && args.at("vigglePins").is_string()) {
+            s.viggle_pins = args.at("vigglePins").get<std::string>();
+        }
+        if (args.contains("viggleMegapixels") && args.at("viggleMegapixels").is_number()) {
+            s.viggle_megapixels = std::clamp(args.at("viggleMegapixels").get<double>(), 0.15, 0.85);
+        }
+        if (args.contains("spectralMode") && args.at("spectralMode").is_string()) {
+            s.spectral_mode = args.at("spectralMode").get<std::string>();
+        }
+        if (args.contains("spectralSchedule") && args.at("spectralSchedule").is_string()) {
+            s.spectral_schedule = args.at("spectralSchedule").get<std::string>();
+        }
+        if (args.contains("sceneTag") && args.at("sceneTag").is_string()) {
+            s.scene_tag = args.at("sceneTag").get<std::string>();
+        }
+        if (args.contains("cutToNext") && args.at("cutToNext").is_object()) {
+            const auto& c = args.at("cutToNext");
+            const std::string k = c.value("kind", "");
+            if (k == "action" || k == "reaction") {
+                s.cut_to_next.kind = k;
+                s.cut_to_next.lead_out = c.value("leadOut", "");
+                s.cut_to_next.next_frame = c.value("nextFrame", "");
+                s.cut_to_next.match = c.value("match", "");
+            }
         }
         const int idx = args.value("insertIndex", -1);
         std::lock_guard<std::mutex> lk(mu_);
@@ -429,6 +664,16 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             refs = existing->refs;
         }
         model_.bind_shot_refs(id, ff, lf, refs);
+        nlohmann::json extra_patch = nlohmann::json::object();
+        if (args.contains("motionVideoAssetId") && args.at("motionVideoAssetId").is_string()) {
+            extra_patch["motionVideoAssetId"] = args.at("motionVideoAssetId").get<std::string>();
+        }
+        if (args.contains("motionVideoPath") && args.at("motionVideoPath").is_string()) {
+            extra_patch["motionVideoPath"] = args.at("motionVideoPath").get<std::string>();
+        }
+        if (!extra_patch.empty()) {
+            model_.update_shot(id, extra_patch);
+        }
         return tool_ok({{"ok", true}, {"shot", to_json(*model_.project().find_shot(id))}});
     }
 
@@ -564,7 +809,39 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
                 ui_state_[k] = args.at(k).get<std::string>();
             }
         }
-        return tool_ok({{"ok", true}, {"uiState", ui_state_}});
+        bool tela_cfg_changed = false;
+        auto& tcfg = model_.project_mut_unsafe().tela_config;
+        if (args.contains("previewMode") && args.at("previewMode").is_string()) {
+            const std::string pm = args.at("previewMode").get<std::string>();
+            if (pm == "off" || pm == "auto" || pm == "on") {
+                tcfg.preview_mode = pm;
+                tela_cfg_changed = true;
+            }
+        }
+        if (args.contains("previewProto") && args.at("previewProto").is_string()) {
+            const std::string pp = args.at("previewProto").get<std::string>();
+            if (pp == "kitty" || pp == "auto" || pp == "off") {
+                tcfg.preview_proto = pp;
+                tela_cfg_changed = true;
+            }
+        }
+        if (args.contains("previewScale") && args.at("previewScale").is_number()) {
+            tcfg.preview_scale = std::clamp(args.at("previewScale").get<double>(), 0.5, 4.0);
+            tela_cfg_changed = true;
+        }
+        if (tela_cfg_changed) {
+            runtime_.set_config(tcfg);
+        }
+        return tool_ok({
+            {"ok", true},
+            {"uiState", ui_state_},
+            {"previewConfig", {
+                {"previewMode", tcfg.preview_mode},
+                {"previewProto", tcfg.preview_proto},
+                {"previewScale", tcfg.preview_scale},
+                {"terminalKittySupported", detect_kitty_terminal_support()}
+            }}
+        });
     }
 
     return std::nullopt;

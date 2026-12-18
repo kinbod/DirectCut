@@ -4,6 +4,8 @@
 add_library(directstudio_mcp_lib STATIC
     src/studio_mcp_schemas.cpp
     src/studio_mcp_engine.cpp
+    src/studio_mcp_byoa_drama.cpp
+    src/studio_mcp_features.cpp
     src/studio_mcp_render_qa.cpp
     src/studio_mcp_transport.cpp
 )

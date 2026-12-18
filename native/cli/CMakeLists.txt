@@ -15,7 +15,7 @@ target_link_libraries(directcut-cli PRIVATE
 )
 
 if(MSVC)
-    target_compile_options(directcut-cli PRIVATE /W4 /utf-8 /EHsc)
+    target_compile_options(directcut-cli PRIVATE /W4 /utf-8 /EHsc /bigobj)
 elseif(APPLE)
     set_target_properties(directcut-cli PROPERTIES BUILD_RPATH "@loader_path" INSTALL_RPATH "@loader_path")
 elseif(UNIX)

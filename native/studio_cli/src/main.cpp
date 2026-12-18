@@ -6,6 +6,7 @@
 #include <chrono>
 #include <csignal>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -26,7 +27,12 @@
 
 #include "directcut/room_io.hpp"
 #include "directstudio/directcut_bridge.hpp"
+#include "directstudio/kitty_preview.hpp"
 #include "directstudio/prompt_compiler.hpp"
+#include "directstudio/studio_audit.hpp"
+#include "directstudio/studio_extensions.hpp"
+#include "directstudio/studio_features.hpp"
+#include "directstudio/studio_templates.hpp"
 #include "directstudio/studio_mcp_engine.hpp"
 #include "directstudio/studio_model.hpp"
 #include "directstudio/studio_types.hpp"
@@ -42,7 +48,9 @@ int run_doctor_cmd() {
     const auto plan = directstudio::plan_execution(hw);
 
     const nlohmann::json out = {
-        {"telaExe", runtime.config().tela_exe},
+        {"telaExe", directstudio::resolve_tela_executable(runtime.config().tela_exe)},
+        {"configured", hw.configured},
+        {"errorCode", hw.error_code},
         {"telaVersion", hw.tela_version},
         {"gpu", {
             {"ok", hw.ok},
@@ -82,6 +90,71 @@ struct TestRunner {
 
 bool contains_arg(const std::vector<std::string>& args, const std::string& needle) {
     return std::find(args.begin(), args.end(), needle) != args.end();
+}
+
+bool contains_arg_ending_with(const std::vector<std::string>& args, const std::string& suffix) {
+    if (suffix.empty()) return false;
+    for (const auto& a : args) {
+        if (a == suffix) return true;
+        if (a.size() > suffix.size() &&
+            a.compare(a.size() - suffix.size(), suffix.size(), suffix) == 0 &&
+            (a[a.size() - suffix.size() - 1] == '/' || a[a.size() - suffix.size() - 1] == '\\')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string test_get_env(const char* name) {
+#ifdef _WIN32
+    if (!name) return {};
+    const int wn = MultiByteToWideChar(CP_UTF8, 0, name, -1, nullptr, 0);
+    if (wn <= 1) return {};
+    std::wstring wname(static_cast<size_t>(wn), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, name, -1, wname.data(), wn);
+    const DWORD len = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+    if (len == 0) return {};
+    std::wstring wval(static_cast<size_t>(len), L'\0');
+    const DWORD got = GetEnvironmentVariableW(wname.c_str(), wval.data(), len);
+    if (got == 0) return {};
+    wval.resize(got);
+    const int n = WideCharToMultiByte(CP_UTF8, 0, wval.data(), static_cast<int>(wval.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
+    std::string out(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wval.data(), static_cast<int>(wval.size()), out.data(), n, nullptr, nullptr);
+    return out;
+#else
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string{};
+#endif
+}
+
+void test_set_env(const char* name, const std::string& value, bool unset = false) {
+#ifdef _WIN32
+    if (!name) return;
+    const int wn = MultiByteToWideChar(CP_UTF8, 0, name, -1, nullptr, 0);
+    if (wn <= 1) return;
+    std::wstring wname(static_cast<size_t>(wn), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, name, -1, wname.data(), wn);
+    if (unset) {
+        SetEnvironmentVariableW(wname.c_str(), nullptr);
+        return;
+    }
+    const int wvn = MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, nullptr, 0);
+    std::wstring wval(wvn > 0 ? static_cast<size_t>(wvn) : 1, L'\0');
+    if (wvn > 0) MultiByteToWideChar(CP_UTF8, 0, value.c_str(), -1, wval.data(), wvn);
+    SetEnvironmentVariableW(wname.c_str(), wval.c_str());
+#else
+    if (unset) unsetenv(name);
+    else setenv(name, value.c_str(), 1);
+#endif
+}
+
+void touch_mock_file(const fs::path& p, const std::string& content = "mock") {
+    std::error_code ec;
+    if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
+    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+    ofs << content;
 }
 
 int run_selftest_cmd() {
@@ -173,6 +246,26 @@ int run_selftest_cmd() {
     // 4. Ideogram / H3 / LatentUpscaler / SeedVR2 / Serve Deload Guard
     {
         TelaConfig cfg;
+        // 若本机未配置模型目录，使用临时 mock 模型库验证全部编译与解析逻辑（确保无 Tela 机器零失败）
+        if (resolve_tela_model_roots(cfg).empty() || !resolve_image_model_bundle("ideogram_4_6", cfg).available()) {
+            const fs::path mock_models = tmp_dir / "mock_models_t4";
+            touch_mock_file(mock_models / "diffusion_models" / "Ideogram" / "ideogram_4.6_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "text_encoders" / "qwen3vl_8b_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "vae" / "flux2-vae.safetensors");
+            touch_mock_file(mock_models / "diffusion_models" / "minimax_h3_image_pruned_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "text_encoders" / "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors");
+            touch_mock_file(mock_models / "vae" / "minimax_h3_image_vae_fp16.safetensors");
+            touch_mock_file(mock_models / "latent_upscale_models" / "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors");
+            touch_mock_file(mock_models / "diffusion_models" / "Relayvsr" / "relayvsr_x2_lightx2v_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "vae" / "relayvsr_flash_vae_x2_fp32.safetensors");
+            touch_mock_file(mock_models / "diffusion_models" / "Relayvsr" / "relayvsr_x4_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "vae" / "relayvsr_flash_vae_x4_fp32.safetensors");
+            touch_mock_file(mock_models / "diffusion_models" / "Seedvr2" / "seedvr2_3b_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "diffusion_models" / "Seedvr2" / "seedvr2_7b_int8_convrot.safetensors");
+            touch_mock_file(mock_models / "vae" / "Seedvr2" / "seedvr2_ema_vae_fp16.safetensors");
+            touch_mock_file(mock_models / "model_patches" / "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors");
+            cfg.models_dir = directcut::path_to_utf8(mock_models);
+        }
         StudioAsset kf{.id = "kf1", .kind = AssetKind::Scene, .name = "kf", .file_path = "kf.png"};
         StudioShot ideo_shot;
         ideo_shot.mode = ShotMode::Image;
@@ -183,7 +276,123 @@ int run_selftest_cmd() {
         tr.check("compiler.ideogram_no_preset_bug",
                  !contains_arg(ideo_args, "--preset") &&
                  contains_arg(ideo_args, "--checkpoint") &&
-                 contains_arg(ideo_args, cfg.ideogram_checkpoint));
+                 contains_arg_ending_with(ideo_args, cfg.ideogram_checkpoint));
+
+        const auto p_2k_169 = resolve_image_preset_dims("2k", "16:9");
+        const auto p_1k_916 = resolve_image_preset_dims("1k", "9:16");
+        const auto p_15k_34 = resolve_image_preset_dims("1.5k", "3:4");
+
+        StudioShot h3_img_shot;
+        h3_img_shot.mode = ShotMode::Image;
+        h3_img_shot.image_model = "h3_image";
+        h3_img_shot.width = p_2k_169.first;
+        h3_img_shot.height = p_2k_169.second;
+        h3_img_shot.prompt = "Sunlit cafe";
+        const auto h3_img_args = build_tela_render_args(h3_img_shot, QualityTier::Draft, cfg, "h3_img.png", {kf});
+
+        StudioShot omni_shot;
+        omni_shot.mode = ShotMode::Image;
+        omni_shot.image_model = "fasth3_omniref_still";
+        omni_shot.prompt = "Match face in warm sunlight";
+        omni_shot.refs = {ShotRefBinding{.asset_id = "kf1", .role = "ref", .size_mode = "match"}};
+        const auto omni_args = build_tela_render_args(omni_shot, QualityTier::Draft, cfg, "omni.png", {kf});
+
+        StudioShot custom_shot;
+        custom_shot.mode = ShotMode::Image;
+        custom_shot.image_model = "custom";
+        custom_shot.custom_checkpoint = "my_custom_ideogram_ckpt.safetensors";
+        custom_shot.upscale_after = "relayvsr_x2";
+        custom_shot.prompt = "Custom test";
+        const auto custom_args = build_tela_render_args(custom_shot, QualityTier::Draft, cfg, "custom.png", {});
+
+        tr.check("compiler.image_multi_model_and_resolution_routing",
+                 p_2k_169.first == 2048 && p_2k_169.second == 1152 &&
+                 p_1k_916.first == 768 && p_1k_916.second == 1344 &&
+                 p_15k_34.first == 1152 && p_15k_34.second == 1536 &&
+                 contains_arg_ending_with(h3_img_args, cfg.h3_image_checkpoint) &&
+                 contains_arg(h3_img_args, "--image-vae") &&
+                 contains_arg(h3_img_args, "2048x1152") &&
+                 contains_arg_ending_with(omni_args, cfg.h3_omniref_checkpoint) &&
+                 contains_arg(omni_args, "--ref") &&
+                 contains_arg(custom_args, "my_custom_ideogram_ckpt.safetensors") &&
+                 contains_arg(custom_args, "--upscaler"));
+
+        const auto ideo_bundle = resolve_image_model_bundle("ideogram_4_6", cfg);
+        const auto h3_bundle = resolve_image_model_bundle("h3_image", cfg);
+        tr.check("compiler.hf_official_variants_auto_quant",
+                 infer_dit_quant_from_filename("minimax_h3_image_pruned_bf16.safetensors") == "bf16" &&
+                 infer_dit_quant_from_filename("minimax_h3_image_pruned_w4a8.safetensors") == "w4a8" &&
+                 infer_dit_quant_from_filename("minimax_h3_image_pruned_nvfp4.safetensors") == "nvfp4" &&
+                 infer_dit_quant_from_filename("ideogram_4.6_int8_convrot.safetensors") == "int8" &&
+                 ideo_bundle.available() && h3_bundle.available() &&
+                 ideo_bundle.missing_files.empty() && h3_bundle.missing_files.empty());
+
+        StudioShot edit_ideo;
+        edit_ideo.mode = ShotMode::Image;
+        edit_ideo.image_model = "ideogram_4_6";
+        edit_ideo.image_task = "edit";
+        edit_ideo.source_image_path = "src_portrait.png";
+        edit_ideo.snapback = true;
+        edit_ideo.prompt = "Add sunglasses";
+        const auto edit_ideo_args = build_tela_render_args(edit_ideo, QualityTier::Draft, cfg, "e1.png", {});
+
+        StudioShot inpaint_ideo = edit_ideo;
+        inpaint_ideo.image_task = "inpaint";
+        const auto inpaint_ideo_args = build_tela_render_args(inpaint_ideo, QualityTier::Draft, cfg, "e2.png", {});
+
+        StudioShot edit_h3;
+        edit_h3.mode = ShotMode::Image;
+        edit_h3.image_model = "h3_image";
+        edit_h3.image_task = "edit";
+        edit_h3.source_image_path = "src_portrait.png";
+        edit_h3.prompt = "Change jacket";
+        const auto edit_h3_args = build_tela_render_args(edit_h3, QualityTier::Draft, cfg, "e3.png", {});
+
+        StudioShot inpaint_h3 = edit_h3;
+        inpaint_h3.image_task = "inpaint";
+        inpaint_h3.mask_image_path = "mask.png";
+        inpaint_h3.denoise = 0.85;
+        const auto inpaint_h3_args = build_tela_render_args(inpaint_h3, QualityTier::Draft, cfg, "e4.png", {});
+
+        tr.check("compiler.image_edit_and_inpaint_routing",
+                 contains_arg(edit_ideo_args, "src_portrait.png:match") &&
+                 contains_arg(edit_ideo_args, "--snapback") &&
+                 !contains_arg(edit_ideo_args, "--canvas") &&
+                 contains_arg(inpaint_ideo_args, "src_portrait.png:match") &&
+                 !contains_arg(inpaint_ideo_args, "--canvas") &&
+                 contains_arg(edit_h3_args, "src_portrait.png:match") &&
+                 contains_arg(inpaint_h3_args, "--canvas") &&
+                 contains_arg(inpaint_h3_args, "--mask") &&
+                 contains_arg(inpaint_h3_args, "mask.png:feather=8") &&
+                 contains_arg(inpaint_h3_args, "--denoise"));
+
+        std::vector<uint8_t> dummy_png = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        for (int i = 0; i < 4200; ++i) dummy_png.push_back(static_cast<uint8_t>((i * 37) & 0xFF));
+        const auto kenc = encode_png_to_kitty_graphics(dummy_png, {.cols = 60, .rows = 24});
+        KittyStreamParser kparser("kitty");
+        const size_t half = kenc.sequence.size() / 2;
+        kparser.feed(std::string_view(kenc.sequence).substr(0, half));
+        kparser.feed(std::string_view(kenc.sequence).substr(half));
+        const auto ksnap = kparser.snapshot();
+        const std::string decoded_prefix = "data:image/png;base64,";
+        std::vector<uint8_t> kdecoded;
+        if (ksnap.frame_data_url.rfind(decoded_prefix, 0) == 0) {
+            kdecoded = base64_decode(std::string_view(ksnap.frame_data_url).substr(decoded_prefix.size()));
+        }
+        TelaConfig kcfg;
+        kcfg.preview_mode = "on";
+        kcfg.preview_scale = 1.5;
+        const auto kargs = build_tela_render_args(ideo_shot, QualityTier::Draft, kcfg, "k.png", {});
+        tr.check("kitty.encode_decode_roundtrip_and_cli_flags",
+                 kenc.ok && kenc.chunk_count >= 2 &&
+                 kenc.sequence.find("\x1b_Ga=T,f=100,q=2,c=60,r=24,m=1;") != std::string::npos &&
+                 kenc.sequence.find("\x1b_Gm=0;") != std::string::npos &&
+                 ksnap.kitty_frame_count == 1 &&
+                 kdecoded == dummy_png &&
+                 contains_arg(kargs, "--preview") &&
+                 contains_arg(kargs, "on") &&
+                 contains_arg(kargs, "--preview-scale") &&
+                 contains_arg(kargs, "1.50"));
 
         StudioShot vid_shot;
         vid_shot.mode = ShotMode::FL2VA;
@@ -202,6 +411,123 @@ int run_selftest_cmd() {
         const auto unsafe_srv = build_serve_payload_safe(vid_shot, true);
         const auto safe_srv = build_serve_payload_safe(vid_shot, false);
         tr.check("compiler.serve_deload_guard", !unsafe_srv.ok && safe_srv.ok && !safe_srv.payload.contains("upscaler"));
+
+        const auto b_rx2 = resolve_upscaler_bundle("relayvsr_x2", cfg);
+        const auto b_rx4 = resolve_upscaler_bundle("relayvsr_x4", cfg);
+        const auto b_s3b = resolve_upscaler_bundle("seedvr2_3b", cfg);
+        const auto b_s7b = resolve_upscaler_bundle("seedvr2_7b", cfg);
+        const auto b_sharp = resolve_upscaler_bundle("seedvr2_7b_sharp", cfg);
+
+        UpscaleOptions rx4_opts;
+        const auto rx4_args = build_tela_upscale_args("in.mp4", "relayvsr_x4", cfg, "out_4k.mp4", rx4_opts);
+
+        UpscaleOptions rx2_opts;
+        rx2_opts.interval = 49;
+        const auto rx2_args = build_tela_upscale_args("in.mp4", "relayvsr_x2", cfg, "out_2k.mp4", rx2_opts);
+
+        UpscaleOptions sv_opts;
+        sv_opts.scale = 3.0;
+        sv_opts.quant = "bf16";
+        sv_opts.color_fix = "wavelet";
+        sv_opts.batch = 9;
+        sv_opts.tile = 512;
+        sv_opts.vram_budget_override = "3gb";
+        const auto sv_args = build_tela_upscale_args("in.mp4", "seedvr2_7b", cfg, "out_sv.mp4", sv_opts);
+
+        auto find_upscaler_spec = [](const std::vector<std::string>& a) -> std::string {
+            for (size_t i = 0; i + 1 < a.size(); ++i) {
+                if (a[i] == "--upscaler") return a[i + 1];
+            }
+            return {};
+        };
+        const std::string rx4_spec = find_upscaler_spec(rx4_args);
+        const std::string rx2_spec = find_upscaler_spec(rx2_args);
+        const std::string sv_spec = find_upscaler_spec(sv_args);
+        tr.check("upscaler.relayvsr_and_seedvr2_bundle_and_args",
+                 b_rx2.available() && b_rx4.available() && b_s3b.available() && b_s7b.available() &&
+                 !b_sharp.available() &&
+                 rx4_spec.find(":x4:") != std::string::npos &&
+                 rx4_spec.find("relayvsr_flash_vae_x4_fp32.safetensors") != std::string::npos &&
+                 rx2_spec.find(":interval=49") != std::string::npos &&
+                 sv_spec.find(":x3:") != std::string::npos &&
+                 sv_spec.find(":quant=bf16") != std::string::npos &&
+                 sv_spec.find(":color-fix=wavelet") != std::string::npos &&
+                 sv_spec.find(":batch=9") != std::string::npos &&
+                 sv_spec.find(":tile=512") != std::string::npos &&
+                 contains_arg(sv_args, "--vram-budget") &&
+                 contains_arg(sv_args, "3gb"));
+
+        // 4 Video Modes: T2VA, I2VA/FL2VA, Ref2VA (--ref-cache dna), Motion2VA (OmniRef + ControlNet)
+        StudioAsset motion_vid{.id = "mv1", .kind = AssetKind::Scene, .name = "DanceMotion", .file_path = "dance_ref.mp4"};
+        StudioAsset char_ref{.id = "cr1", .kind = AssetKind::Character, .name = "HeroChar", .file_path = "hero.png"};
+        StudioShot t2v_shot{.code = "S1", .mode = ShotMode::T2VA, .prompt = "Golden hour mountain wind", .width = 736, .height = 736, .frames = 56};
+        const auto t2v_args = build_tela_render_args(t2v_shot, QualityTier::Draft, cfg, "t2v.mp4", {});
+
+        StudioShot ref_shot{.code = "S2", .mode = ShotMode::Ref2VA, .prompt = "<Picture 1> smiling in garden", .frames = 56};
+        ref_shot.ref_cache_dna = true;
+        ref_shot.refs = {ShotRefBinding{.asset_id = "cr1", .role = "ref", .size_mode = "match"}};
+        const auto ref_args = build_tela_render_args(ref_shot, QualityTier::Draft, cfg, "ref2v.mp4", {char_ref});
+
+        StudioShot mot_omni{.code = "S3", .mode = ShotMode::Motion2VA, .prompt = "<Picture 1> performing motion from <Video 1>", .frames = 56};
+        mot_omni.motion_video_asset_id = "mv1";
+        mot_omni.motion_engine = "omniref_motion";
+        mot_omni.motion_audio_mode = "forced";
+        mot_omni.refs = {ShotRefBinding{.asset_id = "cr1", .role = "ref", .size_mode = "match"}};
+        const auto mot_omni_args = build_tela_render_args(mot_omni, QualityTier::Draft, cfg, "m_omni.mp4", {char_ref, motion_vid});
+
+        StudioShot mot_cn = mot_omni;
+        mot_cn.motion_engine = "controlnet_canny";
+        mot_cn.motion_video_path = "canny_edges.mp4";
+        mot_cn.motion_strength = 0.90;
+        mot_cn.motion_end_pct = 0.65;
+        const auto mot_cn_args = build_tela_render_args(mot_cn, QualityTier::Draft, cfg, "m_cn.mp4", {char_ref});
+        const std::string cn_path = resolve_controlnet_union_path(cfg);
+
+        tr.check("compiler.four_video_modes_and_motion2va",
+                 contains_arg(t2v_args, "736x736") &&
+                 !contains_arg(t2v_args, "--first-frame") &&
+                 contains_arg_ending_with(ref_args, cfg.h3_ref2va_checkpoint) &&
+                 contains_arg(ref_args, "--ref-cache") &&
+                 contains_arg(ref_args, "dna") &&
+                 contains_arg(ref_args, "8") &&
+                 contains_arg(mot_omni_args, "dance_ref.mp4:0.25mp") &&
+                 contains_arg(mot_omni_args, "forced") &&
+                 !cn_path.empty() &&
+                 contains_arg(mot_cn_args, "--controlnet") &&
+                 contains_arg(mot_cn_args, "canny_edges.mp4"));
+
+        const int f2 = frames_from_duration_sec(2.0, 24.0);
+        const int f3 = frames_from_duration_sec(3.0, 24.0);
+        const int f5 = frames_from_duration_sec(5.0, 24.0);
+        const int f8 = frames_from_duration_sec(8.0, 24.0);
+        const int f10 = frames_from_duration_sec(10.0, 24.0);
+        const int f15 = frames_from_duration_sec(15.0, 24.0);
+        const auto d_43_768 = resolve_video_preset_dims("768p", "4:3");
+        const auto d_219_544 = resolve_video_preset_dims("544p", "21:9");
+        const auto d_916_1080 = resolve_video_preset_dims("1080p", "9:16");
+        bool all_32_aligned = true;
+        for (const auto* rtier : {"480p", "544p", "768p", "1080p"}) {
+            for (const auto* rratio : {"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}) {
+                const auto dd = resolve_video_preset_dims(rtier, rratio);
+                if (dd.first % 32 != 0 || dd.second % 32 != 0) all_32_aligned = false;
+            }
+        }
+        StudioShot s768{.code = "V1", .mode = ShotMode::T2VA, .prompt = "Golden hour courtyard", .width = d_43_768.first, .height = d_43_768.second, .frames = f5};
+        s768.video_resolution = "768p";
+        s768.video_aspect_ratio = "4:3";
+        const auto args_768_draft = build_tela_render_args(s768, QualityTier::Draft, cfg, "v768.mp4", {});
+        const auto dims_1080_latent = compute_video_render_dims(
+            StudioShot{.width = 1920, .height = 1088, .video_resolution = "1080p", .video_aspect_ratio = "16:9"},
+            QualityTier::BalancedLatentUp);
+        tr.check("compiler.video_duration_resolution_and_aspect_ratio",
+                 f2 == 56 && f3 == 73 && f5 == 124 && f8 == 192 && f10 == 243 && f15 == 362 &&
+                 d_43_768.first == 1152 && d_43_768.second == 864 &&
+                 d_219_544.first == 1120 && d_219_544.second == 480 &&
+                 d_916_1080.first == 1088 && d_916_1080.second == 1920 &&
+                 all_32_aligned &&
+                 contains_arg(args_768_draft, "1152x864") &&
+                 contains_arg(args_768_draft, "124") &&
+                 dims_1080_latent.first == 960 && dims_1080_latent.second == 544);
     }
 
     // 5. Execution Planner: 96GB split vs 8GB low-VRAM streaming
@@ -218,16 +544,16 @@ int run_selftest_cmd() {
                  p8.recommended_vram_budget == "6gb");
     }
 
-    // 6. DirectCut .room export & bidirectional verification
+    // 6. DirectCut .room export & bidirectional verification (with stage 1.4 studio lineage metadata)
     {
         StudioProject p = StudioProject::make_default("RoomExportProject");
-        StudioShot s1{.code = "S01", .title = "Hook", .mode = ShotMode::FL2VA, .frames = 56, .fps = 24.0};
+        StudioShot s1{.id = "shot_s01", .code = "S01", .title = "Hook", .mode = ShotMode::FL2VA, .frames = 56, .fps = 24.0};
         s1.takes.push_back(ShotTake{
             .id = "t1", .tier = QualityTier::BalancedLatentUp,
             .output_path = directcut::path_to_utf8(tmp_dir / "s01.mp4"),
             .width = 1920, .height = 1088, .frames = 56, .duration_sec = 2.3333, .has_audio = true
         });
-        StudioShot s2{.code = "S02", .title = "StillCard", .mode = ShotMode::Image};
+        StudioShot s2{.id = "shot_s02", .code = "S02", .title = "StillCard", .mode = ShotMode::Image};
         s2.takes.push_back(ShotTake{
             .id = "t2", .tier = QualityTier::Draft,
             .output_path = directcut::path_to_utf8(tmp_dir / "s02.png"),
@@ -235,17 +561,18 @@ int run_selftest_cmd() {
         });
         p.shots = {s1, s2};
 
+        const std::string studio_path = directcut::path_to_utf8(tmp_dir / "room_export_proj.dstudio");
         const std::string room_path = directcut::path_to_utf8(tmp_dir / "exported.room");
-        const auto exp = DirectCutBridge::export_to_room(p, room_path);
+        const auto exp = DirectCutBridge::export_to_room(p, room_path, true, studio_path);
         std::string err;
-        const bool verified = exp.ok && DirectCutBridge::verify_room_roundtrip(room_path, 2, &err);
+        const bool verified = exp.ok && DirectCutBridge::verify_room_roundtrip(room_path, 2, &err, true, "room_export_proj.dstudio");
         tr.check("bridge.directcut_room_roundtrip",
                  verified && exp.exported_shots == 2 && exp.exported_video_clips == 2 &&
                  exp.exported_audio_clips == 1 && exp.exported_markers == 2,
                  err);
     }
 
-    // 7. Perf log parser + live Tela doctor probe
+    // 7. Perf log parser + live Tela doctor probe (or ENGINE_NOT_CONFIGURED when unconfigured)
     {
         const std::string sample_log =
             "upscaler deloaded base generator (free_vram): upscaler_deload_base_mib=23286\n"
@@ -256,18 +583,20 @@ int run_selftest_cmd() {
 
         TelaRuntime rt;
         const auto hw = rt.run_doctor();
+        const bool has_tela = !resolve_tela_executable().empty();
         tr.check("runtime.live_tela_doctor",
-                 hw.ok && hw.total_vram_mib > 0 && !hw.gpu_name.empty(),
-                 hw.error);
+                 has_tela ? (hw.ok && hw.configured && hw.total_vram_mib > 0 && !hw.gpu_name.empty())
+                          : (!hw.ok && !hw.configured && hw.error_code == "ENGINE_NOT_CONFIGURED"),
+                 has_tela ? hw.error : ("unconfigured->error_code=" + hw.error_code));
     }
 
-    // 8. MCP Engine 38-tool catalog, JSON-RPC handshake, atomic rollback & DNS rebinding guard
+    // 8. MCP Engine 51-tool catalog, JSON-RPC handshake, atomic rollback & DNS rebinding guard
     {
         const auto schemas = StudioMcpEngine::all_tool_schemas();
         std::set<std::string> names;
         for (const auto& t : schemas) names.insert(t.value("name", ""));
-        tr.check("mcp.schema_38_tools_unique",
-                 schemas.is_array() && schemas.size() == 38 && names.size() == 38,
+        tr.check("mcp.schema_51_tools_unique",
+                 schemas.is_array() && schemas.size() == 51 && names.size() == 51,
                  "got size=" + std::to_string(schemas.size()) + " unique=" + std::to_string(names.size()));
 
         StudioMcpEngine engine(directcut::path_to_utf8(tmp_dir / "mcp_ws"));
@@ -275,7 +604,7 @@ int run_selftest_cmd() {
         const auto list_res = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
         tr.check("mcp.jsonrpc_initialize_and_list",
                  init_res.response["result"]["serverInfo"]["name"] == "directstudio" &&
-                 list_res.response["result"]["tools"].size() == 38);
+                 list_res.response["result"]["tools"].size() == 51);
 
         engine.call_tool("new_studio_project", {{"name", "AtomicTest"}});
         engine.call_tool("add_shot", {{"title", "InitialShot"}});
@@ -305,6 +634,868 @@ int run_selftest_cmd() {
             srv.stop();
         }
         tr.check("mcp.http_dns_rebinding_403", started && guard_ok);
+    }
+
+    // 9. SHA-256 input fingerprint reuse, cascade invalidation, 5-dim pre-flight audit & continuity compiler
+    {
+        const std::string fp_file = directcut::path_to_utf8(tmp_dir / "hero_ref.png");
+        const std::string take_file = directcut::path_to_utf8(tmp_dir / "shot1_draft.mp4");
+        {
+            std::ofstream f1(directcut::utf8_to_path(fp_file), std::ios::binary);
+            f1 << "PNG_PIXEL_DATA_V1";
+            std::ofstream f2(directcut::utf8_to_path(take_file), std::ios::binary);
+            f2 << "MP4_MOCK_STREAM_BYTES";
+        }
+        StudioAsset hero;
+        hero.id = "asset_hero";
+        hero.kind = AssetKind::Character;
+        hero.name = "Hero";
+        hero.file_path = fp_file;
+
+        StudioShot s1;
+        s1.id = "sh1";
+        s1.code = "S01";
+        s1.mode = ShotMode::I2VA;
+        s1.first_frame_asset_id = hero.id;
+        s1.scene_tag = "SC01";
+        s1.prompt = "Sunlit courtyard portrait, gentle turn.";
+        s1.cut_to_next = {"action", "Turns head toward wooden gate", "Close-up entering gate", "charcoal coat collar"};
+
+        StudioShot s2;
+        s2.id = "sh2";
+        s2.code = "S02";
+        s2.mode = ShotMode::T2VA;
+        s2.scene_tag = "SC01";
+        s2.prompt = "Stepping across courtyard threshold.";
+
+        const std::vector<StudioAsset> assets = {hero};
+        const std::string fp1_a = compute_shot_input_fingerprint(s1, QualityTier::Draft, assets, nullptr, &s2);
+        const std::string fp2_a = compute_shot_input_fingerprint(s2, QualityTier::Draft, assets, &s1, nullptr);
+
+        ShotTake tk1;
+        tk1.id = "tk_s1";
+        tk1.tier = QualityTier::Draft;
+        tk1.output_path = take_file;
+        tk1.input_fingerprint = fp1_a;
+        s1.takes.push_back(tk1);
+        s1.active_take_id = tk1.id;
+
+        const bool hit_initial = (find_reusable_take(s1, QualityTier::Draft, fp1_a) != nullptr);
+        {
+            std::ofstream f1(directcut::utf8_to_path(fp_file), std::ios::binary);
+            f1 << "PNG_PIXEL_DATA_V2_MODIFIED";
+        }
+        const std::string fp1_b = compute_shot_input_fingerprint(s1, QualityTier::Draft, assets, nullptr, &s2);
+        const bool miss_after_file_edit = (find_reusable_take(s1, QualityTier::Draft, fp1_b) == nullptr);
+
+        s1.cut_to_next.next_frame = "Wide doorway opening as wind blows leaves";
+        const std::string fp2_b = compute_shot_input_fingerprint(s2, QualityTier::Draft, assets, &s1, nullptr);
+        const bool cascade_hit = (fp2_a != fp2_b);
+
+        tr.check("audit.sha256_and_input_fingerprint_reuse",
+                 sha256_hex("abc").rfind("ba7816bf", 0) == 0 &&
+                 hit_initial && fp1_a != fp1_b && miss_after_file_edit && cascade_hit);
+
+        // Continuity prompt compilation + 5-dimension Pre-Flight Audit
+        const std::string compiled_s1 = compile_shot_prompt_with_continuity(s1, nullptr, &s2);
+        const std::string compiled_s2 = compile_shot_prompt_with_continuity(s2, &s1, nullptr);
+        const bool continuity_ok =
+            compiled_s1.find("Before the cut: Turns head toward wooden gate.") != std::string::npos &&
+            compiled_s2.find("Opening composition: Wide doorway opening") != std::string::npos &&
+            compiled_s2.find("Continue the movement smoothly") != std::string::npos;
+
+        StudioProject ap = StudioProject::make_default("AuditProj");
+        ap.assets = {hero};
+        StudioShot bad_flf;
+        bad_flf.id = "bad1";
+        bad_flf.code = "S01";
+        bad_flf.mode = ShotMode::FL2VA;
+        bad_flf.video_aspect_ratio = "9:16";
+        bad_flf.prompt = "Sunlit alley walk with no music.";
+        bad_flf.first_frame_asset_id = hero.id; // missing last_frame
+        StudioShot other_ratio;
+        other_ratio.id = "ok2";
+        other_ratio.code = "S02";
+        other_ratio.mode = ShotMode::T2VA;
+        other_ratio.video_aspect_ratio = "16:9";
+        other_ratio.prompt = "Bright sunny street scene.";
+        ap.shots = {bad_flf, other_ratio};
+
+        const ProjectAuditReport rep = audit_studio_project(ap, QualityTier::Draft);
+        bool saw_missing_flf = false;
+        bool saw_mixed_ratio = false;
+        for (const auto& iss : rep.shots[0].issues) {
+            if (iss.code == "video_flf_missing_frames") saw_missing_flf = true;
+        }
+        for (const auto& iss : rep.project_issues) {
+            if (iss.code == "aspect_ratio_mixed") saw_mixed_ratio = true;
+        }
+        tr.check("audit.preflight_5dim_and_continuity_compiler",
+                 continuity_ok && !rep.ok && rep.blocked_shots == 1 && saw_missing_flf && saw_mixed_ratio);
+    }
+
+    // 10. MCP Resources (7 entries) & Built-in 6 Templates + Portable .dstudio.zip roundtrip
+    {
+        StudioMcpEngine engine(directcut::path_to_utf8(tmp_dir / "mcp_res_ws"));
+        const auto init_r = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 10}, {"method", "initialize"}});
+        const auto rlist = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 11}, {"method", "resources/list"}});
+        const auto rread1 = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 12}, {"method", "resources/read"}, {"params", {{"uri", "directstudio://skills/director"}}}});
+        const auto rread2 = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 13}, {"method", "resources/read"}, {"params", {{"uri", "directstudio://project/current/state"}}}});
+        const auto rread3 = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 14}, {"method", "resources/read"}, {"params", {{"uri", "directstudio://skills/drama-byoa"}}}});
+        const auto rread4 = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 15}, {"method", "resources/read"}, {"params", {{"uri", "directstudio://project/current/canvas"}}}});
+
+        const bool has_res_cap = init_r.response["result"]["capabilities"].contains("resources");
+        const auto& resources = rlist.response["result"]["resources"];
+        const std::string dir_txt = rread1.response["result"]["contents"][0].value("text", "");
+        const std::string state_txt = rread2.response["result"]["contents"][0].value("text", "");
+        const std::string byoa_txt = rread3.response["result"]["contents"][0].value("text", "");
+        const std::string canvas_txt = rread4.response["result"]["contents"][0].value("text", "");
+        tr.check("mcp.resources_list_and_read_7_entries",
+                 has_res_cap && resources.size() == 7 &&
+                 dir_txt.find("CFG=1.0") != std::string::npos &&
+                 state_txt.find("\"audit\"") != std::string::npos &&
+                 byoa_txt.find("build_drama_workflow") != std::string::npos &&
+                 canvas_txt.find("\"canvas\"") != std::string::npos);
+
+        const auto tpls = list_studio_templates();
+        bool all_tpl_ok = (tpls.size() == 18);
+        for (const auto& info : tpls) {
+            auto inst = instantiate_studio_template(info.id);
+            if (!inst.has_value() || static_cast<int>(inst->shots.size()) != info.shot_count || info.author.empty() || info.poster_gradient.empty()) {
+                all_tpl_ok = false;
+            }
+        }
+        auto p_rom = instantiate_studio_template("tpl_period_romance_9x16");
+        auto p_sci = instantiate_studio_template("tpl_scifi_noir_16x9");
+        auto p_3d = instantiate_studio_template("tpl_stage3d_blocking_16x9");
+        const bool tpl_extras_ok =
+            p_rom.has_value() && p_rom->extra_fields.contains("stage3d") && !p_rom->subtitles.empty() &&
+            p_sci.has_value() && p_sci->extra_fields.contains("stage3d") && !p_sci->subtitles.empty() &&
+            p_3d.has_value() && p_3d->extra_fields.contains("stage3d") && !p_3d->canvas.nodes.empty();
+        StudioProject zip_proj = *instantiate_studio_template("tpl_short_drama_9x16", "ZipBundleTest");
+        const std::string z_asset_file = directcut::path_to_utf8(tmp_dir / "zip_src_card.png");
+        {
+            std::ofstream zf(directcut::utf8_to_path(z_asset_file), std::ios::binary);
+            zf << "PNG_ZIP_ASSET_BYTES_12345";
+        }
+        StudioAsset za;
+        za.id = "zip_card_1";
+        za.kind = AssetKind::Character;
+        za.name = "ZipCard";
+        za.file_path = z_asset_file;
+        zip_proj.assets.push_back(za);
+
+        const std::string zip_path = directcut::path_to_utf8(tmp_dir / "portable_bundle.dstudio.zip");
+        const std::string extract_dir = directcut::path_to_utf8(tmp_dir / "portable_extracted");
+        std::string z_err;
+        const bool exp_ok = export_portable_studio_zip(zip_proj, zip_path, false, z_err);
+        StudioProject imported;
+        std::string imported_dstudio;
+        std::string imp_err;
+        const bool imp_ok = exp_ok && import_portable_studio_zip(zip_path, extract_dir, imported, imported_dstudio, imp_err);
+        tr.check("templates.builtin_16_and_portable_zip_roundtrip",
+                 all_tpl_ok && tpl_extras_ok && exp_ok && imp_ok &&
+                 imported.shots.size() == 3 && imported.assets.size() == 1 &&
+                 imported.extra_fields.contains("stage3d") &&
+                 fs::exists(directcut::utf8_to_path(imported.assets[0].file_path)),
+                 z_err + " " + imp_err);
+    }
+
+    // 11. Performance caches & Tela acceleration compiler flags
+    {
+        const std::string cpath = directcut::path_to_utf8(tmp_dir / "cache_test.bin");
+        {
+            std::ofstream cf(directcut::utf8_to_path(cpath), std::ios::binary);
+            cf << "INITIAL_PAYLOAD_AAA";
+        }
+        const std::string h1 = sha256_file_hex(cpath);
+        const std::string h2 = sha256_file_hex(cpath);
+        {
+            std::ofstream cf(directcut::utf8_to_path(cpath), std::ios::binary);
+            cf << "MODIFIED_PAYLOAD_BBBBBBB";
+        }
+        const std::string h3 = sha256_file_hex(cpath);
+        TelaRuntime cache_rt;
+        const bool has_tela = !resolve_tela_executable().empty();
+        const auto d1 = cache_rt.run_doctor(false);
+        const auto t_doc0 = std::chrono::steady_clock::now();
+        const auto d2 = cache_rt.run_doctor(false);
+        const double doc_cached_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_doc0).count();
+        const bool doctor_ok = has_tela
+            ? (d1.ok && d2.ok && doc_cached_ms < 50.0)
+            : (!d1.ok && d1.error_code == "ENGINE_NOT_CONFIGURED" && d2.error_code == "ENGINE_NOT_CONFIGURED");
+        tr.check("perf.sha256_and_doctor_cache_hit_and_invalidation",
+                 !h1.empty() && h1 == h2 && h3 != h1 && doctor_ok,
+                 "doc_cached_ms=" + std::to_string(doc_cached_ms));
+
+        TelaConfig pcfg;
+        StudioShot pshot;
+        pshot.mode = ShotMode::T2VA;
+        pshot.spark = true;
+        pshot.prompt = "Bright sunlit coastal highway";
+        const auto auto_args = build_tela_render_args(pshot, QualityTier::Draft, pcfg, "fast.mp4", {});
+        const auto low_args = build_tela_render_args(pshot, QualityTier::Draft, pcfg, "low.mp4", {}, "6gb");
+        StudioShot img_shot;
+        img_shot.mode = ShotMode::Image;
+        img_shot.image_model = "ideogram_4_6";
+        img_shot.prompt = "Sunlit portrait";
+        const auto img_args = build_tela_render_args(img_shot, QualityTier::Draft, pcfg, "fast.png", {});
+        const auto img_srv = build_serve_payload_safe(img_shot, false);
+        tr.check("perf.cuda_graph_and_serve_payload_deload_guard",
+                 contains_arg(auto_args, "--cuda-graph") &&
+                 contains_arg(auto_args, "--spark-reblock-reuse") &&
+                 contains_arg(auto_args, "--preload-codecs") &&
+                 !contains_arg(low_args, "--preload-codecs") &&
+                 contains_arg(img_args, "--cuda-graph") &&
+                 img_srv.ok && !img_srv.payload.contains("upscaler"));
+    }
+
+    // 12. Native BYOA Infinite Canvas DAG, Drama Workflow, Voiceover, Lip-Sync DryRun & Subtitled Rough Cut
+    {
+        const auto ws_byoa = tmp_dir / "byoa_ws";
+        StudioMcpEngine byoa_eng(directcut::path_to_utf8(ws_byoa));
+        auto parse_ok_text = [](const nlohmann::json& res) {
+            return nlohmann::json::parse(res.at("content").at(0).at("text").get<std::string>());
+        };
+
+        const auto wf = byoa_eng.call_tool("build_drama_workflow", {
+            {"projectName", "BYOA_Drama_Test"},
+            {"aspectRatio", "9:16"},
+            {"resolution", "544p"},
+            {"resetProject", true},
+            {"characters", nlohmann::json::array({
+                {{"name", "Heroine"}, {"prompt", "Bright natural daylight portrait of young detective, crisp face."}}
+            })},
+            {"shots", nlohmann::json::array({
+                {{"code", "S01"}, {"title", "Opening"}, {"mode", "ref2va"}, {"durationSec", 2.0}, {"speaker", "Heroine"}, {"dialogue", "雨停之前，证据必须找到。"}, {"prompt", "Heroine walks out onto bright rooftop balcony in wind."}, {"refNames", nlohmann::json::array({"Heroine"})}},
+                {{"code", "S02"}, {"title", "Reveal"}, {"mode", "t2va"}, {"durationSec", 2.0}, {"speaker", "Heroine"}, {"dialogue", "原来线索一直在这里。"}, {"prompt", "Close-up of silver key glinting in morning sunlight."}}
+            })},
+            {"autoGenerateSubtitles", true}
+        });
+        const auto wf_j = parse_ok_text(wf);
+        const std::string s1_id = wf_j["createdShotIds"][0].get<std::string>();
+
+        const auto g1 = parse_ok_text(byoa_eng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const int64_t rev1 = g1["revision"].get<int64_t>();
+        const auto m_bad = byoa_eng.call_tool("mutate_canvas_graph", {
+            {"expectedRevision", rev1 + 99},
+            {"autoLayout", true}
+        });
+        const auto m_ok = byoa_eng.call_tool("mutate_canvas_graph", {
+            {"expectedRevision", rev1},
+            {"addNodes", nlohmann::json::array({
+                {{"id", "note_dir"}, {"kind", "script"}, {"label", "Director Note"}, {"x", 80}, {"y", 420}}
+            })}
+        });
+        const auto m_ok_j = parse_ok_text(m_ok);
+        tr.check("byoa.canvas_dag_optimistic_lock_and_sync",
+                 !wf.value("isError", true) &&
+                 wf_j["shotCount"] == 2 &&
+                 g1["nodes"].size() >= 4 &&
+                 m_bad.value("isError", false) == true &&
+                 m_ok_j["revision"].get<int64_t>() == rev1 + 1);
+
+        const std::string srt_out = directcut::path_to_utf8(ws_byoa / "deliver" / "byoa_test.srt");
+        const auto sub_gen = parse_ok_text(byoa_eng.call_tool("manage_subtitles", {{"action", "auto_from_shots"}}));
+        const auto sub_exp = parse_ok_text(byoa_eng.call_tool("manage_subtitles", {{"action", "export_srt"}, {"srtPath", srt_out}}));
+        byoa_eng.call_tool("manage_subtitles", {{"action", "clear"}});
+        const auto sub_imp = parse_ok_text(byoa_eng.call_tool("manage_subtitles", {{"action", "import_srt"}, {"srtPath", srt_out}}));
+        tr.check("byoa.drama_workflow_subtitles_and_srt_roundtrip",
+                 sub_gen["cueCount"] == 2 &&
+                 fs::exists(directcut::utf8_to_path(srt_out)) &&
+                 sub_exp["srtText"].get<std::string>().find("00:00:") != std::string::npos &&
+                 sub_imp["cueCount"] == 2);
+
+        const auto vo = byoa_eng.call_tool("synthesize_voiceover", {
+            {"text", "雨停之前，证据必须找到。"},
+            {"speaker", "Heroine"},
+            {"engine", "sapi"},
+            {"shotId", s1_id},
+            {"bindToShot", true},
+            {"updateSubtitle", true}
+        });
+        const auto vo_j = parse_ok_text(vo);
+        const auto ls = byoa_eng.call_tool("apply_lip_sync", {
+            {"shotId", s1_id},
+            {"dryRun", true},
+            {"alignFramesToAudio", true}
+        });
+        const auto ls_j = parse_ok_text(ls);
+
+        // Generate a quick synthetic MP4 via bundled ffmpeg to test multimodal includeImage + burned-in subtitle rough cut
+        const std::string sample_clip = directcut::path_to_utf8(ws_byoa / "sample_s01.mp4");
+        const ProcessRunResult mk_vid = run_external_process(
+            resolve_ffmpeg_executable(),
+            {"-y", "-f", "lavfi", "-i", "color=c=#224466:s=320x544:d=1.2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo:d=1.2", "-c:v", "libopenh264", "-c:a", "aac", "-shortest", sample_clip},
+            {}, {}, 30, nullptr);
+        const auto insp = byoa_eng.call_tool("inspect_asset_frame", {
+            {"path", sample_clip},
+            {"includeImage", true},
+            {"maxImageWidth", 256}
+        });
+        const auto insp_j = parse_ok_text(insp);
+        byoa_eng.call_tool("manage_takes", {
+            {"shotId", s1_id},
+            {"action", "add"},
+            {"take", {{"outputPath", sample_clip}, {"tier", "draft"}, {"width", 320}, {"height", 544}, {"durationSec", 1.2}}}
+        });
+        const std::string sub_mp4 = directcut::path_to_utf8(ws_byoa / "deliver" / "byoa_subtitled.mp4");
+        const auto rc = byoa_eng.call_tool("export_rough_cut", {
+            {"outPath", sub_mp4},
+            {"width", 320},
+            {"height", 544},
+            {"burnSubtitles", true},
+            {"embedSubtitles", true}
+        });
+        const auto rc_j = parse_ok_text(rc);
+
+        const std::string rc_detail =
+            "vo_err=" + std::to_string(vo.value("isError", true)) +
+            " ls_err=" + std::to_string(ls.value("isError", true)) +
+            " ls_args=" + ls_j.value("compiledTelaArgs", nlohmann::json::array()).dump() +
+            " mk_rc=" + std::to_string(mk_vid.exit_code) +
+            " insp_cnt=" + std::to_string(insp.at("content").size()) +
+            " rc=" + rc.dump();
+        tr.check("byoa.voiceover_lipsync_dryrun_and_multimodal_frame_b64",
+                 !vo.value("isError", true) && vo_j["ok"] == true &&
+                 fs::exists(directcut::utf8_to_path(vo_j["outputPath"].get<std::string>())) &&
+                 ls_j["ok"] == true && ls_j["dryRun"] == true &&
+                 contains_arg(ls_j["compiledTelaArgs"].get<std::vector<std::string>>(), "--audio") &&
+                 mk_vid.exit_code == 0 &&
+                 insp.at("content").size() == 2 &&
+                 insp.at("content").at(1).value("type", "") == "image" &&
+                 !insp.at("content").at(1).value("data", "").empty() &&
+                 insp_j["imageAttached"] == true &&
+                 rc_j["ok"] == true && rc_j["burnedSubtitles"] == true &&
+                 fs::exists(directcut::utf8_to_path(sub_mp4)),
+                 rc_detail);
+    }
+
+    // 37. v0.5.23 serve per-request dynamic LoRA switching (video & image) + default dedup + --spectral guard
+    {
+        auto array_has = [](const nlohmann::json& arr, const std::string& exact) {
+            if (!arr.is_array()) return false;
+            for (const auto& item : arr) {
+                if (item.is_string() && item.get<std::string>() == exact) return true;
+            }
+            return false;
+        };
+        auto array_has_prefix = [](const nlohmann::json& arr, const std::string& prefix) {
+            if (!arr.is_array()) return false;
+            for (const auto& item : arr) {
+                if (item.is_string() && item.get<std::string>().rfind(prefix, 0) == 0) return true;
+            }
+            return false;
+        };
+
+        StudioShot v_custom;
+        v_custom.id = "shot_v_lora";
+        v_custom.mode = ShotMode::T2VA;
+        v_custom.prompt = "Sunlit courtyard martial arts rehearsal.";
+        v_custom.width = 960;
+        v_custom.height = 544;
+        v_custom.frames = 39;
+        v_custom.steps = 4;
+        v_custom.lora_path = "/mock/models/loras/Motion_Repair_V2.safetensors";
+        v_custom.lora_strength = 0.55;
+        const auto sp_v_custom = build_serve_payload_safe(v_custom, false);
+
+        StudioShot v_dup = v_custom;
+        v_dup.lora_path = "/mock/models/loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors";
+        v_dup.lora_strength = 1.0;
+        const auto sp_v_dup = build_serve_payload_safe(v_dup, false);
+
+        StudioShot i_custom;
+        i_custom.id = "shot_i_lora";
+        i_custom.mode = ShotMode::Image;
+        i_custom.image_model = "ideogram_4_6";
+        i_custom.prompt = "Golden hour sunlit portrait studio.";
+        i_custom.width = 1024;
+        i_custom.height = 1024;
+        i_custom.lora_path = "/mock/models/loras/custom_portrait_style.safetensors";
+        i_custom.lora_strength = 0.65;
+        const auto sp_i_custom = build_serve_payload_safe(i_custom, false);
+
+        StudioShot i_dup = i_custom;
+        i_dup.lora_path = "/mock/models/loras/ID46dev_NB3_000001400.safetensors";
+        const auto sp_i_dup = build_serve_payload_safe(i_dup, false);
+
+        const auto sp_guard = build_serve_payload_safe(v_custom, true);
+        TelaConfig cfg_no_spec;
+        const auto cli_args = build_tela_render_args(v_custom, QualityTier::Draft, cfg_no_spec, "out_v37.mp4", {});
+
+        const nlohmann::json& v_opts = sp_v_custom.payload.contains("options") ? sp_v_custom.payload.at("options") : nlohmann::json::array();
+        const nlohmann::json& v_dup_opts = sp_v_dup.payload.contains("options") ? sp_v_dup.payload.at("options") : nlohmann::json::array();
+        const nlohmann::json& i_opts = sp_i_custom.payload.contains("options") ? sp_i_custom.payload.at("options") : nlohmann::json::array();
+        const nlohmann::json& i_dup_opts = sp_i_dup.payload.contains("options") ? sp_i_dup.payload.at("options") : nlohmann::json::array();
+
+        const bool ok_37 =
+            sp_v_custom.ok &&
+            array_has(v_opts, "lora=/mock/models/loras/Motion_Repair_V2.safetensors:0.55") &&
+            !array_has_prefix(v_opts, "spectral") &&
+            !sp_v_custom.payload.contains("upscaler") &&
+            sp_v_dup.ok &&
+            !array_has_prefix(v_dup_opts, "lora=") &&
+            sp_i_custom.ok &&
+            array_has(i_opts, "lora=/mock/models/loras/custom_portrait_style.safetensors:0.65") &&
+            sp_i_dup.ok &&
+            !sp_i_dup.payload.contains("options") &&
+            !i_dup_opts.contains("lora=") &&
+            !sp_guard.ok &&
+            !contains_arg(cli_args, "--spectral");
+
+        tr.check("perf.v0523_serve_per_request_lora_and_no_spectral",
+                 ok_37,
+                 "v_opts=" + v_opts.dump() + " v_dup_opts=" + v_dup_opts.dump() + " i_opts=" + i_opts.dump());
+    }
+
+    // 38. 16 templates custom save/import/instantiate + Stage3D presets/capture_to_shot + Short-Drama Adapt + Recent/Share Manifest
+    {
+        const auto ws_feat = tmp_dir / "features_ws";
+        StudioMcpEngine feng(directcut::path_to_utf8(ws_feat));
+        auto parse_ok = [](const nlohmann::json& res) {
+            return nlohmann::json::parse(res.at("content").at(0).at("text").get<std::string>());
+        };
+
+        // Custom template save -> export -> delete -> import -> instantiate (fresh UUIDs)
+        feng.call_tool("new_studio_project", {{"templateId", "tpl_period_romance_9x16"}, {"name", "OriginalRomance"}});
+        const std::string orig_proj_id = feng.snapshot_project().id;
+        const std::string orig_shot_id = feng.snapshot_project().shots[0].id;
+        const auto tpl_save = parse_ok(feng.call_tool("manage_templates", {
+            {"action", "save_current"},
+            {"name", "My Custom Romance"},
+            {"category", "short-drama"},
+            {"badge", "自研"}
+        }));
+        const std::string custom_id = tpl_save["template"]["id"].get<std::string>();
+        const std::string custom_file = tpl_save["filePath"].get<std::string>();
+        const auto tpl_list = parse_ok(feng.call_tool("manage_templates", {{"action", "list"}}));
+        const auto tpl_exp = parse_ok(feng.call_tool("manage_templates", {{"action", "export_json"}, {"templateId", custom_id}}));
+        const auto tpl_del = parse_ok(feng.call_tool("manage_templates", {{"action", "delete"}, {"templateId", custom_id}}));
+        const auto tpl_imp = parse_ok(feng.call_tool("manage_templates", {
+            {"action", "import_json"},
+            {"templateJson", tpl_exp["templateJson"].get<std::string>()}
+        }));
+        const std::string reimp_id = tpl_imp["template"]["id"].get<std::string>();
+        const auto tpl_inst = parse_ok(feng.call_tool("manage_templates", {
+            {"action", "instantiate"},
+            {"templateId", reimp_id},
+            {"projectName", "ClonedRomance"}
+        }));
+        const auto cloned_proj = feng.snapshot_project();
+        tr.check("features.templates_custom_roundtrip_and_fresh_uuids",
+                 tpl_save["ok"] == true &&
+                 tpl_list["builtinCount"] == 18 &&
+                 tpl_list["customCount"] == 1 &&
+                 tpl_del["ok"] == true &&
+                 !fs::exists(directcut::utf8_to_path(custom_file)) &&
+                 tpl_inst["ok"] == true &&
+                 cloned_proj.id != orig_proj_id &&
+                 cloned_proj.shots[0].id != orig_shot_id &&
+                 !cloned_proj.canvas.nodes.empty());
+
+        // Stage3D 6 presets + update + capture_to_shot
+        bool all_3d_presets = true;
+        for (const auto* pid : {"cyber_alley", "orbital_station", "tang_courtyard", "studio_portrait", "rooftop_noir", "kpop_runway"}) {
+            const auto r = feng.call_tool("manage_stage3d", {{"action", "load_preset"}, {"presetId", pid}});
+            if (r.value("isError", true)) all_3d_presets = false;
+        }
+        const std::string cap_png = directcut::path_to_utf8(ws_feat / "stage3d_cap.png");
+        const ProcessRunResult mk_png = run_external_process(
+            resolve_ffmpeg_executable(),
+            {"-y", "-f", "lavfi", "-i", "color=c=#336699:s=320x180:d=0.1", "-frames:v", "1", cap_png},
+            {}, {}, 20, nullptr);
+        const auto cap_res = parse_ok(feng.call_tool("manage_stage3d", {
+            {"action", "capture_to_shot"},
+            {"presetId", "orbital_station"},
+            {"cameraId", "cam_master"},
+            {"createNewShot", true},
+            {"capturedImagePath", cap_png}
+        }));
+        const std::string cap_shot_id = cap_res.value("shotId", "");
+        const std::string cap_asset_id = cap_res.value("assetId", "");
+        const StudioProject cap_proj = feng.snapshot_project();
+        const auto* cap_shot = cap_proj.find_shot(cap_shot_id);
+        tr.check("features.stage3d_6_presets_and_capture_to_shot",
+                 all_3d_presets &&
+                 mk_png.exit_code == 0 &&
+                 cap_res.value("ok", false) == true &&
+                 !cap_asset_id.empty() &&
+                 cap_shot != nullptr &&
+                 cap_shot->first_frame_asset_id == cap_asset_id &&
+                 cap_shot->mode == ShotMode::I2VA,
+                 "mk_rc=" + std::to_string(mk_png.exit_code) + " cap_res=" + cap_res.dump());
+
+        // Short-drama offline adaptation: list_samples -> analyze -> draft_script -> build_project
+        const auto ad_samples = parse_ok(feng.call_tool("adapt_short_drama", {{"action", "list_samples"}}));
+        const auto ad_analyze = parse_ok(feng.call_tool("adapt_short_drama", {
+            {"action", "analyze"},
+            {"sampleId", "sample_rooftop_betrayal"}
+        }));
+        const auto ad_draft = parse_ok(feng.call_tool("adapt_short_drama", {
+            {"action", "draft_script"},
+            {"sampleId", "sample_rooftop_betrayal"},
+            {"directionId", "dir_suspense_hook"},
+            {"shotCount", 4}
+        }));
+        const auto ad_build = parse_ok(feng.call_tool("adapt_short_drama", {
+            {"action", "build_project"},
+            {"projectName", "AdaptedRooftop"},
+            {"aspectRatio", ad_draft["aspectRatio"]},
+            {"characters", ad_draft["characters"]},
+            {"scenes", ad_draft["scenes"]},
+            {"shots", ad_draft["shots"]}
+        }));
+        tr.check("features.adapt_short_drama_offline_pipeline",
+                 ad_samples["count"] == 4 &&
+                 ad_analyze["causalChain"].size() >= 3 &&
+                 ad_analyze["directions"].size() == 3 &&
+                 ad_draft["shots"].size() == 4 &&
+                 ad_build["ok"] == true &&
+                 ad_build["shotCount"] == 4 &&
+                 ad_build["subtitleCount"] == 4 &&
+                 ad_build["canvasNodes"].get<int>() >= 6);
+
+        // Recent projects & share manifest export
+        const std::string rec_proj_file = directcut::path_to_utf8(ws_feat / "saved_adapt.dstudio");
+        feng.call_tool("save_studio_project", {{"path", rec_proj_file}});
+        const auto rec_list = parse_ok(feng.call_tool("list_recent_projects", {{"action", "list"}}));
+        const auto man_res = parse_ok(feng.call_tool("list_recent_projects", {
+            {"action", "export_share_manifest"},
+            {"outputPath", cap_png},
+            {"platformPreset", "bilibili"}
+        }));
+        tr.check("features.recent_projects_and_share_manifest",
+                 rec_list["count"].get<int>() >= 1 &&
+                 fs::exists(ws_feat / "recent_projects.json") &&
+                 man_res["ok"] == true &&
+                 fs::exists(directcut::utf8_to_path(man_res["markdownPath"].get<std::string>())) &&
+                 fs::exists(directcut::utf8_to_path(man_res["jsonPath"].get<std::string>())));
+    }
+
+    // 39. pi-H3 1.5, Viggle-Remake NVFP4, --spectral controlled switch, Interactive Story, Sculta .glb & Localization
+    {
+        TelaConfig cfg;
+        StudioShot pi4;
+        pi4.code = "P01";
+        pi4.mode = ShotMode::T2VA;
+        pi4.video_engine = "pi_h3_1_5_4step";
+        pi4.two_stage_upscaler = "seedvr2_7b_lab_1080p";
+        pi4.prompt = "Sunlit study room portrait, natural matte skin.";
+        pi4.frames = 56;
+        const auto pi4_args = build_tela_render_args(pi4, QualityTier::Draft, cfg, "pi4.mp4", {});
+
+        StudioShot vg;
+        vg.code = "V01";
+        vg.mode = ShotMode::ViggleSwap;
+        vg.video_engine = "viggle_swap";
+        vg.viggle_quant = "nvfp4";
+        vg.viggle_pins = "12,24";
+        vg.viggle_megapixels = 0.38;
+        vg.motion_video_path = "drive.mp4";
+        vg.prompt = "Replace performer cleanly in sunlit courtyard.";
+        vg.frames = 56;
+        const auto vg_args = build_tela_render_args(vg, QualityTier::Draft, cfg, "vg.mp4", {});
+
+        StudioShot sp_on = pi4;
+        sp_on.spectral_mode = "fixed";
+        sp_on.spectral_schedule = "0.65@0,1.0@2";
+        const auto sp_args = build_tela_render_args(sp_on, QualityTier::Draft, cfg, "sp.mp4", {});
+        const auto srv_sp = build_serve_payload_safe(sp_on, false);
+
+        StudioProject sp_proj = StudioProject::make_default("SpectralAudit");
+        sp_proj.shots.push_back(sp_on);
+        const auto sp_rep = audit_studio_project(sp_proj, QualityTier::Draft);
+        bool saw_sp_warn = false;
+        for (const auto& iss : sp_rep.shots[0].issues) {
+            if (iss.code == "experimental_spectral_enabled") saw_sp_warn = true;
+        }
+
+        tr.check("engines.pih3_viggle_and_controlled_spectral",
+                 contains_arg(pi4_args, "--dwd-adapter") &&
+                 contains_arg(pi4_args, "none") &&
+                 contains_arg(pi4_args, "--cuda-graph") &&
+                 !contains_arg(pi4_args, "--spectral") &&
+                 !contains_arg(pi4_args, "--upscaler") &&
+                 contains_arg(vg_args, "dit=nvfp4") &&
+                 contains_arg(vg_args, "--pins") &&
+                 contains_arg(vg_args, "12,24") &&
+                 contains_arg(sp_args, "--spectral") &&
+                 contains_arg(sp_args, "fixed:0.65@0,1.0@2") &&
+                 !contains_arg(sp_args, "--cuda-graph") &&
+                 srv_sp.ok && srv_sp.payload.dump().find("spectral") == std::string::npos &&
+                 saw_sp_warn);
+
+        const auto ws_r2 = tmp_dir / "r2_ws";
+        StudioMcpEngine r2eng(directcut::path_to_utf8(ws_r2));
+        auto parse_ok = [](const nlohmann::json& res) {
+            return nlohmann::json::parse(res.at("content").at(0).at("text").get<std::string>());
+        };
+
+        // Interactive story: load_preset -> validate -> simulate -> export_html
+        const auto st_load = parse_ok(r2eng.call_tool("manage_interactive_story", {{"action", "load_preset"}, {"presetId", "urban_suspense"}}));
+        const auto st_val = parse_ok(r2eng.call_tool("manage_interactive_story", {{"action", "validate"}}));
+        const auto st_sim = parse_ok(r2eng.call_tool("manage_interactive_story", {
+            {"action", "simulate"},
+            {"choices", nlohmann::json::array({"c1", "c3"})}
+        }));
+        const std::string html_out = directcut::path_to_utf8(ws_r2 / "deliver" / "story_test.html");
+        const auto st_html = parse_ok(r2eng.call_tool("manage_interactive_story", {
+            {"action", "export_html"},
+            {"outputPath", html_out}
+        }));
+        tr.check("r2.interactive_story_bfs_sim_and_html",
+                 st_load["ok"] == true &&
+                 st_val["ok"] == true &&
+                 st_val["reachableCount"].get<int>() == 5 &&
+                 st_sim["isEnding"] == true &&
+                 st_sim["currentNodeId"] == "n_end_truth" &&
+                 st_html["ok"] == true &&
+                 fs::exists(directcut::utf8_to_path(html_out)));
+
+        // Sculta 3D: list_presets -> build_glb -> inspect/import_glb
+        const auto sc_pres = parse_ok(r2eng.call_tool("manage_sculta_3d", {{"action", "list_presets"}}));
+        const auto sc_bld = parse_ok(r2eng.call_tool("manage_sculta_3d", {
+            {"action", "build_glb"},
+            {"presetId", "cyber_street_lamp"}
+        }));
+        const std::string glb_p = sc_bld["glbPath"].get<std::string>();
+        const auto sc_imp = parse_ok(r2eng.call_tool("manage_sculta_3d", {
+            {"action", "import_glb"},
+            {"outputPath", glb_p},
+            {"name", "LampImported"}
+        }));
+        tr.check("r2.sculta_3d_glb_compile_and_import",
+                 sc_pres["count"] == 5 &&
+                 sc_bld["ok"] == true &&
+                 sc_bld["vertexCount"].get<int>() > 0 &&
+                 sc_bld["triangleCount"].get<int>() > 0 &&
+                 fs::exists(directcut::utf8_to_path(glb_p)) &&
+                 sc_imp["ok"] == true &&
+                 sc_imp["triangleCount"] == sc_bld["triangleCount"]);
+
+        // Localization: instantiate template -> auto_init -> upsert -> sync_vo -> export_srt_bundle
+        r2eng.call_tool("new_studio_project", {{"templateId", "tpl_pih3_768_to_1080_fast"}});
+        const auto loc_en = parse_ok(r2eng.call_tool("manage_localization", {{"action", "auto_init_locale"}, {"locale", "en-US"}}));
+        const auto loc_ja = parse_ok(r2eng.call_tool("manage_localization", {{"action", "auto_init_locale"}, {"locale", "ja-JP"}}));
+        const auto loc_vo = parse_ok(r2eng.call_tool("manage_localization", {{"action", "sync_voiceover"}, {"locale", "en-US"}}));
+        const std::string srt_dir = directcut::path_to_utf8(ws_r2 / "deliver" / "i18n_subs");
+        const auto loc_srt = parse_ok(r2eng.call_tool("manage_localization", {
+            {"action", "export_srt_bundle"},
+            {"outputDir", srt_dir}
+        }));
+        tr.check("r2.localization_i18n_vo_and_srt_bundle",
+                 loc_en["ok"] == true &&
+                 loc_ja["ok"] == true &&
+                 loc_vo["syncedCount"].get<int>() >= 1 &&
+                 loc_srt["count"] == 2 &&
+                 fs::exists(ws_r2 / "deliver" / "i18n_subs" / "subtitles_en-US.srt") &&
+                 fs::exists(ws_r2 / "deliver" / "i18n_subs" / "subtitles_ja-JP.srt"));
+    }
+
+    // 40. Stage 1.6 (STUDIO_P16.*): zero absolute path persistence, legacyPathsToAdopt strip, tela.json -> env -> PATH priority
+    {
+        // 40a. Zero absolute paths persisted in .dstudio telaConfig
+        StudioProject p = StudioProject::make_default("Stage16ZeroAbsPath");
+        const std::string fake_abs_exe = directcut::path_to_utf8(tmp_dir / "fake_tela" / "bin" / "tela.exe");
+        const std::string fake_abs_models = directcut::path_to_utf8(tmp_dir / "fake_models");
+        const std::string fake_abs_comfy = directcut::path_to_utf8(tmp_dir / "fake_comfy_models");
+        p.tela_config.tela_exe = fake_abs_exe;
+        p.tela_config.models_dir = fake_abs_models;
+        p.tela_config.comfyui_models_dir = fake_abs_comfy;
+        p.tela_config.viggle_preset_txt = directcut::path_to_utf8(tmp_dir / "fake_tela" / "presets" / "viggle-remake.txt");
+        p.tela_config.vram_budget = "6gb";
+        p.tela_config.preload_codecs = false;
+        p.tela_config.default_serve_port = 18799;
+        p.tela_config.preview_mode = "auto";
+        p.tela_config.preview_proto = "off";
+        p.tela_config.preview_scale = 1.75;
+
+        const nlohmann::json tc_json = to_json(p.tela_config);
+        const std::string tc_dump = tc_json.dump();
+        const std::string saved_path = directcut::path_to_utf8(tmp_dir / "p16_clean.dstudio");
+        save_studio_file(saved_path, p);
+        const StudioProject rt = load_studio_file(saved_path);
+
+        const bool zero_abs_ok =
+            tc_json.size() == 6 &&
+            !tc_json.contains("telaExe") &&
+            !tc_json.contains("modelsDir") &&
+            !tc_json.contains("comfyuiModelsDir") &&
+            !tc_json.contains("ideogramCheckpoint") &&
+            !tc_json.contains("vigglePresetTxt") &&
+            tc_dump.find("fake_tela") == std::string::npos &&
+            tc_dump.find("fake_models") == std::string::npos &&
+            rt.tela_config.vram_budget == "6gb" &&
+            rt.tela_config.preload_codecs == false &&
+            rt.tela_config.default_serve_port == 18799 &&
+            rt.tela_config.preview_mode == "auto" &&
+            rt.tela_config.preview_proto == "off" &&
+            std::abs(rt.tela_config.preview_scale - 1.75) < 1e-6 &&
+            rt.tela_config.legacy_paths_to_adopt.empty();
+        tr.check("STUDIO_P16.zero_abs_path_in_dstudio_persistence", zero_abs_ok, tc_dump);
+
+        // 40b. Opening legacy .dstudio collects legacyPathsToAdopt and strips them on re-save
+        nlohmann::json legacy_doc = to_json(StudioProject::make_default("LegacyProj"));
+        legacy_doc["telaConfig"]["telaExe"] = fake_abs_exe;
+        legacy_doc["telaConfig"]["modelsDir"] = fake_abs_models;
+        legacy_doc["telaConfig"]["comfyuiModelsDir"] = fake_abs_comfy;
+        legacy_doc["telaConfig"]["ideogramSkinLora"] = "/opt/legacy/loras/skin.safetensors";
+        legacy_doc["telaConfig"]["vramBudget"] = "8gb";
+        const StudioProject parsed_legacy = project_from_json(legacy_doc);
+        const auto& adopt = parsed_legacy.tela_config.legacy_paths_to_adopt;
+        const bool adopt_ok =
+            adopt.size() == 4 &&
+            adopt.count("telaExe") == 1 && adopt.at("telaExe") == fake_abs_exe &&
+            adopt.count("modelsDir") == 1 && adopt.at("modelsDir") == fake_abs_models &&
+            adopt.count("comfyuiModelsDir") == 1 && adopt.at("comfyuiModelsDir") == fake_abs_comfy &&
+            adopt.count("ideogramSkinLora") == 1 && adopt.at("ideogramSkinLora") == "/opt/legacy/loras/skin.safetensors" &&
+            parsed_legacy.tela_config.vram_budget == "8gb";
+
+        const std::string resaved_path = directcut::path_to_utf8(tmp_dir / "p16_migrated.dstudio");
+        save_studio_file(resaved_path, parsed_legacy);
+        std::ifstream ifs_resaved(directcut::utf8_to_path(resaved_path), std::ios::binary);
+        const std::string resaved_raw((std::istreambuf_iterator<char>(ifs_resaved)), std::istreambuf_iterator<char>());
+        const StudioProject reloaded_migrated = load_studio_file(resaved_path);
+        const bool stripped_ok =
+            resaved_raw.find("fake_tela") == std::string::npos &&
+            resaved_raw.find("/opt/legacy/loras") == std::string::npos &&
+            reloaded_migrated.tela_config.legacy_paths_to_adopt.empty() &&
+            reloaded_migrated.tela_config.vram_budget == "8gb";
+        tr.check("STUDIO_P16.legacy_dstudio_paths_adopt_and_strip_on_save", adopt_ok && stripped_ok);
+
+        // 40c & 40d. Priority resolution: tela.json -> DIRECTCUT_TELA_EXE -> DIRECTSTUDIO_TELA_EXE -> PATH -> ENGINE_NOT_CONFIGURED
+        struct EnvGuard {
+            std::vector<std::pair<std::string, std::pair<bool, std::string>>> saved;
+            explicit EnvGuard(std::initializer_list<const char*> keys) {
+                for (const char* k : keys) {
+                    const std::string v = test_get_env(k);
+                    saved.push_back({k, {!v.empty(), v}});
+                }
+            }
+            ~EnvGuard() {
+                for (const auto& [k, st] : saved) {
+                    test_set_env(k.c_str(), st.second, !st.first);
+                }
+            }
+        } env_guard({
+            "DIRECTCUT_TELA_CONFIG_PATH", "DIRECTCUT_TELA_EXE", "DIRECTSTUDIO_TELA_EXE",
+            "TELA_MODELS", "COMFYUI_MODELS",
+            "DIRECTCUT_INDEXTTS_DIR", "DIRECTSTUDIO_INDEXTTS_DIR",
+            "DIRECTCUT_VOXCPM2_DIR", "DIRECTSTUDIO_VOXCPM2_DIR",
+            "PATH"
+        });
+
+        const fs::path p16_root = tmp_dir / "p16_prio";
+        const fs::path exe_path_dir = p16_root / "from_path";
+        const fs::path exe_path_bin = exe_path_dir / "tela.exe";
+        const fs::path exe_ds_bin = p16_root / "from_ds_env" / "tela.exe";
+        const fs::path exe_dc_bin = p16_root / "from_dc_env" / "tela.exe";
+        const fs::path exe_json_bin = p16_root / "from_tela_json" / "v0.5.24" / "bin" / "tela.exe";
+        const fs::path viggle_preset = p16_root / "from_tela_json" / "v0.5.24" / "presets" / "viggle-remake.txt";
+        touch_mock_file(exe_path_bin, "path");
+        touch_mock_file(exe_ds_bin, "ds");
+        touch_mock_file(exe_dc_bin, "dc");
+        touch_mock_file(exe_json_bin, "json");
+        touch_mock_file(viggle_preset, "--remake on\n");
+
+        // Clear all sources -> ENGINE_NOT_CONFIGURED
+        test_set_env("DIRECTCUT_TELA_CONFIG_PATH", "none");
+        test_set_env("DIRECTCUT_TELA_EXE", "", true);
+        test_set_env("DIRECTSTUDIO_TELA_EXE", "", true);
+        test_set_env("TELA_MODELS", "", true);
+        test_set_env("COMFYUI_MODELS", "", true);
+        test_set_env("DIRECTCUT_INDEXTTS_DIR", "", true);
+        test_set_env("DIRECTSTUDIO_INDEXTTS_DIR", "", true);
+        test_set_env("DIRECTCUT_VOXCPM2_DIR", "", true);
+        test_set_env("DIRECTSTUDIO_VOXCPM2_DIR", "", true);
+        test_set_env("PATH", "");
+
+        const std::string r_empty = resolve_tela_executable();
+        TelaRuntime uncfg_rt;
+        const auto uncfg_doc = uncfg_rt.run_doctor(true);
+        const auto uncfg_cli = uncfg_rt.run_render_cli({"--version"});
+        const bool uncfg_ok =
+            r_empty.empty() &&
+            !uncfg_doc.ok && !uncfg_doc.configured && uncfg_doc.error_code == "ENGINE_NOT_CONFIGURED" &&
+            uncfg_cli.exit_code != 0 && uncfg_cli.error_code == "ENGINE_NOT_CONFIGURED";
+
+        // Step 1: PATH fallback
+        test_set_env("PATH", directcut::path_to_utf8(exe_path_dir));
+        const std::string r_path = resolve_tela_executable();
+
+        // Step 2: DIRECTSTUDIO_TELA_EXE overrides PATH
+        test_set_env("DIRECTSTUDIO_TELA_EXE", directcut::path_to_utf8(exe_ds_bin));
+        const std::string r_ds = resolve_tela_executable();
+
+        // Step 3: DIRECTCUT_TELA_EXE overrides DIRECTSTUDIO_TELA_EXE
+        test_set_env("DIRECTCUT_TELA_EXE", directcut::path_to_utf8(exe_dc_bin));
+        const std::string r_dc = resolve_tela_executable();
+
+        // Step 4: tela.json overrides env vars (with modelsDir, extraModelDirs, registeredFiles, tts)
+        const fs::path main_models = p16_root / "main_models";
+        const fs::path extra_models = p16_root / "extra_models";
+        const fs::path reg_skin = p16_root / "custom_loras" / "ID46dev_NB3_000001400.safetensors";
+        touch_mock_file(main_models / "diffusion_models" / "minimax_h3_image_pruned_int8_convrot.safetensors");
+        touch_mock_file(main_models / "text_encoders" / "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors");
+        touch_mock_file(main_models / "vae" / "minimax_h3_image_vae_fp16.safetensors");
+        touch_mock_file(main_models / "latent_upscale_models" / "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors");
+        touch_mock_file(extra_models / "diffusion_models" / "Ideogram" / "ideogram_4.6_int8_convrot.safetensors");
+        touch_mock_file(extra_models / "text_encoders" / "qwen3vl_8b_int8_convrot.safetensors");
+        touch_mock_file(extra_models / "vae" / "flux2-vae.safetensors");
+        touch_mock_file(reg_skin);
+
+        const fs::path tela_json_path = p16_root / "tela.json";
+        const nlohmann::json tela_json_doc = {
+            {"activeVersionId", "v0.5.24"},
+            {"versions", nlohmann::json::array({
+                {{"id", "v0.5.23"}, {"version", "0.5.23"}, {"exePath", directcut::path_to_utf8(exe_ds_bin)}},
+                {{"id", "v0.5.24"}, {"version", "0.5.24"}, {"exePath", directcut::path_to_utf8(exe_json_bin)}}
+            })},
+            {"modelsDir", directcut::path_to_utf8(main_models)},
+            {"extraModelDirs", nlohmann::json::array({directcut::path_to_utf8(extra_models)})},
+            {"registeredFiles", {
+                {"ideogram_skin_lora", {{"localPath", directcut::path_to_utf8(reg_skin)}, {"filename", "ID46dev_NB3_000001400.safetensors"}}}
+            }}
+        };
+        touch_mock_file(tela_json_path, tela_json_doc.dump(2));
+        test_set_env("DIRECTCUT_TELA_CONFIG_PATH", directcut::path_to_utf8(tela_json_path));
+        const std::string r_json = resolve_tela_executable();
+
+        // TTS priority check: DIRECTSTUDIO_* -> DIRECTCUT_*
+        const std::string tts_none = resolve_external_tts_dir("indextts");
+        test_set_env("DIRECTSTUDIO_INDEXTTS_DIR", directcut::path_to_utf8(p16_root / "tts_ds"));
+        const std::string tts_ds = resolve_external_tts_dir("indextts");
+        test_set_env("DIRECTCUT_INDEXTTS_DIR", directcut::path_to_utf8(p16_root / "tts_dc"));
+        const std::string tts_dc = resolve_external_tts_dir("indextts");
+
+        tr.check("STUDIO_P16.local_tela_json_env_path_priority_and_not_configured",
+                 uncfg_ok &&
+                 r_path == directcut::path_to_utf8(exe_path_bin) &&
+                 r_ds == directcut::path_to_utf8(exe_ds_bin) &&
+                 r_dc == directcut::path_to_utf8(exe_dc_bin) &&
+                 r_json == directcut::path_to_utf8(exe_json_bin) &&
+                 tts_none.empty() &&
+                 tts_ds == directcut::path_to_utf8(p16_root / "tts_ds") &&
+                 tts_dc == directcut::path_to_utf8(p16_root / "tts_dc"),
+                 "r_path=" + r_path + " r_ds=" + r_ds + " r_dc=" + r_dc + " r_json=" + r_json);
+
+        // 40d. Model resolution from tela.json (modelsDir + extraModelDirs + registeredFiles + ../presets/viggle-remake.txt)
+        const TelaConfig empty_cfg;
+        const auto b_ideo = resolve_image_model_bundle("ideogram_4_6", empty_cfg);
+        const auto b_h3 = resolve_image_model_bundle("h3_image", empty_cfg);
+        const std::string lu_path = resolve_latent_upscaler_path(empty_cfg);
+        const std::string skin_path = resolve_ideogram_skin_lora_path(empty_cfg);
+        const std::string viggle_txt = resolve_viggle_remake_preset_path(empty_cfg);
+
+        tr.check("STUDIO_P16.model_resolution_from_tela_json_dirs_and_presets",
+                 b_ideo.available() && b_h3.available() &&
+                 lu_path == directcut::path_to_utf8(main_models / "latent_upscale_models" / "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors") &&
+                 skin_path == directcut::path_to_utf8(reg_skin) &&
+                 viggle_txt == directcut::path_to_utf8(viggle_preset),
+                 "ideo=" + std::string(b_ideo.available() ? "1" : "0") +
+                 " h3=" + std::string(b_h3.available() ? "1" : "0") +
+                 " lu=" + lu_path + " skin=" + skin_path + " viggle=" + viggle_txt);
     }
 
     fs::remove_all(tmp_dir, ec);
@@ -359,6 +1550,98 @@ int run_serve_cmd(const std::vector<std::string>& args) {
     return 0;
 }
 
+int run_kitty_preview_cmd(const std::vector<std::string>& args) {
+    std::string target;
+    directstudio::KittyPreviewOptions opts;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--kitty-preview" && i + 1 < args.size()) {
+            target = args[++i];
+        } else if (args[i] == "--cols" && i + 1 < args.size()) {
+            try { opts.cols = std::max(0, std::stoi(args[++i])); } catch (...) {}
+        } else if (args[i] == "--rows" && i + 1 < args.size()) {
+            try { opts.rows = std::max(0, std::stoi(args[++i])); } catch (...) {}
+        } else if (args[i] == "--scale" && i + 1 < args.size()) {
+            try { opts.scale = std::clamp(std::stod(args[++i]), 0.25, 4.0); } catch (...) {}
+        }
+    }
+    if (target.empty()) {
+        std::cerr << "Usage: directstudio-cli --kitty-preview <image_or_video_path> [--cols N] [--rows N] [--scale F]\n";
+        return 1;
+    }
+    const auto res = directstudio::encode_file_to_kitty_graphics(target, opts);
+    if (!res.ok) {
+        std::cerr << "Kitty preview failed: " << res.error << "\n";
+        return 1;
+    }
+    std::cout << res.sequence << "\n";
+    return 0;
+}
+
+int run_upscale_cmd(const std::vector<std::string>& args) {
+    std::string input;
+    std::string output;
+    std::string engine = "relayvsr_x2";
+    directstudio::UpscaleOptions opts;
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--upscale" && i + 1 < args.size()) {
+            input = args[++i];
+        } else if (args[i] == "--engine" && i + 1 < args.size()) {
+            engine = args[++i];
+        } else if (args[i] == "--scale" && i + 1 < args.size()) {
+            try { opts.scale = std::stod(args[++i]); } catch (...) {}
+        } else if (args[i] == "--quant" && i + 1 < args.size()) {
+            opts.quant = args[++i];
+        } else if (args[i] == "--color-fix" && i + 1 < args.size()) {
+            opts.color_fix = args[++i];
+        } else if (args[i] == "--interval" && i + 1 < args.size()) {
+            try { opts.interval = std::stoi(args[++i]); } catch (...) {}
+        } else if (args[i] == "--vram-budget" && i + 1 < args.size()) {
+            opts.vram_budget_override = args[++i];
+        } else if (args[i] == "-o" && i + 1 < args.size()) {
+            output = args[++i];
+        }
+    }
+    if (input.empty()) {
+        std::cerr << "Usage: directstudio-cli --upscale <input> [--engine relayvsr_x2|relayvsr_x4|seedvr2_3b|seedvr2_7b|seedvr2_7b_sharp] [--scale N] [--quant int8|bf16] [--color-fix lab|wavelet|adain|off] [--interval N] [--vram-budget auto|3gb|6gb] [-o <output>]\n";
+        return 1;
+    }
+    if (output.empty()) {
+        const fs::path ip = directcut::utf8_to_path(input);
+        const std::string ext = directcut::path_to_utf8(ip.extension());
+        output = directcut::path_to_utf8(ip.parent_path() / (directcut::path_to_utf8(ip.stem()) + "_" + engine + (ext.empty() ? ".mp4" : ext)));
+    }
+
+    directstudio::TelaConfig cfg;
+    const auto bundle = directstudio::resolve_upscaler_bundle(engine, cfg);
+    if (!bundle.available()) {
+        std::cerr << "Upscaler weights missing for '" << bundle.engine_id << "':";
+        for (const auto& m : bundle.missing_files) std::cerr << " " << m;
+        std::cerr << "\n";
+        return 1;
+    }
+
+    directstudio::TelaRuntime rt(cfg);
+    const auto uargs = directstudio::build_tela_upscale_args(input, bundle.engine_id, cfg, output, opts);
+    const std::string log_path = output + ".log";
+    const auto rr = rt.run_render_cli(uargs, log_path, 600, nullptr);
+    if (rr.exit_code != 0 || !fs::exists(directcut::utf8_to_path(output))) {
+        std::cerr << "Tela upscale failed (rc=" << rr.exit_code << "). Log: " << log_path << "\n" << rr.error << "\n";
+        return 1;
+    }
+    const auto pb = directstudio::probe_media_file(output, false);
+    std::cout << nlohmann::json({
+        {"ok", true},
+        {"engine", bundle.engine_id},
+        {"inputPath", input},
+        {"outputPath", output},
+        {"width", pb.width},
+        {"height", pb.height},
+        {"wallSec", rr.wall_sec},
+        {"peakVram", rr.perf.peak_vram}
+    }).dump(2) << "\n";
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -397,6 +1680,12 @@ int main(int argc, char** argv) {
         if (std::find(args.begin(), args.end(), "--doctor") != args.end()) {
             return run_doctor_cmd();
         }
+        if (std::find(args.begin(), args.end(), "--kitty-preview") != args.end()) {
+            return run_kitty_preview_cmd(args);
+        }
+        if (std::find(args.begin(), args.end(), "--upscale") != args.end()) {
+            return run_upscale_cmd(args);
+        }
         if (std::find(args.begin(), args.end(), "--serve") != args.end()) {
             return run_serve_cmd(args);
         }
@@ -410,7 +1699,7 @@ int main(int argc, char** argv) {
         }
         std::cout << "DirectStudio CLI v1.0.0 — Copyright (c) 2026 方知微 (Fang Zhiwei) (@superfang119)\n"
                   << "License: GPL-3.0-or-later OR Commercial (see LICENSE & COMMERCIAL_LICENSE.md)\n"
-                  << "Usage: directstudio-cli [--version | --selftest | --doctor | --serve [--port N] [--workspace DIR] | --mcp [--workspace DIR]]\n";
+                  << "Usage: directstudio-cli [--version | --selftest | --doctor | --kitty-preview <path> [--cols N] [--rows N] [--scale F] | --upscale <path> [--engine ID] [--scale F] [--quant int8|bf16] [--color-fix lab|wavelet|adain|off] [--interval N] [--vram-budget auto|3gb|6gb] [-o OUT] | --serve [--port N] [--workspace DIR] | --mcp [--workspace DIR]]\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "Fatal exception: " << e.what() << "\n";

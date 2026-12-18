@@ -1,4 +1,4 @@
-# 需求文档索引（`v2.0.0`）
+# 需求文档索引（`v2.0.0` 合并中）
 
 ## 已完成
 - [01-产品规格与Editroom兼容标准.md](01-产品规格与Editroom兼容标准.md) — 工程格式 `.room` 双向兼容规范、核心剪辑功能清单与开源许可红线
@@ -11,8 +11,11 @@
 - [08-Editroom全量源码五轮终极对账报告-v1.6.0.md](08-Editroom全量源码五轮终极对账报告-v1.6.0.md) — **五轮对账（`ea053b2` / `v1.6.0`）**：6 大深水升级推动 12 份源码晋升 `✅`，全量 93 份完整及以上达 `82/93 (88.2%)`、核心 82 Swift 达 `76/82 (92.7%)`（历史基线完整只读保留）
 - [09-Editroom全量源码六轮终极对账报告-v1.7.0.md](09-Editroom全量源码六轮终极对账报告-v1.7.0.md) — **六轮终极对账（`18e7fcd` / `v1.7.0`）**：`#3 SelfTest.swift` 与 `#36 TimelineCompositor.swift` 晋升 `✅`，全量 93 份完整及以上首次突破 90% 达 **`84/93 (90.3%)`**（去专属 **`97.7%`**），核心 82 Swift 突破 95% 达 **`78/82 (95.1%)`**（去专属 **`98.7%`**），`App`/`Model`/`Magic`/`MCP`/`UI` 五大核心目录非专属 **100% 满贯**，全仓稳守 **`0 ❌`**（历史基线完整只读保留）
 - [10-MCP72全软件100%可控契约与桌面103IPC映射核验-v1.8.0.md](10-MCP72全软件100%可控契约与桌面103IPC映射核验-v1.8.0.md) — **`v1.8.0` 全软件 100% MCP 可控终极契约**：完整记录 **72 个 MCP 工具**（原版 `44/44` + 独创 `28` 项，新增 `#67 magic_director`、`#68 manage_tabs`、`#69 get_telemetry`、`#70 quick_timeline_ops`、`#71 manage_shortcuts`、`#72 app_updater` 与扩展 4 工具）及 `@auditor` 实扫 **103 个桌面 `ipcMain.handle` 全量映射核验**（57 核心业务 100% 可控、0 核心业务盲区）
-- [11-OpenChatCut全量源码深度分析与OpenEditroom借鉴研究报告.md](11-OpenChatCut全量源码深度分析与OpenEditroom借鉴研究报告.md) — **竞品全量源码深度调研与净室路线图（`0xsline/OpenChatCut` `1d555c2` / 2,383 源码 / 375,794 行）**：4 路 100% 目录普查、六大核心子系统实证拆解与三大“宣传 vs 源码真相”澄清、全局去重 A 类 Top 18 净室借鉴（P0/P1/P2）+ B 类 Top 12 快赢精修 + C 类护城河与 D 类红线、`v1.9.0 → v2.0.0` 三波演进路线图与 AGPL/MIT 合规隔离声明（**Wave 1 已于 `v1.9.0` 落地，Wave 2 已于 `DirectCut v2.0.0` 全面收官，详见 [18-DirectCut-v2.0.0-Wave2视觉特效多机位与82工具终极升级总结.md](../总结/18-DirectCut-v2.0.0-Wave2视觉特效多机位与82工具终极升级总结.md)**）
+- [11-OpenChatCut全量源码深度分析与OpenEditroom借鉴研究报告.md](11-OpenChatCut全量源码深度分析与OpenEditroom借鉴研究报告.md) — **竞品全量源码深度调研与净室路线图（`0xsline/OpenChatCut` `1d555c2` / 2,383 源码 / 375,794 行）**：4 路 100% 目录普查、六大核心子系统实证拆解与三大“宣传 vs 源码真相”澄清、全局去重 A 类 Top 18 净室借鉴（P0/P1/P2）+ B 类 Top 12 快赢精修 + C 类护城河与 D 类红线、`v1.9.0 → v2.0.0` 三波演进路线图与 AGPL/MIT 合规隔离声明（**Wave 1 已于 `v1.9.0` 落地，Wave 2 已全面收官，详见 [18-DirectCut-v2.0.0-Wave2视觉特效多机位与82工具终极升级总结.md](../总结/18-DirectCut-v2.0.0-Wave2视觉特效多机位与82工具终极升级总结.md)**）
 - [12-DirectStudio-AI自媒体制片工作台产品需求与38工具MCP契约.md](12-DirectStudio-AI自媒体制片工作台产品需求与38工具MCP契约.md) — **`DirectStudio` 同系列 AI 自媒体制片工作台需求规格（`v1.0.0-phase1`）**：基于 `Tela` 底座与 FreeVideo 两阶段 Draft→Refine 制片流、三卡参考资产库、96GB/8GB 自适应显存调度、38 工具 MCP 全控制契约及一键 `.room` 联动 DirectCut 精剪规范
+- [13-DirectStudio-OpenTV深度分析与六大工作台规格.md](13-DirectStudio-OpenTV深度分析与六大工作台规格.md) — **`DirectStudio` 迁入 · OpenTV 深度对标分析与六大工作台规格**：源码级解构创作首页/画布/3D 导演台/素材中心/导出分享/短剧改编与模板系统，定义 DirectStudio 六大工作台、16 套原创精品模板矩阵、`44 → 48` 工具 MCP 扩展与合规脱敏边界（已完成验收）
+- [14-DirectStudio-UI效率改版调研与方案.md](14-DirectStudio-UI效率改版调研与方案.md) — **`DirectStudio` 迁入 · UI 效率改版第一轮调研与方案（Round-3，已完成验收）**：基于 29 张实机截图与源码盘点 14 项效率问题，确立「10 工具页 → 5 流程阶段」、四区统一布局、底部状态栏、检视器四分页与吸底渲染栏、命令面板与 P0–P2 一次推进方案
 
 ## 未完成
-- **`DirectCut v2.0.0`（Wave 2）已达成全软件 82/82 工具 100% MCP 可控（新增 `#78 set_fx_stack`、`#79 manage_keyframes`、`#80 apply_layout_and_reframe`、`#81 track_and_safe_zones`、`#82 multicam_edit`）与双模式 `called=82/82` 强制覆盖红线**；后续生态扩展（Wave 3：安全内容扩展包、剪映/FCPXML 反向导入、本地中文语义混合检索等）按需规划，三端 CI 与签名证书发版运维指南见 [03-跨平台签名发版与三端CI运维手册.md](../培训/03-跨平台签名发版与三端CI运维手册.md)。
+- [15-DirectStudio-UI第二轮优化调研与方案.md](15-DirectStudio-UI第二轮优化调研与方案.md) — **`DirectStudio` 迁入 · UI 第二轮优化调研与方案（合并收口中）**：基于五阶段改版后 41 张双视口截图梳理的 10 项细节问题（紧凑素材库溢出、绘图参数台长表单、子标签与主操作去重、占位空状态、画布悬浮面板避让等），其中适用项已并入 [11-DirectCut-v2.0.0-合并详细实施规划.md](../计划/11-DirectCut-v2.0.0-合并详细实施规划.md) `U5.4` 与 `DirectCut v2.0.0` 六阶段壳层统一处理。
+- **`DirectCut` 主干已演进至 Wave 7（`97/97` 100% SSOT MCP 工具 + DirectML 真权重推理），当前正推进 `DirectCut v2.0.0` 合并（合并后统一端口 `:47920` 规划 **135** 主实现工具 + 14 个 A2 兼容别名 + 7 Resources，详见 [32-DirectCut-v2.0.0-MCP工具重叠与分组清查清单.md](../测试/32-DirectCut-v2.0.0-MCP工具重叠与分组清查清单.md)）**；三端 CI 与签名证书发版运维指南见 [03-跨平台签名发版与三端CI运维手册.md](../培训/03-跨平台签名发版与三端CI运维手册.md)。

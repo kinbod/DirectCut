@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 
 #include "directcut/room_io.hpp"
@@ -93,6 +95,9 @@ std::string to_string(ShotMode v) {
         case ShotMode::I2VA:        return "i2va";
         case ShotMode::FL2VA:       return "fl2va";
         case ShotMode::Ref2VA:      return "ref2va";
+        case ShotMode::Motion2VA:   return "motion2va";
+        case ShotMode::ViggleSwap:  return "viggle_swap";
+        case ShotMode::ViggleEdit:  return "viggle_edit";
         case ShotMode::UpscaleOnly: return "upscale_only";
     }
     return "fl2va";
@@ -105,6 +110,9 @@ std::optional<ShotMode> parse_shot_mode(const std::string& s) {
     if (k == "i2va" || k == "i2v")                 return ShotMode::I2VA;
     if (k == "fl2va" || k == "fl2v")               return ShotMode::FL2VA;
     if (k == "ref2va" || k == "ref2v")             return ShotMode::Ref2VA;
+    if (k == "motion2va" || k == "motion2v" || k == "motion" || k == "action") return ShotMode::Motion2VA;
+    if (k == "viggle_swap" || k == "viggle-swap" || k == "viggleswap") return ShotMode::ViggleSwap;
+    if (k == "viggle_edit" || k == "viggle-edit" || k == "viggleedit") return ShotMode::ViggleEdit;
     if (k == "upscale_only" || k == "upscale")     return ShotMode::UpscaleOnly;
     return std::nullopt;
 }
@@ -231,6 +239,22 @@ void StudioProject::sanitize() {
             s.active_take_id.reset();
         }
     }
+    canvas.revision = std::max<int64_t>(1, canvas.revision);
+    for (auto& n : canvas.nodes) {
+        if (n.id.empty()) n.id = directcut::generate_uuid();
+        n.width = std::max(120.0, n.width);
+        n.height = std::max(64.0, n.height);
+        if (!n.data.is_object()) n.data = nlohmann::json::object();
+    }
+    for (auto& e : canvas.edges) {
+        if (e.id.empty()) e.id = directcut::generate_uuid();
+        if (e.port.empty()) e.port = "flow";
+    }
+    for (auto& c : subtitles) {
+        if (c.id.empty()) c.id = directcut::generate_uuid();
+        if (c.start_sec < 0.0) c.start_sec = 0.0;
+        if (c.end_sec < c.start_sec) c.end_sec = c.start_sec;
+    }
 }
 
 void StudioProject::stamp_relative_paths(const std::string& project_dir) {
@@ -338,6 +362,7 @@ nlohmann::json to_json(const ShotTake& t) {
     j["wallSec"] = t.wall_sec;
     j["peakVramGib"] = t.peak_vram_gib;
     j["hasAudio"] = t.has_audio;
+    if (!t.input_fingerprint.empty()) j["inputFingerprint"] = t.input_fingerprint;
     j["engineSummary"] = t.engine_summary;
     j["createdAt"] = t.created_at;
     return j;
@@ -359,6 +384,7 @@ ShotTake take_from_json(const nlohmann::json& j) {
     read_opt(j, "wallSec", t.wall_sec);
     read_opt(j, "peakVramGib", t.peak_vram_gib);
     read_opt(j, "hasAudio", t.has_audio);
+    read_opt(j, "inputFingerprint", t.input_fingerprint);
     read_opt(j, "engineSummary", t.engine_summary);
     read_opt(j, "createdAt", t.created_at);
     return t;
@@ -373,23 +399,64 @@ nlohmann::json to_json(const StudioShot& s) {
     j["preferredTier"] = to_string(s.preferred_tier);
     j["prompt"] = s.prompt;
     j["audioPrompt"] = s.audio_prompt;
+    if (!s.speaker.empty()) j["speaker"] = s.speaker;
+    if (!s.dialogue.empty()) j["dialogue"] = s.dialogue;
     j["width"] = s.width;
     j["height"] = s.height;
+    j["videoResolution"] = s.video_resolution;
+    j["videoAspectRatio"] = s.video_aspect_ratio;
     j["frames"] = s.frames;
     j["fps"] = s.fps;
+    const double eff_fps = s.fps > 0.0 ? s.fps : 24.0;
+    j["durationSec"] = std::round((static_cast<double>(s.frames) / eff_fps) * 100.0) / 100.0;
     j["steps"] = s.steps;
     j["seed"] = s.seed;
     j["spark"] = s.spark;
     j["generateAudio"] = s.generate_audio;
     if (s.first_frame_asset_id.has_value()) j["firstFrameAssetId"] = *s.first_frame_asset_id;
     if (s.last_frame_asset_id.has_value())  j["lastFrameAssetId"] = *s.last_frame_asset_id;
+    if (s.motion_video_asset_id.has_value()) j["motionVideoAssetId"] = *s.motion_video_asset_id;
+    if (!s.motion_video_path.empty()) j["motionVideoPath"] = s.motion_video_path;
+    if (!s.motion_engine.empty() && s.motion_engine != "omniref_motion") j["motionEngine"] = s.motion_engine;
+    j["motionStrength"] = s.motion_strength;
+    j["motionEndPct"] = s.motion_end_pct;
+    if (!s.motion_audio_mode.empty() && s.motion_audio_mode != "forced") j["motionAudioMode"] = s.motion_audio_mode;
+    if (s.ref_cache_dna) j["refCacheDna"] = true;
+    if (!s.video_engine.empty() && s.video_engine != "auto") j["videoEngine"] = s.video_engine;
+    if (!s.two_stage_upscaler.empty() && s.two_stage_upscaler != "none") j["twoStageUpscaler"] = s.two_stage_upscaler;
+    if (!s.viggle_quant.empty() && s.viggle_quant != "nvfp4") j["viggleQuant"] = s.viggle_quant;
+    if (!s.viggle_pins.empty() && s.viggle_pins != "12") j["vigglePins"] = s.viggle_pins;
+    if (std::abs(s.viggle_megapixels - 0.38) > 0.001) j["viggleMegapixels"] = s.viggle_megapixels;
+    if (!s.spectral_mode.empty() && s.spectral_mode != "off") j["spectralMode"] = s.spectral_mode;
+    if (!s.spectral_schedule.empty() && s.spectral_schedule != "0.65@0,1.0@2") j["spectralSchedule"] = s.spectral_schedule;
     j["refs"] = nlohmann::json::array();
     for (const auto& r : s.refs) j["refs"].push_back(to_json(r));
     j["dials"] = s.dials;
     j["takes"] = nlohmann::json::array();
     for (const auto& t : s.takes) j["takes"].push_back(to_json(t));
     if (s.active_take_id.has_value()) j["activeTakeId"] = *s.active_take_id;
+    if (!s.scene_tag.empty()) j["sceneTag"] = s.scene_tag;
+    if (!s.cut_to_next.empty()) {
+        j["cutToNext"] = {
+            {"kind", s.cut_to_next.kind},
+            {"leadOut", s.cut_to_next.lead_out},
+            {"nextFrame", s.cut_to_next.next_frame},
+            {"match", s.cut_to_next.match}
+        };
+    }
     j["notes"] = s.notes;
+    j["imageModel"] = s.image_model;
+    if (!s.custom_checkpoint.empty()) j["customCheckpoint"] = s.custom_checkpoint;
+    if (!s.lora_path.empty()) j["loraPath"] = s.lora_path;
+    j["loraStrength"] = s.lora_strength;
+    if (!s.sampler.empty()) j["sampler"] = s.sampler;
+    if (s.cfg_scale > 0.0) j["cfgScale"] = s.cfg_scale;
+    if (!s.upscale_after.empty() && s.upscale_after != "none") j["upscaleAfter"] = s.upscale_after;
+    if (!s.image_task.empty() && s.image_task != "t2i") j["imageTask"] = s.image_task;
+    if (!s.source_image_path.empty()) j["sourceImagePath"] = s.source_image_path;
+    if (!s.mask_image_path.empty()) j["maskImagePath"] = s.mask_image_path;
+    j["denoise"] = s.denoise;
+    j["snapback"] = s.snapback;
     return j;
 }
 
@@ -406,8 +473,12 @@ StudioShot shot_from_json(const nlohmann::json& j) {
     }
     read_opt(j, "prompt", s.prompt);
     read_opt(j, "audioPrompt", s.audio_prompt);
+    read_opt(j, "speaker", s.speaker);
+    read_opt(j, "dialogue", s.dialogue);
     read_opt(j, "width", s.width);
     read_opt(j, "height", s.height);
+    read_opt(j, "videoResolution", s.video_resolution);
+    read_opt(j, "videoAspectRatio", s.video_aspect_ratio);
     read_opt(j, "frames", s.frames);
     read_opt(j, "fps", s.fps);
     read_opt(j, "steps", s.steps);
@@ -416,6 +487,20 @@ StudioShot shot_from_json(const nlohmann::json& j) {
     read_opt(j, "generateAudio", s.generate_audio);
     if (j.contains("firstFrameAssetId") && j.at("firstFrameAssetId").is_string()) s.first_frame_asset_id = j.at("firstFrameAssetId").get<std::string>();
     if (j.contains("lastFrameAssetId") && j.at("lastFrameAssetId").is_string())   s.last_frame_asset_id = j.at("lastFrameAssetId").get<std::string>();
+    if (j.contains("motionVideoAssetId") && j.at("motionVideoAssetId").is_string()) s.motion_video_asset_id = j.at("motionVideoAssetId").get<std::string>();
+    read_opt(j, "motionVideoPath", s.motion_video_path);
+    read_opt(j, "motionEngine", s.motion_engine);
+    read_opt(j, "motionStrength", s.motion_strength);
+    read_opt(j, "motionEndPct", s.motion_end_pct);
+    read_opt(j, "motionAudioMode", s.motion_audio_mode);
+    read_opt(j, "refCacheDna", s.ref_cache_dna);
+    read_opt(j, "videoEngine", s.video_engine);
+    read_opt(j, "twoStageUpscaler", s.two_stage_upscaler);
+    read_opt(j, "viggleQuant", s.viggle_quant);
+    read_opt(j, "vigglePins", s.viggle_pins);
+    read_opt(j, "viggleMegapixels", s.viggle_megapixels);
+    read_opt(j, "spectralMode", s.spectral_mode);
+    read_opt(j, "spectralSchedule", s.spectral_schedule);
     if (j.contains("refs") && j.at("refs").is_array()) {
         for (const auto& r : j.at("refs")) s.refs.push_back(ref_binding_from_json(r));
     }
@@ -424,57 +509,201 @@ StudioShot shot_from_json(const nlohmann::json& j) {
         for (const auto& t : j.at("takes")) s.takes.push_back(take_from_json(t));
     }
     if (j.contains("activeTakeId") && j.at("activeTakeId").is_string()) s.active_take_id = j.at("activeTakeId").get<std::string>();
+    read_opt(j, "sceneTag", s.scene_tag);
+    if (j.contains("cutToNext") && j.at("cutToNext").is_object()) {
+        const auto& c = j.at("cutToNext");
+        read_opt(c, "kind", s.cut_to_next.kind);
+        read_opt(c, "leadOut", s.cut_to_next.lead_out);
+        read_opt(c, "nextFrame", s.cut_to_next.next_frame);
+        read_opt(c, "match", s.cut_to_next.match);
+    }
     read_opt(j, "notes", s.notes);
+    read_opt(j, "imageModel", s.image_model);
+    read_opt(j, "customCheckpoint", s.custom_checkpoint);
+    read_opt(j, "loraPath", s.lora_path);
+    read_opt(j, "loraStrength", s.lora_strength);
+    read_opt(j, "sampler", s.sampler);
+    read_opt(j, "cfgScale", s.cfg_scale);
+    read_opt(j, "upscaleAfter", s.upscale_after);
+    read_opt(j, "imageTask", s.image_task);
+    read_opt(j, "sourceImagePath", s.source_image_path);
+    read_opt(j, "maskImagePath", s.mask_image_path);
+    read_opt(j, "denoise", s.denoise);
+    read_opt(j, "snapback", s.snapback);
     return s;
 }
 
+bool is_absolute_machine_path(const std::string& path) {
+    if (path.empty()) return false;
+    // Windows drive-letter root (ASCII letter + colon + slash)
+    if (path.size() >= 3 &&
+        std::isalpha(static_cast<unsigned char>(path[0])) &&
+        path[1] == ':' &&
+        (path[2] == '\\' || path[2] == '/')) {
+        return true;
+    }
+    // Windows UNC path (\\server\share) or POSIX root path (/Users/..., /opt/...)
+    if (path[0] == '/' || (path.size() >= 2 && path[0] == '\\' && path[1] == '\\')) {
+        return true;
+    }
+    return false;
+}
+
 nlohmann::json to_json(const TelaConfig& c) {
+    // 阶段 1.6 拆分规则：.dstudio 仅持久化工程级偏好，严禁写入任何本机绝对路径
     return {
-        {"telaExe", c.tela_exe},
-        {"modelsDir", c.models_dir},
-        {"comfyuiModelsDir", c.comfyui_models_dir},
-        {"outputDir", c.output_dir},
-        {"ideogramCheckpoint", c.ideogram_checkpoint},
-        {"ideogramTextEncoder", c.ideogram_text_encoder},
-        {"ideogramVae", c.ideogram_vae},
-        {"ideogramSkinLora", c.ideogram_skin_lora},
-        {"h3Fl2vaCheckpoint", c.h3_fl2va_checkpoint},
-        {"h3Ref2vaCheckpoint", c.h3_ref2va_checkpoint},
-        {"h3Turbo4Lora", c.h3_turbo4_lora},
-        {"h3Turbo8Lora", c.h3_turbo8_lora},
-        {"latentUpscaler3d", c.latent_upscaler_3d},
-        {"relayvsrX2Checkpoint", c.relayvsr_x2_checkpoint},
-        {"relayvsrX2Vae", c.relayvsr_x2_vae},
-        {"seedvr27bCheckpoint", c.seedvr2_7b_checkpoint},
-        {"seedvr2Vae", c.seedvr2_vae},
         {"vramBudget", c.vram_budget},
         {"preloadCodecs", c.preload_codecs},
-        {"defaultServePort", c.default_serve_port}
+        {"defaultServePort", c.default_serve_port},
+        {"previewMode", c.preview_mode},
+        {"previewProto", c.preview_proto},
+        {"previewScale", c.preview_scale}
     };
 }
 
 TelaConfig tela_config_from_json(const nlohmann::json& j) {
     TelaConfig c;
-    read_opt(j, "telaExe", c.tela_exe);
-    read_opt(j, "modelsDir", c.models_dir);
-    read_opt(j, "comfyuiModelsDir", c.comfyui_models_dir);
-    read_opt(j, "outputDir", c.output_dir);
-    read_opt(j, "ideogramCheckpoint", c.ideogram_checkpoint);
-    read_opt(j, "ideogramTextEncoder", c.ideogram_text_encoder);
-    read_opt(j, "ideogramVae", c.ideogram_vae);
-    read_opt(j, "ideogramSkinLora", c.ideogram_skin_lora);
-    read_opt(j, "h3Fl2vaCheckpoint", c.h3_fl2va_checkpoint);
-    read_opt(j, "h3Ref2vaCheckpoint", c.h3_ref2va_checkpoint);
-    read_opt(j, "h3Turbo4Lora", c.h3_turbo4_lora);
-    read_opt(j, "h3Turbo8Lora", c.h3_turbo8_lora);
-    read_opt(j, "latentUpscaler3d", c.latent_upscaler_3d);
-    read_opt(j, "relayvsrX2Checkpoint", c.relayvsr_x2_checkpoint);
-    read_opt(j, "relayvsrX2Vae", c.relayvsr_x2_vae);
-    read_opt(j, "seedvr27bCheckpoint", c.seedvr2_7b_checkpoint);
-    read_opt(j, "seedvr2Vae", c.seedvr2_vae);
+    auto inspect_legacy_path = [&](const char* key, std::string* non_abs_target) {
+        if (!j.is_object() || !j.contains(key) || !j.at(key).is_string()) return;
+        const std::string val = j.at(key).get<std::string>();
+        if (val.empty()) return;
+        if (is_absolute_machine_path(val)) {
+            // 记录旧 .dstudio 中的绝对路径供提示导入本机配置，再保存时自动剥离
+            c.legacy_paths_to_adopt[key] = val;
+        } else if (non_abs_target != nullptr) {
+            *non_abs_target = val;
+        }
+    };
+
+    inspect_legacy_path("telaExe", nullptr);
+    inspect_legacy_path("modelsDir", nullptr);
+    inspect_legacy_path("comfyuiModelsDir", nullptr);
+    inspect_legacy_path("outputDir", nullptr);
+    inspect_legacy_path("ideogramCheckpoint", &c.ideogram_checkpoint);
+    inspect_legacy_path("ideogramTextEncoder", &c.ideogram_text_encoder);
+    inspect_legacy_path("ideogramVae", &c.ideogram_vae);
+    inspect_legacy_path("ideogramSkinLora", &c.ideogram_skin_lora);
+    inspect_legacy_path("h3ImageCheckpoint", &c.h3_image_checkpoint);
+    inspect_legacy_path("h3ImageVae", &c.h3_image_vae);
+    inspect_legacy_path("h3OmnirefCheckpoint", &c.h3_omniref_checkpoint);
+    inspect_legacy_path("h3Fl2vaCheckpoint", &c.h3_fl2va_checkpoint);
+    inspect_legacy_path("h3Ref2vaCheckpoint", &c.h3_ref2va_checkpoint);
+    inspect_legacy_path("h3Turbo4Lora", &c.h3_turbo4_lora);
+    inspect_legacy_path("h3Turbo8Lora", &c.h3_turbo8_lora);
+    inspect_legacy_path("latentUpscaler3d", &c.latent_upscaler_3d);
+    inspect_legacy_path("relayvsrX2Checkpoint", &c.relayvsr_x2_checkpoint);
+    inspect_legacy_path("relayvsrX2Vae", &c.relayvsr_x2_vae);
+    inspect_legacy_path("relayvsrX4Checkpoint", &c.relayvsr_x4_checkpoint);
+    inspect_legacy_path("relayvsrX4Vae", &c.relayvsr_x4_vae);
+    inspect_legacy_path("seedvr23bCheckpoint", &c.seedvr2_3b_checkpoint);
+    inspect_legacy_path("seedvr27bCheckpoint", &c.seedvr2_7b_checkpoint);
+    inspect_legacy_path("seedvr27bSharpCheckpoint", &c.seedvr2_7b_sharp_checkpoint);
+    inspect_legacy_path("seedvr2Vae", &c.seedvr2_vae);
+    inspect_legacy_path("funControlnetUnion", &c.fun_controlnet_union);
+    inspect_legacy_path("piH3154StepAdapter", &c.pi_h3_1_5_4step_adapter);
+    inspect_legacy_path("piH3152StepAdapter", &c.pi_h3_1_5_2step_adapter);
+    inspect_legacy_path("viggleSwapCheckpoint", &c.viggle_swap_checkpoint);
+    inspect_legacy_path("viggleEditCheckpoint", &c.viggle_edit_checkpoint);
+    inspect_legacy_path("vigglePresetTxt", nullptr);
+
     read_opt(j, "vramBudget", c.vram_budget);
     read_opt(j, "preloadCodecs", c.preload_codecs);
     read_opt(j, "defaultServePort", c.default_serve_port);
+    read_opt(j, "previewMode", c.preview_mode);
+    read_opt(j, "previewProto", c.preview_proto);
+    read_opt(j, "previewScale", c.preview_scale);
+    return c;
+}
+
+nlohmann::json to_json(const StudioCanvasNode& n) {
+    return {
+        {"id", n.id},
+        {"kind", n.kind},
+        {"refId", n.ref_id},
+        {"label", n.label},
+        {"x", n.x},
+        {"y", n.y},
+        {"width", n.width},
+        {"height", n.height},
+        {"data", n.data.is_object() ? n.data : nlohmann::json::object()}
+    };
+}
+
+StudioCanvasNode canvas_node_from_json(const nlohmann::json& j) {
+    StudioCanvasNode n;
+    read_opt(j, "id", n.id);
+    read_opt(j, "kind", n.kind);
+    read_opt(j, "refId", n.ref_id);
+    read_opt(j, "label", n.label);
+    read_opt(j, "x", n.x);
+    read_opt(j, "y", n.y);
+    read_opt(j, "width", n.width);
+    read_opt(j, "height", n.height);
+    if (j.contains("data") && j.at("data").is_object()) n.data = j.at("data");
+    return n;
+}
+
+nlohmann::json to_json(const StudioCanvasEdge& e) {
+    return {
+        {"id", e.id},
+        {"fromNodeId", e.from_node_id},
+        {"toNodeId", e.to_node_id},
+        {"port", e.port}
+    };
+}
+
+StudioCanvasEdge canvas_edge_from_json(const nlohmann::json& j) {
+    StudioCanvasEdge e;
+    read_opt(j, "id", e.id);
+    read_opt(j, "fromNodeId", e.from_node_id);
+    read_opt(j, "toNodeId", e.to_node_id);
+    read_opt(j, "port", e.port);
+    return e;
+}
+
+nlohmann::json to_json(const StudioCanvasGraph& g) {
+    nlohmann::json nodes = nlohmann::json::array();
+    for (const auto& n : g.nodes) nodes.push_back(to_json(n));
+    nlohmann::json edges = nlohmann::json::array();
+    for (const auto& e : g.edges) edges.push_back(to_json(e));
+    return {
+        {"revision", g.revision},
+        {"nodes", std::move(nodes)},
+        {"edges", std::move(edges)}
+    };
+}
+
+StudioCanvasGraph canvas_graph_from_json(const nlohmann::json& j) {
+    StudioCanvasGraph g;
+    read_opt(j, "revision", g.revision);
+    if (j.contains("nodes") && j.at("nodes").is_array()) {
+        for (const auto& n : j.at("nodes")) g.nodes.push_back(canvas_node_from_json(n));
+    }
+    if (j.contains("edges") && j.at("edges").is_array()) {
+        for (const auto& e : j.at("edges")) g.edges.push_back(canvas_edge_from_json(e));
+    }
+    return g;
+}
+
+nlohmann::json to_json(const StudioSubtitleCue& c) {
+    return {
+        {"id", c.id},
+        {"shotId", c.shot_id},
+        {"speaker", c.speaker},
+        {"text", c.text},
+        {"startSec", c.start_sec},
+        {"endSec", c.end_sec}
+    };
+}
+
+StudioSubtitleCue subtitle_cue_from_json(const nlohmann::json& j) {
+    StudioSubtitleCue c;
+    read_opt(j, "id", c.id);
+    read_opt(j, "shotId", c.shot_id);
+    read_opt(j, "speaker", c.speaker);
+    read_opt(j, "text", c.text);
+    read_opt(j, "startSec", c.start_sec);
+    read_opt(j, "endSec", c.end_sec);
     return c;
 }
 
@@ -491,6 +720,9 @@ nlohmann::json to_json(const StudioProject& p) {
     for (const auto& a : p.assets) j["assets"].push_back(to_json(a));
     j["shots"] = nlohmann::json::array();
     for (const auto& s : p.shots) j["shots"].push_back(to_json(s));
+    j["canvas"] = to_json(p.canvas);
+    j["subtitles"] = nlohmann::json::array();
+    for (const auto& c : p.subtitles) j["subtitles"].push_back(to_json(c));
     return j;
 }
 
@@ -510,6 +742,23 @@ StudioProject project_from_json(const nlohmann::json& j) {
     }
     if (j.contains("shots") && j.at("shots").is_array()) {
         for (const auto& s : j.at("shots")) p.shots.push_back(shot_from_json(s));
+    }
+    if (j.contains("canvas") && j.at("canvas").is_object()) {
+        p.canvas = canvas_graph_from_json(j.at("canvas"));
+    }
+    if (j.contains("subtitles") && j.at("subtitles").is_array()) {
+        for (const auto& c : j.at("subtitles")) p.subtitles.push_back(subtitle_cue_from_json(c));
+    }
+    static const std::set<std::string> kKnownProjectKeys = {
+        "version", "id", "name", "targetWidth", "targetHeight", "targetFps",
+        "telaConfig", "assets", "shots", "canvas", "subtitles"
+    };
+    if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            if (kKnownProjectKeys.count(it.key()) == 0) {
+                p.extra_fields[it.key()] = it.value();
+            }
+        }
     }
     p.sanitize();
     return p;

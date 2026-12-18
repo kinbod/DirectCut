@@ -34,13 +34,16 @@ public:
     static DirectCutExportResult export_to_room(
         const StudioProject& project,
         const std::string& out_room_path,
-        bool use_selected_or_latest_take = true);
+        bool use_selected_or_latest_take = true,
+        const std::string& studio_project_path = {});
 
     /// Reads back and verifies structural integrity of an exported `.room`/`.dcut` via `directcut::load_room_file`.
     static bool verify_room_roundtrip(
         const std::string& room_path,
         int expected_video_clips,
-        std::string* out_error = nullptr);
+        std::string* out_error = nullptr,
+        bool require_studio_lineage = false,
+        const std::string& expected_studio_project_path = {});
 
     /// Sends JSON-RPC 2.0 `tools/call` (`open_project`) to a running DirectCut MCP server.
     static DirectCutNotifyResult notify_directcut_open(

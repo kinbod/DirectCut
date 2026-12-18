@@ -1083,6 +1083,18 @@ std::string EditorModel::merge_clips(
         if (merged.transform.has_value()) {
             merged.transform->fit(merged.duration);
         }
+        bool same_studio_lineage = true;
+        for (size_t i = 1; i < pieces.size(); ++i) {
+            if (pieces[i]->studio_shot_id != merged.studio_shot_id ||
+                pieces[i]->studio_take_id != merged.studio_take_id) {
+                same_studio_lineage = false;
+                break;
+            }
+        }
+        if (!same_studio_lineage) {
+            merged.studio_shot_id.reset();
+            merged.studio_take_id.reset();
+        }
         return merged;
     };
 

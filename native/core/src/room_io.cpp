@@ -857,6 +857,12 @@ nlohmann::json clip_to_json(const Clip& c) {
         }
         j["interactiveMatte"] = std::move(imj);
     }
+    if (c.studio_shot_id.has_value() && !c.studio_shot_id->empty()) {
+        j["studioShotId"] = *c.studio_shot_id;
+    }
+    if (c.studio_take_id.has_value() && !c.studio_take_id->empty()) {
+        j["studioTakeId"] = *c.studio_take_id;
+    }
     merge_extra(j, c.extra_fields);
     return j;
 }
@@ -1471,6 +1477,16 @@ Clip clip_from_json(const nlohmann::json& j) {
             c.interactive_matte = std::move(im);
         }
     }
+    if (j.contains("studioShotId") && j["studioShotId"].is_string() && !j["studioShotId"].get<std::string>().empty()) {
+        c.studio_shot_id = j["studioShotId"].get<std::string>();
+    } else if (j.contains("studio_shot_id") && j["studio_shot_id"].is_string() && !j["studio_shot_id"].get<std::string>().empty()) {
+        c.studio_shot_id = j["studio_shot_id"].get<std::string>();
+    }
+    if (j.contains("studioTakeId") && j["studioTakeId"].is_string() && !j["studioTakeId"].get<std::string>().empty()) {
+        c.studio_take_id = j["studioTakeId"].get<std::string>();
+    } else if (j.contains("studio_take_id") && j["studio_take_id"].is_string() && !j["studio_take_id"].get<std::string>().empty()) {
+        c.studio_take_id = j["studio_take_id"].get<std::string>();
+    }
     c.extra_fields = extract_unknown(j, {
         "id", "trackID", "kind", "assetID", "start", "duration", "sourceStart", "speed", "preservePitch",
         "fadeIn", "fadeOut", "fadeInCurve", "fadeOutCurve", "gainDB", "linkID", "color", "text",
@@ -1478,7 +1494,8 @@ Clip clip_from_json(const nlohmann::json& j) {
         "mask", "masks", "hueSaturation", "levels", "dropShadow", "greenScreen", "portraitMatte", "voiceIsolation",
         "fxStack", "keyframes", "flexCrop", "backgroundFill", "multicamGroupId", "multicamGroupID", "multicamAngleIndex",
         "ffmpegVf", "ffmpegAf", "shape", "motion", "transitionClip", "blendMode", "blend_mode",
-        "stabilize", "enhance", "voiceFx", "voice_fx", "interactiveMatte", "interactive_matte"
+        "stabilize", "enhance", "voiceFx", "voice_fx", "interactiveMatte", "interactive_matte",
+        "studioShotId", "studio_shot_id", "studioTakeId", "studio_take_id"
     });
     return c;
 }
@@ -2047,6 +2064,12 @@ void sanitize_sequence_fields(
         if (c.blend_mode.has_value() && *c.blend_mode == BlendMode::Normal) {
             c.blend_mode.reset();
         }
+        if (c.studio_shot_id.has_value() && c.studio_shot_id->empty()) {
+            c.studio_shot_id.reset();
+        }
+        if (c.studio_take_id.has_value() && c.studio_take_id->empty()) {
+            c.studio_take_id.reset();
+        }
         c.clamp_fades();
     }
 }
@@ -2268,6 +2291,7 @@ bool Project::delete_timeline(const std::string& timeline_id, std::string* out_e
 
 void Project::sanitize() {
     if (proxy_enabled.has_value() && !*proxy_enabled) proxy_enabled.reset();
+    if (studio_project_path.has_value() && studio_project_path->empty()) studio_project_path.reset();
     for (auto& a : assets) {
         if (a.proxy_path.has_value() && a.proxy_path->empty()) a.proxy_path.reset();
     }
@@ -2443,6 +2467,9 @@ nlohmann::json to_json_doc(const SavedDocument& doc) {
             pj["activeTimelineId"] = *synced.active_timeline_id;
         }
     }
+    if (doc.project.studio_project_path.has_value() && !doc.project.studio_project_path->empty()) {
+        pj["studioProjectPath"] = *doc.project.studio_project_path;
+    }
     merge_extra(pj, doc.project.extra_fields);
 
     nlohmann::json root = {{"version", doc.version}, {"project", pj}};
@@ -2608,13 +2635,19 @@ SavedDocument from_json_doc(const nlohmann::json& root) {
         }
         p.apply_timeline_to_active(*target);
     }
+    if (pj.contains("studioProjectPath") && pj["studioProjectPath"].is_string() && !pj["studioProjectPath"].get<std::string>().empty()) {
+        p.studio_project_path = pj["studioProjectPath"].get<std::string>();
+    } else if (pj.contains("studio_project_path") && pj["studio_project_path"].is_string() && !pj["studio_project_path"].get<std::string>().empty()) {
+        p.studio_project_path = pj["studio_project_path"].get<std::string>();
+    }
     p.extra_fields = extract_unknown(pj, {
         "width", "height", "fps", "hdr", "settingsLocked", "videoTracks", "audioTracks",
         "clips", "assets", "exportName", "exportDir", "markers", "inPoint", "outPoint", "captions",
         "folders", "hiddenMedia", "captionFixes", "magicHistory", "multicamGroups",
         "masterFfmpegVf", "masterFfmpegAf", "subtitleRenderEngine",
         "frameQuantize", "frame_quantize", "magneticTimeline", "magnetic_timeline", "linkage",
-        "timelines", "activeTimelineId", "active_timeline_id", "proxyEnabled", "proxy_enabled"
+        "timelines", "activeTimelineId", "active_timeline_id", "proxyEnabled", "proxy_enabled",
+        "studioProjectPath", "studio_project_path"
     });
     p.sanitize();
     doc.project = std::move(p);

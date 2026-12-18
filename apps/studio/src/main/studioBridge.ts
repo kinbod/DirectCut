@@ -39,6 +39,7 @@ function locateAddonPath(): string {
 export class StudioBridge {
   private addon: StudioAddonModule | null = null
   private addonPath = ''
+  private workspaceDir = ''
 
   private configureBundledFfmpeg(): void {
     const appPath = app?.getAppPath?.() || process.cwd()
@@ -72,9 +73,14 @@ export class StudioBridge {
     this.configureBundledFfmpeg()
     this.addonPath = locateAddonPath()
     const mod = require(this.addonPath) as StudioAddonModule
-    mod.initEngine(workspaceDir || '')
+    const res = mod.initEngine(workspaceDir || '')
+    if (res?.workspaceDir) this.workspaceDir = res.workspaceDir
     this.addon = mod
     return mod
+  }
+
+  getWorkspaceDir(fallback = ''): string {
+    return this.workspaceDir || fallback
   }
 
   startMcp(port = 47921): McpStatus & { ok: boolean } {
@@ -84,7 +90,7 @@ export class StudioBridge {
 
   getMcpStatus(): McpStatus {
     if (!this.addon) {
-      return { running: false, port: 0, url: '', toolCount: 38 }
+      return { running: false, port: 0, url: '', toolCount: 51 }
     }
     return this.addon.getMcpStatus()
   }
@@ -106,6 +112,10 @@ export class StudioBridge {
           ? String((dataObj as { error: string }).error)
           : txt
         return { ok: false, error: errMsg }
+      }
+      if (dataObj && typeof dataObj === 'object' && typeof (dataObj as { workspaceDir?: unknown }).workspaceDir === 'string') {
+        const ws = String((dataObj as { workspaceDir: string }).workspaceDir).trim()
+        if (ws) this.workspaceDir = ws
       }
       return { ok: true, data: dataObj as T }
     } catch (err) {

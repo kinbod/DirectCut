@@ -14951,6 +14951,187 @@ void test_wave7_suite(WgpuCompositor& gpu) {
     fs::remove_all(tmp_dir, ec);
 }
 
+void test_merge_p14_studio_lineage_suite() {
+    const fs::path tmp_dir = fs::temp_directory_path() / ("directcut_merge_p14_" + generate_uuid().substr(0, 8));
+    std::error_code ec;
+    fs::create_directories(tmp_dir, ec);
+
+    // 1. Sparse omission & empty string sanitize cleanup
+    {
+        SavedDocument doc;
+        doc.project = Project::make_default();
+        doc.project.studio_project_path = ""; // must be sanitized to nullopt
+        Clip vc;
+        vc.id = "clip-sparse-v";
+        vc.track_id = doc.project.video_tracks[0].id;
+        vc.kind = ClipKind::Solid;
+        vc.start = 0.0;
+        vc.duration = 2.0;
+        vc.studio_shot_id = ""; // must be sanitized to nullopt
+        vc.studio_take_id = "";
+        doc.project.clips.push_back(vc);
+        doc.project.sanitize();
+
+        const nlohmann::json j = to_json_doc(doc);
+        const std::string dumped = j.dump();
+        const bool sparse_ok =
+            !doc.project.studio_project_path.has_value() &&
+            !doc.project.clips[0].studio_shot_id.has_value() &&
+            !doc.project.clips[0].studio_take_id.has_value() &&
+            dumped.find("studioShotId") == std::string::npos &&
+            dumped.find("studioTakeId") == std::string::npos &&
+            dumped.find("studioProjectPath") == std::string::npos &&
+            dumped.find("studio_shot_id") == std::string::npos &&
+            dumped.find("studio_take_id") == std::string::npos &&
+            dumped.find("studio_project_path") == std::string::npos;
+        check("MERGE_P14.sparse_omission_legacy_room_clean", sparse_ok, "dumped_len=" + std::to_string(dumped.size()));
+    }
+
+    // 2. .room and .dcut lossless roundtrip + snake_case compat + extract_unknown anti-dup
+    {
+        SavedDocument doc;
+        doc.project = Project::make_default();
+        doc.project.studio_project_path = "../production/ep01.dstudio";
+        Clip vc;
+        vc.id = "clip-lineage-v";
+        vc.track_id = doc.project.video_tracks[0].id;
+        vc.kind = ClipKind::Solid;
+        vc.start = 0.0;
+        vc.duration = 2.0;
+        vc.studio_shot_id = "SHOT-001";
+        vc.studio_take_id = "TAKE-003";
+        doc.project.clips.push_back(vc);
+
+        const std::string room_path = path_to_generic_utf8(tmp_dir / "lineage.room");
+        const std::string dcut_path = path_to_generic_utf8(tmp_dir / "lineage.dcut");
+        save_room_file(room_path, doc);
+        save_room_file(dcut_path, doc);
+
+        const SavedDocument rt_room = load_room_file(room_path);
+        const SavedDocument rt_dcut = load_room_file(dcut_path);
+
+        auto verify_doc = [](const SavedDocument& d) -> bool {
+            if (!d.project.studio_project_path.has_value() || *d.project.studio_project_path != "../production/ep01.dstudio") return false;
+            if (d.project.extra_fields.contains("studioProjectPath") || d.project.extra_fields.contains("studio_project_path")) return false;
+            if (d.project.clips.size() != 1) return false;
+            const auto& c = d.project.clips[0];
+            if (!c.studio_shot_id.has_value() || *c.studio_shot_id != "SHOT-001") return false;
+            if (!c.studio_take_id.has_value() || *c.studio_take_id != "TAKE-003") return false;
+            if (c.extra_fields.contains("studioShotId") || c.extra_fields.contains("studio_shot_id") ||
+                c.extra_fields.contains("studioTakeId") || c.extra_fields.contains("studio_take_id")) return false;
+            return true;
+        };
+
+        // snake_case compatibility without double-write into extra_fields
+        nlohmann::json snake_j = to_json_doc(doc);
+        snake_j["project"].erase("studioProjectPath");
+        snake_j["project"]["studio_project_path"] = "snake/ep02.dstudio";
+        snake_j["project"]["clips"][0].erase("studioShotId");
+        snake_j["project"]["clips"][0].erase("studioTakeId");
+        snake_j["project"]["clips"][0]["studio_shot_id"] = "SHOT-SNAKE";
+        snake_j["project"]["clips"][0]["studio_take_id"] = "TAKE-SNAKE";
+        const SavedDocument rt_snake = from_json_doc(snake_j);
+        const nlohmann::json re_out = to_json_doc(rt_snake);
+        const bool snake_ok =
+            rt_snake.project.studio_project_path == std::optional<std::string>("snake/ep02.dstudio") &&
+            rt_snake.project.clips.size() == 1 &&
+            rt_snake.project.clips[0].studio_shot_id == std::optional<std::string>("SHOT-SNAKE") &&
+            rt_snake.project.clips[0].studio_take_id == std::optional<std::string>("TAKE-SNAKE") &&
+            !rt_snake.project.extra_fields.contains("studio_project_path") &&
+            !rt_snake.project.clips[0].extra_fields.contains("studio_shot_id") &&
+            !rt_snake.project.clips[0].extra_fields.contains("studio_take_id") &&
+            re_out["project"].contains("studioProjectPath") &&
+            !re_out["project"].contains("studio_project_path") &&
+            re_out["project"]["clips"][0].contains("studioShotId") &&
+            !re_out["project"]["clips"][0].contains("studio_shot_id");
+
+        check("MERGE_P14.room_and_dcut_roundtrip_and_snake_case_compat",
+              verify_doc(rt_room) && verify_doc(rt_dcut) && snake_ok,
+              "room=" + std::string(verify_doc(rt_room) ? "1" : "0") +
+              " dcut=" + std::string(verify_doc(rt_dcut) ? "1" : "0") +
+              " snake=" + std::string(snake_ok ? "1" : "0"));
+    }
+
+    // 3. merge_clips preserves identical (studio_shot_id, studio_take_id) and clears mismatched lineage
+    {
+        auto run_merge_case = [](
+            std::optional<std::string> s1, std::optional<std::string> t1,
+            std::optional<std::string> s2, std::optional<std::string> t2,
+            bool& out_merged_ok,
+            std::optional<std::string>& out_v_shot, std::optional<std::string>& out_v_take,
+            std::optional<std::string>& out_a_shot, std::optional<std::string>& out_a_take) {
+            Project p = Project::make_default();
+            p.fps = 24.0;
+            MediaAsset a;
+            a.id = "asset-m";
+            a.path = "fake_merge.mp4";
+            a.name = "fake_merge.mp4";
+            a.kind = MediaKind::Video;
+            a.duration = 6.0;
+            a.has_audio = true;
+            p.assets.push_back(a);
+
+            Clip v1;
+            v1.id = "v1"; v1.track_id = p.video_tracks[0].id; v1.kind = ClipKind::Video;
+            v1.asset_id = a.id; v1.start = 0.0; v1.duration = 2.0; v1.source_start = 0.0;
+            v1.link_id = "L1"; v1.studio_shot_id = s1; v1.studio_take_id = t1;
+            Clip v2;
+            v2.id = "v2"; v2.track_id = p.video_tracks[0].id; v2.kind = ClipKind::Video;
+            v2.asset_id = a.id; v2.start = 2.0; v2.duration = 2.0; v2.source_start = 2.0;
+            v2.link_id = "L2"; v2.studio_shot_id = s2; v2.studio_take_id = t2;
+
+            Clip a1;
+            a1.id = "a1"; a1.track_id = p.audio_tracks[0].id; a1.kind = ClipKind::Audio;
+            a1.asset_id = a.id; a1.start = 0.0; a1.duration = 2.0; a1.source_start = 0.0;
+            a1.link_id = "L1"; a1.studio_shot_id = s1; a1.studio_take_id = t1;
+            Clip a2;
+            a2.id = "a2"; a2.track_id = p.audio_tracks[0].id; a2.kind = ClipKind::Audio;
+            a2.asset_id = a.id; a2.start = 2.0; a2.duration = 2.0; a2.source_start = 2.0;
+            a2.link_id = "L2"; a2.studio_shot_id = s2; a2.studio_take_id = t2;
+
+            p.clips = {v1, v2, a1, a2};
+            EditorModel em(p);
+            std::string err;
+            bool linked_audio_merged = false;
+            const std::string mid = em.merge_clips({"v1", "v2"}, &err, &linked_audio_merged);
+            out_merged_ok = (!mid.empty() && linked_audio_merged);
+            if (const Clip* mv = em.project().find_clip(mid)) {
+                out_v_shot = mv->studio_shot_id;
+                out_v_take = mv->studio_take_id;
+            }
+            for (const auto& c : em.project().clips) {
+                if (c.kind == ClipKind::Audio) {
+                    out_a_shot = c.studio_shot_id;
+                    out_a_take = c.studio_take_id;
+                    break;
+                }
+            }
+        };
+
+        bool same_ok = false, diff_shot_ok = false, diff_take_ok = false;
+        std::optional<std::string> vs, vt, as, at;
+        run_merge_case("SHOT-A", "TAKE-1", "SHOT-A", "TAKE-1", same_ok, vs, vt, as, at);
+        const bool kept_same = same_ok && vs == std::optional<std::string>("SHOT-A") && vt == std::optional<std::string>("TAKE-1") &&
+                               as == std::optional<std::string>("SHOT-A") && at == std::optional<std::string>("TAKE-1");
+
+        vs.reset(); vt.reset(); as.reset(); at.reset();
+        run_merge_case("SHOT-A", "TAKE-1", "SHOT-B", "TAKE-1", diff_shot_ok, vs, vt, as, at);
+        const bool cleared_diff_shot = diff_shot_ok && !vs.has_value() && !vt.has_value() && !as.has_value() && !at.has_value();
+
+        vs.reset(); vt.reset(); as.reset(); at.reset();
+        run_merge_case("SHOT-A", "TAKE-1", "SHOT-A", "TAKE-2", diff_take_ok, vs, vt, as, at);
+        const bool cleared_diff_take = diff_take_ok && !vs.has_value() && !vt.has_value() && !as.has_value() && !at.has_value();
+
+        check("MERGE_P14.merge_clips_same_lineage_preserved_cross_shot_cleared",
+              kept_same && cleared_diff_shot && cleared_diff_take,
+              "same=" + std::string(kept_same ? "1" : "0") +
+              " diffShot=" + std::string(cleared_diff_shot ? "1" : "0") +
+              " diffTake=" + std::string(cleared_diff_take ? "1" : "0"));
+    }
+
+    fs::remove_all(tmp_dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -15159,6 +15340,7 @@ int main(int argc, char** argv) {
         test_wave5_suite(gpu, self_exe_path);
         test_wave6_suite(gpu);
         test_wave7_suite(gpu);
+        test_merge_p14_studio_lineage_suite();
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

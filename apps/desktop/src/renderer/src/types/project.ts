@@ -775,6 +775,9 @@ export interface Clip {
   /** Per-clip native FFmpeg libavfilter video/audio filtergraph or preset */
   ffmpegVf?: string
   ffmpegAf?: string
+  /** v2.0.0 optional studio shot & take lineage metadata (omitted when unset) */
+  studioShotId?: string
+  studioTakeId?: string
 }
 
 export interface TimelineSequence {
@@ -864,6 +867,8 @@ export interface Project {
   /** Optional multi-timeline sequences (serialized only when timelines.length >= 2) */
   timelines?: TimelineSequence[]
   activeTimelineId?: string
+  /** v2.0.0 optional relative path to sibling .dstudio production project */
+  studioProjectPath?: string
   [extra: string]: unknown
 }
 

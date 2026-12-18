@@ -2,10 +2,12 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, protocol, shell } from 'electron'
-import { existsSync, mkdirSync, statSync } from 'fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'fs'
 import { dirname, join, resolve } from 'path'
 import { pathToFileURL } from 'url'
 import { buildAgentMcpConfigs } from '../shared/studioTypes'
+import { configureAgentHost, detectAllAgentHosts, installHostSkills } from './mcpHosts'
+import { cancelByoaDirectorTurn, discoverLocalByoaAgents, runByoaDirectorTurn } from './byoaAgents'
 import { studioBridge } from './studioBridge'
 
 protocol.registerSchemesAsPrivileged([
@@ -72,6 +74,49 @@ function registerIpc(): void {
     return buildAgentMcpConfigs(st.url, studioBridge.locateCliExePath())
   })
 
+  ipcMain.handle('studio:detectAgentHosts', () => {
+    return detectAllAgentHosts()
+  })
+
+  ipcMain.handle('studio:setupAgentHost', (_evt, host: string, transport: 'stdio' | 'http' = 'stdio', installSkills = true) => {
+    const st = studioBridge.getMcpStatus()
+    return configureAgentHost(host, transport, studioBridge.locateCliExePath(), st.url || 'http://127.0.0.1:47921/mcp', installSkills)
+  })
+
+  ipcMain.handle('studio:installAgentSkills', (_evt, host: string) => {
+    return installHostSkills(host)
+  })
+
+  ipcMain.handle('studio:discoverByoaAgents', () => {
+    return discoverLocalByoaAgents()
+  })
+
+  ipcMain.handle(
+    'studio:runByoaTurn',
+    (_evt, opts: { agentId: string; model?: string; prompt: string; projectSummary?: string }) => {
+      const st = studioBridge.getMcpStatus()
+      return runByoaDirectorTurn(
+        {
+          agentId: opts.agentId,
+          model: opts.model,
+          prompt: opts.prompt,
+          mcpUrl: st.url || 'http://127.0.0.1:47921/mcp',
+          workspaceDir: getWorkspaceDefault(),
+          projectSummary: opts.projectSummary || ''
+        },
+        (evt) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('studio:byoaEvent', evt)
+          }
+        }
+      )
+    }
+  )
+
+  ipcMain.handle('studio:cancelByoaTurn', () => {
+    return cancelByoaDirectorTurn()
+  })
+
   ipcMain.handle('studio:pickFile', async (_evt, opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
     if (!mainWin) return null
     const r = await dialog.showOpenDialog(mainWin, {
@@ -94,11 +139,53 @@ function registerIpc(): void {
 
   ipcMain.handle('studio:openPath', async (_evt, targetPath: string) => {
     if (!targetPath) return false
+    if (/^https?:\/\//i.test(targetPath)) {
+      await shell.openExternal(targetPath)
+      return true
+    }
     if (existsSync(targetPath)) {
       shell.showItemInFolder(targetPath)
       return true
     }
     return false
+  })
+
+  ipcMain.handle('studio:saveTempMask', (_evt, dataUrl: string) => {
+    if (!dataUrl || typeof dataUrl !== 'string') return null
+    const m = dataUrl.match(/^data:image\/\w+;base64,(.+)$/)
+    const b64 = m ? m[1] : dataUrl
+    const maskDir = join(studioBridge.getWorkspaceDir(getWorkspaceDefault()), 'masks')
+    mkdirSync(maskDir, { recursive: true })
+    const outPath = join(maskDir, `mask_${Date.now()}.png`)
+    writeFileSync(outPath, Buffer.from(b64, 'base64'))
+    return outPath
+  })
+
+  ipcMain.handle('studio:saveDataUrlImage', (_evt, dataUrl: string, suggestedName?: string) => {
+    try {
+      if (!dataUrl || typeof dataUrl !== 'string') {
+        return { ok: false, error: 'dataUrl 不能为空' }
+      }
+      const m = dataUrl.trim().match(/^data:image\/(png|jpeg|jpg|webp);base64,([\s\S]+)$/i)
+      const ext = m ? (m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase()) : 'png'
+      const b64 = (m ? m[2] : dataUrl).replace(/\s+/g, '')
+      const buf = Buffer.from(b64, 'base64')
+      if (!buf || buf.length < 16) {
+        return { ok: false, error: '无效的图像 Base64 数据' }
+      }
+      const safeStem = (suggestedName || `stage3d_${Date.now()}`)
+        .replace(/\.(png|jpg|jpeg|webp)$/i, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 64) || `stage3d_${Date.now()}`
+      const captureDir = join(studioBridge.getWorkspaceDir(getWorkspaceDefault()), 'stage3d_captures')
+      mkdirSync(captureDir, { recursive: true })
+      const outPath = join(captureDir, `${safeStem}.${ext}`)
+      writeFileSync(outPath, buf)
+      return { ok: true, filePath: outPath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
   })
 
   ipcMain.handle('studio:copyText', (_evt, text: string) => {
@@ -209,6 +296,7 @@ if (!gotInstanceLock) {
 }
 
 app.on('before-quit', () => {
+  cancelByoaDirectorTurn()
   studioBridge.shutdown()
 })
 

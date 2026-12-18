@@ -26,7 +26,8 @@ std::string filename_stem_utf8(const std::string& path) {
 DirectCutExportResult DirectCutBridge::export_to_room(
     const StudioProject& project,
     const std::string& out_room_path,
-    bool use_selected_or_latest_take) {
+    bool use_selected_or_latest_take,
+    const std::string& studio_project_path) {
     DirectCutExportResult res;
     res.room_path = out_room_path;
 
@@ -38,6 +39,25 @@ DirectCutExportResult DirectCutBridge::export_to_room(
         doc.project.height = project.target_height > 0 ? project.target_height : 1080;
         doc.project.fps = project.target_fps > 0.0 ? project.target_fps : 24.0;
         doc.project.export_name = project.name;
+
+        if (!studio_project_path.empty()) {
+            std::error_code ec;
+            const fs::path room_p = directcut::utf8_to_path(out_room_path);
+            const fs::path studio_p = directcut::utf8_to_path(studio_project_path);
+            if (room_p.has_parent_path()) {
+                const fs::path base = fs::weakly_canonical(room_p.parent_path(), ec);
+                const fs::path target = fs::weakly_canonical(studio_p, ec);
+                if (!ec) {
+                    const fs::path rel = fs::relative(target, base, ec);
+                    if (!ec && !rel.empty()) {
+                        doc.project.studio_project_path = directcut::path_to_generic_utf8(rel);
+                    }
+                }
+            }
+            if (!doc.project.studio_project_path.has_value()) {
+                doc.project.studio_project_path = directcut::path_to_generic_utf8(studio_p);
+            }
+        }
 
         const std::string& v1_id = doc.project.video_tracks.at(0).id;
         const std::string& a1_id = doc.project.audio_tracks.at(0).id;
@@ -56,7 +76,7 @@ DirectCutExportResult DirectCutBridge::export_to_room(
             const double dur = (take->duration_sec > 0.01)
                 ? take->duration_sec
                 : (shot.mode == ShotMode::Image ? 3.0 : std::max(0.5, static_cast<double>(shot.frames) / std::max(1.0, shot.fps)));
-            const double snapped_dur = std::max(1.0 / doc.project.fps, doc.project.snap_frame(dur));
+            const double snapped_dur = std::max(directcut::min_frame_duration(doc.project.fps), doc.project.snap_frame(dur));
 
             directcut::MediaAsset asset;
             asset.id = directcut::generate_uuid();
@@ -80,6 +100,8 @@ DirectCutExportResult DirectCutBridge::export_to_room(
             vclip.start = cursor;
             vclip.duration = snapped_dur;
             if (!link_id.empty()) vclip.link_id = link_id;
+            if (!shot.id.empty()) vclip.studio_shot_id = shot.id;
+            if (!take->id.empty()) vclip.studio_take_id = take->id;
             doc.project.clips.push_back(std::move(vclip));
             ++res.exported_video_clips;
 
@@ -92,6 +114,8 @@ DirectCutExportResult DirectCutBridge::export_to_room(
                 aclip.start = cursor;
                 aclip.duration = snapped_dur;
                 aclip.link_id = link_id;
+                if (!shot.id.empty()) aclip.studio_shot_id = shot.id;
+                if (!take->id.empty()) aclip.studio_take_id = take->id;
                 doc.project.clips.push_back(std::move(aclip));
                 ++res.exported_audio_clips;
             }
@@ -112,10 +136,6 @@ DirectCutExportResult DirectCutBridge::export_to_room(
             doc.project.markers = std::move(markers);
         }
 
-        const fs::path room_p = directcut::utf8_to_path(out_room_path);
-        if (room_p.has_parent_path()) {
-            doc.project.stamp_relative_paths(directcut::path_to_utf8(room_p.parent_path()));
-        }
         directcut::save_room_file(out_room_path, doc);
 
         res.total_duration_sec = cursor;
@@ -130,13 +150,30 @@ DirectCutExportResult DirectCutBridge::export_to_room(
 bool DirectCutBridge::verify_room_roundtrip(
     const std::string& room_path,
     int expected_video_clips,
-    std::string* out_error) {
+    std::string* out_error,
+    bool require_studio_lineage,
+    const std::string& expected_studio_project_path) {
     try {
         const directcut::SavedDocument loaded = directcut::load_room_file(room_path);
         int video_count = 0;
         for (const auto& c : loaded.project.clips) {
             if (c.kind == directcut::ClipKind::Video || c.kind == directcut::ClipKind::Image) {
                 ++video_count;
+            }
+            if (c.studio_shot_id.has_value() && c.studio_shot_id->empty()) {
+                if (out_error) *out_error = "Empty studioShotId survived roundtrip on clip " + c.id;
+                return false;
+            }
+            if (c.studio_take_id.has_value() && c.studio_take_id->empty()) {
+                if (out_error) *out_error = "Empty studioTakeId survived roundtrip on clip " + c.id;
+                return false;
+            }
+            if (require_studio_lineage &&
+                (c.kind == directcut::ClipKind::Video || c.kind == directcut::ClipKind::Image || c.kind == directcut::ClipKind::Audio)) {
+                if (!c.studio_shot_id.has_value() || !c.studio_take_id.has_value()) {
+                    if (out_error) *out_error = "Missing studioShotId/studioTakeId after roundtrip on clip " + c.id;
+                    return false;
+                }
             }
         }
         if (video_count != expected_video_clips) {
@@ -149,6 +186,16 @@ bool DirectCutBridge::verify_room_roundtrip(
         if (loaded.project.video_tracks.empty() || loaded.project.audio_tracks.empty()) {
             if (out_error) *out_error = "Missing default V1/A1 tracks in exported .room";
             return false;
+        }
+        if (!expected_studio_project_path.empty()) {
+            if (!loaded.project.studio_project_path.has_value() ||
+                *loaded.project.studio_project_path != expected_studio_project_path) {
+                if (out_error) {
+                    *out_error = "studioProjectPath mismatch after roundtrip: expected '" + expected_studio_project_path
+                        + "', got '" + loaded.project.studio_project_path.value_or("") + "'";
+                }
+                return false;
+            }
         }
         return true;
     } catch (const std::exception& e) {

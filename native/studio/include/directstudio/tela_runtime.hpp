@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -17,19 +18,34 @@
 
 #include <nlohmann/json.hpp>
 
+#include "directstudio/kitty_preview.hpp"
 #include "directstudio/studio_types.hpp"
 
 namespace directstudio {
 
+struct DiscoveredModelInfo {
+    std::string name;
+    std::string path;
+    std::string source;
+    std::string family;
+    double size_mb = 0.0;
+    bool can_image = false;
+    bool can_video = false;
+};
+
 struct TelaHardwareInfo {
     bool ok = false;
+    bool configured = false;
     std::string gpu_name;
     int total_vram_mib = 0;
     int free_vram_mib = 0;
     int sm_arch = 0;
     std::string tela_version;
     std::vector<std::string> missing_components;
+    std::vector<DiscoveredModelInfo> discovered_checkpoints;
+    std::vector<DiscoveredModelInfo> discovered_loras;
     std::string raw_json;
+    std::string error_code;
     std::string error;
 };
 
@@ -60,6 +76,7 @@ struct ProcessRunResult {
     double wall_sec = 0.0;
     std::string output;
     TelaPerfStats perf;
+    std::string error_code;
     std::string error;
 };
 
@@ -88,6 +105,7 @@ struct RenderJobRecord {
     std::string output_path;
     std::string log_path;
     double wall_sec = 0.0;
+    std::string input_fingerprint;
     std::string error;
     TelaPerfStats perf;
 };
@@ -107,7 +125,41 @@ struct MediaProbeInfo {
     std::string error;
 };
 
-/// Locates `tela.exe` from explicit config, `DIRECTSTUDIO_TELA_EXE`, default path, or PATH.
+struct LocalTelaConfig {
+    std::string config_path;
+    bool loaded_from_file = false;
+    std::string active_version_id;
+    std::string tela_exe;
+    std::string models_dir;
+    std::vector<std::string> extra_model_dirs;
+    std::map<std::string, std::string> registered_files;
+    std::string indextts_dir;
+    std::string voxcpm2_dir;
+};
+
+/// Returns the local machine Tela config path (`%APPDATA%\DirectCut\engines\tela.json`,
+/// overridable via `DIRECTCUT_TELA_CONFIG_PATH` for isolated tests).
+std::string default_local_tela_config_path();
+
+/// Loads local `%APPDATA%\DirectCut\engines\tela.json` (never throws; returns empty struct if missing).
+LocalTelaConfig load_local_tela_config();
+
+/// Resolves deduplicated model search roots in priority order:
+/// explicit cfg dirs -> local tela.json (modelsDir, extraModelDirs) -> env (TELA_MODELS, COMFYUI_MODELS).
+std::vector<std::string> resolve_tela_model_roots(const TelaConfig& cfg);
+
+/// Resolves a model weight file from explicit path, registeredFiles, or standard subdirs under resolved model roots.
+std::string resolve_tela_model_file(
+    const TelaConfig& cfg,
+    const std::string& explicit_or_filename,
+    const std::vector<std::string>& subdirs,
+    const std::vector<std::string>& fallback_filenames = {});
+
+/// Resolves optional external TTS directory ('indextts' | 'voxcpm2') from tela.json -> DIRECTCUT_* -> DIRECTSTUDIO_*.
+std::string resolve_external_tts_dir(const std::string& engine_id);
+
+/// Locates `tela.exe` from explicit preferred path, `%APPDATA%\DirectCut\engines\tela.json`,
+/// `DIRECTCUT_TELA_EXE` (compat `DIRECTSTUDIO_TELA_EXE`), or system `PATH`. Returns empty string if unconfigured.
 std::string resolve_tela_executable(const std::string& preferred = {});
 
 /// Locates bundled or system `ffmpeg.exe` / `ffprobe.exe`.
@@ -147,8 +199,29 @@ public:
     void set_config(TelaConfig cfg);
     const TelaConfig& config() const { return config_; }
 
-    /// Runs `tela doctor --json` and parses GPU/VRAM telemetry.
-    TelaHardwareInfo run_doctor() const;
+    /// Runs `tela doctor --json` and parses GPU/VRAM telemetry (with 30s TTL cache unless force_refresh).
+    TelaHardwareInfo run_doctor(bool force_refresh = false) const;
+
+    /// Finds a running & healthy resident `tela serve` worker by preset label ('ideogram' | 'h3_fl2va').
+    std::optional<std::pair<ServeWorkerStatus, std::string>> find_ready_worker(const std::string& model_label) const;
+
+    /// Routes eligible still image generation through resident `tela serve` (`/v1/images/generations`), returning false for graceful CLI fallback.
+    bool try_render_image_via_serve(
+        const StudioShot& shot,
+        const std::string& output_path,
+        ProcessRunResult& out_res,
+        std::string& out_worker_id) const;
+
+    /// Routes eligible Draft video generation (T2VA/I2VA) through resident `tela serve` (`/v1/videos`), returning false for graceful CLI fallback.
+    bool try_render_video_via_serve(
+        const StudioShot& shot,
+        QualityTier tier,
+        const std::vector<StudioAsset>& assets,
+        const std::string& compiled_prompt,
+        const std::string& output_path,
+        ProcessRunResult& out_res,
+        std::string& out_worker_id,
+        const std::atomic<bool>* cancel_flag = nullptr) const;
 
     /// Executes `tela render ...` synchronously in a Windows JobObject-managed process.
     ProcessRunResult run_render_cli(
@@ -171,6 +244,9 @@ public:
     void stop_all_workers();
     std::vector<ServeWorkerStatus> list_workers() const;
 
+    /// Returns latest parsed inline Kitty/HUD preview telemetry from active/last render.
+    LivePreviewSnapshot live_preview() const;
+
 private:
     struct WorkerEntry;
 
@@ -179,11 +255,17 @@ private:
     TelaConfig config_;
     mutable std::mutex mu_;
     std::map<std::string, std::unique_ptr<WorkerEntry>> workers_;
+    mutable std::mutex preview_mu_;
+    mutable LivePreviewSnapshot live_preview_;
+    mutable std::mutex doctor_mu_;
+    mutable std::optional<TelaHardwareInfo> cached_doctor_;
+    mutable std::chrono::steady_clock::time_point cached_doctor_at_{};
 };
 
 class RenderJobQueue {
 public:
     using CompletionCallback = std::function<void(const RenderJobRecord&)>;
+    using FastExecutor = std::function<bool(ProcessRunResult&, const std::atomic<bool>*)>;
 
     explicit RenderJobQueue(TelaRuntime& runtime);
     ~RenderJobQueue();
@@ -196,7 +278,12 @@ public:
         QualityTier tier,
         const std::vector<std::string>& render_args,
         const std::string& output_path,
-        const std::string& log_path);
+        const std::string& log_path,
+        std::string input_fingerprint = {},
+        FastExecutor fast_executor = nullptr,
+        std::vector<std::string> stage2_upscale_args = {},
+        std::string stage1_output_path = {},
+        std::string stage2_label = {});
 
     bool cancel_job(const std::string& job_id);
     std::optional<RenderJobRecord> get_job(const std::string& job_id) const;

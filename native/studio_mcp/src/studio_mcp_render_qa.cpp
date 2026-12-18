@@ -5,13 +5,19 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <thread>
 
 #include "directcut/room_io.hpp"
 #include "directstudio/directcut_bridge.hpp"
+#include "directstudio/kitty_preview.hpp"
 #include "directstudio/prompt_compiler.hpp"
+#include "directstudio/studio_audit.hpp"
+#include "directstudio/studio_features.hpp"
 
 namespace fs = std::filesystem;
 
@@ -59,16 +65,249 @@ nlohmann::json job_to_json(const RenderJobRecord& j) {
         {"logPath", j.log_path},
         {"wallSec", j.wall_sec},
         {"error", j.error},
-        {"perf", {
-            {"load", j.perf.load_s},
-            {"enc", j.perf.enc_s},
-            {"dit", j.perf.dit_s},
-            {"vae", j.perf.vae_s},
-            {"total", j.perf.total_s},
-            {"peakVram", j.perf.peak_vram},
-            {"deloadDetected", j.perf.deload_detected}
-        }}
+            {"perf", {
+                {"load", j.perf.load_s},
+                {"enc", j.perf.enc_s},
+                {"dit", j.perf.dit_s},
+                {"vae", j.perf.vae_s},
+                {"total", j.perf.total_s},
+                {"peakVram", j.perf.peak_vram},
+                {"deloadDetected", j.perf.deload_detected}
+            }}
+        };
+    }
+
+bool ensure_canny_control_video(
+    const std::string& src_video,
+    int w,
+    int h,
+    const std::string& cache_dir,
+    std::string& out_path,
+    std::string& err) {
+    const std::string key = src_video + "|" + std::to_string(w) + "x" + std::to_string(h);
+    const size_t hv = std::hash<std::string>{}(key);
+    std::ostringstream oss;
+    oss << std::hex << hv;
+    const fs::path cp = directcut::utf8_to_path(cache_dir) / ("canny_" + oss.str() + "_" + std::to_string(w) + "x" + std::to_string(h) + ".mp4");
+    out_path = directcut::path_to_utf8(cp);
+
+    std::error_code ec;
+    if (fs::exists(cp, ec) && fs::file_size(cp, ec) > 1024) {
+        return true;
+    }
+    if (cp.has_parent_path()) {
+        fs::create_directories(cp.parent_path(), ec);
+    }
+
+    std::ostringstream vf;
+    vf << "scale=" << w << ":" << h
+       << ":force_original_aspect_ratio=decrease,pad=" << w << ":" << h
+       << ":(ow-iw)/2:(oh-ih)/2,edgedetect=low=0.1:high=0.3:mode=canny,format=yuv420p";
+
+    const std::string ffmpeg_bin = resolve_ffmpeg_executable();
+    const std::vector<std::vector<std::string>> encs = {
+        {"-c:v", "h264_nvenc", "-preset", "p4", "-cq", "18"},
+        {"-c:v", "libopenh264", "-b:v", "8M"},
+        {"-c:v", "mpeg4", "-q:v", "3"}
     };
+    ProcessRunResult fr;
+    for (const auto& vc : encs) {
+        std::vector<std::string> fargs = {"-y", "-i", src_video, "-vf", vf.str(), "-an"};
+        fargs.insert(fargs.end(), vc.begin(), vc.end());
+        fargs.push_back(out_path);
+        fr = run_external_process(ffmpeg_bin, fargs, {}, {}, 120, nullptr);
+        if (fr.exit_code == 0 && fs::exists(cp, ec) && fs::file_size(cp, ec) > 1024) {
+            return true;
+        }
+    }
+    err = "FFmpeg Canny edge extraction failed: " + fr.output;
+    return false;
+}
+
+std::string encode_bytes_base64(const std::string& bytes) {
+    static constexpr char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((bytes.size() + 2) / 3) * 4);
+    size_t i = 0;
+    while (i + 2 < bytes.size()) {
+        const uint32_t n = (static_cast<uint32_t>(static_cast<unsigned char>(bytes[i])) << 16) |
+                           (static_cast<uint32_t>(static_cast<unsigned char>(bytes[i + 1])) << 8) |
+                           static_cast<uint32_t>(static_cast<unsigned char>(bytes[i + 2]));
+        out.push_back(kB64[(n >> 18) & 63]);
+        out.push_back(kB64[(n >> 12) & 63]);
+        out.push_back(kB64[(n >> 6) & 63]);
+        out.push_back(kB64[n & 63]);
+        i += 3;
+    }
+    if (i < bytes.size()) {
+        const uint32_t b0 = static_cast<unsigned char>(bytes[i]);
+        const uint32_t b1 = (i + 1 < bytes.size()) ? static_cast<unsigned char>(bytes[i + 1]) : 0U;
+        const uint32_t n = (b0 << 16) | (b1 << 8);
+        out.push_back(kB64[(n >> 18) & 63]);
+        out.push_back(kB64[(n >> 12) & 63]);
+        out.push_back((i + 1 < bytes.size()) ? kB64[(n >> 6) & 63] : '=');
+        out.push_back('=');
+    }
+    return out;
+}
+
+std::string read_scaled_png_base64(const std::string& png_path, int max_width, int cur_width, size_t* out_bytes = nullptr) {
+    std::string target = png_path;
+    fs::path tmp_path;
+    std::error_code ec;
+    if (max_width > 0 && cur_width > max_width) {
+        tmp_path = directcut::utf8_to_path(png_path + ".b64tmp.png");
+        const std::string vf = "scale='min(" + std::to_string(max_width) + ",iw)':-2";
+        const ProcessRunResult fr = run_external_process(
+            resolve_ffmpeg_executable(),
+            {"-y", "-i", png_path, "-vf", vf, "-frames:v", "1", directcut::path_to_utf8(tmp_path)},
+            {}, {}, 30, nullptr);
+        if (fr.exit_code == 0 && fs::exists(tmp_path, ec)) {
+            target = directcut::path_to_utf8(tmp_path);
+        }
+    }
+    std::ifstream ifs(directcut::utf8_to_path(target), std::ios::binary);
+    std::string bytes;
+    if (ifs.is_open()) {
+        bytes.assign((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    }
+    if (!tmp_path.empty()) {
+        fs::remove(tmp_path, ec);
+    }
+    if (out_bytes) *out_bytes = bytes.size();
+    return encode_bytes_base64(bytes);
+}
+
+std::string format_rough_srt_ts(double sec) {
+    if (sec < 0.0) sec = 0.0;
+    const int64_t total_ms = static_cast<int64_t>(std::llround(sec * 1000.0));
+    const int64_t ms = total_ms % 1000;
+    const int64_t total_s = total_ms / 1000;
+    const int64_t s = total_s % 60;
+    const int64_t total_m = total_s / 60;
+    const int64_t m = total_m % 60;
+    const int64_t h = total_m / 60;
+    std::ostringstream oss;
+    oss << std::setw(2) << std::setfill('0') << h << ":"
+        << std::setw(2) << std::setfill('0') << m << ":"
+        << std::setw(2) << std::setfill('0') << s << ","
+        << std::setw(3) << std::setfill('0') << ms;
+    return oss.str();
+}
+
+std::string escape_ffmpeg_filter_path(const std::string& p) {
+    std::string out;
+    out.reserve(p.size() + 8);
+    for (char c : p) {
+        if (c == '\\') out.push_back('/');
+        else if (c == ':') out += "\\:";
+        else if (c == '\'') out += "\\'";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+bool prepare_shot_for_render(
+    StudioShot& shot,
+    QualityTier tier,
+    const TelaConfig& cfg,
+    const std::vector<StudioAsset>& assets,
+    const std::string& cache_dir,
+    std::string& err) {
+    auto find_asset = [&](const std::string& id) -> const StudioAsset* {
+        for (const auto& a : assets) {
+            if (a.id == id) return &a;
+        }
+        return nullptr;
+    };
+
+    if (shot.mode == ShotMode::I2VA || shot.mode == ShotMode::FL2VA) {
+        const std::string ffid = shot.first_frame_asset_id.value_or("");
+        const auto* fa = ffid.empty() ? nullptr : find_asset(ffid);
+        if (!fa || fa->file_path.empty() || !fs::exists(directcut::utf8_to_path(fa->file_path))) {
+            err = "Mode " + to_string(shot.mode) + " requires a valid bound firstFrameAssetId";
+            return false;
+        }
+    }
+
+    if (shot.mode == ShotMode::Motion2VA) {
+        std::string motion_src = shot.motion_video_path;
+        if (motion_src.empty() && shot.motion_video_asset_id.has_value()) {
+            if (const auto* ma = find_asset(*shot.motion_video_asset_id)) {
+                motion_src = ma->file_path;
+            }
+        }
+        if (motion_src.empty() || !fs::exists(directcut::utf8_to_path(motion_src))) {
+            err = "Motion2VA requires an existing motionVideoAssetId or motionVideoPath";
+            return false;
+        }
+        shot.motion_video_path = motion_src;
+
+        if (shot.motion_engine == "controlnet_canny") {
+            const std::string cn = resolve_controlnet_union_path(cfg);
+            if (cn.empty()) {
+                err = "Fun ControlNet Union weights not found (diffusion/model_patches/minimax_h3_fun_controlnet_union_pruned_*.safetensors)";
+                return false;
+            }
+            const auto [w, h] = compute_video_render_dims(shot, tier);
+            std::string canny_path;
+            if (!ensure_canny_control_video(motion_src, w, h, cache_dir, canny_path, err)) {
+                return false;
+            }
+            shot.motion_video_path = canny_path;
+        } else if (shot.motion_audio_mode == "forced") {
+            const MediaProbeInfo mp = probe_media_file(motion_src, false);
+            const int aligned_f = align_h3_frames(shot.frames);
+            const double target_dur = static_cast<double>(aligned_f) / (shot.fps > 0.0 ? shot.fps : 24.0);
+            if (!mp.ok || !mp.has_audio || (mp.duration_sec > 0.0 && mp.duration_sec + 0.15 < target_dur)) {
+                shot.motion_audio_mode = "generate";
+            }
+        }
+    }
+    if (shot.mode == ShotMode::ViggleSwap || shot.mode == ShotMode::ViggleEdit) {
+        std::string src_vid = shot.motion_video_path;
+        if (src_vid.empty() && shot.motion_video_asset_id.has_value()) {
+            if (const auto* ma = find_asset(*shot.motion_video_asset_id)) {
+                src_vid = ma->file_path;
+            }
+        }
+        if (src_vid.empty() || !fs::exists(directcut::utf8_to_path(src_vid))) {
+            err = to_string(shot.mode) + " requires an existing motionVideoAssetId or motionVideoPath";
+            return false;
+        }
+        shot.motion_video_path = src_vid;
+    }
+    return true;
+}
+
+struct TwoStagePlan {
+    bool enabled = false;
+    std::string stage1_out_path;
+    std::string stage2_label;
+    std::vector<std::string> stage2_args;
+};
+
+TwoStagePlan plan_two_stage_upscale(const StudioShot& shot, const TelaConfig& cfg, const std::string& final_out_path) {
+    TwoStagePlan plan;
+    if (shot.mode == ShotMode::Image || shot.mode == ShotMode::UpscaleOnly) return plan;
+    if (shot.two_stage_upscaler == "seedvr2_7b_lab_1080p") {
+        plan.enabled = true;
+        plan.stage1_out_path = final_out_path + ".stage1.mp4";
+        plan.stage2_label = "seedvr2_7b_lab_1080p";
+        UpscaleOptions uopts;
+        uopts.scale = 1.43;
+        uopts.color_fix = "lab";
+        uopts.seed = shot.seed;
+        plan.stage2_args = build_tela_upscale_args(plan.stage1_out_path, "seedvr2_7b", cfg, final_out_path, uopts);
+    } else if (shot.two_stage_upscaler == "relayvsr_x2") {
+        plan.enabled = true;
+        plan.stage1_out_path = final_out_path + ".stage1.mp4";
+        plan.stage2_label = "relayvsr_x2";
+        UpscaleOptions uopts;
+        uopts.seed = shot.seed;
+        plan.stage2_args = build_tela_upscale_args(plan.stage1_out_path, "relayvsr_x2", cfg, final_out_path, uopts);
+    }
+    return plan;
 }
 
 } // namespace
@@ -80,6 +319,7 @@ void StudioMcpEngine::on_render_job_completed(const RenderJobRecord& rec) {
     ShotTake tk;
     tk.tier = rec.tier;
     tk.output_path = rec.output_path;
+    tk.input_fingerprint = rec.input_fingerprint;
     tk.wall_sec = rec.wall_sec;
     tk.peak_vram_gib = parse_peak_vram_gib(rec.perf.peak_vram);
     tk.engine_summary = rec.perf.raw_line;
@@ -101,9 +341,15 @@ void StudioMcpEngine::on_render_job_completed(const RenderJobRecord& rec) {
 std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std::string& name, const nlohmann::json& args) {
     // 1. Hardware & Tela Workers (2 of 6 in module 1)
     if (name == "get_hardware_and_tela_status") {
-        const auto hw = runtime_.run_doctor();
+        const bool force_refresh = args.value("forceRefresh", false);
+        const auto hw = runtime_.run_doctor(force_refresh);
         const auto plan = plan_execution(hw);
         const auto workers = runtime_.list_workers();
+        TelaConfig cfg;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            cfg = model_.project().tela_config;
+        }
         nlohmann::json warr = nlohmann::json::array();
         for (const auto& w : workers) {
             warr.push_back({
@@ -115,8 +361,160 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 {"logPath", w.log_path}
             });
         }
+
+        auto is_ckpt_available = [&](const std::string& ckpt_spec) {
+            if (ckpt_spec.empty()) return false;
+            std::error_code ec;
+            if (fs::exists(directcut::utf8_to_path(ckpt_spec), ec)) return true;
+            const std::string fname = directcut::path_to_utf8(directcut::utf8_to_path(ckpt_spec).filename());
+            for (const auto& dc : hw.discovered_checkpoints) {
+                if (dc.name == ckpt_spec || (!fname.empty() && dc.name == fname)) return true;
+                if (dc.name == "Ideogram" && ckpt_spec == cfg.ideogram_checkpoint) return true;
+            }
+            return false;
+        };
+
+        const auto ideo_bundle = resolve_image_model_bundle("ideogram_4_6", cfg);
+        const auto h3_img_bundle = resolve_image_model_bundle("h3_image", cfg);
+
+        nlohmann::json img_models = nlohmann::json::array({
+            {
+                {"id", "ideogram_4_6"},
+                {"label", "Ideogram 4.6 dev"},
+                {"family", "ideogram4"},
+                {"primary", true},
+                {"repoUrl", "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy"},
+                {"supportedVariants", {"int8_convrot", "bf16"}},
+                {"detectedQuant", ideo_bundle.detected_quant_label},
+                {"defaultSteps", 8},
+                {"supportsSkinLora", true},
+                {"supportsRefs", true},
+                {"description", "官方 9.3B 文字排版、精准局部重绘与写实人像主力模型（需 Qwen3-VL-8B + FLUX.2 VAE）"},
+                {"checkpointPath", !ideo_bundle.checkpoint_path.empty() ? ideo_bundle.checkpoint_path : cfg.ideogram_checkpoint},
+                {"resolvedCheckpoint", ideo_bundle.checkpoint_path},
+                {"resolvedTextEncoder", ideo_bundle.text_encoder_path},
+                {"resolvedVae", ideo_bundle.vae_path},
+                {"missingFiles", ideo_bundle.missing_files},
+                {"available", ideo_bundle.available()}
+            },
+            {
+                {"id", "h3_image"},
+                {"label", "MiniMax-H3-Image"},
+                {"family", "h3"},
+                {"primary", true},
+                {"repoUrl", "https://huggingface.co/Comfy-Org/MiniMax-H3-Image"},
+                {"supportedVariants", {"int8_convrot", "bf16", "w4a8", "nvfp4"}},
+                {"detectedQuant", h3_img_bundle.detected_quant_label},
+                {"defaultSteps", 8},
+                {"supportsSkinLora", false},
+                {"supportsRefs", true},
+                {"description", "官方 33.1B 原生高分辨率（最高 16MP）文生图与多图编辑主力模型（需 Qwen3-VL-32B + H3 Image VAE）"},
+                {"checkpointPath", !h3_img_bundle.checkpoint_path.empty() ? h3_img_bundle.checkpoint_path : cfg.h3_image_checkpoint},
+                {"resolvedCheckpoint", h3_img_bundle.checkpoint_path},
+                {"resolvedTextEncoder", h3_img_bundle.text_encoder_path},
+                {"resolvedVae", h3_img_bundle.vae_path},
+                {"missingFiles", h3_img_bundle.missing_files},
+                {"available", h3_img_bundle.available()}
+            },
+            {
+                {"id", "fasth3_omniref_still"},
+                {"label", "FastH3 OmniRef 8-Step"},
+                {"family", "h3"},
+                {"primary", false},
+                {"defaultSteps", 8},
+                {"supportsSkinLora", false},
+                {"supportsRefs", true},
+                {"description", "多参考图锁脸、角色换装与三卡融合静帧（8 步极速收敛）"},
+                {"checkpointPath", cfg.h3_omniref_checkpoint},
+                {"available", is_ckpt_available(cfg.h3_omniref_checkpoint)}
+            },
+            {
+                {"id", "h3_fl2va_still"},
+                {"label", "H3 FL2VA 视频同源首帧"},
+                {"family", "h3"},
+                {"primary", false},
+                {"defaultSteps", 8},
+                {"supportsSkinLora", false},
+                {"supportsRefs", true},
+                {"description", "首尾帧视频同源静态渲染，确保后续 I2VA/FL2VA 零风格跳变"},
+                {"checkpointPath", cfg.h3_fl2va_checkpoint},
+                {"available", is_ckpt_available(cfg.h3_fl2va_checkpoint)}
+            },
+            {
+                {"id", "h3_ref2va_still"},
+                {"label", "H3 Ref2VA 满血静帧"},
+                {"family", "h3"},
+                {"primary", false},
+                {"defaultSteps", 12},
+                {"supportsSkinLora", false},
+                {"supportsRefs", true},
+                {"description", "高动态主体控制与复杂多参考图构图（推荐 12 步）"},
+                {"checkpointPath", cfg.h3_ref2va_checkpoint},
+                {"available", is_ckpt_available(cfg.h3_ref2va_checkpoint)}
+            }
+        });
+
+        nlohmann::json ckpts_json = nlohmann::json::array();
+        for (const auto& dc : hw.discovered_checkpoints) {
+            ckpts_json.push_back({
+                {"name", dc.name},
+                {"path", dc.path},
+                {"source", dc.source},
+                {"family", dc.family},
+                {"sizeMb", dc.size_mb},
+                {"canImage", dc.can_image},
+                {"canVideo", dc.can_video}
+            });
+        }
+        nlohmann::json loras_json = nlohmann::json::array();
+        for (const auto& lr : hw.discovered_loras) {
+            loras_json.push_back({{"name", lr.name}, {"path", lr.path}});
+        }
+
+        auto make_upscaler_json = [&](const char* id, const char* label, const char* desc, const char* rec_for, bool supports_custom_scale, const std::string& fallback_ckpt) {
+            const auto b = resolve_upscaler_bundle(id, cfg);
+            const bool is_sv = (b.family == "seedvr2");
+            return nlohmann::json{
+                {"id", b.engine_id},
+                {"label", label},
+                {"family", b.family},
+                {"defaultScale", b.default_scale},
+                {"supportsCustomScale", supports_custom_scale},
+                {"supportsQuantSwitch", true},
+                {"supportsColorFix", is_sv},
+                {"supportsInterval", !is_sv},
+                {"detectedQuant", b.detected_quant_label},
+                {"description", desc},
+                {"recommendedFor", rec_for},
+                {"checkpointPath", !b.checkpoint_path.empty() ? b.checkpoint_path : fallback_ckpt},
+                {"resolvedCheckpoint", b.checkpoint_path},
+                {"resolvedVae", b.vae_path},
+                {"missingFiles", b.missing_files},
+                {"available", b.available()}
+            };
+        };
+
+        nlohmann::json upscaler_models = nlohmann::json::array({
+            make_upscaler_json("relayvsr_x2", "RelayVSR 2×", "极速光流扩散 2 倍超分（3.1–3.8s 1080p，4.4 GiB 零损流式）", "大场景/建筑/极速预演/4-6GB低显存", false, cfg.relayvsr_x2_checkpoint),
+            make_upscaler_json("relayvsr_x4", "RelayVSR 4× (4K)", "6.98s 一步直出 3840×2176 真 4K 高清超分（Flash VAE x4）", "直接从 544p/720p/1K 步进至 4K 母带", false, cfg.relayvsr_x4_checkpoint),
+            make_upscaler_json("seedvr2_3b", "SeedVR2 3B", "轻量单步扩散图像/视频细节超分（支持 1.25×–4× 与色彩锁正）", "2D静帧锐化与快速迭代（视频特写优先 7B）", true, cfg.seedvr2_3b_checkpoint),
+            make_upscaler_json("seedvr2_7b", "SeedVR2 7B", "旗舰级 7B 真实毛发/毛孔/皮肤纹理重构（支持 lab/wavelet 零偏色锁色）", "人像微距/主角特写/成片精修首选", true, cfg.seedvr2_7b_checkpoint),
+            make_upscaler_json("seedvr2_7b_sharp", "SeedVR2 7B Sharp", "7B 高频锐化增强版（需额外放置完整 7B Sharp 权重文件）", "极限高频细节与商业广告特写", true, cfg.seedvr2_7b_sharp_checkpoint)
+        });
+
+        const std::string cn_union = resolve_controlnet_union_path(cfg);
+        const std::string pi4_path = resolve_pi_h3_1_5_adapter_path(4, cfg);
+        const std::string pi2_path = resolve_pi_h3_1_5_adapter_path(2, cfg);
+        const std::string viggle_swap_path = resolve_viggle_remake_checkpoint_path(false, cfg);
+        const std::string viggle_edit_path = resolve_viggle_remake_checkpoint_path(true, cfg);
+        const bool has_fl2va = is_ckpt_available(cfg.h3_fl2va_checkpoint);
+        const bool has_ref2va = is_ckpt_available(cfg.h3_ref2va_checkpoint);
+        const bool blackwell_nvfp4 = (hw.sm_arch >= 100) || (!viggle_swap_path.empty() || !viggle_edit_path.empty());
+
         return tool_ok({
-            {"telaExe", runtime_.config().tela_exe},
+            {"telaExe", resolve_tela_executable(runtime_.config().tela_exe)},
+            {"configured", hw.configured},
+            {"errorCode", hw.error_code},
             {"telaVersion", hw.tela_version},
             {"gpu", {
                 {"ok", hw.ok},
@@ -126,6 +524,27 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 {"smArch", hw.sm_arch}
             }},
             {"missingComponents", hw.missing_components},
+            {"imageModels", img_models},
+            {"upscalerModels", upscaler_models},
+            {"videoCapabilities", {
+                {"t2va", has_fl2va},
+                {"i2va", has_fl2va},
+                {"fl2va", has_fl2va},
+                {"ref2va", has_ref2va},
+                {"motion2vaOmniref", has_ref2va},
+                {"motion2vaControlnet", has_ref2va && !cn_union.empty()},
+                {"controlnetUnionPath", cn_union},
+                {"piH3154Step", has_fl2va && !pi4_path.empty()},
+                {"piH3152Step", has_fl2va && !pi2_path.empty()},
+                {"viggleSwap", !viggle_swap_path.empty()},
+                {"viggleEdit", !viggle_edit_path.empty()},
+                {"piH3154StepPath", pi4_path},
+                {"viggleSwapPath", viggle_swap_path},
+                {"viggleEditPath", viggle_edit_path},
+                {"blackwellNvfp4Ready", blackwell_nvfp4}
+            }},
+            {"discoveredCheckpoints", ckpts_json},
+            {"discoveredLoras", loras_json},
             {"executionPlan", {
                 {"mode", plan.mode},
                 {"recommendedVramBudget", plan.recommended_vram_budget},
@@ -176,16 +595,22 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             const int port = args.value("port", cfg.default_serve_port);
             std::vector<std::string> sargs;
             if (preset == "ideogram") {
+                const auto ideo_bundle = resolve_image_model_bundle("ideogram_4_6", cfg);
+                const std::string ckpt = !ideo_bundle.checkpoint_path.empty() ? ideo_bundle.checkpoint_path : cfg.ideogram_checkpoint;
+                const std::string te = !ideo_bundle.text_encoder_path.empty() ? ideo_bundle.text_encoder_path : cfg.ideogram_text_encoder;
+                const std::string vae = !ideo_bundle.vae_path.empty() ? ideo_bundle.vae_path : cfg.ideogram_vae;
                 sargs = {
-                    "--checkpoint", cfg.ideogram_checkpoint,
-                    "--text-encoder", cfg.ideogram_text_encoder,
-                    "--vae", cfg.ideogram_vae,
-                    "--quant", "dit=int8",
-                    "--quant", "text=int8",
+                    "--checkpoint", ckpt,
+                    "--text-encoder", te,
+                    "--vae", vae,
+                    "--quant", "dit=" + ideo_bundle.dit_quant,
+                    "--quant", "text=" + (ideo_bundle.text_quant.empty() ? "int8" : ideo_bundle.text_quant),
+                    "--cuda-graph", "auto",
                     "--preload-codecs", "on"
                 };
-                if (!cfg.ideogram_skin_lora.empty() && fs::exists(directcut::utf8_to_path(cfg.ideogram_skin_lora))) {
-                    sargs.insert(sargs.end(), {"--lora", cfg.ideogram_skin_lora + ":0.75:fold"});
+                const std::string skin_lora = resolve_ideogram_skin_lora_path(cfg);
+                if (!skin_lora.empty()) {
+                    sargs.insert(sargs.end(), {"--lora", skin_lora + ":0.75:fold"});
                 }
             } else if (preset == "h3_fl2va") {
                 sargs = {
@@ -194,6 +619,7 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                     "--quant", "dit=int8",
                     "--quant", "text=nvfp4",
                     "--quant", "vae-video-enc=fp16",
+                    "--cuda-graph", "auto",
                     "--preload-codecs", "on"
                 };
             } else if (args.contains("serveArgs") && args.at("serveArgs").is_array()) {
@@ -249,18 +675,23 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         const std::string prompt = args.value("prompt", "");
         if (prompt.empty()) return tool_error("generate_asset_image requires 'prompt'");
 
-        StudioShot pseudo;
-        pseudo.mode = ShotMode::Image;
-        pseudo.prompt = prompt;
-        pseudo.width = align_dim_32(args.value("width", 1024));
-        pseudo.height = align_dim_32(args.value("height", 1024));
-        pseudo.steps = args.value("steps", 8);
-        pseudo.seed = args.value("seed", 20261215LL);
+        const std::string model_id = args.value("model", "ideogram_4_6");
+        const std::string custom_ckpt = args.value("customCheckpoint", "");
+        if (model_id == "custom" && custom_ckpt.empty()) {
+            return tool_error("generate_asset_image with model='custom' requires 'customCheckpoint'");
+        }
 
-        const std::string up_tier = args.value("upscaleTier", "none");
-        QualityTier tier = QualityTier::Draft;
-        if (up_tier == "relayvsr_x2") tier = QualityTier::BalancedLatentUp;
-        else if (up_tier == "seedvr2_7b") tier = QualityTier::Refine7B;
+        const std::string res_tier = args.value("resolution", "");
+        const std::string aspect_ratio = args.value("aspectRatio", "");
+        const std::string source_asset_id = args.value("sourceAssetId", "");
+        std::string source_path = args.value("sourceImagePath", "");
+        const std::string mask_path = args.value("maskImagePath", "");
+        std::string task = args.value("task", "");
+        if (task.empty()) {
+            if (!mask_path.empty()) task = "inpaint";
+            else if (!source_path.empty() || !source_asset_id.empty()) task = "edit";
+            else task = "t2i";
+        }
 
         TelaConfig cfg;
         std::vector<StudioAsset> assets;
@@ -270,23 +701,113 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             std::lock_guard<std::mutex> lk(mu_);
             cfg = model_.project().tela_config;
             assets = model_.project().assets;
+            if (source_path.empty() && !source_asset_id.empty()) {
+                if (const auto* sa = model_.project().find_asset(source_asset_id)) {
+                    source_path = sa->file_path;
+                }
+            }
             if (!args.value("useSkinLora", true)) {
                 cfg.ideogram_skin_lora.clear();
-            }
-            if (args.contains("refAssetIds") && args.at("refAssetIds").is_array()) {
-                for (const auto& rid : args.at("refAssetIds")) {
-                    if (rid.is_string()) {
-                        pseudo.refs.push_back(ShotRefBinding{.asset_id = rid.get<std::string>(), .role = "ref", .size_mode = "match"});
-                    }
-                }
             }
             const std::string req_out = args.value("outPath", "");
             out_path = req_out.empty() ? resolve_work_path(make_unique_stem("asset_" + kind_s) + ".png", "assets") : resolve_work_path(req_out, "assets");
             log_path = out_path + ".log";
         }
 
-        const auto render_args = build_tela_render_args(pseudo, tier, cfg, out_path, assets);
-        const ProcessRunResult rr = runtime_.run_render_cli(render_args, log_path, 300, nullptr);
+        if (task != "t2i") {
+            if (source_path.empty() || !fs::exists(directcut::utf8_to_path(source_path))) {
+                return tool_error("generate_asset_image task='" + task + "' requires an existing sourceImagePath or valid sourceAssetId");
+            }
+            if (!mask_path.empty() && !fs::exists(directcut::utf8_to_path(mask_path))) {
+                return tool_error("generate_asset_image maskImagePath not found: " + mask_path);
+            }
+        }
+
+        int target_w = 1024;
+        int target_h = 1024;
+        if (args.contains("width") && args.at("width").is_number_integer()) {
+            target_w = align_dim_32(args.at("width").get<int>());
+        }
+        if (args.contains("height") && args.at("height").is_number_integer()) {
+            target_h = align_dim_32(args.at("height").get<int>());
+        }
+        if (!args.contains("width") && !args.contains("height")) {
+            if (!res_tier.empty() || !aspect_ratio.empty()) {
+                const auto dims = resolve_image_preset_dims(res_tier.empty() ? "1k" : res_tier, aspect_ratio.empty() ? "1:1" : aspect_ratio);
+                target_w = dims.first;
+                target_h = dims.second;
+            } else if (task != "t2i" && !source_path.empty()) {
+                const MediaProbeInfo spb = probe_media_file(source_path, false);
+                if (spb.ok && spb.width > 0 && spb.height > 0) {
+                    target_w = align_dim_32(spb.width);
+                    target_h = align_dim_32(spb.height);
+                }
+            }
+        }
+
+        StudioShot pseudo;
+        pseudo.mode = ShotMode::Image;
+        pseudo.image_model = model_id;
+        pseudo.custom_checkpoint = custom_ckpt;
+        pseudo.image_task = task;
+        pseudo.source_image_path = source_path;
+        pseudo.mask_image_path = mask_path;
+        pseudo.denoise = args.value("denoise", 0.75);
+        pseudo.snapback = args.value("snapback", true);
+        pseudo.lora_path = args.value("loraPath", "");
+        pseudo.lora_strength = args.value("loraStrength", 0.75);
+        pseudo.sampler = args.value("sampler", "");
+        pseudo.cfg_scale = args.value("cfg", 0.0);
+        pseudo.prompt = prompt;
+        pseudo.width = target_w;
+        pseudo.height = target_h;
+        const int fallback_steps = (model_id == "h3_ref2va_still") ? 12 : 8;
+        pseudo.steps = args.value("steps", fallback_steps);
+        pseudo.seed = args.value("seed", 20261215LL);
+
+        std::string up_tier = args.value("upscaleTier", "");
+        if (up_tier.empty()) up_tier = args.value("upscaler", "none");
+        pseudo.upscale_after = up_tier;
+        QualityTier tier = QualityTier::Draft;
+        if (up_tier == "relayvsr_x2" || up_tier == "relayvsr_x4") tier = QualityTier::BalancedLatentUp;
+        else if (up_tier.rfind("seedvr2", 0) == 0) tier = QualityTier::Refine7B;
+
+        if (!args.value("useSkinLora", true)) {
+            pseudo.dials.push_back("no_skin_lora");
+        }
+        if (args.contains("refAssetIds") && args.at("refAssetIds").is_array()) {
+            for (const auto& rid : args.at("refAssetIds")) {
+                if (rid.is_string()) {
+                    pseudo.refs.push_back(ShotRefBinding{.asset_id = rid.get<std::string>(), .role = "ref", .size_mode = "match"});
+                }
+            }
+        }
+
+        ProcessRunResult rr;
+        std::string used_worker;
+        const bool need_upscale = (tier != QualityTier::Draft && !up_tier.empty() && up_tier != "none");
+        const std::string serve_raw_path = need_upscale ? (out_path + ".serve_base.png") : out_path;
+        bool served_ok = runtime_.try_render_image_via_serve(pseudo, serve_raw_path, rr, used_worker);
+        if (served_ok && need_upscale) {
+            UpscaleOptions uopts;
+            uopts.color_fix = "lab";
+            uopts.seed = pseudo.seed;
+            const auto uargs = build_tela_upscale_args(serve_raw_path, up_tier, cfg, out_path, uopts);
+            const ProcessRunResult urr = runtime_.run_render_cli(uargs, log_path, 360, nullptr);
+            std::error_code ec;
+            fs::remove(directcut::utf8_to_path(serve_raw_path), ec);
+            if (urr.exit_code == 0 && fs::exists(directcut::utf8_to_path(out_path))) {
+                rr.wall_sec += urr.wall_sec;
+                rr.perf.raw_line += " + upscale(" + up_tier + ")";
+            } else {
+                served_ok = false;
+                used_worker.clear();
+            }
+        }
+        if (!served_ok) {
+            const auto render_args = build_tela_render_args(pseudo, tier, cfg, out_path, assets);
+            rr = runtime_.run_render_cli(render_args, log_path, 360, nullptr);
+        }
         if (rr.exit_code != 0 || !fs::exists(directcut::utf8_to_path(out_path))) {
             return tool_error("Tela generate_asset_image failed (rc=" + std::to_string(rr.exit_code) + "). Log: " + log_path + "\n" + rr.error);
         }
@@ -299,21 +820,34 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         asset.prompt = prompt;
         asset.width = pb.ok ? pb.width : pseudo.width;
         asset.height = pb.ok ? pb.height : pseudo.height;
+        asset.tags = {"ai_generated", "model:" + model_id, "task:" + task};
+        if (!aspect_ratio.empty()) asset.tags.push_back("ratio:" + aspect_ratio);
+        if (!res_tier.empty()) asset.tags.push_back("res:" + res_tier);
+        if (!source_asset_id.empty()) asset.tags.push_back("source:" + source_asset_id);
 
         std::string asset_id;
         {
             std::lock_guard<std::mutex> lk(mu_);
             asset_id = model_.add_asset(asset);
         }
-        return tool_ok({
+        nlohmann::json res = {
             {"ok", true},
             {"assetId", asset_id},
             {"outputPath", out_path},
+            {"engine", used_worker.empty() ? "tela_cli" : "tela_serve"},
+            {"workerId", used_worker},
+            {"model", model_id},
+            {"task", task},
+            {"steps", pseudo.steps},
+            {"seed", pseudo.seed},
             {"width", asset.width},
             {"height", asset.height},
             {"wallSec", rr.wall_sec},
+            {"peakVram", rr.perf.peak_vram},
             {"perf", {{"dit", rr.perf.dit_s}, {"vae", rr.perf.vae_s}, {"peakVram", rr.perf.peak_vram}}}
-        });
+        };
+        if (!source_path.empty()) res["sourcePath"] = source_path;
+        return tool_ok(std::move(res));
     }
 
     if (name == "bake_refmod") {
@@ -423,18 +957,55 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             return tool_error("FFmpeg inspect_asset_frame failed: " + fr.output);
         }
         const MediaProbeInfo out_pb = probe_media_file(out_path, false);
-        return tool_ok({
+        nlohmann::json res = {
             {"ok", true},
             {"inputPath", in_path},
             {"outputPath", out_path},
             {"timeSec", t_sec},
             {"width", out_pb.width},
             {"height", out_pb.height}
-        });
+        };
+        if (args.value("kittyPreview", false)) {
+            KittyPreviewOptions kopts;
+            kopts.cols = std::clamp(args.value("kittyCols", 0), 0, 240);
+            kopts.rows = std::clamp(args.value("kittyRows", 0), 0, 120);
+            kopts.scale = std::clamp(args.value("kittyScale", 1.0), 0.25, 4.0);
+            kopts.max_width = 960;
+            const auto kres = encode_file_to_kitty_graphics(out_path, kopts);
+            res["kittyOk"] = kres.ok;
+            res["kittyBytes"] = kres.raw_png_bytes;
+            res["kittyChunks"] = kres.chunk_count;
+            res["kittySequence"] = kres.sequence;
+            res["terminalKittySupported"] = detect_kitty_terminal_support();
+            res["cliCommand"] = "directstudio-cli --kitty-preview \"" + in_path + "\" --cols " + std::to_string(kopts.cols > 0 ? kopts.cols : 60);
+            if (!kres.ok) res["kittyError"] = kres.error;
+        }
+        if (args.value("includeImage", false)) {
+            const int max_w = std::clamp(args.value("maxImageWidth", 1024), 128, 4096);
+            size_t b64_src_bytes = 0;
+            const std::string b64 = read_scaled_png_base64(out_path, max_w, out_pb.width, &b64_src_bytes);
+            res["imageAttached"] = !b64.empty();
+            res["imageBytes"] = b64_src_bytes;
+            return tool_ok_with_image(std::move(res), b64, "image/png");
+        }
+        return tool_ok(std::move(res));
     }
 
     // 3. Render, Refine, Upscale & Job Queue (8 of 8 in module 4)
     if (name == "lint_h3_prompt") {
+        const std::string scope = args.value("scope", "prompt");
+        const bool audit_project = (scope == "project") || args.value("auditProject", false);
+        if (audit_project) {
+            const QualityTier tier = parse_quality_tier(args.value("tier", "draft")).value_or(QualityTier::Draft);
+            StudioProject proj_copy;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                proj_copy = model_.project();
+            }
+            const ProjectAuditReport rep = audit_studio_project(proj_copy, tier);
+            return tool_ok(to_json(rep));
+        }
+
         const std::string prompt = args.value("prompt", "");
         const std::string mode_s = args.value("mode", "fl2va");
         const auto m = parse_shot_mode(mode_s).value_or(ShotMode::FL2VA);
@@ -452,7 +1023,13 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         }
         nlohmann::json out = {{"ok", lr.ok}, {"issues", issues}};
         if (args.contains("frames") && args.at("frames").is_number_integer()) {
-            out["alignedFrames"] = align_h3_frames(args.at("frames").get<int>());
+            const int af = align_h3_frames(args.at("frames").get<int>());
+            out["alignedFrames"] = af;
+            out["alignedDurationSec"] = std::round((static_cast<double>(af) / 24.0) * 100.0) / 100.0;
+        } else if (args.contains("durationSec") && args.at("durationSec").is_number()) {
+            const int af = frames_from_duration_sec(args.at("durationSec").get<double>(), 24.0);
+            out["alignedFrames"] = af;
+            out["alignedDurationSec"] = std::round((static_cast<double>(af) / 24.0) * 100.0) / 100.0;
         }
         if (args.contains("width") && args.at("width").is_number_integer()) {
             out["alignedWidth"] = align_dim_32(args.at("width").get<int>());
@@ -466,6 +1043,7 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
     if (name == "render_shot_draft" || name == "refine_shot") {
         const std::string shot_id = args.value("shotId", "");
         const bool is_async = args.value("async", false);
+        const bool reuse_unchanged = args.value("reuseUnchanged", false);
         const std::string vram_ov = args.value("vramBudget", "");
 
         QualityTier tier = (name == "render_shot_draft") ? QualityTier::Draft : QualityTier::BalancedLatentUp;
@@ -475,15 +1053,27 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         }
 
         StudioShot shot;
+        std::optional<StudioShot> prev_shot;
+        std::optional<StudioShot> next_shot;
         TelaConfig cfg;
         std::vector<StudioAsset> assets;
         std::string out_path;
         std::string log_path;
+        std::string cache_dir;
         {
             std::lock_guard<std::mutex> lk(mu_);
-            const auto* s = model_.project().find_shot(shot_id);
-            if (!s) return tool_error("Shot not found: " + shot_id);
-            shot = *s;
+            const auto& all_shots = model_.project().shots;
+            size_t found_idx = all_shots.size();
+            for (size_t i = 0; i < all_shots.size(); ++i) {
+                if (all_shots[i].id == shot_id) {
+                    found_idx = i;
+                    break;
+                }
+            }
+            if (found_idx == all_shots.size()) return tool_error("Shot not found: " + shot_id);
+            shot = all_shots[found_idx];
+            if (found_idx > 0) prev_shot = all_shots[found_idx - 1];
+            if (found_idx + 1 < all_shots.size()) next_shot = all_shots[found_idx + 1];
             cfg = model_.project().tela_config;
             assets = model_.project().assets;
             const std::string ext = (shot.mode == ShotMode::Image) ? ".png" : ".mp4";
@@ -492,20 +1082,65 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 ? resolve_work_path(make_unique_stem(shot.code + "_" + to_string(tier)) + ext, "renders")
                 : resolve_work_path(req_out, "renders");
             log_path = out_path + ".log";
+            cache_dir = resolve_work_path("", "cache");
+        }
+
+        const StudioShot* prev_ptr = prev_shot.has_value() ? &*prev_shot : nullptr;
+        const StudioShot* next_ptr = next_shot.has_value() ? &*next_shot : nullptr;
+        const std::string expected_fp = compute_shot_input_fingerprint(shot, tier, assets, prev_ptr, next_ptr);
+        if (reuse_unchanged) {
+            if (const auto* rt = find_reusable_take(shot, tier, expected_fp)) {
+                return tool_ok({
+                    {"ok", true},
+                    {"reused", true},
+                    {"shotId", shot.id},
+                    {"tier", to_string(tier)},
+                    {"inputFingerprint", expected_fp},
+                    {"activeTakeId", rt->id},
+                    {"outputPath", rt->output_path},
+                    {"take", to_json(*rt)}
+                });
+            }
         }
 
         const auto lr = lint_h3_prompt(shot.prompt, shot.mode, 1.0);
         if (!lr.ok) {
             return tool_error("Prompt lint failed before render: " + lr.issues[0].message);
         }
-        const auto render_args = build_tela_render_args(shot, tier, cfg, out_path, assets, vram_ov);
+        std::string prep_err;
+        if (!prepare_shot_for_render(shot, tier, cfg, assets, cache_dir, prep_err)) {
+            return tool_error(prep_err);
+        }
+        const TwoStagePlan ts_plan = plan_two_stage_upscale(shot, cfg, out_path);
+        const std::string stage1_out = ts_plan.enabled ? ts_plan.stage1_out_path : out_path;
+        const auto render_args = build_tela_render_args(shot, tier, cfg, stage1_out, assets, vram_ov, prev_ptr, next_ptr);
+        const std::string compiled_prompt = compile_shot_prompt_with_continuity(shot, prev_ptr, next_ptr);
+        RenderJobQueue::FastExecutor fast_exec = nullptr;
+        if (tier == QualityTier::Draft && vram_ov.empty() && !ts_plan.enabled) {
+            fast_exec = [this, shot, tier, assets, compiled_prompt, stage1_out](ProcessRunResult& rres, const std::atomic<bool>* cflag) {
+                std::string wid;
+                return runtime_.try_render_video_via_serve(shot, tier, assets, compiled_prompt, stage1_out, rres, wid, cflag);
+            };
+        }
         const std::string job_id = job_queue_.enqueue_cli_job(
-            shot.id, shot.code + " (" + to_string(tier) + ")", tier, render_args, out_path, log_path);
+            shot.id,
+            shot.code + " (" + to_string(tier) + ")",
+            tier,
+            render_args,
+            out_path,
+            log_path,
+            expected_fp,
+            std::move(fast_exec),
+            ts_plan.stage2_args,
+            ts_plan.stage1_out_path,
+            ts_plan.stage2_label);
 
         if (is_async) {
             return tool_ok({
                 {"ok", true},
                 {"async", true},
+                {"reused", false},
+                {"inputFingerprint", expected_fp},
                 {"jobId", job_id},
                 {"shotId", shot.id},
                 {"tier", to_string(tier)},
@@ -519,6 +1154,8 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         }
         nlohmann::json res = job_to_json(*rec);
         res["ok"] = true;
+        res["reused"] = false;
+        res["inputFingerprint"] = expected_fp;
         {
             std::lock_guard<std::mutex> lk(mu_);
             if (const auto* s = model_.project().find_shot(shot_id)) {
@@ -531,23 +1168,52 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
 
     if (name == "upscale_media") {
         std::string in_path = args.value("inputPath", "");
+        const std::string asset_id = args.value("assetId", "");
         const std::string shot_id = args.value("shotId", "");
         const std::string engine = args.value("engine", "relayvsr_x2");
-        const int interval = args.value("interval", 15);
-        const std::string color_fix = args.value("colorFix", "lab");
         const std::string vram_ov = args.value("vramBudget", "");
         const bool is_async = args.value("async", false);
+        const bool auto_import = args.value("autoImport", false);
+
+        UpscaleOptions uopts;
+        uopts.scale = args.contains("scale") && args.at("scale").is_number() ? args.at("scale").get<double>() : 0.0;
+        uopts.quant = args.value("quant", "int8");
+        uopts.color_fix = args.value("colorFix", "lab");
+        uopts.interval = args.value("interval", 15);
+        uopts.detail = args.contains("detail") && args.at("detail").is_number() ? args.at("detail").get<double>() : -1.0;
+        uopts.batch = args.value("batch", 0);
+        uopts.overlap = args.value("overlap", 0);
+        uopts.tile = args.value("tile", 0);
+        uopts.tile_overlap = args.value("tileOverlap", 0);
+        uopts.noise = args.contains("noise") && args.at("noise").is_number() ? args.at("noise").get<double>() : -1.0;
+        uopts.seed = args.value("seed", 0LL);
+        uopts.vram_budget_override = vram_ov;
 
         TelaConfig cfg;
         std::string out_path;
         std::string log_path;
+        AssetKind src_kind = AssetKind::Scene;
+        std::string src_name;
         {
             std::lock_guard<std::mutex> lk(mu_);
             cfg = model_.project().tela_config;
+            if (in_path.empty() && !asset_id.empty()) {
+                const auto* a = model_.project().find_asset(asset_id);
+                if (!a) return tool_error("Asset not found: " + asset_id);
+                in_path = a->file_path;
+                src_kind = a->kind;
+                src_name = a->name;
+            } else if (!asset_id.empty()) {
+                if (const auto* a = model_.project().find_asset(asset_id)) {
+                    src_kind = a->kind;
+                    src_name = a->name;
+                }
+            }
             if (in_path.empty() && !shot_id.empty()) {
                 const auto* s = model_.project().find_shot(shot_id);
                 if (!s) return tool_error("Shot not found: " + shot_id);
                 if (const auto* t = s->resolved_take()) in_path = t->output_path;
+                src_name = s->code + "_" + s->title;
             }
             if (in_path.empty() || !fs::exists(directcut::utf8_to_path(in_path))) {
                 return tool_error("upscale_media: inputPath missing or not found: " + in_path);
@@ -560,66 +1226,202 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             log_path = out_path + ".log";
         }
 
-        const auto uargs = build_tela_upscale_args(in_path, engine, cfg, out_path, interval, color_fix, vram_ov);
-        const QualityTier qtier = (engine == "seedvr2_7b") ? QualityTier::Refine7B : QualityTier::BalancedLatentUp;
-        const std::string job_id = job_queue_.enqueue_cli_job(shot_id, "Upscale " + engine, qtier, uargs, out_path, log_path);
+        const auto bundle = resolve_upscaler_bundle(engine, cfg);
+        if (!bundle.available()) {
+            std::ostringstream missing_oss;
+            for (size_t i = 0; i < bundle.missing_files.size(); ++i) {
+                if (i > 0) missing_oss << ", ";
+                missing_oss << bundle.missing_files[i];
+            }
+            return tool_error("upscale_media: upscaler weights unavailable for '" + bundle.engine_id +
+                              "'. Missing: " + missing_oss.str());
+        }
+
+        const MediaProbeInfo src_pb = probe_media_file(in_path, false);
+        const auto uargs = build_tela_upscale_args(in_path, bundle.engine_id, cfg, out_path, uopts);
+        const QualityTier qtier = (bundle.family == "seedvr2") ? QualityTier::Refine7B : QualityTier::BalancedLatentUp;
+        const double eff_scale = (bundle.family == "seedvr2" && uopts.scale > 0.0)
+            ? std::clamp(uopts.scale, 1.25, 4.0)
+            : bundle.default_scale;
+
+        const std::string job_id = job_queue_.enqueue_cli_job(shot_id, "Upscale " + bundle.engine_id, qtier, uargs, out_path, log_path);
         if (is_async) {
-            return tool_ok({{"ok", true}, {"async", true}, {"jobId", job_id}, {"outputPath", out_path}});
+            return tool_ok({
+                {"ok", true},
+                {"async", true},
+                {"jobId", job_id},
+                {"engine", bundle.engine_id},
+                {"scale", eff_scale},
+                {"outputPath", out_path}
+            });
         }
         job_queue_.wait_all();
         const auto rec = job_queue_.get_job(job_id);
         if (!rec.has_value() || rec->status != JobStatus::Completed) {
-            return tool_error("upscale_media failed: " + (rec.has_value() ? rec->error : "unknown"));
+            return tool_error("upscale_media failed: " + (rec.has_value() ? rec->error : "unknown") + " | Log: " + log_path);
         }
         const MediaProbeInfo pb = probe_media_file(out_path, false);
+        const bool is_video = (pb.nb_frames > 1 || pb.duration_sec > 0.1);
+
+        std::string imported_asset_id;
+        if (auto_import && fs::exists(directcut::utf8_to_path(out_path))) {
+            StudioAsset imp;
+            imp.kind = src_kind;
+            const std::string base_nm = !src_name.empty()
+                ? src_name
+                : directcut::path_to_utf8(directcut::utf8_to_path(in_path).stem());
+            imp.name = base_nm + "_" + bundle.engine_id;
+            imp.file_path = out_path;
+            imp.width = pb.width;
+            imp.height = pb.height;
+            imp.duration = pb.duration_sec;
+            imp.has_audio = pb.has_audio;
+            imp.tags = {"upscaled", "engine:" + bundle.engine_id, "family:" + bundle.family};
+            if (!asset_id.empty()) imp.tags.push_back("source:" + asset_id);
+            std::lock_guard<std::mutex> lk(mu_);
+            imported_asset_id = model_.add_asset(imp);
+        }
+
         nlohmann::json res = job_to_json(*rec);
         res["ok"] = true;
+        res["inputPath"] = in_path;
+        res["inputWidth"] = src_pb.width;
+        res["inputHeight"] = src_pb.height;
         res["width"] = pb.width;
         res["height"] = pb.height;
+        res["fps"] = pb.fps;
+        res["durationSec"] = pb.duration_sec;
+        res["hasAudio"] = pb.has_audio;
+        res["isVideo"] = is_video;
+        res["engine"] = bundle.engine_id;
+        res["scale"] = eff_scale;
+        res["quant"] = uopts.quant;
+        res["colorFix"] = (bundle.family == "seedvr2") ? uopts.color_fix : "none";
         res["deloadSafe"] = true;
+        if (!imported_asset_id.empty()) res["importedAssetId"] = imported_asset_id;
         return tool_ok(res);
     }
 
     if (name == "batch_render_shots") {
         const QualityTier tier = parse_quality_tier(args.value("tier", "draft")).value_or(QualityTier::Draft);
         const bool wait = args.value("wait", false);
+        const bool reuse_unchanged = args.value("reuseUnchanged", true);
+        const bool force_rerun = args.value("forceRerun", false);
+        const bool dry_run = args.value("dryRun", false);
         std::vector<std::string> target_ids;
         if (args.contains("shotIds") && args.at("shotIds").is_array()) {
             target_ids = args.at("shotIds").get<std::vector<std::string>>();
         }
 
-        std::vector<std::string> queued_jobs;
+        struct BatchItem {
+            size_t index = 0;
+            StudioShot shot;
+            std::string out_path;
+            std::string fp;
+            bool reused = false;
+            std::string reused_take_id;
+        };
+        std::vector<BatchItem> items;
+        std::vector<StudioShot> all_shots;
+        TelaConfig cfg;
+        std::vector<StudioAsset> assets;
+        std::string cache_dir;
         {
             std::lock_guard<std::mutex> lk(mu_);
-            const auto& cfg = model_.project().tela_config;
-            const auto& assets = model_.project().assets;
-            for (const auto& s : model_.project().shots) {
+            cfg = model_.project().tela_config;
+            assets = model_.project().assets;
+            all_shots = model_.project().shots;
+            cache_dir = resolve_work_path("", "cache");
+            for (size_t i = 0; i < all_shots.size(); ++i) {
+                const auto& s = all_shots[i];
                 if (!target_ids.empty() && std::find(target_ids.begin(), target_ids.end(), s.id) == target_ids.end()) {
                     continue;
                 }
                 const std::string ext = (s.mode == ShotMode::Image) ? ".png" : ".mp4";
                 const std::string out_path = resolve_work_path(make_unique_stem(s.code + "_" + to_string(tier)) + ext, "renders");
-                const auto rargs = build_tela_render_args(s, tier, cfg, out_path, assets);
-                queued_jobs.push_back(job_queue_.enqueue_cli_job(s.id, s.code + " batch", tier, rargs, out_path, out_path + ".log"));
+                items.push_back({i, s, out_path, {}, false, {}});
             }
         }
-        if (wait) {
+
+        std::vector<std::string> queued_jobs;
+        nlohmann::json queued_shot_ids = nlohmann::json::array();
+        nlohmann::json reused_shot_ids = nlohmann::json::array();
+
+        for (auto& it : items) {
+            const StudioShot* prev_ptr = (it.index > 0) ? &all_shots[it.index - 1] : nullptr;
+            const StudioShot* next_ptr = (it.index + 1 < all_shots.size()) ? &all_shots[it.index + 1] : nullptr;
+            it.fp = compute_shot_input_fingerprint(it.shot, tier, assets, prev_ptr, next_ptr);
+
+            if (reuse_unchanged && !force_rerun) {
+                if (const auto* rt = find_reusable_take(it.shot, tier, it.fp)) {
+                    it.reused = true;
+                    it.reused_take_id = rt->id;
+                    reused_shot_ids.push_back(it.shot.id);
+                    continue;
+                }
+            }
+            queued_shot_ids.push_back(it.shot.id);
+            if (dry_run) continue;
+
+            std::string prep_err;
+            if (!prepare_shot_for_render(it.shot, tier, cfg, assets, cache_dir, prep_err)) {
+                return tool_error(it.shot.code + ": " + prep_err);
+            }
+            const TwoStagePlan ts_plan = plan_two_stage_upscale(it.shot, cfg, it.out_path);
+            const std::string stage1_out = ts_plan.enabled ? ts_plan.stage1_out_path : it.out_path;
+            const auto rargs = build_tela_render_args(it.shot, tier, cfg, stage1_out, assets, {}, prev_ptr, next_ptr);
+            const std::string compiled_prompt = compile_shot_prompt_with_continuity(it.shot, prev_ptr, next_ptr);
+            RenderJobQueue::FastExecutor fast_exec = nullptr;
+            if (tier == QualityTier::Draft && !ts_plan.enabled) {
+                const StudioShot shot_copy = it.shot;
+                const std::string op_copy = stage1_out;
+                fast_exec = [this, shot_copy, tier, assets, compiled_prompt, op_copy](ProcessRunResult& rres, const std::atomic<bool>* cflag) {
+                    std::string wid;
+                    return runtime_.try_render_video_via_serve(shot_copy, tier, assets, compiled_prompt, op_copy, rres, wid, cflag);
+                };
+            }
+            queued_jobs.push_back(job_queue_.enqueue_cli_job(
+                it.shot.id, it.shot.code + " batch", tier, rargs, it.out_path, it.out_path + ".log", it.fp,
+                std::move(fast_exec), ts_plan.stage2_args, ts_plan.stage1_out_path, ts_plan.stage2_label));
+        }
+        if (wait && !dry_run && !queued_jobs.empty()) {
             job_queue_.wait_all();
         }
-        return tool_ok({{"ok", true}, {"jobIds", queued_jobs}, {"count", queued_jobs.size()}, {"waited", wait}});
+        return tool_ok({
+            {"ok", true},
+            {"jobIds", queued_jobs},
+            {"count", queued_jobs.size()},
+            {"queuedShotIds", queued_shot_ids},
+            {"reusedShotIds", reused_shot_ids},
+            {"queuedCount", queued_shot_ids.size()},
+            {"reusedCount", reused_shot_ids.size()},
+            {"dryRun", dry_run},
+            {"waited", wait}
+        });
     }
 
     if (name == "get_job_queue") {
+        const auto lp = runtime_.live_preview();
+        nlohmann::json lp_json = {
+            {"active", lp.active},
+            {"stage", lp.stage},
+            {"stepText", lp.step_text},
+            {"vramText", lp.vram_text},
+            {"computeText", lp.compute_text},
+            {"proto", lp.proto},
+            {"kittyFrameCount", lp.kitty_frame_count},
+            {"frameDataUrl", lp.frame_data_url}
+        };
         const std::string jid = args.value("jobId", "");
         if (!jid.empty()) {
             const auto rec = job_queue_.get_job(jid);
             if (!rec.has_value()) return tool_error("Job not found: " + jid);
-            return tool_ok({{"ok", true}, {"job", job_to_json(*rec)}});
+            return tool_ok({{"ok", true}, {"job", job_to_json(*rec)}, {"livePreview", lp_json}});
         }
         const auto jobs = job_queue_.list_jobs();
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& j : jobs) arr.push_back(job_to_json(j));
-        return tool_ok({{"ok", true}, {"jobs", arr}, {"count", arr.size()}});
+        return tool_ok({{"ok", true}, {"jobs", arr}, {"count", arr.size()}, {"livePreview", lp_json}});
     }
 
     if (name == "cancel_job") {
@@ -638,6 +1440,125 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
 
     // 4. Visual QA & DirectCut Interop (6 of 6 in module 5)
     if (name == "get_shot_contact_sheet") {
+        const std::string sheet_mode = args.value("mode", "single");
+        if (sheet_mode == "continuity_strip") {
+            std::vector<std::string> req_ids;
+            if (args.contains("shotIds") && args.at("shotIds").is_array()) {
+                req_ids = args.at("shotIds").get<std::vector<std::string>>();
+            }
+            struct StripEntry {
+                std::string shot_id;
+                std::string code;
+                std::string scene_tag;
+                nlohmann::json cut_to_next;
+                std::string prompt;
+                std::string source_path;
+                std::string source_kind;
+            };
+            std::vector<StripEntry> entries;
+            std::string out_path;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                const auto& proj = model_.project();
+                const std::string req_out = args.value("outPath", "");
+                out_path = req_out.empty()
+                    ? resolve_work_path(make_unique_stem("continuity_strip") + ".png", "qa")
+                    : resolve_work_path(req_out, "qa");
+                for (const auto& s : proj.shots) {
+                    if (!req_ids.empty() && std::find(req_ids.begin(), req_ids.end(), s.id) == req_ids.end()) {
+                        continue;
+                    }
+                    std::string src;
+                    std::string skind = "none";
+                    if (s.first_frame_asset_id.has_value() && !s.first_frame_asset_id->empty()) {
+                        if (const auto* a = proj.find_asset(*s.first_frame_asset_id)) {
+                            if (!a->file_path.empty() && fs::exists(directcut::utf8_to_path(a->file_path))) {
+                                src = a->file_path;
+                                skind = "first_frame";
+                            }
+                        }
+                    }
+                    if (src.empty()) {
+                        if (const auto* tk = s.resolved_take(); tk && !tk->output_path.empty() &&
+                            fs::exists(directcut::utf8_to_path(tk->output_path))) {
+                            src = tk->output_path;
+                            skind = "active_take";
+                        }
+                    }
+                    if (src.empty()) continue;
+                    nlohmann::json cjson = nullptr;
+                    if (!s.cut_to_next.empty()) {
+                        cjson = {
+                            {"kind", s.cut_to_next.kind},
+                            {"leadOut", s.cut_to_next.lead_out},
+                            {"nextFrame", s.cut_to_next.next_frame},
+                            {"match", s.cut_to_next.match}
+                        };
+                    }
+                    entries.push_back({s.id, s.code, s.scene_tag, cjson, s.prompt, src, skind});
+                }
+            }
+            if (entries.empty()) {
+                return tool_error("get_shot_contact_sheet(continuity_strip): no shots have an opening frame or rendered take yet");
+            }
+            const fs::path op = directcut::utf8_to_path(out_path);
+            if (op.has_parent_path()) {
+                std::error_code ec;
+                fs::create_directories(op.parent_path(), ec);
+            }
+            std::vector<std::string> ff_args = {"-y"};
+            for (const auto& e : entries) {
+                ff_args.push_back("-i");
+                ff_args.push_back(e.source_path);
+            }
+            std::ostringstream fc;
+            for (size_t i = 0; i < entries.size(); ++i) {
+                fc << "[" << i << ":v]select='eq(n,0)',scale=-2:360,setsar=1[v" << i << "];";
+            }
+            if (entries.size() == 1) {
+                ff_args.insert(ff_args.end(), {"-filter_complex", "[0:v]select='eq(n,0)',scale=-2:360,setsar=1[out]", "-map", "[out]", "-frames:v", "1", out_path});
+            } else {
+                for (size_t i = 0; i < entries.size(); ++i) fc << "[v" << i << "]";
+                fc << "hstack=inputs=" << entries.size() << "[out]";
+                ff_args.insert(ff_args.end(), {"-filter_complex", fc.str(), "-map", "[out]", "-frames:v", "1", out_path});
+            }
+            const ProcessRunResult fr = run_external_process(resolve_ffmpeg_executable(), ff_args, {}, {}, 60, nullptr);
+            if (fr.exit_code != 0 || !fs::exists(op)) {
+                return tool_error("FFmpeg continuity strip failed: " + fr.output);
+            }
+            const MediaProbeInfo out_pb = probe_media_file(out_path, false);
+            nlohmann::json fmeta = nlohmann::json::array();
+            for (const auto& e : entries) {
+                fmeta.push_back({
+                    {"shotId", e.shot_id},
+                    {"code", e.code},
+                    {"sceneTag", e.scene_tag},
+                    {"cutToNext", e.cut_to_next},
+                    {"sourceKind", e.source_kind},
+                    {"sourcePath", e.source_path},
+                    {"prompt", e.prompt}
+                });
+            }
+            nlohmann::json cs_res = {
+                {"ok", true},
+                {"mode", "continuity_strip"},
+                {"outputPath", out_path},
+                {"width", out_pb.width},
+                {"height", out_pb.height},
+                {"frameCount", entries.size()},
+                {"frames", fmeta}
+            };
+            if (args.value("includeImage", false)) {
+                const int max_w = std::clamp(args.value("maxImageWidth", 1280), 128, 4096);
+                size_t b64_src_bytes = 0;
+                const std::string b64 = read_scaled_png_base64(out_path, max_w, out_pb.width, &b64_src_bytes);
+                cs_res["imageAttached"] = !b64.empty();
+                cs_res["imageBytes"] = b64_src_bytes;
+                return tool_ok_with_image(std::move(cs_res), b64, "image/png");
+            }
+            return tool_ok(std::move(cs_res));
+        }
+
         std::string in_path = args.value("path", "");
         const std::string shot_id = args.value("shotId", "");
         const int cols = std::clamp(args.value("cols", 3), 1, 6);
@@ -676,7 +1597,7 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             return tool_error("FFmpeg contact sheet failed: " + fr.output);
         }
         const MediaProbeInfo out_pb = probe_media_file(out_path, false);
-        return tool_ok({
+        nlohmann::json cs_res = {
             {"ok", true},
             {"inputPath", in_path},
             {"outputPath", out_path},
@@ -684,7 +1605,16 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             {"rows", rows},
             {"width", out_pb.width},
             {"height", out_pb.height}
-        });
+        };
+        if (args.value("includeImage", false)) {
+            const int max_w = std::clamp(args.value("maxImageWidth", 1280), 128, 4096);
+            size_t b64_src_bytes = 0;
+            const std::string b64 = read_scaled_png_base64(out_path, max_w, out_pb.width, &b64_src_bytes);
+            cs_res["imageAttached"] = !b64.empty();
+            cs_res["imageBytes"] = b64_src_bytes;
+            return tool_ok_with_image(std::move(cs_res), b64, "image/png");
+        }
+        return tool_ok(std::move(cs_res));
     }
 
     if (name == "compare_takes") {
@@ -748,16 +1678,27 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
     if (name == "export_rough_cut") {
         StudioProject proj;
         std::string out_path;
+        std::string req_srt_path;
         {
             std::lock_guard<std::mutex> lk(mu_);
             proj = model_.project();
             const std::string req_out = args.value("outPath", "");
             out_path = req_out.empty() ? resolve_work_path(make_unique_stem("rough_cut") + ".mp4", "deliver") : resolve_work_path(req_out, "deliver");
+            if (args.contains("srtPath") && args.at("srtPath").is_string() && !args.at("srtPath").get<std::string>().empty()) {
+                req_srt_path = resolve_work_path(args.at("srtPath").get<std::string>(), "deliver");
+            }
         }
         const int target_w = align_dim_32(args.value("width", proj.target_width > 0 ? proj.target_width : 1920));
         const int target_h = align_dim_32(args.value("height", proj.target_height > 0 ? proj.target_height : 1080));
+        const std::string bgm_path = args.value("bgmPath", "");
+        const double bgm_vol = std::clamp(args.value("bgmVolume", 0.18), 0.0, 2.0);
+        const bool norm_loudness = args.value("normalizeLoudness", true);
+        const bool burn_subs = args.value("burnSubtitles", false);
+        const bool embed_subs = args.value("embedSubtitles", true);
+        const std::string sub_font = args.value("subtitleFont", "Microsoft YaHei");
+        const int sub_font_size = std::clamp(args.value("subtitleFontSize", target_h >= 1080 ? 22 : 18), 10, 72);
 
-        struct Seg { std::string path; bool is_image; bool has_audio; double dur; };
+        struct Seg { std::string path; bool is_image; bool has_audio; double dur; std::string shot_id; std::string dialogue; std::string speaker; };
         std::vector<Seg> segs;
         for (const auto& s : proj.shots) {
             const auto* t = s.resolved_take();
@@ -765,14 +1706,64 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             const MediaProbeInfo pb = probe_media_file(t->output_path, false);
             const bool is_img = (s.mode == ShotMode::Image || pb.nb_frames <= 1);
             const double dur = pb.duration_sec > 0.05 ? pb.duration_sec : 2.0;
-            segs.push_back({t->output_path, is_img, (!is_img && pb.has_audio), dur});
+            segs.push_back({t->output_path, is_img, (!is_img && pb.has_audio), dur, s.id, s.dialogue, s.speaker});
         }
         if (segs.empty()) return tool_error("export_rough_cut: no rendered takes available in storyboard");
 
         const fs::path op = directcut::utf8_to_path(out_path);
+        std::error_code ec;
         if (op.has_parent_path()) {
-            std::error_code ec;
             fs::create_directories(op.parent_path(), ec);
+        }
+
+        // Resolve subtitles (inline args -> external srtPath -> project.subtitles -> shot dialogues)
+        std::vector<StudioSubtitleCue> cues;
+        if (args.contains("subtitles") && args.at("subtitles").is_array()) {
+            for (const auto& item : args.at("subtitles")) {
+                if (item.is_object()) cues.push_back(subtitle_cue_from_json(item));
+            }
+        } else if (!proj.subtitles.empty() && req_srt_path.empty()) {
+            cues = proj.subtitles;
+        } else if (req_srt_path.empty()) {
+            double cursor = 0.0;
+            for (const auto& seg : segs) {
+                if (!seg.dialogue.empty()) {
+                    StudioSubtitleCue c;
+                    c.id = directcut::generate_uuid();
+                    c.shot_id = seg.shot_id;
+                    c.speaker = seg.speaker;
+                    c.text = seg.dialogue;
+                    c.start_sec = cursor;
+                    c.end_sec = cursor + seg.dur;
+                    cues.push_back(std::move(c));
+                }
+                cursor += seg.dur;
+            }
+        }
+
+        std::string active_srt_path;
+        size_t sub_count = cues.size();
+        if (!req_srt_path.empty() && fs::exists(directcut::utf8_to_path(req_srt_path), ec)) {
+            active_srt_path = req_srt_path;
+        } else if (!cues.empty()) {
+            fs::path sidecar = op;
+            sidecar.replace_extension(".srt");
+            active_srt_path = directcut::path_to_utf8(sidecar);
+            std::ostringstream sbuf;
+            int sidx = 1;
+            for (const auto& c : cues) {
+                if (c.text.empty()) continue;
+                sbuf << sidx++ << "\n"
+                     << format_rough_srt_ts(c.start_sec) << " --> " << format_rough_srt_ts(std::max(c.start_sec + 0.1, c.end_sec)) << "\n"
+                     << c.text << "\n\n";
+            }
+            const std::string stext = sbuf.str();
+            if (!stext.empty()) {
+                std::ofstream sofs(sidecar, std::ios::binary | std::ios::trunc);
+                sofs.write(stext.data(), static_cast<std::streamsize>(stext.size()));
+            } else {
+                active_srt_path.clear();
+            }
         }
 
         std::vector<std::string> fargs = {"-y"};
@@ -799,35 +1790,95 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             concat_pads.push_back("[v" + std::to_string(i) + "][a" + std::to_string(i) + "]");
         }
         for (const auto& pad : concat_pads) fc << pad;
-        fc << "concat=n=" << segs.size() << ":v=1:a=1[vout][aout]";
 
-        std::vector<std::string> base_fargs = fargs;
-        base_fargs.insert(base_fargs.end(), {
-            "-filter_complex", fc.str(),
-            "-map", "[vout]", "-map", "[aout]"
-        });
+        const bool has_subs = !active_srt_path.empty() && fs::exists(directcut::utf8_to_path(active_srt_path), ec);
+        const bool do_burn = burn_subs && has_subs;
+        const bool do_embed = embed_subs && has_subs;
+        const bool has_bgm = !bgm_path.empty() && fs::exists(directcut::utf8_to_path(bgm_path), ec);
 
-        ProcessRunResult fr;
         const std::vector<std::vector<std::string>> enc_profiles = {
             {"-c:v", "h264_nvenc", "-preset", "p4", "-cq", "18"},
             {"-c:v", "libopenh264", "-b:v", "12M"},
             {"-c:v", "mpeg4", "-q:v", "3"}
         };
         const std::string ffmpeg_bin = resolve_ffmpeg_executable();
-        for (const auto& vcodec_args : enc_profiles) {
-            std::vector<std::string> try_args = base_fargs;
-            try_args.insert(try_args.end(), vcodec_args.begin(), vcodec_args.end());
-            try_args.insert(try_args.end(), {
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                out_path
+
+        auto run_export = [&](bool apply_loudnorm) -> ProcessRunResult {
+            std::vector<std::string> base_fargs = fargs;
+            std::ostringstream fc_cur;
+            fc_cur << fc.str();
+            int cur_in = next_in;
+
+            const std::string v_after_concat = do_burn ? "[vcat]" : "[vout]";
+            const std::string a_after_concat = "[acat]";
+            fc_cur << "concat=n=" << segs.size() << ":v=1:a=1" << v_after_concat << a_after_concat;
+
+            if (do_burn) {
+                const std::string esc_srt = escape_ffmpeg_filter_path(active_srt_path);
+                fc_cur << ";[vcat]subtitles='" << esc_srt << "':force_style='FontName=" << sub_font
+                       << ",FontSize=" << sub_font_size
+                       << ",PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=36'[vout]";
+            }
+
+            if (has_bgm) {
+                const int bgm_in = cur_in++;
+                base_fargs.insert(base_fargs.end(), {"-stream_loop", "-1", "-i", bgm_path});
+                fc_cur << ";[" << bgm_in << ":a]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume="
+                       << bgm_vol << "[abgm];[acat][abgm]amix=inputs=2:duration=first:dropout_transition=0.5:normalize=0[amixout]";
+                if (apply_loudnorm) {
+                    fc_cur << ";[amixout]loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.85[aout]";
+                } else {
+                    fc_cur << ";[amixout]alimiter=limit=0.85[aout]";
+                }
+            } else if (apply_loudnorm) {
+                fc_cur << ";[acat]loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.85[aout]";
+            } else {
+                fc_cur << ";[acat]alimiter=limit=0.85[aout]";
+            }
+
+            int sub_in = -1;
+            if (do_embed) {
+                sub_in = cur_in++;
+                base_fargs.insert(base_fargs.end(), {"-i", active_srt_path});
+            }
+
+            base_fargs.insert(base_fargs.end(), {
+                "-filter_complex", fc_cur.str(),
+                "-map", "[vout]", "-map", "[aout]"
             });
-            fr = run_external_process(ffmpeg_bin, try_args, {}, {}, 180, nullptr);
-            if (fr.exit_code == 0 && fs::exists(op)) break;
+            if (do_embed && sub_in >= 0) {
+                base_fargs.insert(base_fargs.end(), {"-map", std::to_string(sub_in) + ":0", "-c:s", "mov_text"});
+            }
+
+            ProcessRunResult out_fr;
+            for (const auto& vcodec_args : enc_profiles) {
+                std::vector<std::string> try_args = base_fargs;
+                try_args.insert(try_args.end(), vcodec_args.begin(), vcodec_args.end());
+                try_args.insert(try_args.end(), {
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    out_path
+                });
+                out_fr = run_external_process(ffmpeg_bin, try_args, {}, {}, 180, nullptr);
+                if (out_fr.exit_code == 0 && fs::exists(op)) break;
+            }
+            return out_fr;
+        };
+
+        ProcessRunResult fr = run_export(norm_loudness);
+        if ((fr.exit_code != 0 || !fs::exists(op)) && norm_loudness &&
+            (fr.output.find("NaN") != std::string::npos || fr.output.find("Invalid argument") != std::string::npos)) {
+            std::error_code rm_ec;
+            fs::remove(op, rm_ec);
+            fr = run_export(false);
         }
         if (fr.exit_code != 0 || !fs::exists(op)) {
             return tool_error("FFmpeg export_rough_cut failed: " + fr.output);
         }
         const MediaProbeInfo qa = probe_media_file(out_path, true);
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            record_recent_project(workspace_dir_, model_.project(), model_.project_file_path(), out_path);
+        }
         return tool_ok({
             {"ok", qa.ok && qa.decode_xerror_ok},
             {"outputPath", out_path},
@@ -837,7 +1888,12 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             {"durationSec", qa.duration_sec},
             {"audioSr", qa.audio_sr},
             {"avDriftMs", qa.av_drift_ms},
-            {"decodeXerrorOk", qa.decode_xerror_ok}
+            {"decodeXerrorOk", qa.decode_xerror_ok},
+            {"srtPath", active_srt_path},
+            {"subtitleCount", sub_count},
+            {"burnedSubtitles", do_burn},
+            {"embeddedSubtitles", do_embed},
+            {"bgmMixed", has_bgm}
         });
     }
 
@@ -873,13 +1929,15 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
 
     if (name == "export_to_directcut") {
         std::string room_path;
+        std::string studio_project_path;
         StudioProject proj;
         {
             std::lock_guard<std::mutex> lk(mu_);
             proj = model_.project();
+            studio_project_path = model_.project_file_path();
             room_path = resolve_work_path(args.value("roomPath", ""), "deliver");
         }
-        const auto exp = DirectCutBridge::export_to_room(proj, room_path, true);
+        const auto exp = DirectCutBridge::export_to_room(proj, room_path, true, studio_project_path);
         if (!exp.ok) return tool_error("export_to_directcut failed: " + exp.error);
 
         bool verified = true;

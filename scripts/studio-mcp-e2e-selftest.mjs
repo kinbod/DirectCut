@@ -5,7 +5,7 @@
  * DirectStudio Phase 2 E2E Selftest
  * Verifies:
  *  - Streamable HTTP MCP server (:47921 / --port 0) + DNS Rebinding 403 guard
- *  - 100% tool coverage assertion (called=38/38 missing=none)
+ *  - 100% tool coverage assertion (called=44/44 missing=none)
  *  - Real Tela v0.5.21 calls: Ideogram still gen, tela serve worker, RefMod,
  *    H3 Draft 544p -> Refine LatentUpscaler 1088p, RelayVSR x2 2D upscale
  *  - Real FFmpeg/FFprobe QA: inspect frame, 3x2 contact sheet, hstack take compare,
@@ -72,17 +72,24 @@ async function stdioSmokeTest() {
       reject(new Error('Stdio MCP smoke test timed out'));
     }, 15000);
 
+    const completeLines = [];
     p.stdout.on('data', (d) => {
       out += d.toString('utf8');
-      const lines = out.split(/\r?\n/).filter(Boolean);
-      if (lines.length >= 2) {
+      while (true) {
+        const nl = out.indexOf('\n');
+        if (nl < 0) break;
+        const line = out.slice(0, nl).trim();
+        out = out.slice(nl + 1);
+        if (line) completeLines.push(line);
+      }
+      if (completeLines.length >= 2) {
         clearTimeout(timer);
         p.stdin.end();
         p.kill();
-        const r1 = JSON.parse(lines[0]);
-        const r2 = JSON.parse(lines[1]);
+        const r1 = JSON.parse(completeLines[0]);
+        const r2 = JSON.parse(completeLines[1]);
         assert.equal(r1.result.serverInfo.name, 'directstudio');
-        assert.equal(r2.result.tools.length, 38);
+        assert.equal(r2.result.tools.length, 51);
         resolve();
       }
     });
@@ -93,9 +100,25 @@ async function stdioSmokeTest() {
   });
 }
 
+function safeCleanDir(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    try {
+      fs.rmSync(full, { recursive: true, force: true });
+    } catch (err) {
+      if (err && (err.code === 'EBUSY' || err.code === 'EPERM')) {
+        console.warn(`[E2E WARN] Skipping locked file during clean: ${full}`);
+      } else {
+        throw err;
+      }
+    }
+  }
+}
+
 async function main() {
   assert.ok(fs.existsSync(CLI_EXE), `Missing CLI binary: ${CLI_EXE}`);
-  fs.rmSync(WORKSPACE, { recursive: true, force: true });
+  safeCleanDir(WORKSPACE);
   fs.mkdirSync(WORKSPACE, { recursive: true });
 
   console.log(`[E2E] Launching ${CLI_EXE} --serve --port 0 --workspace ${WORKSPACE}`);
@@ -134,7 +157,7 @@ async function main() {
         throw new Error(`Tool ${name} failed in ${dt}s: ${txt}`);
       }
       console.log(`  [${isErr ? 'ERR-OK' : 'OK'}] ${name.padEnd(28)} (${dt}s)`);
-      return { isError: isErr, payload };
+      return { isError: isErr, payload, content: j.result.content || [] };
     };
 
     // 1. /health + DNS Rebinding 403 Guard + initialize + tools/list
@@ -153,7 +176,7 @@ async function main() {
     assert.equal(initRes.result.serverInfo.name, 'directstudio');
     const listRes = await rpc('tools/list');
     const expectedTools = listRes.result.tools.map((t) => t.name);
-    assert.equal(expectedTools.length, 38, `Expected 38 MCP tools, got ${expectedTools.length}`);
+    assert.equal(expectedTools.length, 51, `Expected 51 MCP tools, got ${expectedTools.length}`);
     console.log(`[E2E] Handshake & DNS Rebinding guard OK (${expectedTools.length} tools advertised)`);
 
     // 2. Project & Hardware Status
@@ -327,9 +350,14 @@ async function main() {
       shotId: s1Id,
       cols: 3,
       rows: 2,
+      includeImage: true,
+      maxImageWidth: 640,
       outPath: path.join(WORKSPACE, 'qa_s01_contact_sheet.png'),
     });
     assert.ok(fs.existsSync(cs.payload.outputPath) && cs.payload.width > 800);
+    assert.equal(cs.payload.imageAttached, true);
+    assert.equal(cs.content?.[1]?.type, 'image');
+    assert.ok((cs.content?.[1]?.data || '').length > 100);
 
     const cmp = await callTool('compare_takes', {
       shotId: s1Id,
@@ -358,7 +386,27 @@ async function main() {
     assert.equal(dcExp.payload.verifiedRoundtrip, true);
     assert.equal(dcExp.payload.exportedVideoClips, 2);
 
-    await callTool('open_in_directcut', { roomPath, mcpUrl: 'http://127.0.0.1:47920/mcp' });
+    // Test open_in_directcut against an isolated ephemeral HTTP MCP stub (never touch production :47920)
+    const dcStub = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: { isError: false, content: [{ type: 'text', text: JSON.stringify({ ok: true, opened: true }) }] }
+        }));
+      });
+    });
+    await new Promise((r) => dcStub.listen(0, '127.0.0.1', r));
+    const dcStubPort = dcStub.address().port;
+    try {
+      const openDc = await callTool('open_in_directcut', { roomPath, mcpUrl: `http://127.0.0.1:${dcStubPort}/mcp` });
+      assert.equal(openDc.payload.directcutReachable, true);
+    } finally {
+      dcStub.close();
+    }
 
     // 8. Save/Open, Atomic Batch Rollback, History, UI, Cleanup
     await callTool('save_studio_project', { path: projectFile });
@@ -386,15 +434,196 @@ async function main() {
     await callTool('set_studio_ui', { viewMode: 'storyboard', selectedAssetId: charId });
     await callTool('delete_asset', { assetId: impId });
 
-    // 9. Assert 38/38 tool coverage
+    // 8.5 BYOA Short-Drama Workflow, Canvas DAG, Voiceover, Lip-Sync, Subtitles & Burned Rough Cut
+    const dramaWf = await callTool('build_drama_workflow', {
+      projectName: 'E2E BYOA Short Drama',
+      aspectRatio: '9:16',
+      resolution: '544p',
+      resetProject: false,
+      characters: [{ name: 'BYOA_Det', prompt: 'Clean sunlit portrait' }],
+      shots: [{
+        code: 'S03',
+        title: 'BYOA Dialogue Cut',
+        mode: 't2va',
+        durationSec: 2.0,
+        speaker: 'BYOA_Det',
+        dialogue: '真相就在这扇门背后。',
+        prompt: 'Bright daylight hallway leading to an open wooden door with soft breeze.',
+        refNames: ['BYOA_Det'],
+      }],
+      autoGenerateSubtitles: true,
+    });
+    const byoaShotId = dramaWf.payload.createdShotIds[0];
+    const cg1 = await callTool('get_canvas_graph', { autoSync: true });
+    assert.ok(cg1.payload.nodes.length >= 4 && cg1.payload.edges.length >= 2);
+    const cgMut = await callTool('mutate_canvas_graph', {
+      expectedRevision: cg1.payload.revision,
+      addNodes: [{ id: 'byoa_note', kind: 'script', label: 'Agent Note', x: 80, y: 420 }],
+    });
+    assert.equal(cgMut.payload.revision, cg1.payload.revision + 1);
+
+    const voRes = await callTool('synthesize_voiceover', {
+      text: '真相就在这扇门背后。',
+      speaker: 'BYOA_Det',
+      engine: 'sapi',
+      shotId: byoaShotId,
+      bindToShot: true,
+      updateSubtitle: true,
+    });
+    assert.equal(voRes.payload.ok, true);
+    assert.ok(fs.existsSync(voRes.payload.outputPath));
+
+    const lsRes = await callTool('apply_lip_sync', {
+      shotId: byoaShotId,
+      tier: 'draft',
+      dryRun: true,
+      alignFramesToAudio: true,
+    });
+    assert.equal(lsRes.payload.ok, true);
+    assert.equal(lsRes.payload.dryRun, true);
+    assert.ok(lsRes.payload.compiledTelaArgs.includes('--audio'));
+
+    const subGen = await callTool('manage_subtitles', { action: 'auto_from_shots' });
+    assert.ok(subGen.payload.cueCount >= 1);
+    const srtPath = path.join(WORKSPACE, 'e2e_byoa_subs.srt');
+    const subExp = await callTool('manage_subtitles', { action: 'export_srt', srtPath });
+    assert.ok(fs.existsSync(srtPath) && subExp.payload.srtText.includes('真相就在这扇门背后'));
+
+    const subRough = await callTool('export_rough_cut', {
+      outPath: path.join(WORKSPACE, 'e2e_rough_cut_subtitled.mp4'),
+      width: 1280,
+      height: 736,
+      srtPath,
+      burnSubtitles: true,
+      embedSubtitles: true,
+      normalizeLoudness: true,
+    });
+    assert.equal(subRough.payload.ok, true);
+    assert.equal(subRough.payload.burnedSubtitles, true);
+    assert.equal(subRough.payload.embeddedSubtitles, true);
+
+    // 8.6 OpenTV-Grade Templates (16 built-in + custom), Stage3D, Short-Drama Adapt & Recent/Share Manifest
+    const tplList = await callTool('manage_templates', { action: 'list' });
+    assert.equal(tplList.payload.builtinCount, 18, 'Expected 18 built-in templates');
+    const tplSaved = await callTool('manage_templates', {
+      action: 'save_current',
+      name: 'E2E_Custom_Tpl',
+      category: 'short-drama',
+      badge: 'E2E',
+    });
+    const customTplId = tplSaved.payload.template.id;
+    assert.ok(fs.existsSync(tplSaved.payload.filePath));
+    const tplGet = await callTool('manage_templates', { action: 'get', templateId: customTplId });
+    assert.equal(tplGet.payload.template.id, customTplId);
+    const tplExp = await callTool('manage_templates', { action: 'export_json', templateId: customTplId });
+    await callTool('manage_templates', { action: 'delete', templateId: customTplId });
+    const tplImp = await callTool('manage_templates', { action: 'import_json', templateJson: tplExp.payload.templateJson });
+    const impTplId = tplImp.payload.template.id;
+    const tplInst = await callTool('manage_templates', { action: 'instantiate', templateId: impTplId, projectName: 'E2E_Tpl_Clone' });
+    assert.equal(tplInst.payload.ok, true);
+    await callTool('manage_templates', { action: 'delete', templateId: impTplId });
+
+    const s3dGet = await callTool('manage_stage3d', { action: 'get' });
+    assert.equal(s3dGet.payload.presets.length, 6);
+    const s3dPreset = await callTool('manage_stage3d', { action: 'load_preset', presetId: 'tang_courtyard' });
+    assert.equal(s3dPreset.payload.stage3d.presetId, 'tang_courtyard');
+    const s3dCap = await callTool('manage_stage3d', {
+      action: 'capture_to_shot',
+      presetId: 'tang_courtyard',
+      cameraId: 'cam_hero',
+      createNewShot: true,
+      capturedImagePath: genChar.payload.outputPath,
+    });
+    assert.equal(s3dCap.payload.ok, true);
+    assert.ok(s3dCap.payload.shotId && s3dCap.payload.assetId);
+
+    const adSamples = await callTool('adapt_short_drama', { action: 'list_samples' });
+    assert.equal(adSamples.payload.count, 4);
+    const adAnalyze = await callTool('adapt_short_drama', {
+      action: 'analyze',
+      referenceVideoPath: rough.payload.outputPath,
+      storyText: '清晨天台来电揭开三年前档案秘密，旧搭档在晨光中递出密封卷宗。',
+    });
+    assert.ok(adAnalyze.payload.videoMeta && adAnalyze.payload.causalChain.length >= 3);
+    const adDraft = await callTool('adapt_short_drama', {
+      action: 'draft_script',
+      sampleId: 'sample_rooftop_betrayal',
+      directionId: 'dir_suspense_hook',
+      shotCount: 3,
+    });
+    assert.equal(adDraft.payload.shots.length, 3);
+    const adBuild = await callTool('adapt_short_drama', {
+      action: 'build_project',
+      projectName: 'E2E_Adapt_Built',
+      aspectRatio: adDraft.payload.aspectRatio,
+      characters: adDraft.payload.characters,
+      scenes: adDraft.payload.scenes,
+      shots: adDraft.payload.shots,
+    });
+    assert.equal(adBuild.payload.shotCount, 3);
+
+    // 8.7 Round-2: Interactive Story, Sculta 3D (.glb) & Multi-Language Localization
+    const istLoad = await callTool('manage_interactive_story', { action: 'load_preset', presetId: 'urban_suspense' });
+    assert.equal(istLoad.payload.ok, true);
+    const istVal = await callTool('manage_interactive_story', { action: 'validate' });
+    assert.equal(istVal.payload.ok, true);
+    const istSim = await callTool('manage_interactive_story', { action: 'simulate', choices: ['c1', 'c3'] });
+    assert.equal(istSim.payload.isEnding, true);
+    const istHtml = await callTool('manage_interactive_story', {
+      action: 'export_html',
+      outputPath: path.join(WORKSPACE, 'e2e_interactive.html'),
+    });
+    assert.ok(fs.existsSync(istHtml.payload.outputPath));
+
+    const scStatus = await callTool('manage_sculta_3d', { action: 'status' });
+    assert.equal(scStatus.payload.builtinScultaPipeReady, true);
+    const scBuild = await callTool('manage_sculta_3d', {
+      action: 'build_glb',
+      presetId: 'hero_prop_pedestal',
+    });
+    assert.ok(fs.existsSync(scBuild.payload.glbPath) && scBuild.payload.triangleCount > 0);
+    const scImp = await callTool('manage_sculta_3d', {
+      action: 'import_glb',
+      outputPath: scBuild.payload.glbPath,
+      name: 'E2E_Pedestal_GLB',
+    });
+    assert.equal(scImp.payload.ok, true);
+
+    await callTool('manage_localization', { action: 'auto_init_locale', locale: 'en-US' });
+    await callTool('manage_localization', { action: 'upsert_locale', locale: 'en-US', label: 'English (US)' });
+    const locSrt = await callTool('manage_localization', {
+      action: 'export_srt_bundle',
+      outputDir: path.join(WORKSPACE, 'e2e_i18n_srt'),
+    });
+    assert.ok(locSrt.payload.count >= 1);
+
+    // Restore tidy saved pilot project for downstream UI E2E tests
+    await callTool('open_studio_project', { path: projectFile });
+    await callTool('list_recent_projects', {
+      action: 'record',
+      projectPath: projectFile,
+      name: 'DirectStudio E2E Pilot',
+      outputPath: rough.payload.outputPath,
+    });
+    const recentList = await callTool('list_recent_projects', { action: 'list' });
+    assert.ok(recentList.payload.count >= 1);
+    const shareManifest = await callTool('list_recent_projects', {
+      action: 'export_share_manifest',
+      outputPath: rough.payload.outputPath,
+      platformPreset: 'bilibili',
+    });
+    assert.equal(shareManifest.payload.ok, true);
+    assert.ok(fs.existsSync(shareManifest.payload.markdownPath) && fs.existsSync(shareManifest.payload.jsonPath));
+
+    // 9. Assert 51/51 tool coverage
     const missing = expectedTools.filter((t) => !calledTools.has(t));
     console.log(`\n[E2E COVERAGE] called=${calledTools.size}/${expectedTools.length} missing=${missing.length === 0 ? 'none' : missing.join(',')}`);
     assert.equal(missing.length, 0, `Missing MCP tools: ${missing.join(', ')}`);
 
     // 10. Stdio (--mcp) parity check
     await stdioSmokeTest();
-    console.log('[E2E STDIO] --mcp initialize + tools/list (38 tools) OK');
-    console.log('\nDIRECTSTUDIO MCP E2E PASS (38/38 tools + real Tela + FFmpeg QA + DirectCut .room)');
+    console.log('[E2E STDIO] --mcp initialize + tools/list (51 tools) OK');
+    console.log('\nDIRECTSTUDIO MCP E2E PASS (51/51 tools + real Tela + FFmpeg QA + Subtitles + DirectCut .room)');
   } finally {
     srvProc.kill();
   }

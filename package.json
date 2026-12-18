@@ -32,6 +32,8 @@
     "studio:test:unit": "pnpm --filter @directcut/studio test:unit",
     "studio:build": "pnpm --filter @directcut/studio build",
     "studio:icon": "node scripts/make-studio-icon.mjs",
+    "studio:setup:mcp": "node scripts/setup-mcp.mjs",
+    "studio:mcp:check": "node scripts/check-mcp.mjs",
     "studio:test:ui": "node scripts/studio-ui-e2e-selftest.mjs",
     "studio:release:dry-run": "node scripts/studio-release.mjs --dry-run",
     "studio:dist:win": "node scripts/make-studio-icon.mjs && npx --yes electron-builder --config electron-builder.yml --projectDir apps/studio --win nsis portable && node scripts/studio-release.mjs --emit-metadata --dist-dir dist-studio"

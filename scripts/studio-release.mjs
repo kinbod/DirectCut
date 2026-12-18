@@ -116,10 +116,10 @@ function buildLatestYml({ version, releaseDate, files }) {
   return lines.join('\n') + '\n'
 }
 
-function buildAppcastXml({ version, releaseDate, items, repoSlug = 'superfang-119/DirectCut' }) {
+function buildAppcastXml({ version, releaseDate, items, repoSlug = 'superfang-119/DirectStudio' }) {
   const safeVer = escapeXml(version)
   const pubDate = new Date(releaseDate).toUTCString()
-  const baseUrl = `https://github.com/${repoSlug}/releases/download/directstudio-v${encodeURIComponent(version)}`
+  const baseUrl = `https://github.com/${repoSlug}/releases/download/v${encodeURIComponent(version)}`
   const blocks = items
     .map((it) => [
       '    <item>',
