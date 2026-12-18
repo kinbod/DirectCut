@@ -48,7 +48,7 @@
 | カテゴリ | 担当領域 | インデックス入口 | 現在の状態 |
 |---|---|---|---|
 | **要件（`需求`）** | 製品仕様、`.room`/`.dcut`/`.dstudio` 互換契約、MCP 契約、93 ファイル突合、DirectStudio 仕様 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15 編**（`v2.0.0` すべて完了） |
-| **計画（`计划`）** | Phase 0–5、Wave 4–7、DirectStudio 履歴、`v2.0.0` 統合および外部 Tela 計画（`09–12`） | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14 編**（Stage 0–4 完了・Stage 5 スキル同期のみ残） |
+| **計画（`计划`）** | Phase 0–5、Wave 4–7、DirectStudio 履歴、`v2.0.0` 統合および外部 Tela 計画（`09–12`） | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14 編**（完了・Stage 0–5 全工程クローズ） |
 | **モジュール設計（`模块设计`）** | コアエンジン、WGSL/FFmpeg/音声、Wave 2–7 DirectML/SSOT、DirectStudio 設計 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **17 編**アーカイブ済み |
 | **テスト（`测试`）** | セルフテスト、ベンチマーク、Wave 4–7、Stage 0 基準、DirectStudio E2E、`40` `v2.0.0` 総合検証報告 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **40 編** — `v2.0.0` 全ゲート通過 |
 | **総括（`总结`）** | Phase 0 から `25` `v2.0.0` 単一アプリ統合エンジニアリング総括まで | [docs/总结/INDEX.md](../../总结/INDEX.md) | **25 編**アーカイブ済み |

@@ -1,32 +1,64 @@
 ---
 name: directcut-editor
-description: Control the local-first AI-native video editor DirectCut over its 83-tool Streamable HTTP or stdio MCP interface to plan, inspect, cut, grade, composite WGSL FX, animate 12 pro text titles, matte portraits without green screen, edit by timeline.md script or transcript words, auto-reframe 9:16 with face-safe zones, master broadcast audio (-14 LUFS), export MP4/MOV/WAV/FCPXML, and run quantitative + visual dual-review QA. Activate when editing, trimming, assembling, color-grading, captioning, reframing, exporting, or QA-reviewing videos with DirectCut; do NOT use for pure 3D modeling or image generation tasks.
+description: Control the local-first unified AI production & 4K60 video editor DirectCut v2.0.0 over its 135-tool Streamable HTTP (http://127.0.0.1:47920/mcp) or stdio (directcut-cli --mcp) MCP interface across 5 groups (edit 61 / studio 34 / media 12 / export 7 / system 21), 9 resources, and 14 v2.x aliases. Covers 6-stage unified workflows (Start/Assets/Compose/Produce/Edit/Deliver), in-process studio_shots_to_timeline bridging, external Tela v0.5.24+ engine/model management (manage_engine), edit-only mode (DIRECTCUT_EDIT_ONLY=1, zero Tela probe), frame-accurate magnetic timelines, WGSL & declarative FX/transition packs, DirectML ONNX (SlimSAM/Spleeter/Kokoro/SenseVoice/MODNet), 12 pro text animations, 9:16 face-safe Auto-Reframe, -14 LUFS mastering, lossless .room/.dcut/.dstudio + MP4/MOV/AV1/ProRes/HLG/WAV/FCPXML export, and quantitative + visual dual-review QA. Activate when editing, trimming, assembling, bridging AI studio shots, color-grading, captioning, reframing, exporting, or QA-reviewing videos with DirectCut; do NOT use for pure CAD/3D modeling tasks.
 license: GPL-3.0-or-later OR Commercial
 metadata:
   author: Fang Zhiwei (@superfang119)
-  version: "1.2.1"
-  mcp_tools: "83"
+  version: "2.0.0"
+  mcp_tools: "135"
   platforms: "Windows, macOS, Linux"
 ---
 
-# DirectCut Editor (`directcut-editor`)
+# DirectCut Editor (`directcut-editor` · `v2.0.0`)
 
-Drive **DirectCut**—a local-first C++20 + WebGPU + FFmpeg 9.1 (LGPL) video editor where **100% of software capabilities (83 MCP tools)** are exposed to AI agents—safely, deterministically, and without blind cuts.
+Drive **DirectCut `v2.0.0`**—a local-first C++20 + WebGPU + FFmpeg 9.1 (LGPL) + DirectML ONNX unified single app combining **AI pre-production** and **4K60 professional NLE** across a **6-stage workbench** (`Ctrl+1–6`: Start / Assets / Compose / Produce / Edit / Deliver), where **100% of software capabilities (135 SSOT MCP tools, 5 groups, 9 resources, 14 v2.x compatibility aliases)** are exposed on a single unified MCP endpoint (`:47920`)—safely, deterministically, and without blind cuts.
+
+---
+
+## Verified `v2.0.0` Architecture & Quality Gate Baseline
+
+- **Unified 6-Stage Workbench (`Ctrl+1–6`) & Edit-Only Mode**:
+  - `Ctrl+1` **Start** (Launcher / Templates / Case Library / Drama Adaptation) → `Ctrl+2` **Assets** (Library / Image Gen & Edit / 2D·3D Upscale) → `Ctrl+3` **Compose** (Infinite Canvas DAG / 3D Previz Stage / Interactive Story) → `Ctrl+4` **Produce** (Storyboard & Video Takes) → `Ctrl+5` **Edit** (4K60 NLE Timeline / Multicam / Script & Transcript / Gallery) → `Ctrl+6` **Deliver** (Export / Localization / Share & Templates / Versions).
+  - Unified `Ctrl+K` command palette: plain keywords run commands; prefix `>` routes to Magic AI Director (local fast-paths / LLM with `?draft=` preview).
+  - **Edit-Only Mode (`DIRECTCUT_EDIT_ONLY=1`)**: Hides AI stages (`Start / Edit / Deliver` 3-stage rail), performs **0 Tela probes** at cold start, and defaults `tools/list` to the **101** editing-group tools (`edit + media + export + system`).
+- **External Tela Engine Manager (`manage_engine`)**: Installers bundle **zero** Tela binaries (`BUSL-1.1`) and **zero** large model weights. Use `manage_engine` to inspect/install/activate external Tela (`v0.5.24+`), adopt existing local directories, or manage model packs. Downloads exceeding **5 GB** (`agent_confirm_threshold_gb: 5.0`) or requiring unaccepted third-party licenses return `PENDING_USER_CONFIRMATION` (never bypass user approval); calling Tela-backed tools before configuration returns `ENGINE_NOT_CONFIGURED`.
+- **In-Process Studio → Edit Lineage (`studio_shots_to_timeline`)**: Push rendered storyboard takes directly onto timeline tracks `V1`/`A1` in-process with `studioShotId`/`studioTakeId` lineage metadata, markers, optional `sync_subtitles`, and atomic Undo (`action: "append" | "insert" | "replace_outdated" | "sync_status"`). Re-rendered takes surface an in-timeline "New Version" badge for in/out-preserving swap and one-click jump back to Produce.
+- **Lossless Three-Format Compatibility**: 100% bidirectional `.room` + `.dcut` + `.dstudio`/`.dstudio.zip` compatibility (opening legacy `.dstudio` files strips stale local drive paths on save).
+- **Verified `v2.0.0` Gates**: SSOT codegen `135/135` (`ssot_full_driven=true`), C++20 `selftest 329/329` + `studio:selftest 49/49`, `test:unit 99/99`, `mcp:check` (`135 tools, 5 groups, 9 resources, 14 aliases`), `test:mcp:full 111/111` (`called=135/135 missing=none`), `test:ui 35/35` (`UI.01–23` + `M01–12`, `0 consoleErrors/exceptions`), and live Tela `v0.5.24` GPU smoke passed.
 
 ---
 
 ## When to Use vs. When Not to Use
 
-- **Use this skill** for: multi-track timeline assembly, J/L cuts, Silero-VAD silence removal, transcript word-level deletion (`transcript_edit`), frame-free `timeline.md` scripting (`script_edit`), 18 WGSL FX (`set_fx_stack`), 16 GPU transitions (`set_transition`), 14 film looks & `.cube` 3D LUTs (`set_grade`), 19 caption presets + bilingual subtitles (`set_captions`), 12 pro text animations (`add_title` / `set_title_style`), green-screen-free AI portrait matting & `text_behind` sandwiching (`set_effects`), 9-property cubic Bezier keyframes (`manage_keyframes`), 9:16 Auto-Reframe & `18x32` face-avoiding safe zones (`apply_layout_and_reframe`, `track_and_safe_zones`), 3-tier multicam sync (`multicam_edit`), BS.1770-4 loudness mastering & `ffmpeg_filter` graphs, and dual-review export QA (`verify_export_qa` + `view_contact_sheet`).
-- **Do NOT use this skill** for: generating raw video/images/music from scratch (generate assets upstream first, then import into DirectCut) or replacing heavy 3D/DOM-rendered charts (pre-render dynamic animated plates upstream and assemble + master them in DirectCut).
+- **Use this skill** for: multi-track frame-accurate magnetic timeline assembly (`merge_clips`, `manage_timelines`), bridging AI studio takes (`studio_shots_to_timeline`), J/L cuts, Silero-VAD silence removal, transcript word-level deletion (`transcript_edit`), frame-free `timeline.md` scripting (`script_edit`), 44 WGSL FX (`set_fx_stack`), 32 GPU transitions (`set_transition` / `manage_transition_clip`), 12 open declarative WGSL FX/transition packs (`manage_fx_packages`), 36 film looks & `.cube` 3D LUTs (`set_grade`), 19 caption presets + bilingual subtitles (`set_captions`), DirectWrite typography + 12 pro text animations (`add_title` / `set_title_style`), DirectML ONNX AI tools (`interactive_matte` SlimSAM-77 + cross-frame tracking, `separate_vocals` Spleeter 2-stems, `generate_speech` Kokoro/Chatterbox/Pocket/IndexTTS/VoxCPM2, `transcribe_media` SenseVoice, `set_effects` MODNet `portrait_matte` & `text_behind`), 9-property cubic Bezier keyframes (`manage_keyframes`), 9:16 Auto-Reframe & `18x32` face-avoiding safe zones (`apply_layout_and_reframe`, `track_and_safe_zones`), 3-tier multicam sync (`multicam_edit`), BS.1770-4 loudness mastering (`-14 LUFS`) & `ffmpeg_filter` graphs, AV1/NVENC/ProRes/10-bit HLG·PQ export, and dual-review QA (`verify_export_qa` + `view_contact_sheet`).
+- **Use `directstudio-director` / `directstudio-short-drama`** when orchestrating full AI pre-production (`studio` group: 3-card assets, infinite canvas DAG, storyboard batch rendering, lip-sync) on the same `:47920/mcp` server before calling `studio_shots_to_timeline`.
+- **Do NOT use this skill** for: standalone CAD/3D engineering modeling or replacing specialized domain generators when explicitly requested by the user (pre-render specialized plates upstream and assemble + master them in DirectCut).
 
 ---
 
-## Connecting to DirectCut MCP
+## Connecting to DirectCut `v2.0.0` Unified MCP (`:47920`)
+
+### 5 Tool Groups, `?groups=` Dynamic Filtering, 9 Resources & 14 A2 Aliases
+
+| Group | Count | Scope |
+| :--- | ---: | :--- |
+| **`edit`** | 61 | Timeline, tracks, clips, speed/ramps, captions, titles, shapes, masks, grades, WGSL FX, declarative FX/transition packs, DirectML matte/stems/TTS, keyframes, layouts, multicam, `ffmpeg_filter`, `draft_session` |
+| **`studio`** | 34 | AI studio state, 3-card assets & image gen, storyboard shots & takes, batch rendering, H3 prompt lint, infinite canvas DAG, lip-sync, 3D previz stage, drama adaptation, interactive story, **`studio_shots_to_timeline`** |
+| **`media`** | 12 | Media library, import/download, analysis, visual frame inspection (`look_at_media`), notes, search, folders/disk watch, relink, 960p proxies |
+| **`export`** | 7 | Frame preview (`get_frame`), video/audio/FCPXML/project export (`export`, `export_status`), `verify_export_qa`, `view_contact_sheet`, `manage_localization`, `list_recent_projects` |
+| **`system`** | 21 | Project/sequence lifecycle, playback, history, UI stage control (`set_ui_state`), workspace state, cross-engine atomic `batch_edit`, joint `project_health_check`, cases, ONNX `model_manager`, tabs, shortcuts, versions, timelines, `manage_tela_workers`, **`manage_engine`** |
+
+- **Group Filtering (`?groups=`)**:
+  - Full 135 tools: `http://127.0.0.1:47920/mcp?groups=all` (or CLI `--groups=all`).
+  - Lean editing-only 101 tools (saves context tokens; automatic default under `DIRECTCUT_EDIT_ONLY=1`): `http://127.0.0.1:47920/mcp?groups=edit,media,export,system`.
+  - Custom slice: e.g. `?groups=edit,studio,export,system`.
+  - Regardless of `tools/list` filtering, `tools/call` **always** accepts all **135** canonical tools plus all **14** v2.x A2 compatibility aliases (`batch_studio_ops→batch_edit`, `set_studio_ui→set_ui_state`, `new_studio_project→new_project`, `open_studio_project→open_project`, `open_in_directcut→open_project`, `save_studio_project→save_project`, `export_rough_cut→export`, `export_to_directcut→export`, `verify_media_qa→verify_export_qa`, `get_shot_contact_sheet→view_contact_sheet`, `inspect_asset_frame→look_at_media`, `manage_subtitles→import_export_captions`, `synthesize_voiceover→generate_speech`, `get_hardware_and_tela_status→manage_engine`, each returning a `_deprecation` hint and slated for removal in `v3.0.0`).
+- **9 MCP Resources** (`directcut://` canonical, plus 7 legacy `directstudio://` read-only aliases):
+  `directcut://skills/director`, `directcut://skills/short-drama`, `directcut://skills/motion2va`, `directcut://skills/upscaler`, `directcut://skills/drama-byoa`, `directcut://skills/editor`, `directcut://project/current/state`, `directcut://project/current/canvas`, `directcut://tools/groups`.
 
 ### Option A — Live Desktop Studio (Streamable HTTP, WYSIWYG Preview)
 
-When DirectCut Desktop is open, it listens on loopback `http://127.0.0.1:47920/mcp` (with DNS-rebinding & Origin checks).
+When DirectCut Desktop is open, it listens on loopback `http://127.0.0.1:47920/mcp` (legacy `:47921` is retired; strict DNS-rebinding & Origin `403` guards active).
 
 1. Send JSON-RPC `initialize` (`protocolVersion: "2025-03-26"` or `"2024-11-05"`).
 2. Capture the `Mcp-Session-Id` response header and include it on **every** subsequent `tools/call` HTTP request.
@@ -37,8 +69,8 @@ When DirectCut Desktop is open, it listens on loopback `http://127.0.0.1:47920/m
 For automated CI pipelines or windowless batch editing, spawn headless MCP mode:
 
 ```bash
-# Stdio MCP transport (for Claude Code / Cursor / Codex CLI configs)
-directcut-cli --mcp --from cursor
+# Stdio MCP transport (for Claude Code / Cursor / Codex / Antigravity configs)
+directcut-cli --mcp --groups=all --from cursor
 
 # Loopback HTTP MCP server without launching Electron UI (ephemeral free port)
 directcut-cli --mcp-serve --port 0
@@ -46,11 +78,7 @@ directcut-cli --mcp-serve --port 0
 
 > **CRITICAL Process Rule (`--mcp-serve`)**: When spawning `directcut-cli --mcp-serve` from Node/Python, keep `stdin` as an open pipe (`stdio: ['pipe', 'pipe', 'pipe']`). Closing stdin (or passing `'ignore'`) sends immediate EOF to `std::getline(std::cin, ...)`, causing the server to exit cleanly with code `0` before receiving any requests. Send `"quit\n"` and close stdin to shut down gracefully.
 
-Verify connectivity and exact tool count (`83`) before editing using the bundled health probe:
-
-```bash
-node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
-```
+Verify connectivity, protocol version (`2.0.0`), and exact tool catalog (`135 tools, 5 groups, 9 resources, 14 aliases`) via `pnpm mcp:check` (repo) or probe a live HTTP endpoint with `node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp?groups=all`.
 
 ---
 
@@ -65,16 +93,16 @@ node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
 3. **Respect Linked A/V Pairs & Same-Track Overwrites**
    Video clips with audio are placed as linked pairs (`V1` + `A1` with shared link ID): moving, trimming, splitting, or deleting either moves both unless `detach_audio` is called. Placing/moving/trimming over an existing clip on the same track **overwrites** what sits underneath (and trims linked audio).
 4. **Always Edit Inside a Draft Sandbox or Atomic Batch**
-   Before large edits, call `draft_session({ action: "open" })` (or wrap edits in `batch_edit({ stop_on_error: true, steps: [...] })`). Inspect diff via `draft_session({ action: "diff", token })` before `commit` (or `discard` cleanly). For multi-file milestones, save checkpoints with `manage_versions`.
-5. **Visual & Scope Verification After Every Material Change**
-   Never declare an edit finished without inspecting `get_frame` (640px render check) and `get_scopes` (Histogram, Luma Waveform, RGB Parade, clipping alerts), and after exporting, running the **Dual-Review QA Loop** (`verify_export_qa` + `view_contact_sheet`).
+   Before large edits, call `draft_session({ action: "open" })` (or wrap edits—including mixed timeline + studio ops—in `batch_edit({ stop_on_error: true, steps: [...] })`). Inspect diff via `draft_session({ action: "diff", token })` before `commit` (or `discard` cleanly). Save checkpoints with `manage_versions`.
+5. **Visual, Health & Dual-Review Verification + Editable Project Archival**
+   Never declare an edit finished without inspecting `get_frame` and `get_scopes` (Histogram, Luma Waveform, RGB Parade, clipping alerts), running joint `project_health_check`, saving editable `.dcut` + `.room` project files via `save_project`, and running the **Dual-Review QA Loop** (`verify_export_qa` + `view_contact_sheet`) after export.
 
 ---
 
 ## End-to-End 6-Step Standard Workflow
 
 ```text
-[1. Connect & Audit]     get_workspace_state -> get_project -> list_media (or import_media / new_project)
+[1. Connect & Audit]     get_workspace_state -> get_project -> list_media (or studio_shots_to_timeline / import_media / new_project)
          │
          ▼
 [2. Inspect Footage]     look_at_media + analyze_media + get_transcript / transcribe_media -> note_media
@@ -83,12 +111,13 @@ node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
 [3. Sandbox & Rough Cut] draft_session(open) -> script_edit / transcript_edit / remove_silences / sequential add_clip
          │
          ▼
-[4. Polish & Composite]  set_fx_stack / set_transition / set_grade / set_effects(portrait_matte) /
-                         add_title(12 animations) / set_captions / apply_layout_and_reframe / track_and_safe_zones
+[4. Polish & Composite]  set_fx_stack / manage_fx_packages / set_transition / set_grade /
+                         set_effects(portrait_matte) / interactive_matte / add_title(12 animations) /
+                         set_captions / apply_layout_and_reframe / track_and_safe_zones
          │
          ▼
-[5. Mix & Inspect]       set_audio / quick_timeline_ops(even_out_audio) / measure_loudness (-14 LUFS) /
-                         get_frame + get_scopes -> draft_session(commit)
+[5. Mix & Inspect]       set_audio / separate_vocals / quick_timeline_ops(even_out_audio) / measure_loudness (-14 LUFS) /
+                         get_frame + get_scopes + project_health_check -> draft_session(commit) -> save_project (.dcut + .room)
          │
          ▼
 [6. Export & Dual-Review] export(wait: true) -> verify_export_qa + view_contact_sheet(review_36/108)
@@ -99,30 +128,32 @@ node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
 
 ## Fast Execution Playbook (Maximize Skill Throughput)
 
-1. **Collapse Round-Trips with `batch_edit`**: After sequential clip placement (where `set_speed` changes clip duration), pack all independent styling/FX/audio/keyframe/caption operations (up to 64 steps per call) into **one `batch_edit`** call (or `client.batch([...])` from `scripts/check_directcut_mcp.mjs`). This cuts 20+ HTTP round-trips down to 1 atomic undo step.
-2. **Broadcast Attributes Instead of Looping**: Apply global looks with `set_grade({ clip_ids: ["*"], ... })` and clone setups across clips with `copy_attributes`.
-3. **Reuse One Persistent MCP Session**: Keep one `DirectCutMcpClient` open across edit → export → Dual-Review by importing `runDualReview(client, opts)` from `scripts/dual_review_runner.mjs` (or `connectDirectCut()` which auto-reuses a live server before spawning headless CLI).
-4. **Scope `portrait_matte` Only to Overlaid Spans**: AI portrait matting runs ONNX inference per frame during export. For `text_behind`, `split_clip` the exact span overlapped by large titles and enable `portrait_matte` **only** on that sub-clip (unoverlapped spans skip inference automatically and cut export time dramatically).
-5. **Tune Analysis & Preview Costs**: Use `sample_step_sec: 0.75..1.0` for `auto_reframe` on steady talking-head shots, `frames: 4..6` on `look_at_media`, and `range_only: true` (with `set_in_out`) when iterating on a short segment before final full export.
+1. **Collapse Round-Trips with `batch_edit`**: After sequential clip placement (where `set_speed` changes clip duration), pack all independent styling/FX/audio/keyframe/caption (and studio) operations (up to 64 steps per call) into **one `batch_edit`** call. This cuts 20+ HTTP round-trips down to 1 atomic undo step.
+2. **In-Process Studio Push (`studio_shots_to_timeline`)**: When editing AI-produced storyboards, never export intermediate `.room` files to bridge apps—call `studio_shots_to_timeline({ action: "append", add_markers: true, sync_subtitles: true })` directly, and use `action: "replace_outdated"` after re-rendering takes to preserve timeline trim points.
+3. **Broadcast Attributes Instead of Looping**: Apply global looks with `set_grade({ clip_ids: ["*"], ... })` and clone setups across clips with `copy_attributes`.
+4. **Reuse One Persistent MCP Session**: Keep one `DirectCutMcpClient` open across edit → export → Dual-Review via `scripts/dual_review_runner.mjs`.
+5. **Scope Heavy Per-Frame AI Inference**: For `portrait_matte` (`text_behind`) or `interactive_matte`, `split_clip` the exact overlapped span and enable matting **only** on that sub-clip.
+6. **Tune Analysis & Preview Costs**: Use `sample_step_sec: 0.75..1.0` for `auto_reframe` on steady talking-head shots, `frames: 4..6` on `look_at_media`, and `range_only: true` (with `set_in_out`) when iterating on a short segment before full export.
 
 ---
 
 ## High-Value Tool Pitfalls (Read Full Details in `references/`)
 
-- **`add_clip` / `add_title` / `add_solid` Return Shapes Differ**:
-  - `add_clip` returns `{ added: [{ id, track, start, end, ... }] }` (an **array**!)
-  - `add_title` returns `{ clip_id, added: { id, ... }, clips: [...] }` (an **object**)
-  - `add_solid` returns `[{ id, ... }]` (a top-level **array**)
-  - `split_clip` returns `{ left: [{ id, ... }], right: [{ id, ... }] }` (both are **arrays**; use `DirectCutMcpClient.extractSplitIds(res).rightId`)
-  - Use `DirectCutMcpClient.extractClipId(res)` or `(Array.isArray(res) ? res[0]?.id : Array.isArray(res?.added) ? res.added[0]?.id : (res?.clip_id ?? res?.added?.id ?? res?.id))`.
-- **`draft_session` Actions**: Valid actions are strictly `"open"`, `"diff"`, `"commit"`, `"discard"`, `"list"` (there is **no** `"create"` action). `manage_versions(action: "restore")` is blocked inside active draft sandboxes.
-- **`set_grade.look`**: Only accepts `"none"`, one of the **14 built-in look names** returned by `list_looks`, or an absolute `.cube` file path. Do **not** pass invented preset strings.
-- **`set_fx_stack` vs. `set_effects`**: Use `set_fx_stack` (`action: "list_presets" | "add" | "update" | "remove" | "reorder" | "clear"`) for the 18 WGSL FX (`mosaic`, `gaussian_blur`, `magnifier`, `luma_key`, `handheld_shake`, `tilt_shift`, `glow`, `glitch`, `rgb_split`, `light_leak`, `film_grain`, `vignette`, `duotone`, `fisheye`, `clarity`, `posterize`, `halation`, `sharpen`). Use `set_effects` for `hue_saturation`, `levels`, `mask` (with `erode`), `green_screen`, `portrait_matte` (`"cutout"` | `"text_behind"`), `drop_shadow`, and `voice_isolation`.
-- **Exact-Boundary Transition Guard**: `set_transition` requires the later clip and earlier clip on the **same track** to touch at an exact boundary (`|prev.end - next.start| <= 1e-4` s, and both clips must be long enough for `duration`).
-- **`set_captions` Presets, Atomic Replace & `libass` Alignment**: Pass `"cinema_clean"` (borderless clean) or any of the 19 `set_captions` `preset` enum values; enable `bilingual_enabled: true` with `translation_fingerprint` staleness guards (`update_fingerprint: true`). Note that `edit` merges by timestamp—when rewriting all captions in a second review pass, pass **`clear_overrides: true`** (or call `set_captions({ remove: true })` first) to avoid stale cue overlap.
-- **`manage_keyframes(scale)` After `auto_reframe`**: `auto_reframe` sets `transform.scale` to cover the target aspect (e.g., `3.1605` for 16:9→9:16). Any subsequent `scale` keyframe animation MUST start from that current `transform.scale` (e.g., `3.1605 -> 3.48`), NOT `1.0 -> 1.08`.
-- **Exact Canvas Pixel Slots**: Instead of hand-computing normalized scale/center coordinates for picture-in-picture or circular webcam cutouts, call `apply_layout_and_reframe({ action: "set_pixel_slot", clip_id, x, y, width, height, shape: "rect" | "circle" | "rounded", corner_radius, focus_y })`.
-- **Multi-Instance Automation Isolation**: If automating alongside an active user desktop window, launch a dedicated isolated instance with `DIRECTCUT_ALLOW_MULTI_INSTANCE=1`, `DIRECTCUT_NO_QUIT_PROMPT=1`, `DIRECTCUT_MCP_PORT=<free_port>`, and a temporary `--user-data-dir`, or prefer headless `directcut-cli --mcp-serve --port 0`.
+- **`add_clip` / `add_title` / `add_solid` / `split_clip` Return Shapes Differ**:
+  - `add_clip` returns `{ added: [{ id, track, start, end, ... }] }` (**array**);
+  - `add_title` returns `{ clip_id, added: { id, ... }, clips: [...] }` (**object**);
+  - `add_solid` returns `[{ id, ... }]` (top-level **array**);
+  - `split_clip` returns `{ left: [{ id, ... }], right: [{ id, ... }] }` (both **arrays**);
+  - Use `DirectCutMcpClient.extractClipId(res)` / `extractSplitIds(res)` rather than assuming `res.id`.
+- **`draft_session` Actions**: Valid actions are strictly `"open"`, `"diff"`, `"commit"`, `"discard"`, `"list"` (no `"create"` action). `manage_versions(action: "restore")` is blocked inside active draft sandboxes.
+- **`manage_engine` Confirmation Gate**: Any `download_models` or `install_tela` request exceeding `agent_confirm_threshold_gb` (default `5.0` GB) or lacking prior user acceptance of upstream licenses (`BUSL-1.1` / HF model licenses) returns `PENDING_USER_CONFIRMATION`. Prompt the user to confirm in Desktop Settings › AI Engine; never attempt to bypass it.
+- **`set_grade.look`**: Only accepts `"none"`, built-in look names returned by `list_looks`, or an absolute `.cube` file path. Do **not** pass invented preset strings.
+- **`set_fx_stack` vs. `set_effects` vs. `manage_fx_packages`**: Use `set_fx_stack` for built-in WGSL FX, `manage_fx_packages` for open declarative `effect.toml + effect.wgsl` FX & dual-texture transition packs, and `set_effects` for `hue_saturation`, `levels`, `mask`, `green_screen`, `portrait_matte` (`"cutout"` | `"text_behind"`), `drop_shadow`, and `voice_isolation`.
+- **Exact-Boundary Transition Guard**: `set_transition` requires adjacent clips on the **same track** to touch at an exact boundary (`|prev.end - next.start| <= 1e-4` s, both long enough for `duration`).
+- **`set_captions` Presets & Atomic Replace**: Pass `"cinema_clean"` or any of the 19 `preset` enum values; when rewriting all captions in a second review pass, pass **`clear_overrides: true`** (or call `set_captions({ remove: true })` first) to avoid stale cue overlap.
+- **`manage_keyframes(scale)` After `auto_reframe`**: `auto_reframe` sets `transform.scale` to cover the target aspect (e.g., `3.1605` for 16:9→9:16). Subsequent `scale` keyframes MUST start from the current `transform.scale`, NOT `1.0`.
+- **Exact Canvas Pixel Slots**: Call `apply_layout_and_reframe({ action: "set_pixel_slot", clip_id, x, y, width, height, shape: "rect" | "circle" | "rounded", corner_radius, focus_y })` instead of hand-computing normalized coordinates.
+- **Multi-Instance Automation Isolation**: Launch an isolated instance with `DIRECTCUT_ALLOW_MULTI_INSTANCE=1`, `DIRECTCUT_NO_QUIT_PROMPT=1`, `DIRECTCUT_MCP_PORT=<free_port>` (plus optional `DIRECTCUT_EDIT_ONLY=1`), and a temporary `--user-data-dir`, or prefer headless `directcut-cli --mcp-serve --port 0`. Never kill an active user Desktop window.
 
 ---
 
@@ -130,10 +161,11 @@ node scripts/check_directcut_mcp.mjs --url http://127.0.0.1:47920/mcp
 
 | Reference / Script | When to Load / Run |
 | :--- | :--- |
-| [references/mcp-tools-catalog.md](references/mcp-tools-catalog.md) | Looking up exact names, categories, actions, and required parameters across all **83** MCP tools. |
-| [references/production-recipes.md](references/production-recipes.md) | Copying battle-tested JSON recipes: Talking-head 9:16 shorts, `text_behind` portrait sandwiching, 3-tier Multicam, Hybrid upstream plate + `-14 LUFS` mastering. |
-| [references/dual-review-sop.md](references/dual-review-sop.md) | Running quantitative + visual Dual-Review QA (`verify_export_qa` thresholds, `repair_patches`, `review_36` / `review_108` boards, `?draft=` patching). |
+| `directcut://tools/groups` & `schemas/mcp-tools.ssot.json` | Authoritative `v2.0.0` SSOT registry of all **135** tools (5 groups), 9 resources, and 14 v2.x aliases. |
+| [references/mcp-tools-catalog.md](references/mcp-tools-catalog.md) | Detailed parameter reference for the core timeline, media, color, FX, audio & export editing tools. |
+| [references/production-recipes.md](references/production-recipes.md) | Battle-tested JSON recipes: Talking-head 9:16 shorts, `text_behind` portrait sandwiching, 3-tier Multicam, Hybrid upstream plate + `-14 LUFS` mastering. |
+| [references/dual-review-sop.md](references/dual-review-sop.md) | Quantitative + visual Dual-Review QA (`verify_export_qa` thresholds, `repair_patches`, `review_36` / `review_108` boards, `?draft=` patching). |
 | [references/troubleshooting-and-gotchas.md](references/troubleshooting-and-gotchas.md) | Debugging parameter rejections, `libass` vs native captions, isolated instance env vars, transition boundary errors, or headless server lifecycles. |
-| [scripts/check_directcut_mcp.mjs](scripts/check_directcut_mcp.mjs) | Verifying live HTTP MCP health, `Mcp-Session-Id` handshake, and confirming `83` tools registered (or probing via ephemeral headless CLI). |
-| [scripts/dual_review_runner.mjs](scripts/dual_review_runner.mjs) | Running one-command automated Dual-Review QA (`verify_export_qa` + `view_contact_sheet`) on any exported video into an output directory (`qa_report.json` + `review_sheet_*.jpg`). |
-| [evals/evals.json](evals/evals.json) | Triggering & functional test suite (6 prompts covering positive and negative out-of-scope boundaries). |
+| [scripts/check_directcut_mcp.mjs](scripts/check_directcut_mcp.mjs) | Probing live HTTP MCP health and `Mcp-Session-Id` handshake (use `pnpm mcp:check` in-repo to assert full `135/5/9/14`). |
+| [scripts/dual_review_runner.mjs](scripts/dual_review_runner.mjs) | One-command automated Dual-Review QA (`verify_export_qa` + `view_contact_sheet`) outputting `qa_report.json` + `review_sheet_*.jpg`. |
+| [evals/evals.json](evals/evals.json) | Triggering & functional test suite covering positive and out-of-scope boundaries. |

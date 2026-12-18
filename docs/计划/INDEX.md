@@ -16,10 +16,10 @@
 - [08-DirectStudio四阶段实施路线图与Phase1任务书.md](08-DirectStudio四阶段实施路线图与Phase1任务书.md) — **`DirectStudio` AI 自媒体制片工作台（DirectCut 同系列 C++20 底座）四阶段实施路线图**：Phase 1–4 **全部完成验收**
 - [13-DirectStudio-Tela新引擎与OpenTV进阶扩展实施计划.md](13-DirectStudio-Tela新引擎与OpenTV进阶扩展实施计划.md) — **`DirectStudio` 迁入 · Tela 新引擎与 OpenTV 进阶扩展实施计划（Round-2 `v1.2.0`，已完成验收）**：四大 Tela 新能力与四大 OpenTV 进阶扩展，对应 18 套模板与 51 工具 MCP（验收见 [测试 38](../测试/38-DirectStudio-Tela新引擎与OpenTV进阶扩展验收报告.md)）
 - [14-DirectStudio-UI效率改版实施计划.md](14-DirectStudio-UI效率改版实施计划.md) — **`DirectStudio` 迁入 · UI 效率改版实施计划（Round-3 `v1.3.0` P0–P2，已完成验收）**：5 流程阶段映射、共享契约与双视口验收（验收见 [测试 39](../测试/39-DirectStudio-UI效率改版五阶段与共享组件验收报告.md)）
-- [09-DirectStudio并入DirectCut合并实施计划.md](09-DirectStudio并入DirectCut合并实施计划.md) — **`DirectCut v2.0.0` 单应用合并总体路线（阶段 0–4 全部完成收口，仅余阶段 5 技能同步）**：完成双仓冻结基线、同仓 `core` 统一、`:47920` 135 工具统一 MCP、单应用 6 阶段合并及 `v2.0.0` 升版打包干跑（终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)，总结见 [总结 25](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)）
-- [10-DirectCut-v2.0.0-UI合并规划.md](10-DirectCut-v2.0.0-UI合并规划.md) — **`DirectCut v2.0.0` UI 合并规划（U0–U5 全部完成验收）**：6 阶段信息架构（开始/资产/编排/制片/剪辑/交付）、剪辑工作台嵌入、统一标题栏/状态栏/任务中心、`⌘K` 与 Magic AI 合并、四套主题与 6 语种收口（71 张矩阵 + 1,536 控件对比度审计全绿）
-- [11-DirectCut-v2.0.0-合并详细实施规划.md](11-DirectCut-v2.0.0-合并详细实施规划.md) — **`DirectCut v2.0.0` 合并详细实施规划（阶段 0–4 全部完成收口，仅余阶段 5 全局规则与技能同步）**：决策 D1–D8 与 A1–A3 100% 落地、`M01–M12` 专项 E2E 35/35 全绿、冷启动双模式全达标与发版门禁全过
-- [12-DirectCut-v2.0.0-Tela外挂配置方案.md](12-DirectCut-v2.0.0-Tela外挂配置方案.md) — **`DirectCut v2.0.0` Tela 外挂配置与模型管理方案（全部完成验收）**：源码零本机路径、安装包零捆绑（`forbidden=0`）、设置三页签与四步引导、官方/镜像切换、断点续传与 SHA-256、`manage_engine` 5 GB/许可门禁、TAEH3 10 MB 实下及 Tela `v0.5.24` 607 MB 实装与三路真机 GPU 兼容冒烟全部通过
+- [09-DirectStudio并入DirectCut合并实施计划.md](09-DirectStudio并入DirectCut合并实施计划.md) — **`DirectCut v2.0.0` 单应用合并总体路线（已完成 · 阶段 0–5 全绿收口）**：完成双仓冻结基线、同仓 `core` 统一、`:47920` 135 工具统一 MCP、单应用 6 阶段合并、`v2.0.0` 升版打包干跑及全局规则与跨智能体技能同步（终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)，总结见 [总结 25](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)）
+- [10-DirectCut-v2.0.0-UI合并规划.md](10-DirectCut-v2.0.0-UI合并规划.md) — **`DirectCut v2.0.0` UI 合并规划（已完成 · 阶段 0–5 全绿收口）**：6 阶段信息架构（开始/资产/编排/制片/剪辑/交付）、剪辑工作台嵌入、统一标题栏/状态栏/任务中心、`⌘K` 与 Magic AI 合并、四套主题与 6 语种收口（71 张矩阵 + 1,536 控件对比度审计全绿）
+- [11-DirectCut-v2.0.0-合并详细实施规划.md](11-DirectCut-v2.0.0-合并详细实施规划.md) — **`DirectCut v2.0.0` 合并详细实施规划（已完成 · 阶段 0–5 全绿收口）**：决策 D1–D8 与 A1–A3 100% 落地、`M01–M12` 专项 E2E 35/35 全绿、冷启动双模式全达标、发版门禁全过及全局规则/跨智能体技能统一收口
+- [12-DirectCut-v2.0.0-Tela外挂配置方案.md](12-DirectCut-v2.0.0-Tela外挂配置方案.md) — **`DirectCut v2.0.0` Tela 外挂配置与模型管理方案（已完成 · 阶段 0–5 全绿收口）**：源码零本机路径、安装包零捆绑（`forbidden=0`）、设置三页签与四步引导、官方/镜像切换、断点续传与 SHA-256、`manage_engine` 5 GB/许可门禁、TAEH3 10 MB 实下及 Tela `v0.5.24` 607 MB 实装与三路真机 GPU 兼容冒烟全部通过
 
 ## 未完成
-- **阶段 5 · 全局规则路由与跨智能体技能同步**（对应 `11` 号规划第九节）：待 `DirectCut v2.0.0` 发版稳定后，按规则将全局路由（`01-ai-media-h3.md`）与 `directcut-editor` / `directstudio-director` / `directstudio-short-drama` 技能统一收敛为 `DirectCut v2.0.0` 单一入口。
+- 无（`DirectCut v2.0.0` 合并阶段 0–5 及全局规则与跨智能体技能同步已全部完成收口）。

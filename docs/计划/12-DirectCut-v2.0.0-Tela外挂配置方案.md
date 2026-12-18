@@ -1,6 +1,6 @@
 # DirectCut v2.0.0 Tela 引擎与模型管理方案
 
-> **文档状态**：全部落地并通过真机验收（官方/镜像随时切换、默认推荐 `v0.5.24` 实装与三路 GPU 兼容冒烟通过、Latent Upscaler 支持本地导入、安装包 `forbidden=0` 零捆绑），实测详情见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
+> **文档状态**：**已完成 · 阶段 0–5 全绿收口**（官方/镜像随时切换、默认推荐 `v0.5.24` 实装与三路 GPU 兼容冒烟通过、Latent Upscaler 支持本地导入、安装包 `forbidden=0` 零捆绑，且已同步至全局规则与跨智能体技能），实测详情见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
 > **上位文档**：[11-DirectCut-v2.0.0-合并详细实施规划.md](11-DirectCut-v2.0.0-合并详细实施规划.md)（决策 D8）
 > **调研依据**：2026-12-18 实测 GitHub `sfumato-ai/tela` 发布页、Hugging Face 各模型仓库文件清单、本机 `E:\ai\tela\models` 现有权重、DirectCut `apps/desktop/src/main/modelManager.ts`
 > **作者**：方知微 (Fang Zhiwei) (@superfang119) · `GPL-3.0-or-later OR Commercial`

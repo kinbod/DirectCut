@@ -1,15 +1,20 @@
 ---
 name: directstudio-director
-description: DirectStudio Headless BYOA 总控导演技能 — 通过 44 个 MCP 工具让编码 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）在无限画布上编排三卡资产、渲染分镜、配音口型同步、多模态读帧 QA 与 FFmpeg 字幕成片。
+description: DirectCut v2.0.0 统一单应用 Headless BYOA 总控导演技能 — 经唯一 MCP 入口（directcut · http://127.0.0.1:47920/mcp 或 directcut-cli --mcp，全量 135 工具 / 5 分组，其中 studio 分组 34 工具 + studio_shots_to_timeline 同进程推轨 + manage_engine 外挂 Tela v0.5.24+ 管理 + 14 个 v2.x 兼容别名）让编码 Agent 在无限画布上编排三卡资产、渲染分镜、配音口型同步、多模态读帧 QA、直通剪辑阶段精剪与 -14 LUFS 字幕成片。
 ---
 
-# DirectStudio Native BYOA 总控导演协议（44 Tools + 7 Resources）
+# DirectCut `v2.0.0` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 135 Tools / `studio` 34 Tools + 9 Resources + 14 Aliases）
 
-适用于接入 `http://127.0.0.1:47921/mcp`（Streamable HTTP）或 `directstudio-cli.exe --mcp`（Headless Stdio）的全部本地编程 Agent。
+原独立 `DirectStudio` 已于 **`v2.0.0`** 深度合并进 **`DirectCut`** 单应用（6 阶段工作台：`Ctrl+1–6` 开始 / 资产 / 编排 / 制片 / 剪辑 / 交付）。所有本地编程 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）**统一接入唯一 `directcut` 服务**：
+- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all`（全量 135 工具）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
+- **Headless Stdio**：`directcut-cli.exe --mcp --groups=all`（旧 `directstudio-cli` 已退役）；
+- **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **135** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
 
 ## 一、核心原则（必读）
 
-1. **先读状态与规范资源**：开工前读取 `directstudio://skills/director` 与 `directstudio://project/current/canvas`，确认当前画布版本 `revision`、GPU 显存规划及已有资产/分镜。
+1. **先读状态、规范资源与 Tela 引擎就绪态**：
+   - 开工前读取 `directcut://skills/director`、`directcut://project/current/canvas`、`directcut://project/current/state` 与 `directcut://tools/groups`（v2.x 同时保留 7 项 `directstudio://` 只读兼容），确认当前画布版本 `revision`、GPU 显存规划及已有资产/分镜。
+   - 调用 `manage_engine({action: "status", run_doctor: true})` 检查外挂 **Tela `v0.5.24+`** 引擎与模型库状态：DirectCut 安装包零捆绑 Tela 与权重，未配置 Tela 时调用依赖 Tela 的渲染工具会返回 `ENGINE_NOT_CONFIGURED`；若需经 `manage_engine` 安装/下载超过 **5 GB**（默认阈值）或涉及未确认第三方许可（`BUSL-1.1` / HF 模型许可），引擎会拦截返回 `PENDING_USER_CONFIRMATION` 并由桌面端弹出确认框，智能体绝不绕过用户许可确认。
 2. **一镜三卡前置 + CFG=1.0 正向词门禁**：
    - 角色/道具/场景均使用干净 3 卡参考图（`generate_asset_image` 或 `import_asset`）。
    - MiniMax H3 使用 `CFG=1.0`，**严禁**写入负向词（`no music` / `no subtitle` / `without blur`），改用正向现场收音和清晰光学词汇。
@@ -19,16 +24,38 @@ description: DirectStudio Headless BYOA 总控导演技能 — 通过 44 个 MCP
    - 更新节点位置或建立连线时传入 `expectedRevision` 到 `mutate_canvas_graph`，触发冲突时重新拉取画布再合并；
    - 资产节点连接到分镜节点（`port: 'first_frame' | 'last_frame' | 'audio' | 'ref'`）会自动双向同步到故事板分镜绑定。
 4. **多模态读帧质检闭环（GPT-6.3 Astra / VLM 读帧）**：
-   - 生成静帧或视频后，调用 `inspect_asset_frame({shotId | assetId, includeImage: true})` 或 `get_shot_contact_sheet({includeImage: true})` 获取 Base64 PNG 图像内容块，直接检查人物一致性、构图与光影；发现问题用 `update_shot` 微调提示词后仅重跑改动分镜（`reuseUnchanged: true`）。
-5. **防 `deload` 隔离铁律**：
-   - 常驻热机 `tela serve`（`manage_tela_workers`）仅用于生成，像素级超分一律走独立 `upscale_media`（`RelayVSR 2x/4x` / `SeedVR2 7B`）。
+   - 生成静帧或视频后，调用 `look_at_media({shot_id | asset_id, include_image: true})`（v2.x 兼容旧名 `inspect_asset_frame`）或 `view_contact_sheet({source: "shot" | "continuity_strip", include_image: true})`（旧名 `get_shot_contact_sheet`）获取图像内容块，直接检查人物一致性、构图与光影；发现问题用 `update_shot` 微调提示词后仅重跑改动分镜（`reuseUnchanged: true`）。
+5. **防 `deload` 隔离铁律与按请求切 LoRA**：
+   - 常驻热机 `tela serve`（`manage_tela_workers`）仅用于生成（Tela `v0.5.24` 实测支持同热机按请求动态切换 LoRA 零重载底模），像素级超分一律走独立进程 `upscale_media`（`RelayVSR 2x/4x` / `SeedVR2 7B`）。
+6. **同进程零拷贝推轨至剪辑阶段**：
+   - 分镜渲染与连戏通过后，直接调用 **`studio_shots_to_timeline`**（`action: "append" | "insert" | "replace_outdated" | "sync_status"`）将分镜 Take 推入同进程「剪辑」时间线 `V1`/`A1`（自动写入 `studioShotId`/`studioTakeId` 溯源元数据、标记与可选字幕同步，支持原子 Undo），无需导出 `.room` 切换外部程序；重渲新 Take 后可调用 `action: "replace_outdated"` 保留入出点原地替换。
 
-## 二、44 工具按场景速查
+## 二、`studio` 分组（34 工具）与核心跨分组工具速查
 
-- **工程与环境（6）**：`get_studio_state`, `new_studio_project`, `open_studio_project`, `save_studio_project`, `get_hardware_and_tela_status`, `manage_tela_workers`
-- **三卡生图与 RefMod（7）**：`list_assets`, `import_asset`, `generate_asset_image`, `bake_refmod`, `update_asset`, `delete_asset`, `inspect_asset_frame`
-- **故事板编排（8）**：`list_shots`, `add_shot`, `update_shot`, `reorder_shots`, `delete_shots`, `bind_shot_refs`, `set_shot_prompt`, `manage_takes`
-- **渲染队列与超分（8）**：`render_shot_draft`, `refine_shot`, `upscale_media`, `batch_render_shots`, `get_job_queue`, `cancel_job`, `wait_for_jobs`, `lint_h3_prompt`
-- **画布、配音、口型与字幕（6）**：`get_canvas_graph`, `mutate_canvas_graph`, `build_drama_workflow`, `synthesize_voiceover`, `apply_lip_sync`, `manage_subtitles`
-- **视觉质检与交付（6）**：`get_shot_contact_sheet`, `compare_takes`, `export_rough_cut`, `export_to_directcut`, `open_in_directcut`, `verify_media_qa`
-- **事务与界面（3）**：`history`, `batch_studio_ops`, `set_studio_ui`
+- **`studio` 分组主工具（34）**：
+  - **状态与三卡资产（7）**：`get_studio_state`, `list_assets`, `import_asset`, `generate_asset_image`, `bake_refmod`, `update_asset`, `delete_asset`
+  - **故事板编排（8）**：`list_shots`, `add_shot`, `update_shot`, `reorder_shots`, `delete_shots`, `bind_shot_refs`, `set_shot_prompt`, `manage_takes`
+  - **渲染队列、超分与对比（9）**：`render_shot_draft`, `refine_shot`, `upscale_media`, `batch_render_shots`, `get_job_queue`, `cancel_job`, `wait_for_jobs`, `lint_h3_prompt`, `compare_takes`
+  - **画布、口型、3D 预演、模板、互动与上轨（10）**：`get_canvas_graph`, `mutate_canvas_graph`, `build_drama_workflow`, `apply_lip_sync`, `manage_templates`, `manage_stage3d`, `adapt_short_drama`, `manage_interactive_story`, `manage_sculta_3d`, **`studio_shots_to_timeline`**
+- **高频联动跨分组主工具（`system` / `media` / `edit` / `export`）**：
+  - **引擎与热机**：`manage_engine`（Tela `v0.5.24+` 与模型管理）, `manage_tela_workers`
+  - **工程、事务与界面**：`new_project`（`mode: "studio"`）, `open_project`（自动识别 `.dstudio`/`.room`/`.dcut`）, `save_project`（`target: "studio"` 或 `.dcut`/`.room`）, `history`, `batch_edit`（跨剪辑+制片原子回滚）, `set_ui_state`（6 阶段切换）, `project_health_check`（DC 7 维 + 制片 5 维联合体检）
+  - **配音、字幕、读帧、导出与 QA**：`generate_speech`, `import_export_captions`（`scope: "studio"`）, `look_at_media`, `view_contact_sheet`, `export`, `verify_export_qa`, `manage_localization`
+
+## 三、14 个 v2.x A2 兼容别名对照（v2.x 可用，`v3.0.0` 移除）
+
+| 旧工具名（v1.x DirectStudio） | `v2.0.0` 统一主工具名 | 迁移要点 |
+| :--- | :--- | :--- |
+| `get_hardware_and_tela_status` | `manage_engine` | `manage_engine({action: "status", run_doctor: true})` |
+| `new_studio_project` | `new_project` | `new_project({mode: "studio", ...})` |
+| `open_studio_project` / `open_in_directcut` | `open_project` | 自动识别 `.dstudio`/`.dstudio.zip`/`.room`/`.dcut` |
+| `save_studio_project` | `save_project` | `save_project({target: "studio", path, bundle, include_takes})` |
+| `batch_studio_ops` | `batch_edit` | 支持混排时间线与制片操作，1 步原子 Undo |
+| `set_studio_ui` | `set_ui_state` | `set_ui_state({stage, subview, studio_view_mode, selected_shot_id})` |
+| `inspect_asset_frame` | `look_at_media` | `look_at_media({asset_id \| shot_id \| path, include_image: true})` |
+| `get_shot_contact_sheet` | `view_contact_sheet` | `view_contact_sheet({source: "shot" \| "continuity_strip", ...})` |
+| `synthesize_voiceover` | `generate_speech` | `generate_speech({action: "synthesize", engine: "auto", text, speaker, shot_id})` |
+| `manage_subtitles` | `import_export_captions` | `import_export_captions({scope: "studio", action, ...})` |
+| `export_rough_cut` | `export` | `export({source: "storyboard", format: "video", output_path, ...})` |
+| `export_to_directcut` | `export` | 优先改用同进程 `studio_shots_to_timeline`；归档用 `export({source: "storyboard", format: "room" \| "dcut"})` |
+| `verify_media_qa` | `verify_export_qa` | `verify_export_qa({path \| shot_id, max_av_drift_ms, check_decode_xerror: true})` |

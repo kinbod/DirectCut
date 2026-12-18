@@ -1,6 +1,6 @@
 # DirectStudio 并入 DirectCut 合并实施计划
 
-> **文档状态**：阶段 0–4 已完成收口（仅余阶段 5 全局规则与跨智能体技能同步）· 终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)，总结见 [总结 25](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)
+> **文档状态**：**已完成 · 阶段 0–5 全绿收口**（含全栈终验、发版干跑与全局规则/跨智能体技能统一同步）· 终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)，总结见 [总结 25](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)
 > **目标仓库**：`E:\codexproject\自动剪辑`（DirectCut）
 > **被并入仓库**：`E:\codexproject\DirectStudio`（DirectStudio）
 > **作者**：方知微 (Fang Zhiwei) (@superfang119) · `GPL-3.0-or-later OR Commercial`

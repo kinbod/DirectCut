@@ -48,7 +48,7 @@
 | Category | Scope | Category Index | Current Status |
 |---|---|---|---|
 | **Requirements (`需求`)** | Product specs, `.room`/`.dcut`/`.dstudio` compatibility contracts, MCP contracts, 6-round source audits, DirectStudio & UI specs | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15 documents** (all closed for `v2.0.0`) |
-| **Plans (`计划`)** | Phase 0–5, Wave 4–7 pointers, DirectStudio history, and `v2.0.0` single-app merge + Tela external engine plans (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14 documents** (Stages 0–4 completed; Stage 5 cross-agent skill sync pending) |
+| **Plans (`计划`)** | Phase 0–5, Wave 4–7 pointers, DirectStudio history, and `v2.0.0` single-app merge + Tela external engine plans (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14 documents** (Completed · Stages 0–5 all closed) |
 | **Module Design (`模块设计`)** | Core engine, WGSL/FFmpeg/Audio, Wave 2–7 DirectML/SSOT, and DirectStudio 6-workbench / Tela routing architectures | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **17 documents** archived |
 | **Testing (`测试`)** | Headless selftest, benchmarks, Wave 4–7 DirectML, Stage 0 baselines, DirectStudio E2E, and `40` `v2.0.0` full-stack & cold-start report | [docs/测试/INDEX.md](../../测试/INDEX.md) | **40 test reports** — all `v2.0.0` gates green |
 | **Summaries (`总结`)** | Milestone retrospectives from Phase 0 through DirectStudio merge (`25`) | [docs/总结/INDEX.md](../../总结/INDEX.md) | **25 summary reports** archived |

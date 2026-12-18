@@ -48,7 +48,7 @@
 | 분류 | 담당 영역 | 색인 진입점 | 현재 상태 |
 |---|---|---|---|
 | **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut`/`.dstudio` 호환 규약, MCP 규약, 93파일 대조, DirectStudio 규격 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15편** (`v2.0.0` 전체 완료) |
-| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (Stage 0–4 완료 · Stage 5 스킬 동기화만 남음) |
+| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (완료 · Stage 0–5 전체 마감) |
 | **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, Wave 2–7 DirectML/SSOT, DirectStudio 설계 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **17편** 아카이브 완료 |
 | **테스트 (`测试`)** | 셀프테스트, 벤치마크, Wave 4–7, Stage 0 기준, DirectStudio E2E, `40` `v2.0.0` 종합 검증 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **40편** — `v2.0.0` 전 게이트 통과 |
 | **요약 (`总结`)** | Phase 0부터 `25` `v2.0.0` 단일 앱 통합 엔지니어링 총괄까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **25편** 아카이브 완료 |

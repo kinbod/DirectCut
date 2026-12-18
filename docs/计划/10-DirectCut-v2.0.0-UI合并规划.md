@@ -1,6 +1,6 @@
 # DirectCut v2.0.0 UI 合并规划（DirectStudio 并入）
 
-> **文档状态**：U0–U5 全部实施完毕并通过终验（71 张四主题/双语/双视口矩阵、1,536 控件对比度审计与 `test:ui 35/35` 全绿），详细终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
+> **文档状态**：**已完成 · 阶段 0–5 全绿收口**（U0–U5 全部实施完毕，71 张四主题/双语/双视口矩阵、1,536 控件对比度审计与 `test:ui 35/35` 全绿，且已完成全局规则与跨智能体技能同步），详细终验见 [测试 40](../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
 > **已确认决策**：合并后统一命名 **DirectCut**；合并后版本号 **v2.0.0**
 > **上位计划**：[09-DirectStudio并入DirectCut合并实施计划.md](09-DirectStudio并入DirectCut合并实施计划.md)（本文细化其中「阶段 3 · 单应用 UI 整合」）
 > **调研依据**：DirectCut 当前界面基线截图 `outputs/ui_merge_baseline/`（2026-12-18 实跑 UI E2E 19/19）+ DirectStudio 五阶段改版截图 `E:\codexproject\DirectStudio\outputs\ui_verify_v3/`
