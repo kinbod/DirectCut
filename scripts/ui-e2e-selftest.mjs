@@ -4004,6 +4004,355 @@ async function runUiSuite(cdp) {
     m12StageAudits.join(' | ')
   )
 
+  // -------------------------------------------------------------------------
+  // M13: U3.6 Produce Precision Video Monitor + Guides + A/B Frame-Locked Sync
+  // -------------------------------------------------------------------------
+  const optArtifactDir = process.env.DIRECTCUT_OPT_SHOTS_DIR || SAVE_SCREENSHOTS_DIR || ''
+  const saveOptShot = async (filename) => {
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true }, 30000)
+    const buf = Buffer.from(shot.data || '', 'base64')
+    let outPath = ''
+    if (optArtifactDir) {
+      mkdirSync(optArtifactDir, { recursive: true })
+      outPath = join(optArtifactDir, filename)
+      writeFileSync(outPath, buf)
+    }
+    return { outPath, bytes: buf.length, stats: analyzePngPixels(buf) }
+  }
+
+  const m13Prep = await evalJson(`(async () => {
+    let mp4A = ${JSON.stringify(u3MediaPrep?.mp4A || '')};
+    let durA = ${Number(u3MediaPrep?.durA || 3.0)};
+    let mp4B = ${JSON.stringify(u3MediaPrep?.mp4B || '')};
+    let durB = ${Number(u3MediaPrep?.durB || 3.0)};
+    if (!mp4A || !mp4B) {
+      const res = await window.directStudio.callTool('list_media', {});
+      const assets = Array.isArray(res?.data) ? res.data : [];
+      const videos = assets.filter((a) => a && a.kind === 'video' && typeof a.path === 'string' && a.path.length > 0);
+      if (videos.length === 0) return { ok: false, reason: 'no_video_assets' };
+      mp4A = videos[0].path;
+      durA = Number(videos[0].duration) > 1.2 ? Number(videos[0].duration) : 3.0;
+      const v2 = videos[1] || videos[0];
+      mp4B = v2.path;
+      durB = Number(v2.duration) > 1.2 ? Number(v2.duration) : 3.0;
+    }
+    await window.directStudio.callTool('new_project', { mode: 'studio', title: 'M13PrecisionMonitor' });
+    const r1 = await window.directStudio.callTool('add_shot', {
+      title: 'Sunlit Courtyard Wide',
+      code: 'S01',
+      dialogue: 'Frame-accurate precision review',
+      fps: 24
+    });
+    const s1 = r1?.data?.shotId || '';
+    if (!s1) return { ok: false, reason: 'add_shot_failed' };
+    const t1 = await window.directStudio.callTool('manage_takes', {
+      shotId: s1,
+      action: 'add',
+      take: { id: 'TK-M13-A', outputPath: mp4A, durationSec: durA, tier: 'draft', width: 1280, height: 720, hasAudio: true }
+    });
+    const t2 = await window.directStudio.callTool('manage_takes', {
+      shotId: s1,
+      action: 'add',
+      take: { id: 'TK-M13-B', outputPath: mp4B, durationSec: durB, tier: 'native_1080p', width: 1920, height: 1080, hasAudio: true }
+    });
+    await window.directStudio.callTool('set_studio_ui', {
+      selectedShotId: s1,
+      leftTakeId: 'TK-M13-A',
+      rightTakeId: 'TK-M13-B'
+    });
+    return { ok: Boolean(t1?.ok && t2?.ok), s1, mp4A, mp4B, durA, durB };
+  })()`)
+
+  // Switch Edit -> Produce so ProduceStage refreshes the new shot & dual takes
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(120)
+  await clickSelector('[data-testid="stage-produce"]')
+  await waitFor(() => getRect('[data-testid="stage-view-produce"]'), 'M13 produce stage mounted', 8000)
+  await dismissAnyTelaWizard()
+
+  const m13RequiredIds = [
+    'mv-player-bar',
+    'mv-timecode',
+    'mv-scrub-bar',
+    'mv-btn-play-pause',
+    'mv-btn-prev-frame',
+    'mv-btn-next-frame',
+    'mv-speed-select',
+    'mv-btn-guides'
+  ]
+
+  // 1) Assert 0 native <video controls>, all precision player controls visible, and primary video decoded
+  const m13ControlsAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const monitor = document.querySelector('[data-testid="region-monitor"]');
+      if (!monitor) return null;
+      const vid = monitor.querySelector('video');
+      if (!vid || vid.readyState < 2 || !Number.isFinite(vid.duration) || vid.duration <= 0) return null;
+      const nativeControlsInMonitor = monitor.querySelectorAll('video[controls]').length;
+      const nativeControlsGlobal = document.querySelectorAll('video[controls]').length;
+      const ids = ${JSON.stringify(m13RequiredIds)};
+      const boxes = {};
+      for (const id of ids) {
+        const el = document.querySelector('[data-testid="' + id + '"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return null;
+        boxes[id] = { w: Math.round(r.width), h: Math.round(r.height) };
+      }
+      return {
+        nativeControlsInMonitor,
+        nativeControlsGlobal,
+        duration: Number(vid.duration.toFixed(3)),
+        videoW: vid.videoWidth,
+        videoH: vid.videoHeight,
+        boxes
+      };
+    })()`)
+  }, 'M13 precision player mounted & video metadata ready', 12000)
+
+  const readSingleMonitorState = () =>
+    evalJson(`(() => {
+      const vid = document.querySelector('[data-testid="region-monitor"] video');
+      const tc = (document.querySelector('[data-testid="mv-timecode"]')?.textContent || '').replace(/\\s+/g, ' ').trim();
+      const fm = tc.match(/F(\\d+)/i);
+      return {
+        tc,
+        frame: fm ? Number(fm[1]) : -1,
+        currentTime: vid ? Number(vid.currentTime) : -1,
+        duration: vid && Number.isFinite(vid.duration) ? Number(vid.duration) : 0,
+        seeking: Boolean(vid && vid.seeking),
+        paused: Boolean(vid ? vid.paused : true)
+      };
+    })()`)
+
+  const waitSingleSettled = () =>
+    waitFor(async () => {
+      const st = await readSingleMonitorState()
+      return st && !st.seeking ? st : null
+    }, 'M13 single video seek settled', 4000, 60)
+
+  // 2) Step frame forward (mv-btn-next-frame x2 + '.' hotkey x1) & backward (mv-btn-prev-frame x1)
+  await clickSelector('[data-testid="mv-btn-start"]')
+  const m13StartState = await waitSingleSettled()
+
+  await clickSelector('[data-testid="mv-btn-next-frame"]')
+  await waitSingleSettled()
+  await clickSelector('[data-testid="mv-btn-next-frame"]')
+  await waitSingleSettled()
+  await blurActive()
+  await pressKey({ key: '.', code: 'Period', keyCode: 190, text: '.' })
+  const m13AfterNext3 = await waitSingleSettled()
+
+  await clickSelector('[data-testid="mv-btn-prev-frame"]')
+  const m13AfterPrev1 = await waitSingleSettled()
+
+  const m13StepOk = Boolean(
+    m13StartState &&
+      m13AfterNext3 &&
+      m13AfterPrev1 &&
+      m13StartState.frame >= 1 &&
+      m13AfterNext3.frame > m13StartState.frame &&
+      m13AfterNext3.currentTime > m13StartState.currentTime + 0.06 &&
+      m13AfterPrev1.frame === m13AfterNext3.frame - 1 &&
+      m13AfterPrev1.currentTime < m13AfterNext3.currentTime - 0.01
+  )
+
+  // 3) Toggle framing guides: Thirds -> 9:16 Face-Safe Zone, verify SVG overlay visible
+  await clickSelector('[data-testid="mv-btn-guides"]')
+  await clickSelector('[data-testid="mv-guide-thirds"]')
+  const m13ThirdsAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const ov = document.querySelector('[data-testid="mv-guides-overlay"][data-guide-mode="thirds"]');
+      const svg = ov ? ov.querySelector('svg') : null;
+      if (!ov || !svg) return null;
+      const r = svg.getBoundingClientRect();
+      return r.width > 50 && r.height > 50 ? { w: Math.round(r.width), h: Math.round(r.height), lines: svg.querySelectorAll('line').length } : null;
+    })()`)
+  }, 'M13 rule-of-thirds SVG guide overlay visible', 5000)
+
+  await clickSelector('[data-testid="mv-btn-guides"]')
+  await clickSelector('[data-testid="mv-guide-safe916"]')
+  const m13Safe916Audit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const ov = document.querySelector('[data-testid="mv-guides-overlay"][data-guide-mode="safe916"]');
+      const svg = ov ? ov.querySelector('svg') : null;
+      const face = svg ? svg.querySelector('.mv-guide-face-zone') : null;
+      if (!ov || !svg || !face) return null;
+      const r = svg.getBoundingClientRect();
+      return r.width > 50 && r.height > 50 ? { w: Math.round(r.width), h: Math.round(r.height), hasFaceZone: true } : null;
+    })()`)
+  }, 'M13 9:16 face-safe SVG guide overlay visible', 5000)
+
+  // Scrub to ~30% for a vivid mid-frame before capturing the precision monitor screenshot
+  const scrubRect1 = await getRect('[data-testid="mv-scrub-bar"]')
+  if (scrubRect1 && scrubRect1.width > 20) {
+    const sx = Math.round(scrubRect1.x + scrubRect1.width * 0.32)
+    const sy = Math.round(scrubRect1.cy)
+    await clickAt(sx, sy)
+    await waitSingleSettled()
+    await sleep(220)
+  }
+
+  // 4) Capture precision monitor + 9:16 guide screenshot
+  const m13Shot1 = await saveOptShot('opt_u36_precision_monitor.png')
+
+  // Turn off guides for a clean A/B split-compare capture
+  await clickSelector('[data-testid="mv-btn-guides"]')
+  await clickSelector('[data-testid="mv-guide-off"]')
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="mv-guides-overlay"]')`), 'M13 guides turned off', 4000)
+
+  // 5) Open A/B Split Compare (mv-group-compare -> btn-split-compare) & verify frame-locked dual video sync
+  await clickSelector('[data-testid="mv-group-compare"]')
+  await clickSelector('[data-testid="btn-split-compare"]')
+
+  const m13AbReady = await waitFor(async () => {
+    return evalJson(`(() => {
+      const stage = document.querySelector('[data-testid="split-compare-stage"]');
+      const badge = document.querySelector('[data-testid="mv-ab-sync-badge"]');
+      if (!stage || !badge) return null;
+      const sr = stage.getBoundingClientRect();
+      const br = badge.getBoundingClientRect();
+      if (sr.width < 100 || sr.height < 60 || br.width <= 0 || br.height <= 0) return null;
+      const vids = Array.from(stage.querySelectorAll('video'));
+      if (vids.length !== 2) return null;
+      const ready = vids.every((v) => v.readyState >= 2 && Number.isFinite(v.duration) && v.duration > 0);
+      if (!ready) return null;
+      const anyControls = vids.some((v) => v.hasAttribute('controls'));
+      return {
+        badgeText: (badge.textContent || '').replace(/\\s+/g, ' ').trim(),
+        anyControls,
+        dur0: Number(vids[0].duration),
+        dur1: Number(vids[1].duration)
+      };
+    })()`)
+  }, 'M13 split-compare-stage & mv-ab-sync-badge with 2 decoded videos ready', 12000)
+
+  const readDualVideoState = () =>
+    evalJson(`(() => {
+      const vids = Array.from(document.querySelectorAll('[data-testid="split-compare-stage"] video'));
+      if (vids.length !== 2) return null;
+      const t0 = Number(vids[0].currentTime);
+      const t1 = Number(vids[1].currentTime);
+      return {
+        t0,
+        t1,
+        diff: Math.abs(t0 - t1),
+        dur0: Number(vids[0].duration || 0),
+        dur1: Number(vids[1].duration || 0),
+        seeking: Boolean(vids[0].seeking || vids[1].seeking),
+        paused0: Boolean(vids[0].paused),
+        paused1: Boolean(vids[1].paused)
+      };
+    })()`)
+
+  const waitDualSettled = () =>
+    waitFor(async () => {
+      const st = await readDualVideoState()
+      return st && !st.seeking ? st : null
+    }, 'M13 dual video seek settled', 5000, 60)
+
+  // 5a) Frame-step sync check
+  await clickSelector('[data-testid="mv-btn-start"]')
+  await waitDualSettled()
+  await clickSelector('[data-testid="mv-btn-next-frame"]')
+  await waitDualSettled()
+  await clickSelector('[data-testid="mv-btn-next-frame"]')
+  await waitDualSettled()
+  await clickSelector('[data-testid="mv-btn-next-frame"]')
+  const m13AbStep = await waitDualSettled()
+
+  // 5b) Scrub-bar drag sync check (stay within common duration of both videos)
+  const scrubRectAb = await waitFor(() => getRect('[data-testid="mv-scrub-bar"]'), 'M13 A/B scrub bar rect', 4000)
+  const commonDur = Math.min(m13AbReady.dur0, m13AbReady.dur1)
+  const primaryDur = Math.max(m13AbReady.dur1, 0.1) // left video is primary (second DOM video)
+  const dragStartPct = Math.min(0.22, (commonDur * 0.25) / primaryDur)
+  const dragEndPct = Math.min(0.48, (commonDur * 0.55) / primaryDur)
+  const xStart = Math.round(scrubRectAb.x + scrubRectAb.width * dragStartPct)
+  const xEnd = Math.round(scrubRectAb.x + scrubRectAb.width * dragEndPct)
+  const yScrub = Math.round(scrubRectAb.cy)
+
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xStart, y: yScrub, button: 'none', clickCount: 0 })
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: xStart, y: yScrub, button: 'left', buttons: 1, clickCount: 1 })
+  await sleep(70)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: xEnd, y: yScrub, button: 'left', buttons: 1, clickCount: 0 })
+  await sleep(70)
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: xEnd, y: yScrub, button: 'left', buttons: 0, clickCount: 1 })
+  await sleep(160)
+  const m13AbScrub = await waitDualSettled()
+
+  // 5c) Play + pause sync check
+  await clickSelector('[data-testid="mv-btn-play-pause"]')
+  await sleep(450)
+  const m13AbPlaying = await readDualVideoState()
+  await clickSelector('[data-testid="mv-btn-play-pause"]')
+  await sleep(160)
+  const m13AbPaused = await waitDualSettled()
+
+  // 6) Capture A/B frame-locked compare screenshot
+  const m13Shot2 = await saveOptShot('opt_u36_ab_sync_compare.png')
+
+  // Exit A/B compare cleanly
+  await clickSelector('[data-testid="mv-group-compare"]')
+  await clickSelector('[data-testid="btn-split-compare"]')
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="split-compare-stage"]')`), 'M13 exited A/B compare', 5000)
+
+  // 7) Return to Edit stage, render crisp frame, open Cmd/Ctrl+K frosted CommandPalette & capture polish overview
+  await clickSelector('[data-testid="stage-edit"]')
+  await clickSelector('[data-testid="mode-edit-timeline"]')
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'M13 returned to edit stage for polish capture', 6000)
+  await evalJson(`window.directStudio.callTool('playback', { action: 'seek', time: 1.0 })`)
+  await sleep(240)
+  await blurActive()
+  await pressKey({ key: 'k', code: 'KeyK', keyCode: 75, modifiers: 2 })
+  const m13CmdkRect = await waitFor(() => getRect('[data-testid="cmdk-input"]'), 'M13 CommandPalette frosted overlay open', 5000)
+  await sleep(240)
+  const m13Shot3 = await saveOptShot('opt_ui_polish_overview.png')
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const m13CmdkClosed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="command-palette"]')`),
+    'M13 CommandPalette closed via Escape',
+    5000
+  )
+
+  const m13AbSyncOk = Boolean(
+    m13AbReady &&
+      !m13AbReady.anyControls &&
+      m13AbStep &&
+      m13AbStep.t0 > 0.04 &&
+      m13AbStep.t1 > 0.04 &&
+      m13AbStep.diff <= 0.05 &&
+      m13AbScrub &&
+      m13AbScrub.t0 > 0.15 &&
+      m13AbScrub.t1 > 0.15 &&
+      m13AbScrub.diff <= 0.05 &&
+      m13AbPlaying &&
+      m13AbPlaying.diff <= 0.05 &&
+      m13AbPaused &&
+      m13AbPaused.diff <= 0.05
+  )
+
+  const m13Ok = Boolean(
+    m13Prep?.ok &&
+      m13ControlsAudit &&
+      m13ControlsAudit.nativeControlsInMonitor === 0 &&
+      m13ControlsAudit.nativeControlsGlobal === 0 &&
+      m13StepOk &&
+      m13ThirdsAudit &&
+      m13Safe916Audit &&
+      m13AbSyncOk &&
+      m13CmdkRect &&
+      m13CmdkClosed &&
+      m13Shot1.bytes > 10000 &&
+      m13Shot2.bytes > 10000 &&
+      m13Shot3.bytes > 10000
+  )
+
+  assertCheck(
+    'M13_u36_precision_monitor_guides_and_ab_frame_sync',
+    m13Ok,
+    `nativeControls=${m13ControlsAudit?.nativeControlsGlobal} step(F${m13StartState?.frame}->F${m13AfterNext3?.frame}->F${m13AfterPrev1?.frame}, t=${m13StartState?.currentTime?.toFixed(3)}->${m13AfterNext3?.currentTime?.toFixed(3)}->${m13AfterPrev1?.currentTime?.toFixed(3)}s) guides(thirds=${Boolean(m13ThirdsAudit)},safe916=${Boolean(m13Safe916Audit)}) abSync(badge="${m13AbReady?.badgeText}",stepDiff=${m13AbStep?.diff?.toFixed(4)}s,scrubDiff=${m13AbScrub?.diff?.toFixed(4)}s,playDiff=${m13AbPlaying?.diff?.toFixed(4)}s,pauseDiff=${m13AbPaused?.diff?.toFixed(4)}s) shots=(${m13Shot1.bytes}B,${m13Shot2.bytes}B,${m13Shot3.bytes}B)`
+  )
+
   // =========================================================================
   // 22. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
   // =========================================================================

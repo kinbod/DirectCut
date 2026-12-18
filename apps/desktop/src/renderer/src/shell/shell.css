@@ -12,14 +12,14 @@
 [data-theme='grey'],
 [data-theme='amber'] {
   --dc-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
-  --dc-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
-  --dc-shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.62);
+  --dc-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.42), 0 3px 10px rgba(0, 0, 0, 0.26);
+  --dc-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.42), 0 4px 14px rgba(0, 0, 0, 0.3);
 }
 
 [data-theme='light'] {
-  --dc-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.08);
-  --dc-shadow-md: 0 10px 24px rgba(0, 0, 0, 0.14);
-  --dc-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.18);
+  --dc-shadow-sm: 0 3px 10px rgba(15, 23, 42, 0.07);
+  --dc-shadow-md: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --dc-shadow-lg: 0 18px 48px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
 .dc-app-shell {
@@ -50,6 +50,26 @@
   overflow: hidden;
   position: relative;
   background: var(--bg);
+}
+
+.dc-stage-transition-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.dc-stage-transition-host.dc-stage-enter-a {
+  animation: dcStageFadeSlideA 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dc-stage-transition-host.dc-stage-enter-b {
+  animation: dcStageFadeSlideB 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dc-ellipsis {
@@ -126,12 +146,16 @@
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .dc-brand-mark:hover {
   background: var(--button);
   border-color: var(--stroke);
+}
+
+.dc-brand-mark:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-proj-menu-wrap {
@@ -150,13 +174,17 @@
   align-items: center;
   gap: 4px;
   cursor: pointer;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .dc-proj-menu-btn:hover,
 .dc-proj-menu-btn.open {
   background: var(--button-hover);
   border-color: var(--control);
+}
+
+.dc-proj-menu-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-proj-menu-caret {
@@ -319,6 +347,7 @@
   border-radius: 8px;
   border: 1px solid var(--stroke);
   background: var(--field);
+  box-shadow: inset 0 1px 0 var(--top-light);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -339,17 +368,23 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.12s, color 0.12s;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
-.dc-subtab-btn:hover {
+.dc-subtab-btn:hover:not(.active) {
   color: var(--text);
   background: var(--hover);
 }
 
+.dc-subtab-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
 .dc-subtab-btn.active {
   background: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
   color: var(--on-text);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 32%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 /* Titlebar Right Controls */
@@ -367,12 +402,16 @@
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .dc-cmdk-trigger:hover {
   background: var(--button-hover);
   border-color: var(--control);
+}
+
+.dc-cmdk-trigger:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-cmdk-trigger.is-working {
@@ -387,6 +426,7 @@
   border: 1px solid var(--stroke);
   background: var(--panel);
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .dc-primary-action-btn {
@@ -404,11 +444,17 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: filter 0.12s, opacity 0.12s;
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: background-color 120ms ease, border-color 120ms ease, filter 120ms ease, transform 90ms ease, box-shadow 140ms ease, opacity 120ms ease;
 }
 
 .dc-primary-action-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 36%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.dc-primary-action-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-primary-action-btn:disabled {
@@ -457,33 +503,43 @@
   justify-content: center;
   gap: 3px;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
-.dc-stage-btn:hover {
+.dc-stage-btn:hover:not(.active) {
   background: var(--hover);
+  border-color: var(--hairline);
   color: var(--text);
+}
+
+.dc-stage-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-stage-btn.active {
   background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
   color: var(--text);
+  box-shadow: inset 0 1px 0 var(--top-light), 0 2px 10px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .dc-stage-btn-bar {
   position: absolute;
   left: -4px;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: transparent;
-  transition: background 0.14s;
+  top: 8px;
+  bottom: 8px;
+  width: 3.5px;
+  border-radius: 0 999px 999px 0;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
 }
 
 .dc-stage-btn.active .dc-stage-btn-bar {
-  background: var(--accent);
+  opacity: 1;
+  transform: scaleY(1);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .dc-stage-btn-num {
@@ -493,6 +549,8 @@
   font-size: 9px;
   font-weight: 700;
   color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  transition: color 120ms ease;
 }
 
 .dc-stage-btn.active .dc-stage-btn-num {
@@ -503,6 +561,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: color 120ms ease, transform 120ms ease;
 }
 
 .dc-stage-btn.active .dc-stage-btn-icon {
@@ -531,7 +590,7 @@
   align-items: center;
   gap: 2px;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .dc-rail-util-btn:hover,
@@ -539,6 +598,10 @@
   background: var(--button);
   border-color: var(--stroke);
   color: var(--text);
+}
+
+.dc-rail-util-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-rail-util-label {
@@ -563,6 +626,7 @@
   border-top: 1px solid var(--stroke);
   font-size: 11px;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
   position: relative;
   z-index: 38;
   min-width: 0;
@@ -590,12 +654,13 @@
   background: transparent;
   color: var(--text-dim);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 90ms ease;
 }
 
 .dc-sb-chip.dc-sb-static {
@@ -605,6 +670,10 @@
 .dc-sb-chip:not(.dc-sb-static):hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.dc-sb-chip:not(.dc-sb-static):active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-sb-chip.active {
@@ -669,12 +738,14 @@
   z-index: 80;
   border-radius: 10px;
   border: 1px solid var(--control);
-  background: var(--sheet);
+  background: color-mix(in srgb, var(--sheet) 92%, transparent);
+  backdrop-filter: blur(12px);
   color: var(--text);
-  box-shadow: var(--dc-shadow-md, 0 14px 36px rgba(0, 0, 0, 0.5));
+  box-shadow: var(--dc-shadow-md), inset 0 1px 0 var(--top-light);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: dcPopoverPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dc-popover-head {
@@ -701,6 +772,7 @@
   border-radius: 999px;
   background: var(--raised);
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .dc-popover-head-actions {
@@ -739,6 +811,7 @@
   gap: 10px;
   cursor: pointer;
   text-align: left;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .dc-menu-item:hover:not(:disabled) {
@@ -820,6 +893,7 @@
   left: 0;
   width: 390px;
   max-width: calc(100vw - 24px);
+  box-shadow: var(--dc-shadow-lg), inset 0 1px 0 var(--top-light);
 }
 
 .dc-task-tabs {
@@ -828,7 +902,7 @@
   gap: 3px;
   padding: 5px 8px;
   border-bottom: 1px solid var(--stroke);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
 }
 
 .dc-task-tab {
@@ -843,6 +917,16 @@
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 90ms ease;
+}
+
+.dc-task-tab:hover:not(.active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.dc-task-tab:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dc-task-tab.active {
@@ -857,6 +941,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--button);
+  font-variant-numeric: tabular-nums;
 }
 
 .dc-task-row {
@@ -913,6 +998,7 @@
 .dc-task-status {
   font-size: 10.5px;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 
 .dc-task-progress {
@@ -931,6 +1017,7 @@
 .dc-task-meta {
   font-size: 10px;
   color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1076,12 +1163,16 @@
   position: fixed;
   inset: 0;
   z-index: 110;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: 68px;
+}
+
+[data-theme='light'] .dc-cmdk-backdrop {
+  background: rgba(15, 23, 42, 0.24);
 }
 
 .dc-cmdk-card {
@@ -1089,12 +1180,14 @@
   max-width: calc(100vw - 32px);
   border-radius: 12px;
   border: 1px solid var(--control);
-  background: var(--sheet);
+  background: color-mix(in srgb, var(--sheet) 92%, transparent);
+  backdrop-filter: blur(12px);
   color: var(--text);
-  box-shadow: var(--dc-shadow-lg, 0 24px 64px rgba(0, 0, 0, 0.65));
+  box-shadow: var(--dc-shadow-lg), inset 0 1px 0 var(--top-light);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  animation: dcModalPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dc-cmdk-topbar {
@@ -1103,7 +1196,7 @@
   justify-content: space-between;
   padding: 8px 12px;
   border-bottom: 1px solid var(--stroke);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
 }
 
 .dc-cmdk-mode-tabs {
@@ -1425,6 +1518,7 @@
   flex-direction: column;
   overflow: hidden;
   background: var(--bg);
+  animation: dcStageFadeSlide 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Flatten TranscriptEditorPanel cleanly inside mode-edit-script with zero black-backdrop chrome */
@@ -1449,6 +1543,8 @@
   border-radius: 0;
   border: none;
   box-shadow: none;
+  backdrop-filter: none;
+  animation: none;
   background: var(--bg);
 }
 
@@ -1604,15 +1700,22 @@
   border-radius: 10px;
   border: 1px solid var(--stroke);
   background: var(--panel);
+  box-shadow: inset 0 1px 0 var(--top-light);
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: border-color 0.14s, background 0.14s;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 140ms ease;
 }
 
 .dc-surface-card:hover {
-  border-color: var(--control);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--control));
+  transform: translateY(-2px);
+  box-shadow: var(--dc-shadow-sm), 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent), inset 0 1px 0 var(--top-light);
+}
+
+.dc-surface-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--control));
 }
 
 .dc-deliver-preset-grid {
@@ -1628,23 +1731,60 @@
   align-items: start;
 }
 
-/* Compact Density Adaptations (U0.5) */
+/* Compact Density Adaptations (U0.5 — shell, rail, toolbars & deliver cards) */
 [data-density='compact'] .dc-titlebar {
   height: 36px;
 }
 
 [data-density='compact'] .dc-stage-rail {
-  width: 54px;
+  width: 52px;
   padding: 6px 3px;
 }
 
 [data-density='compact'] .dc-stage-btn {
-  width: 46px;
-  padding: 6px 2px 5px;
+  width: 44px;
+  padding: 5px 2px 4px;
+  gap: 2px;
+}
+
+[data-density='compact'] .dc-rail-util-btn {
+  width: 44px;
+  padding: 4px 2px;
 }
 
 [data-density='compact'] .dc-statusbar {
   height: 24px;
+}
+
+[data-density='compact'] .dc-stage-toolbar {
+  height: 32px;
+  padding: 0 10px;
+}
+
+[data-density='compact'] .dc-stage-scroll {
+  padding: 10px 14px;
+}
+
+[data-density='compact'] .dc-edit-quickbar {
+  height: 26px;
+  padding: 0 6px;
+}
+
+[data-density='compact'] .dc-card-grid {
+  gap: 9px;
+}
+
+[data-density='compact'] .dc-surface-card {
+  padding: 10px 12px;
+  gap: 6px;
+}
+
+[data-density='compact'] .dc-deliver-grid {
+  gap: 10px;
+}
+
+[data-density='compact'] .dc-deliver-preset-grid {
+  gap: 8px;
 }
 
 /* 1440px-1560px Viewport Responsive Polish: account for 64px StageRail + AI Tools button */

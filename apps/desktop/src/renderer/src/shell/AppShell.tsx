@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React from 'react'
+import React, { useState } from 'react'
 import { StudioIcon } from '../components/Icons'
 import { NotificationCenter, type NotificationCenterProps } from './NotificationCenter'
 import { StageRail, type StageRailProps } from './StageRail'
@@ -40,6 +40,23 @@ export const AppShell: React.FC<AppShellProps> = ({
   onDrop,
   children
 }) => {
+  const stageToken = `${titleBar.activeStage}:${titleBar.activeSubMode}`
+  const [stageTransition, setStageTransition] = useState<{ token: string; phase: number }>({
+    token: stageToken,
+    phase: 0
+  })
+
+  if (stageTransition.token !== stageToken) {
+    setStageTransition({ token: stageToken, phase: stageTransition.phase + 1 })
+  }
+
+  const stageAnimClass =
+    stageTransition.phase === 0
+      ? ''
+      : stageTransition.phase % 2 === 1
+        ? ' dc-stage-enter-a'
+        : ' dc-stage-enter-b'
+
   return (
     <div
       className="dc-app-shell"
@@ -52,7 +69,13 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="dc-shell-body">
         <StageRail {...stageRail} />
         <main className="dc-stage-workspace" data-testid="shell-stage-workspace">
-          {children}
+          <div
+            className={`dc-stage-transition-host${stageAnimClass}`}
+            data-active-stage={titleBar.activeStage}
+            data-active-submode={titleBar.activeSubMode}
+          >
+            {children}
+          </div>
         </main>
       </div>
       <StatusBar {...statusBar} />

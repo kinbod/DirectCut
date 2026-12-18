@@ -368,10 +368,16 @@ function appPrefsPath(): string {
   return join(app.getPath('userData'), 'app-settings.json')
 }
 
+let cachedAppPrefsRaw: AppPrefs | null = null
+
 function loadAppPrefsRaw(): AppPrefs {
+  if (cachedAppPrefsRaw) return { ...cachedAppPrefsRaw }
   try {
     const p = appPrefsPath()
-    if (!existsSync(p)) return {}
+    if (!existsSync(p)) {
+      cachedAppPrefsRaw = {}
+      return {}
+    }
     const parsed = JSON.parse(readFileSync(p, 'utf-8')) as Record<string, unknown>
     const out: AppPrefs = {}
     if (typeof parsed.language === 'string' && parsed.language.trim()) out.language = parsed.language.trim()
@@ -386,7 +392,8 @@ function loadAppPrefsRaw(): AppPrefs {
     if (Array.isArray(parsed.recentFiles)) {
       out.recentFiles = parsed.recentFiles.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 10)
     }
-    return out
+    cachedAppPrefsRaw = out
+    return { ...out }
   } catch {
     return {}
   }
@@ -423,6 +430,7 @@ function saveAppPrefs(patch: Partial<AppPrefs>): AppPrefs {
   } catch {
     // ignore preference write failure in read-only environments
   }
+  cachedAppPrefsRaw = { ...next }
   return next
 }
 
@@ -884,16 +892,21 @@ app.whenReady().then(() => {
   protocol.handle('directstudio-media', handleLocalMediaProtocol)
   protocol.handle('studio-media', handleLocalMediaProtocol)
 
-  desktopUpdater = new DesktopUpdater((status: UpdaterStatus) => {
-    if (mainWin && !mainWin.isDestroyed()) {
-      mainWin.webContents.send('updater:status', status)
+  const getDesktopUpdater = (): DesktopUpdater => {
+    if (!desktopUpdater) {
+      desktopUpdater = new DesktopUpdater((status: UpdaterStatus) => {
+        if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send('updater:status', status)
+        }
+      })
     }
-  })
-  ipcMain.handle('updater:status', () => desktopUpdater?.getStatus() ?? null)
-  ipcMain.handle('updater:check', () => desktopUpdater?.checkForUpdates(true) ?? null)
-  ipcMain.handle('updater:download', () => desktopUpdater?.downloadUpdate() ?? null)
-  ipcMain.handle('updater:install', () => desktopUpdater?.installUpdate() ?? { ok: false, error: 'Updater not initialized' })
-  ipcMain.handle('updater:set-auto-check', (_ev, enabled: boolean) => desktopUpdater?.setAutoCheck(Boolean(enabled)) ?? null)
+    return desktopUpdater
+  }
+  ipcMain.handle('updater:status', () => getDesktopUpdater().getStatus())
+  ipcMain.handle('updater:check', () => getDesktopUpdater().checkForUpdates(true))
+  ipcMain.handle('updater:download', () => getDesktopUpdater().downloadUpdate())
+  ipcMain.handle('updater:install', () => getDesktopUpdater().installUpdate())
+  ipcMain.handle('updater:set-auto-check', (_ev, enabled: boolean) => getDesktopUpdater().setAutoCheck(Boolean(enabled)))
   ipcMain.handle('help:about', () => {
     showAboutDialog()
     return true
@@ -2578,19 +2591,24 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('magic:discard-draft', (_ev, token: string) => discardMagicDraft(token, magicCallbacks))
 
-  modelManager = new DesktopModelManager((ev: ModelDownloadProgress) => {
-    if (mainWin && !mainWin.isDestroyed()) {
-      mainWin.webContents.send('models:progress', ev)
+  const getModelManager = (): DesktopModelManager => {
+    if (!modelManager) {
+      modelManager = new DesktopModelManager((ev: ModelDownloadProgress) => {
+        if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send('models:progress', ev)
+        }
+      })
     }
-  })
-  ipcMain.handle('models:list', () => modelManager!.getSnapshot())
-  ipcMain.handle('models:download', (_ev, id: string) => modelManager!.downloadModel(id))
-  ipcMain.handle('models:cancel', (_ev, id: string) => modelManager!.cancelDownload(id))
-  ipcMain.handle('models:activate', (_ev, id: string) => modelManager!.activateModel(id))
-  ipcMain.handle('models:delete', (_ev, id: string) => modelManager!.deleteModel(id))
-  ipcMain.handle('models:set-mirror', (_ev, mirror: ModelMirrorMode) => modelManager!.setMirror(mirror))
-  ipcMain.handle('models:open-folder', () => modelManager!.openModelsFolder())
-  ipcMain.handle('models:set-onnx-runtime', (_ev, dllPath: string) => modelManager!.setOnnxRuntimePath(dllPath))
+    return modelManager
+  }
+  ipcMain.handle('models:list', () => getModelManager().getSnapshot())
+  ipcMain.handle('models:download', (_ev, id: string) => getModelManager().downloadModel(id))
+  ipcMain.handle('models:cancel', (_ev, id: string) => getModelManager().cancelDownload(id))
+  ipcMain.handle('models:activate', (_ev, id: string) => getModelManager().activateModel(id))
+  ipcMain.handle('models:delete', (_ev, id: string) => getModelManager().deleteModel(id))
+  ipcMain.handle('models:set-mirror', (_ev, mirror: ModelMirrorMode) => getModelManager().setMirror(mirror))
+  ipcMain.handle('models:open-folder', () => getModelManager().openModelsFolder())
+  ipcMain.handle('models:set-onnx-runtime', (_ev, dllPath: string) => getModelManager().setOnnxRuntimePath(dllPath))
   ipcMain.handle('models:pick-onnx-runtime', async () => {
     const extList = process.platform === 'win32' ? ['dll'] : process.platform === 'darwin' ? ['dylib'] : ['so']
     const picked = await dialog.showOpenDialog({
@@ -2599,9 +2617,9 @@ app.whenReady().then(() => {
       properties: ['openFile']
     })
     if (picked.canceled || picked.filePaths.length === 0) {
-      return { ok: false, canceled: true, snapshot: modelManager!.getSnapshot() }
+      return { ok: false, canceled: true, snapshot: getModelManager().getSnapshot() }
     }
-    return modelManager!.setOnnxRuntimePath(picked.filePaths[0])
+    return getModelManager().setOnnxRuntimePath(picked.filePaths[0])
   })
   ipcMain.handle('models:import-local', async (_ev, id: string, explicitPath?: string) => {
     let sourcePath = explicitPath
@@ -2623,11 +2641,11 @@ app.whenReady().then(() => {
         properties: ['openFile']
       })
       if (picked.canceled || picked.filePaths.length === 0) {
-        return { ok: false, canceled: true, snapshot: modelManager!.getSnapshot() }
+        return { ok: false, canceled: true, snapshot: getModelManager().getSnapshot() }
       }
       sourcePath = picked.filePaths[0]
     }
-    return modelManager!.importLocalModel(id, sourcePath)
+    return getModelManager().importLocalModel(id, sourcePath)
   })
 
   folderWatcher = new DesktopFolderWatcher((ev: DiskFolderChangedEvent) => {
@@ -3160,9 +3178,9 @@ app.whenReady().then(() => {
     getMainWindow: () => mainWin,
     getRecoveryDir: () => recoveryDir(),
     getExportQueue: () => exportQueue,
-    getModelManager: () => modelManager,
+    getModelManager,
     getFolderWatcher: () => folderWatcher,
-    getUpdater: () => desktopUpdater,
+    getUpdater: getDesktopUpdater,
     getTelaEngineManager,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
@@ -3707,6 +3725,7 @@ app.whenReady().then(() => {
     }
   )
 
+  // Warm up native addon in background; defer model manager disk scan until addon resolves
   void ensureNativeAddonAsync().then((addon) => {
     if (!addon) return
     if (addon.setSamplesDir) {
@@ -3725,7 +3744,7 @@ app.whenReady().then(() => {
         }
       }
     }
-    const customOrt = modelManager?.getCustomOnnxRuntimePath()
+    const customOrt = getModelManager().getCustomOnnxRuntimePath()
     if (customOrt) {
       try {
         if (addon.setOnnxRuntimeDll) addon.setOnnxRuntimeDll(customOrt)
@@ -3743,10 +3762,18 @@ app.whenReady().then(() => {
     }
   })
 
-  setTimeout(() => {
+  // Defer application menu (which stats up to 10 recent files) and updater check until after renderer finishes first load
+  let postLoadInitDone = false
+  const runPostLoadInit = (): void => {
+    if (postLoadInitDone) return
+    postLoadInitDone = true
     buildAndSetApplicationMenu()
-    desktopUpdater?.maybeCheckOnStartup()
-  }, 80)
+    getDesktopUpdater().maybeCheckOnStartup()
+  }
+  mainWin.webContents.once('did-finish-load', () => {
+    setTimeout(runPostLoadInit, 250)
+  })
+  setTimeout(runPostLoadInit, 1500)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) mainWin = createWindow()

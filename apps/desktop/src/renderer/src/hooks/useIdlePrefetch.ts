@@ -3,16 +3,24 @@
 
 import { useEffect } from 'react'
 
-type PrefetchTask = () => Promise<unknown>
+export type PrefetchTask = () => Promise<unknown>
 
 /**
- * Quietly warms `React.lazy` heavy modal/panel chunks during browser idle slices
- * after initial first-paint settles, eliminating first-open jitter without hurting startup speed.
+ * Quietly warms `React.lazy` stage/modal chunks during browser idle slices
+ * strictly after initial double-rAF first paint settles, eliminating first-open
+ * jitter without hurting cold-start speed.
  */
-export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs = 2200): void {
+export function useIdlePrefetch(
+  tasks: readonly PrefetchTask[],
+  initialDelayMs = 900,
+  enabled = true
+): void {
   useEffect(() => {
-    if (tasks.length === 0) return
+    if (!enabled || tasks.length === 0) return
     let cancelled = false
+    let raf1: number | null = null
+    let raf2: number | null = null
+    let bootTimer: number | null = null
     let idleHandle: number | null = null
     let gapTimer: number | null = null
     let nextIdx = 0
@@ -28,23 +36,44 @@ export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs =
           })
           .finally(() => {
             if (!cancelled && nextIdx < tasks.length) {
-              gapTimer = window.setTimeout(scheduleNext, 120)
+              gapTimer = window.setTimeout(scheduleNext, 90)
             }
           })
       }
 
       if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-        idleHandle = window.requestIdleCallback(() => runOne(), { timeout: 4000 })
+        idleHandle = window.requestIdleCallback(() => runOne(), { timeout: 3500 })
       } else {
-        idleHandle = window.setTimeout(runOne, 350)
+        idleHandle = window.setTimeout(runOne, 240)
       }
     }
 
-    const bootTimer = window.setTimeout(scheduleNext, initialDelayMs)
+    const startAfterPaint = (): void => {
+      if (cancelled) return
+      bootTimer = window.setTimeout(scheduleNext, initialDelayMs)
+    }
+
+    // Guarantee double-rAF first paint completes before scheduling any idle prefetch
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      raf1 = window.requestAnimationFrame(() => {
+        if (cancelled) return
+        raf2 = window.requestAnimationFrame(() => {
+          startAfterPaint()
+        })
+      })
+    } else {
+      startAfterPaint()
+    }
 
     return () => {
       cancelled = true
-      window.clearTimeout(bootTimer)
+      if (raf1 !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(raf1)
+      }
+      if (raf2 !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(raf2)
+      }
+      if (bootTimer !== null) window.clearTimeout(bootTimer)
       if (gapTimer !== null) window.clearTimeout(gapTimer)
       if (idleHandle !== null) {
         if (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
@@ -54,7 +83,5 @@ export function useIdlePrefetch(tasks: readonly PrefetchTask[], initialDelayMs =
         }
       }
     }
-    // Intentionally run once after first mount with static lazy import list
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [tasks, initialDelayMs, enabled])
 }

@@ -1,15 +1,26 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useMemo, useState } from 'react'
+import React, { Suspense, useMemo, useState } from 'react'
+import '../studio/styles/index.css'
 import { StudioIcon } from '../components/Icons'
-import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
 import type { AppLanguage } from '../i18n'
+import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
-import { AssetsHubView, ImageStudioView, UpscaleStudioView } from '../studio'
+import { AssetsHubView } from '../studio/components/AssetsHubView'
 import type { StudioStateSnapshot, UpscalerEngineId } from '../studio/studioTypes'
 import type { MediaAsset } from '../types/project'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
+
+const LazyTelaFirstRunWizard = React.lazy(() =>
+  import('../components/TelaFirstRunWizard').then((m) => ({ default: m.TelaFirstRunWizard }))
+)
+const LazyImageStudioView = React.lazy(() =>
+  import('../studio/components/ImageStudioView').then((m) => ({ default: m.ImageStudioView }))
+)
+const LazyUpscaleStudioView = React.lazy(() =>
+  import('../studio/components/UpscaleStudioView').then((m) => ({ default: m.UpscaleStudioView }))
+)
 
 export interface AssetsStageProps {
   language: AppLanguage
@@ -76,17 +87,19 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
       )}
       {studio.showTelaFirstRunWizard && (
         <div className="dc-tela-wizard-overlay">
-          <TelaFirstRunWizard
-            language={language}
-            status={studio.telaStatus}
-            onDismiss={() => studio.setWizardDismissed(true)}
-            onConfigured={(st) => {
-              studio.setTelaStatus(st)
-              studio.setWizardDismissed(true)
-            }}
-            onOpenSettings={onOpenTelaSettings}
-            onToast={(m) => onNotify(m, false)}
-          />
+          <Suspense fallback={null}>
+            <LazyTelaFirstRunWizard
+              language={language}
+              status={studio.telaStatus}
+              onDismiss={() => studio.setWizardDismissed(true)}
+              onConfigured={(st) => {
+                studio.setTelaStatus(st)
+                studio.setWizardDismissed(true)
+              }}
+              onOpenSettings={onOpenTelaSettings}
+              onToast={(m) => onNotify(m, false)}
+            />
+          </Suspense>
         </div>
       )}
     </>
@@ -94,9 +107,11 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
 
   if (subMode === 'mode-image') {
     return (
-      <div className="dc-stage-page" data-testid="stage-view-image">
-        {renderTelaGate()}
-        <ImageStudioView
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-image">
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyImageStudioView
           lang={language}
           assets={studio.assets}
           selectedAssetId={studio.uiState?.selectedAssetId || ''}
@@ -172,16 +187,20 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           }}
           onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
           onDeleteAsset={(id) => void studio.runAction('delete_asset', { assetId: id }, zh ? '已移除资产' : 'Asset removed')}
-        />
-      </div>
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
     )
   }
 
   if (subMode === 'mode-upscale') {
     return (
-      <div className="dc-stage-page" data-testid="stage-view-upscale">
-        {renderTelaGate()}
-        <UpscaleStudioView
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-upscale">
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyUpscaleStudioView
           lang={language}
           assets={studio.assets}
           shots={studio.shots}
@@ -220,14 +239,17 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
             }
           }}
           onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
-        />
-      </div>
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
     )
   }
 
   // Default: mode-assets (Unified Reference Assets + DirectCut Editing Media Library)
   return (
-    <div className="dc-stage-page" data-testid="stage-view-assets">
+    <StudioI18nProvider lang={language}>
+      <div className="dc-stage-page" data-testid="stage-view-assets">
       {renderTelaGate()}
 
       <div className="dc-stage-toolbar">
@@ -388,6 +410,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           )}
         </div>
       )}
-    </div>
+      </div>
+    </StudioI18nProvider>
   )
 }

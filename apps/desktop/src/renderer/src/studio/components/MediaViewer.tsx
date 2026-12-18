@@ -6,6 +6,12 @@ import { buildMediaUrl, isVideoPath, type LivePreviewState, type UpscalerEngineI
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
 import type { UpscaleTarget } from './AssetBrowser'
+import {
+  FramingGuidesOverlay,
+  StudioPrecisionPlayer,
+  parseAspectRatioValue,
+  type GuideOverlayMode
+} from './StudioPrecisionPlayer'
 import '../styles/studio-shared.css'
 
 export interface MediaCompareSide {
@@ -18,6 +24,10 @@ export interface MediaViewerProps {
   title: string
   subtitle?: string
   mediaPath: string
+  /** Optional target frame rate for video precision playback (default 24) */
+  fps?: number
+  /** Optional total frame count hint from shot/take metadata */
+  totalFramesHint?: number
   upscaleTarget?: UpscaleTarget | null
   busy?: boolean
   lang?: UILanguage
@@ -50,7 +60,7 @@ export interface MediaViewerProps {
   footerBar?: React.ReactNode
 }
 
-type OpenMenuGroup = '' | 'compare' | 'upscale' | 'inspect'
+type OpenMenuGroup = '' | 'compare' | 'upscale' | 'inspect' | 'guides'
 
 const DROPDOWN_LABEL_STYLE: React.CSSProperties = {
   display: 'inline-flex',
@@ -63,6 +73,8 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
   title,
   subtitle,
   mediaPath,
+  fps = 24,
+  totalFramesHint,
   upscaleTarget,
   busy = false,
   lang,
@@ -97,6 +109,7 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
   const [openGroup, setOpenGroup] = useState<OpenMenuGroup>('')
   const [splitPct, setSplitPct] = useState(50)
   const [zoomActual, setZoomActual] = useState(false)
+  const [guideMode, setGuideMode] = useState<GuideOverlayMode>('off')
 
   useEffect(() => {
     if (!openGroup) return
@@ -114,24 +127,65 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
 
   const hasMedia = Boolean(mediaPath)
   const isVid = isVideoPath(mediaPath)
+  const compareHasVideo = Boolean(
+    compareActive && compareLeft && compareRight && (isVideoPath(compareLeft.path) || isVideoPath(compareRight.path))
+  )
+  const usePrecisionPlayer = Boolean(
+    !viewportOverride && hasMedia && ((compareActive && compareLeft && compareRight && compareHasVideo) || (!compareActive && isVid))
+  )
   const showCompareGroup = Boolean((canCompare && onToggleCompare) || onContactSheet)
   const showUpscaleGroup = Boolean(hasMedia && (onQuickUpscale || onOpenUpscaleDrawer || onOpenUpscalePage))
   const showInspectGroup = Boolean(hasMedia && (onVerifyQa || onInspectKitty || !isVid || onBakeRefMod))
 
-  const renderMediaTag = (filePath: string, actualSize = false) => {
+  const liveHudNode =
+    livePreviewActive || livePreview?.active ? (
+      <div className="kitty-live-hud" data-testid={livePreviewTestId}>
+        {livePreview?.frameDataUrl && (
+          <img className="kitty-live-thumb" src={livePreview.frameDataUrl} alt="Kitty Live" />
+        )}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div>
+            <b style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <StudioIcon name="eye" size={12} />
+              Kitty Live Preview
+            </b>{' '}
+            · {livePreview?.stage || 'running'} ({livePreview?.proto || 'kitty'})
+            {livePreview?.kittyFrameCount ? ` · ${t('mvLiveFrameCount', { count: livePreview.kittyFrameCount })}` : ''}
+          </div>
+          {livePreview?.stepText && (
+            <div style={{ color: '#9aa3b2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {livePreview.stepText}
+            </div>
+          )}
+          {livePreview?.vramText && <div style={{ color: '#9aa3b2' }}>{livePreview.vramText}</div>}
+        </div>
+      </div>
+    ) : null
+
+  const renderImageTag = (filePath: string, actualSize = false) => {
     const url = buildMediaUrl(filePath)
     if (!url) return null
-    if (isVideoPath(filePath)) {
-      return <video key={url} className="monitor-media" src={url} controls loop playsInline />
+    if (actualSize) {
+      return (
+        <div className="mv-media-frame mv-media-frame-actual">
+          <img
+            key={url}
+            className="monitor-media"
+            src={url}
+            alt={title || 'Preview'}
+            style={{ maxWidth: 'none', maxHeight: 'none' }}
+          />
+          <FramingGuidesOverlay mode={guideMode} lang={lang} />
+        </div>
+      )
     }
     return (
-      <img
-        key={url}
-        className="monitor-media"
-        src={url}
-        alt={title || 'Preview'}
-        style={actualSize ? { maxWidth: 'none', maxHeight: 'none' } : undefined}
-      />
+      <div className="mv-viewport-inner">
+        <div className="mv-media-frame">
+          <img key={url} className="monitor-media" src={url} alt={title || 'Preview'} />
+          <FramingGuidesOverlay mode={guideMode} lang={lang} />
+        </div>
+      </div>
     )
   }
 
@@ -150,6 +204,52 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
         </div>
 
         <div className="mv-actions-group" onClick={(e) => e.stopPropagation()}>
+          {!viewportOverride && (
+            <div className="mv-menu-wrap">
+              <button
+                type="button"
+                className={`btn btn-xs ${guideMode !== 'off' || openGroup === 'guides' ? 'btn-accent' : ''}`}
+                data-testid="mv-btn-guides"
+                title={t('mvGuidesTitle')}
+                aria-haspopup="menu"
+                aria-expanded={openGroup === 'guides'}
+                onClick={() => setOpenGroup((g) => (g === 'guides' ? '' : 'guides'))}
+              >
+                <StudioIcon name="grid" size={12} />
+                <span>{t('mvGuidesBtn')} ▾</span>
+              </button>
+              {openGroup === 'guides' && (
+                <div className="mv-dropdown" role="menu">
+                  {(
+                    [
+                      { id: 'off', testId: 'mv-guide-off', label: t('mvGuideOff') },
+                      { id: 'thirds', testId: 'mv-guide-thirds', label: t('mvGuideThirds') },
+                      { id: 'safe916', testId: 'mv-guide-safe916', label: t('mvGuideSafe916') },
+                      { id: 'crosshair', testId: 'mv-guide-crosshair', label: t('mvGuideCrosshair') }
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={guideMode === item.id}
+                      className={`mv-dropdown-item ${guideMode === item.id ? 'active' : ''}`}
+                      data-testid={item.testId}
+                      onClick={() => {
+                        setGuideMode(item.id)
+                        setOpenGroup('')
+                      }}
+                    >
+                      <span style={DROPDOWN_LABEL_STYLE}>
+                        {guideMode === item.id ? `✓ ${item.label}` : item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {showCompareGroup && (
             <div className="mv-menu-wrap">
               <button
@@ -413,73 +513,93 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
         </div>
       </div>
 
-      <div className="monitor-viewport" style={{ overflow: zoomActual && !compareActive && !viewportOverride ? 'auto' : 'hidden' }}>
-        {viewportOverride ? (
-          viewportOverride
-        ) : !hasMedia ? (
-          emptyContent || (
-            <div style={{ textAlign: 'center', color: 'var(--text-faint)', lineHeight: 1.8 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-dim)' }}>{t('mvEmptyTitle')}</div>
-              <div>{t('mvEmptyHint')}</div>
-            </div>
-          )
-        ) : compareActive && compareLeft && compareRight ? (
-          <div className="split-compare" data-testid={splitCompareTestId}>
-            <div className="split-layer" style={compareAspectRatio ? { aspectRatio: compareAspectRatio } : undefined}>
-              {isVideoPath(compareRight.path) ? (
-                <video src={buildMediaUrl(compareRight.path)} autoPlay muted loop />
-              ) : (
-                <img src={buildMediaUrl(compareRight.path)} alt={compareRight.label} />
-              )}
-              <div style={{ position: 'absolute', inset: 0, clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}>
-                {isVideoPath(compareLeft.path) ? (
-                  <video src={buildMediaUrl(compareLeft.path)} autoPlay muted loop />
-                ) : (
-                  <img src={buildMediaUrl(compareLeft.path)} alt={compareLeft.label} />
-                )}
+      {usePrecisionPlayer ? (
+        <StudioPrecisionPlayer
+          src={!compareActive ? buildMediaUrl(mediaPath) : undefined}
+          compare={
+            compareActive && compareLeft && compareRight
+              ? {
+                  leftUrl: buildMediaUrl(compareLeft.path),
+                  leftLabel: compareLeft.label,
+                  leftIsVideo: isVideoPath(compareLeft.path),
+                  rightUrl: buildMediaUrl(compareRight.path),
+                  rightLabel: compareRight.label,
+                  rightIsVideo: isVideoPath(compareRight.path),
+                  aspectRatio: compareAspectRatio,
+                  splitCompareTestId,
+                  splitPct,
+                  onSplitPctChange: setSplitPct
+                }
+              : null
+          }
+          fps={fps}
+          totalFramesHint={totalFramesHint}
+          guideMode={guideMode}
+          lang={lang}
+          title={title}
+          overlayHud={liveHudNode}
+        />
+      ) : (
+        <div
+          className="monitor-viewport"
+          style={{ overflow: zoomActual && !compareActive && !viewportOverride ? 'auto' : 'hidden' }}
+        >
+          {viewportOverride ? (
+            viewportOverride
+          ) : !hasMedia ? (
+            emptyContent || (
+              <div style={{ textAlign: 'center', color: 'var(--text-faint)', lineHeight: 1.8 }}>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-dim)' }}>{t('mvEmptyTitle')}</div>
+                <div>{t('mvEmptyHint')}</div>
               </div>
-              <div className="split-divider" style={{ left: `${splitPct}%` }} />
-              <span className="split-tag" style={{ left: 8 }}>{compareLeft.label}</span>
-              <span className="split-tag" style={{ right: 8 }}>{compareRight.label}</span>
-              <input
-                type="range"
-                min={5}
-                max={95}
-                value={splitPct}
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'ew-resize', width: '100%', height: '100%' }}
-                aria-label={t('mvCompareSliderAria')}
-              />
-            </div>
-          </div>
-        ) : (
-          renderMediaTag(mediaPath, zoomActual)
-        )}
-
-        {(livePreviewActive || livePreview?.active) && (
-          <div className="kitty-live-hud" data-testid={livePreviewTestId}>
-            {livePreview?.frameDataUrl && (
-              <img className="kitty-live-thumb" src={livePreview.frameDataUrl} alt="Kitty Live" />
-            )}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div>
-                <b style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <StudioIcon name="eye" size={12} />
-                  Kitty Live Preview
-                </b>{' '}
-                · {livePreview?.stage || 'running'} ({livePreview?.proto || 'kitty'})
-                {livePreview?.kittyFrameCount ? ` · ${t('mvLiveFrameCount', { count: livePreview.kittyFrameCount })}` : ''}
-              </div>
-              {livePreview?.stepText && (
-                <div style={{ color: '#9aa3b2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {livePreview.stepText}
+            )
+          ) : compareActive && compareLeft && compareRight ? (
+            <div className="mv-viewport-inner">
+              <div className="split-compare" data-testid={splitCompareTestId}>
+                <div
+                  className="split-layer mv-compare-layer"
+                  style={
+                    {
+                      aspectRatio: compareAspectRatio || '16 / 9',
+                      '--mv-ar': String(parseAspectRatioValue(compareAspectRatio))
+                    } as React.CSSProperties
+                  }
+                >
+                  <img src={buildMediaUrl(compareRight.path)} alt={compareRight.label} />
+                  <div style={{ position: 'absolute', inset: 0, clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}>
+                    <img src={buildMediaUrl(compareLeft.path)} alt={compareLeft.label} />
+                  </div>
+                  <FramingGuidesOverlay mode={guideMode} lang={lang} />
+                  <div className="split-divider" style={{ left: `${splitPct}%` }} />
+                  <span className="split-tag" style={{ left: 8 }}>{compareLeft.label}</span>
+                  <span className="split-tag" style={{ right: 8 }}>{compareRight.label}</span>
+                  <input
+                    type="range"
+                    min={5}
+                    max={95}
+                    value={splitPct}
+                    onChange={(e) => setSplitPct(Number(e.target.value))}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      opacity: 0,
+                      cursor: 'ew-resize',
+                      width: '100%',
+                      height: '100%',
+                      zIndex: 5
+                    }}
+                    aria-label={t('mvCompareSliderAria')}
+                  />
                 </div>
-              )}
-              {livePreview?.vramText && <div style={{ color: '#9aa3b2' }}>{livePreview.vramText}</div>}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          ) : (
+            renderImageTag(mediaPath, zoomActual)
+          )}
+
+          {liveHudNode}
+        </div>
+      )}
 
       {footerBar}
     </section>

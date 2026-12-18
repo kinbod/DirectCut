@@ -1,19 +1,18 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useRef, useState } from 'react'
+import '../studio/styles/index.css'
 import { StudioIcon } from '../components/Icons'
-import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
 import type { AppLanguage } from '../i18n'
+import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
-import {
-  AssetSidebar,
-  DirectorPresetDrawer,
-  MonitorStage,
-  ShotInspector,
-  StoryboardDock,
-  appendPresetSnippet
-} from '../studio'
+import { AssetSidebar } from '../studio/components/AssetSidebar'
+import { DirectorPresetDrawer } from '../studio/components/DirectorPresetDrawer'
+import { MonitorStage } from '../studio/components/MonitorStage'
+import { ShotInspector } from '../studio/components/ShotInspector'
+import { StoryboardDock } from '../studio/components/StoryboardDock'
+import { appendPresetSnippet } from '../studio/directorPresets'
 import {
   IMAGE_ASPECT_RATIOS,
   getFallbackImageModels,
@@ -25,6 +24,10 @@ import {
   type QualityTier
 } from '../studio/studioTypes'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
+
+const LazyTelaFirstRunWizard = React.lazy(() =>
+  import('../components/TelaFirstRunWizard').then((m) => ({ default: m.TelaFirstRunWizard }))
+)
 
 export interface ProduceStageProps {
   language: AppLanguage
@@ -168,7 +171,8 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   }
 
   return (
-    <div className="dc-stage-page" data-testid="stage-view-produce">
+    <StudioI18nProvider lang={language}>
+      <div className="dc-stage-page" data-testid="stage-view-produce">
       {studio.showTelaUnconfiguredBanner && (
         <div className="dc-tela-banner">
           <div className="dc-tela-banner-main">
@@ -550,17 +554,19 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
 
       {studio.showTelaFirstRunWizard && (
         <div className="dc-tela-wizard-overlay">
-          <TelaFirstRunWizard
-            language={language}
-            status={studio.telaStatus}
-            onDismiss={() => studio.setWizardDismissed(true)}
-            onConfigured={(st) => {
-              studio.setTelaStatus(st)
-              studio.setWizardDismissed(true)
-            }}
-            onOpenSettings={onOpenTelaSettings}
-            onToast={(m) => onNotify(m, false)}
-          />
+          <Suspense fallback={null}>
+            <LazyTelaFirstRunWizard
+              language={language}
+              status={studio.telaStatus}
+              onDismiss={() => studio.setWizardDismissed(true)}
+              onConfigured={(st) => {
+                studio.setTelaStatus(st)
+                studio.setWizardDismissed(true)
+              }}
+              onOpenSettings={onOpenTelaSettings}
+              onToast={(m) => onNotify(m, false)}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -675,6 +681,7 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </StudioI18nProvider>
   )
 }

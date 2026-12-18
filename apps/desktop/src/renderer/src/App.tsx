@@ -3,6 +3,7 @@
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
+  AudioTrackMeter,
   DiskFolderScanResult,
   EngineStatus,
   ExportQueueJob,
@@ -11,31 +12,16 @@ import type {
   TranscriptWordItem
 } from '../../preload/index.d'
 import { ContextMenu } from './components/ContextMenu'
-import {
-  loadInspectorCaptions,
-  loadInspectorEffects,
-  loadInspectorShape,
-  loadInspectorTextSolid,
-  loadMotionPickerPanel
-} from './components/InspectorPane'
 import { MagicNotePopover } from './components/MagicNotePopover'
-import { AgentDownloadConfirmModal } from './components/AgentDownloadConfirmModal'
 import type { FolderDraftMode } from './components/MediaLibraryPane'
 import type { GeneratedTakeEntry } from './components/ResourceDockPane'
-import {
-  drawLedAudioMeter,
-  linearToDbfs,
-  type AudioMeterReadings,
-  type SourcePreviewBadge
-} from './components/PreviewStagePane'
+import type { AudioMeterReadings, SourcePreviewBadge } from './components/PreviewStagePane'
 import type { StudioAuditReport } from './components/HealthCheckModal'
 import type { SettingsTabId, TimeDisplayStyle } from './components/SettingsModal'
 import type { TelaSettingsSubTab } from './components/TelaEngineSettingsTabs'
-import { paintPerTrackLedMeters } from './components/TimelineToolbarAndHeaders'
 import { type ResolvedTheme, type ThemeMode } from './components/TopTitleBar'
-import { StudioI18nProvider } from './i18nStudio'
 import { AppShell, type ShellActionToast } from './shell/AppShell'
-import { CommandPalette, type CommandPaletteAction } from './shell/CommandPalette'
+import type { CommandPaletteAction } from './shell/CommandPalette'
 import type { NotificationLevel, ShellNotificationItem } from './shell/NotificationCenter'
 import {
   SHELL_STAGES,
@@ -62,18 +48,10 @@ import {
   type UiDensity
 } from './shell/stages'
 import { useGlobalShortcuts } from './shell/useGlobalShortcuts'
-import { AssetsStage } from './stages/AssetsStage'
-import { ComposeStage } from './stages/ComposeStage'
-import { DeliverStage } from './stages/DeliverStage'
-import { EditStage } from './stages/EditStage'
-import { ProduceStage } from './stages/ProduceStage'
-import { StartStage } from './stages/StartStage'
 import { useStudioWorkspace } from './stages/useStudioWorkspace'
-import { ByoaDirectorDrawer, UpscaleDrawer } from './studio'
-import { buildMediaUrl, type ProjectAuditReport } from './studio/studioTypes'
+import type { ProjectAuditReport } from './studio/studioTypes'
 import type { GalleryTab } from './components/VisualGalleryModal'
 import type { ActiveCanvasCaption, SafeZoneRect, SlipPreviewState } from './components/ViewerOverlay'
-import { videoScopeBus } from './components/VideoScopesPanel'
 import { useContextMenus } from './hooks/useContextMenus'
 import { useEditorShortcuts } from './hooks/useEditorShortcuts'
 import { useMagicChoreography } from './hooks/useMagicChoreography'
@@ -160,6 +138,205 @@ import { readBrandStorage, writeBrandStorage } from '../../shared/brand'
 import { useAutoMilestones } from './hooks/useAutoMilestones'
 import { useIdlePrefetch } from './hooks/useIdlePrefetch'
 
+// Lightweight pure helpers inlined to avoid pulling PreviewStagePane / studioTypes / i18nStudio into the cold-start main bundle
+function buildMediaUrl(filePath: string): string {
+  if (!filePath) return ''
+  return `studio-media://local?path=${encodeURIComponent(filePath)}`
+}
+
+const METER_SEGMENTS = 16
+const METER_MIN_DB = -60
+
+function linearToDbfs(linear: number): number {
+  if (!Number.isFinite(linear) || linear <= 1e-5) return -96
+  return Math.max(-96, Math.min(6, 20 * Math.log10(linear)))
+}
+
+function drawLedAudioMeter(canvas: HTMLCanvasElement | null, r: AudioMeterReadings): void {
+  if (!canvas) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const w = canvas.width
+  const h = canvas.height
+  ctx.clearRect(0, 0, w, h)
+
+  const padX = 2
+  const padY = 2
+  const gapY = 3
+  const rowH = Math.max(4, Math.floor((h - padY * 2 - gapY) / 2))
+  const segGap = 1.5
+  const segW = (w - padX * 2 - segGap * (METER_SEGMENTS - 1)) / METER_SEGMENTS
+
+  const dbToNorm = (db: number): number => {
+    if (!Number.isFinite(db) || db <= METER_MIN_DB) return 0
+    return Math.max(0, Math.min(1, (db - METER_MIN_DB) / (0 - METER_MIN_DB)))
+  }
+
+  const channels = [
+    { db: r.dbL, holdDb: r.peakHoldDbL, y: padY },
+    { db: r.dbR, holdDb: r.peakHoldDbR, y: padY + rowH + gapY }
+  ]
+
+  for (const ch of channels) {
+    const norm = dbToNorm(ch.db)
+    const litCount = Math.round(norm * METER_SEGMENTS)
+    const holdNorm = dbToNorm(ch.holdDb)
+    const holdIdx = holdNorm > 0.01 ? Math.min(METER_SEGMENTS - 1, Math.floor(holdNorm * METER_SEGMENTS)) : -1
+
+    for (let i = 0; i < METER_SEGMENTS; i++) {
+      const segDb = METER_MIN_DB + ((i + 1) / METER_SEGMENTS) * (0 - METER_MIN_DB)
+      const x = padX + i * (segW + segGap)
+      const isLit = i < litCount
+      const isHold = i === holdIdx
+
+      let activeColor = '#2fd675'
+      let dimColor = 'rgba(47, 214, 117, 0.14)'
+      if (segDb > -3) {
+        activeColor = '#ff3b30'
+        dimColor = 'rgba(255, 59, 48, 0.16)'
+      } else if (segDb > -12) {
+        activeColor = '#f5c542'
+        dimColor = 'rgba(245, 197, 66, 0.15)'
+      }
+
+      ctx.fillStyle = isLit ? activeColor : dimColor
+      ctx.fillRect(x, ch.y, segW, rowH)
+
+      if (isHold && !isLit) {
+        ctx.fillStyle = segDb > -3 ? '#ff5449' : '#f2f2f5'
+        ctx.fillRect(x, ch.y, segW, rowH)
+      }
+    }
+  }
+}
+
+// Lazily bound bridges into EditStage modules so App.tsx never statically imports TimelineToolbarAndHeaders or VideoScopesPanel
+let paintPerTrackLedMetersImpl: ((tracks?: Record<string, AudioTrackMeter> | null) => void) | null = null
+let videoScopeBusImpl: { publishFrame: (rgba: Uint8Array, width: number, height: number) => void } | null = null
+
+function paintPerTrackLedMeters(tracks?: Record<string, AudioTrackMeter> | null): void {
+  paintPerTrackLedMetersImpl?.(tracks)
+}
+
+// Stage-level lazy loaders (each stage & heavy overlay split into dedicated on-demand async chunks)
+let startStagePromise: Promise<typeof import('./stages/StartStage')> | null = null
+const loadStartStage = () => (startStagePromise ??= import('./stages/StartStage'))
+const loadAssetsStage = () => import('./stages/AssetsStage')
+const loadComposeStage = () => import('./stages/ComposeStage')
+const loadProduceStage = () => import('./stages/ProduceStage')
+const loadDeliverStage = () => import('./stages/DeliverStage')
+let editStagePromise: Promise<typeof import('./stages/EditStage')> | null = null
+const loadEditStage = () =>
+  (editStagePromise ??= Promise.all([
+    import('./stages/EditStage'),
+    import('./components/TimelineToolbarAndHeaders'),
+    import('./components/VideoScopesPanel')
+  ]).then(([stageMod, headersMod, scopesMod]) => {
+    paintPerTrackLedMetersImpl = headersMod.paintPerTrackLedMeters
+    videoScopeBusImpl = scopesMod.videoScopeBus
+    return stageMod
+  }))
+
+function createEagerLazy<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): { Component: React.FC<React.ComponentProps<T>>; preload: () => Promise<void> } {
+  let Resolved: T | null = null
+  let pending: Promise<{ default: T }> | null = null
+  const load = (): Promise<{ default: T }> => {
+    if (!pending) {
+      pending = loader().then((mod) => {
+        Resolved = mod.default
+        return mod
+      })
+    }
+    return pending
+  }
+  const LazyComp = React.lazy(load)
+  const Component: React.FC<React.ComponentProps<T>> = (props) => {
+    const Comp = (Resolved ?? LazyComp) as React.ComponentType<React.ComponentProps<T>>
+    return <Comp {...props} />
+  }
+  return {
+    Component,
+    preload: () => load().then(() => undefined)
+  }
+}
+
+const loadCommandPalette = () => import('./shell/CommandPalette')
+const loadAgentDownloadConfirmModal = () => import('./components/AgentDownloadConfirmModal')
+const loadByoaDirectorDrawer = async () => {
+  const [, i18nMod, drawerMod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('./studio/styles/index.css'),
+    import('./i18nStudio'),
+    import('./studio/components/ByoaDirectorDrawer')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { ByoaDirectorDrawer: Drawer } = drawerMod
+  const Wrapped: React.FC<React.ComponentProps<typeof Drawer>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <Drawer {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+}
+const loadUpscaleDrawer = async () => {
+  const [, i18nMod, drawerMod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('./studio/styles/index.css'),
+    import('./i18nStudio'),
+    import('./studio/components/UpscaleDrawer')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { UpscaleDrawer: Drawer } = drawerMod
+  const Wrapped: React.FC<React.ComponentProps<typeof Drawer>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <Drawer {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+}
+
+const startStageLazy = createEagerLazy(() => loadStartStage().then((m) => ({ default: m.StartStage })))
+const StartStage = startStageLazy.Component
+const AssetsStage = React.lazy(() => loadAssetsStage().then((m) => ({ default: m.AssetsStage })))
+const ComposeStage = React.lazy(() => loadComposeStage().then((m) => ({ default: m.ComposeStage })))
+const ProduceStage = React.lazy(() => loadProduceStage().then((m) => ({ default: m.ProduceStage })))
+const editStageLazy = createEagerLazy(() => loadEditStage().then((m) => ({ default: m.EditStage })))
+const EditStage = editStageLazy.Component
+const DeliverStage = React.lazy(() => loadDeliverStage().then((m) => ({ default: m.DeliverStage })))
+const CommandPalette = React.lazy(() => loadCommandPalette().then((m) => ({ default: m.CommandPalette })))
+const AgentDownloadConfirmModal = React.lazy(() =>
+  loadAgentDownloadConfirmModal().then((m) => ({ default: m.AgentDownloadConfirmModal }))
+)
+const ByoaDirectorDrawer = React.lazy(loadByoaDirectorDrawer)
+const UpscaleDrawer = React.lazy(loadUpscaleDrawer)
+
+// Pre-warm ONLY the initial landing stage at module evaluation time so the landing stage chunk loads
+// in parallel with initial boot (zero React.lazy post-render waterfall, zero Studio pollution in edit-only mode).
+if (typeof window !== 'undefined') {
+  const bootEditOnly = Boolean(window.directCut?.initialEditOnlyMode) || loadStoredEditOnlyMode()
+  const bootRoute = resolveInitialLaunchRoute(bootEditOnly, loadStoredDefaultStartInEdit())
+  if (bootRoute.stage === 'edit') {
+    void editStageLazy.preload().catch(() => {})
+  } else if (bootRoute.stage === 'start') {
+    void startStageLazy.preload().catch(() => {})
+    if (!bootEditOnly && bootRoute.subMode === 'mode-home') {
+      void Promise.all([
+        // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+        import('./studio/styles/index.css'),
+        import('./i18nStudio'),
+        import('./studio/components/HomeStudioView')
+      ]).catch(() => {})
+    }
+  }
+}
+
+// Inspector sub-panel lazy loaders (declared directly so App.tsx does not statically import InspectorPane)
+const loadInspectorCaptions = () => import('./components/InspectorCaptions')
+const loadInspectorEffects = () => import('./components/InspectorEffects')
+const loadMotionPickerPanel = () => import('./components/MotionPickerPanel')
+
 // Lazy-loaded heavy modals & command bar (split into on-demand async chunks + idle-prefetched after first paint)
 const loadCaseLibraryModal = () => import('./components/CaseLibraryModal')
 const loadExportModal = () => import('./components/ExportModal')
@@ -175,15 +352,15 @@ const loadMulticamModal = () => import('./components/MulticamModal')
 const loadMagicThinkingOverlay = () => import('./components/MagicThinkingOverlay')
 const loadMagicShowOverlay = () => import('./components/MagicShowOverlay')
 
-const IDLE_PREFETCH_TASKS = [
+// Edit-only idle prefetch strictly excludes ALL AI/Studio stage & drawer chunks
+const IDLE_PREFETCH_EDIT_ONLY = [
+  loadCommandPalette,
   loadInspectorEffects,
-  loadInspectorTextSolid,
-  loadInspectorShape,
   loadMotionPickerPanel,
   loadInspectorCaptions,
-  loadMagicBar,
   loadExportModal,
   loadSettingsModal,
+  loadMagicBar,
   loadMagicThinkingOverlay,
   loadMagicShowOverlay,
   loadTranscriptEditorPanel,
@@ -195,6 +372,43 @@ const IDLE_PREFETCH_TASKS = [
   loadShortcutsModal,
   loadCaseLibraryModal
 ] as const
+
+// Full 6-stage idle prefetch prioritizes EditStage, ProduceStage & CommandPalette so Ctrl+4/Ctrl+5/Ctrl+K open instantaneously
+const IDLE_PREFETCH_FULL = [
+  loadEditStage,
+  loadProduceStage,
+  loadCommandPalette,
+  loadDeliverStage,
+  loadInspectorEffects,
+  loadMotionPickerPanel,
+  loadInspectorCaptions,
+  loadExportModal,
+  loadSettingsModal,
+  loadMagicBar,
+  loadMagicThinkingOverlay,
+  loadMagicShowOverlay,
+  loadTranscriptEditorPanel,
+  loadVersionHistoryModal,
+  loadVisualGalleryModal,
+  loadMulticamModal,
+  loadMcpAgentsModal,
+  loadHealthCheckModal,
+  loadShortcutsModal,
+  loadCaseLibraryModal
+] as const
+
+const STAGE_LOADING_FALLBACK = <div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />
+
+const EditStageReadyNotifier: React.FC<{ onReady: () => void }> = ({ onReady }) => {
+  const firedRef = useRef(false)
+  useEffect(() => {
+    if (!firedRef.current) {
+      firedRef.current = true
+      onReady()
+    }
+  }, [onReady])
+  return null
+}
 
 const CaseLibraryModal = React.lazy(() => loadCaseLibraryModal().then((m) => ({ default: m.CaseLibraryModal })))
 const ExportModal = React.lazy(() => loadExportModal().then((m) => ({ default: m.ExportModal })))
@@ -475,6 +689,36 @@ export function App(): React.ReactElement {
   const activeStage: ShellStageId = getStageOfSubMode(activeSubMode)
   const activeStageRef = useRef<ShellStageId>(activeStage)
   activeStageRef.current = activeStage
+  const [editStageMounted, setEditStageMounted] = useState<boolean>(() => initialLaunchRoute.stage === 'edit')
+  const [editStageReadySeq, setEditStageReadySeq] = useState<number>(0)
+  const [byoaEverOpened, setByoaEverOpened] = useState<boolean>(false)
+  const handleEditStageReady = useCallback(() => {
+    setEditStageReadySeq((n) => n + 1)
+  }, [])
+
+  // Parallel warm StartStage's default HomeStudioView + Studio CSS/i18n only in full mode when landing on Start, eliminating nested Suspense waterfall while keeping edit-only cold start 100% Studio-free
+  const homeParallelWarmedRef = useRef(false)
+  if (!homeParallelWarmedRef.current && !editOnlyMode && activeStage === 'start' && activeSubMode === 'mode-home') {
+    homeParallelWarmedRef.current = true
+    void Promise.all([
+      // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+      import('./studio/styles/index.css'),
+      import('./i18nStudio'),
+      import('./studio/components/HomeStudioView')
+    ]).catch(() => {})
+  }
+
+  useEffect(() => {
+    if (activeStage === 'edit' && !editStageMounted) {
+      setEditStageMounted(true)
+    }
+  }, [activeStage, editStageMounted])
+
+  useEffect(() => {
+    if (byoaDrawerOpen && !byoaEverOpened) {
+      setByoaEverOpened(true)
+    }
+  }, [byoaDrawerOpen, byoaEverOpened])
   const [recentFiles, setRecentFiles] = useState<string[]>([])
   const [notifications, setNotifications] = useState<ShellNotificationItem[]>([])
   const [activeShellToast, setActiveShellToast] = useState<ShellNotificationItem | null>(null)
@@ -747,7 +991,7 @@ export function App(): React.ReactElement {
     const ro = new ResizeObserver(updateSize)
     ro.observe(stage)
     return () => ro.disconnect()
-  }, [project.width, project.height, fullscreenViewer])
+  }, [project.width, project.height, fullscreenViewer, editStageReadySeq, activeStage])
 
   useEffect(() => {
     void window.directCut?.reportPreviewBackend?.(previewBackend)
@@ -805,7 +1049,7 @@ export function App(): React.ReactElement {
             setLastComposeMs((prev) => (prev === rounded ? prev : rounded))
           }
         }
-        videoScopeBus.publishFrame(frame.rgba, frame.width, frame.height)
+        videoScopeBusImpl?.publishFrame(frame.rgba, frame.width, frame.height)
       }
     } finally {
       renderInFlightRef.current = false
@@ -1078,14 +1322,14 @@ export function App(): React.ReactElement {
     if (tcDomRef.current) {
       tcDomRef.current.textContent = formatTimecode(playheadRef.current, project.fps, timeStyle)
     }
-  }, [project.fps, timeStyle])
+  }, [project.fps, timeStyle, editStageReadySeq])
 
   const resetMeterClip = useCallback(() => {
     meterHoldRef.current = { holdL: -96, holdR: -96, holdTsL: 0, holdTsR: 0, clipLatched: false }
     updateReadout(playheadRef.current, 0, 0, { dbL: -96, dbR: -96, peakHoldDbL: -96, peakHoldDbR: -96, clipped: false })
   }, [updateReadout])
 
-  // Draw initial idle LED meter cleanly on mount
+  // Draw initial idle LED meter cleanly on mount (and once lazy EditStage attaches canvas DOM)
   useEffect(() => {
     drawLedAudioMeter(meterCanvasRef.current, {
       peakL: 0,
@@ -1096,7 +1340,15 @@ export function App(): React.ReactElement {
       peakHoldDbR: -96,
       clipped: false
     })
-  }, [])
+  }, [editStageReadySeq])
+
+  // Repaint preview canvas once lazy EditStage finishes mounting if clips or source preview exist
+  useEffect(() => {
+    if (editStageReadySeq === 0) return
+    if (projectRef.current.clips.length > 0 || sourcePreviewBadgeRef.current) {
+      void paintPreviewAt(playheadRef.current)
+    }
+  }, [editStageReadySeq, paintPreviewAt])
 
   const stopPlayback = useCallback(async () => {
     setShuttleRate(0)
@@ -1168,7 +1420,7 @@ export function App(): React.ReactElement {
     [markDirty]
   )
 
-  useIdlePrefetch(IDLE_PREFETCH_TASKS, 2200)
+  useIdlePrefetch(editOnlyMode ? IDLE_PREFETCH_EDIT_ONLY : IDLE_PREFETCH_FULL, 650)
   useAutoMilestones({
     projectRef,
     projectPath,
@@ -4766,7 +5018,7 @@ export function App(): React.ReactElement {
   ])
 
   return (
-    <StudioI18nProvider lang={language}>
+    <>
       <AppShell
         actionToast={actionToast}
         onDragOver={(e) => {
@@ -4932,123 +5184,135 @@ export function App(): React.ReactElement {
       >
         {/* Stage 1: Start */}
         {activeStage === 'start' && (
-          <StartStage
-            language={language}
-            subMode={activeSubMode}
-            editOnlyMode={editOnlyMode}
-            mcpStatus={mcpStatus}
-            studio={studio}
-            caseLoadingId={caseLoadingId}
-            caseLoadingMode={caseLoadingMode}
-            onLoadCase={(item, mode) => {
-              selectSubMode('mode-edit-timeline')
-              void handleLoadCase(item, mode)
-            }}
-            onImportDemoPack={() => {
-              selectSubMode('mode-edit-timeline')
-              void handleLoadSamples()
-            }}
-            onNewEditProject={() => {
-              createNewTab()
-              selectSubMode('mode-edit-timeline')
-            }}
-            onOpenProjectFile={() => {
-              void handleOpenRoom().then(() => {
-                const recalled = recallProjectStage(projectPathRef.current || projectTitleRef.current, 'edit')
-                selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
-              })
-            }}
-            onOpenRecentProjectFile={(fp) => {
-              void openExternalRoomFile(fp, false).then(() => {
-                const recalled = recallProjectStage(fp, 'edit')
-                selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
-              })
-            }}
-            onNavigateSubMode={selectSubMode}
-            onOpenTelaSettings={openTelaSettings}
-            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-          />
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <StartStage
+              language={language}
+              subMode={activeSubMode}
+              editOnlyMode={editOnlyMode}
+              mcpStatus={mcpStatus}
+              studio={studio}
+              caseLoadingId={caseLoadingId}
+              caseLoadingMode={caseLoadingMode}
+              onLoadCase={(item, mode) => {
+                selectSubMode('mode-edit-timeline')
+                void handleLoadCase(item, mode)
+              }}
+              onImportDemoPack={() => {
+                selectSubMode('mode-edit-timeline')
+                void handleLoadSamples()
+              }}
+              onNewEditProject={() => {
+                createNewTab()
+                selectSubMode('mode-edit-timeline')
+              }}
+              onOpenProjectFile={() => {
+                void handleOpenRoom().then(() => {
+                  const recalled = recallProjectStage(projectPathRef.current || projectTitleRef.current, 'edit')
+                  selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
+                })
+              }}
+              onOpenRecentProjectFile={(fp) => {
+                void openExternalRoomFile(fp, false).then(() => {
+                  const recalled = recallProjectStage(fp, 'edit')
+                  selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
+                })
+              }}
+              onNavigateSubMode={selectSubMode}
+              onOpenTelaSettings={openTelaSettings}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
         )}
 
         {/* Stage 2: Assets */}
         {activeStage === 'assets' && !editOnlyMode && (
-          <AssetsStage
-            language={language}
-            subMode={activeSubMode}
-            studio={studio}
-            editMediaAssets={project.assets}
-            editMediaThumbs={thumbs}
-            onOpenImportEditMedia={handleOpenImport}
-            onAppendEditAssetToTimeline={appendAssetToTimeline}
-            onNavigateSubMode={selectSubMode}
-            onOpenTelaSettings={openTelaSettings}
-            onOpenModelDownload={openModelDownload}
-            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-          />
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <AssetsStage
+              language={language}
+              subMode={activeSubMode}
+              studio={studio}
+              editMediaAssets={project.assets}
+              editMediaThumbs={thumbs}
+              onOpenImportEditMedia={handleOpenImport}
+              onAppendEditAssetToTimeline={appendAssetToTimeline}
+              onNavigateSubMode={selectSubMode}
+              onOpenTelaSettings={openTelaSettings}
+              onOpenModelDownload={openModelDownload}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
         )}
 
         {/* Stage 3: Compose */}
         {activeStage === 'compose' && !editOnlyMode && (
-          <ComposeStage
-            language={language}
-            subMode={activeSubMode}
-            studio={studio}
-            onNavigateSubMode={selectSubMode}
-            onOpenTelaSettings={openTelaSettings}
-            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-          />
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <ComposeStage
+              language={language}
+              subMode={activeSubMode}
+              studio={studio}
+              onNavigateSubMode={selectSubMode}
+              onOpenTelaSettings={openTelaSettings}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
         )}
 
         {/* Stage 4: Produce */}
         {activeStage === 'produce' && !editOnlyMode && (
-          <ProduceStage
-            language={language}
-            studio={studio}
-            onNavigateSubMode={selectSubMode}
-            onOpenTelaSettings={openTelaSettings}
-            onOpenModelDownload={openModelDownload}
-            onOpenHealthCheck={openUnifiedHealthCheck}
-            onPushShotsToTimeline={async ({ shotIds }) => {
-              await handlePushStudioShotsToTimeline({ action: 'append', shotIds })
-            }}
-            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-          />
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <ProduceStage
+              language={language}
+              studio={studio}
+              onNavigateSubMode={selectSubMode}
+              onOpenTelaSettings={openTelaSettings}
+              onOpenModelDownload={openModelDownload}
+              onOpenHealthCheck={openUnifiedHealthCheck}
+              onPushShotsToTimeline={async ({ shotIds }) => {
+                await handlePushStudioShotsToTimeline({ action: 'append', shotIds })
+              }}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
         )}
 
         {/* Stage 6: Deliver */}
         {activeStage === 'deliver' && (
-          <DeliverStage
-            language={language}
-            subMode={activeSubMode}
-            editOnlyMode={editOnlyMode}
-            project={project}
-            projectPath={projectPath}
-            projectTitle={projectTitle}
-            playheadSec={playheadRef.current}
-            studio={studio}
-            onOpenHealthCheck={openUnifiedHealthCheck}
-            onExportRoom={() => void handleExportProjectVariant('room')}
-            onExportDcut={() => void handleExportProjectVariant('dcut')}
-            onExportEnqueued={(filename) => showToast(`${ex.exportEnqueuedToast}: ${filename}`, 2800)}
-            onRestoreRoomJson={(roomJson, label) => {
-              try {
-                const parsed = JSON.parse(roomJson) as { project?: Project }
-                const raw = (parsed.project ?? parsed) as Project
-                if (raw && Array.isArray(raw.clips)) {
-                  mutateProject(() => normalizeLoadedProject(raw))
-                  showToast(label, 3000)
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <DeliverStage
+              language={language}
+              subMode={activeSubMode}
+              editOnlyMode={editOnlyMode}
+              project={project}
+              projectPath={projectPath}
+              projectTitle={projectTitle}
+              playheadSec={playheadRef.current}
+              studio={studio}
+              onOpenHealthCheck={openUnifiedHealthCheck}
+              onExportRoom={() => void handleExportProjectVariant('room')}
+              onExportDcut={() => void handleExportProjectVariant('dcut')}
+              onExportEnqueued={(filename) => showToast(`${ex.exportEnqueuedToast}: ${filename}`, 2800)}
+              onRestoreRoomJson={(roomJson, label) => {
+                try {
+                  const parsed = JSON.parse(roomJson) as { project?: Project }
+                  const raw = (parsed.project ?? parsed) as Project
+                  if (raw && Array.isArray(raw.clips)) {
+                    mutateProject(() => normalizeLoadedProject(raw))
+                    showToast(label, 3000)
+                  }
+                } catch {
+                  showToast(language === 'zh-CN' ? '恢复快照失败' : 'Failed to parse snapshot', 2600)
                 }
-              } catch {
-                showToast(language === 'zh-CN' ? '恢复快照失败' : 'Failed to parse snapshot', 2600)
-              }
-            }}
-            onNavigateSubMode={selectSubMode}
-            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-          />
+              }}
+              onNavigateSubMode={selectSubMode}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
         )}
 
-        {/* Stage 5: Edit (Extracted into EditStage.tsx — zero legacy top quickbar, embedded sub-views) */}
-        <EditStage
+        {/* Stage 5: Edit (Mounted lazily on first entry, then kept alive to preserve WebGL2 context) */}
+        {(editStageMounted || activeStage === 'edit') && (
+          <Suspense fallback={activeStage === 'edit' ? STAGE_LOADING_FALLBACK : null}>
+            <EditStage
           visible={activeStage === 'edit'}
           activeSubMode={activeSubMode}
           magicEditingLock={magicEditingLock}
@@ -5474,80 +5738,93 @@ export function App(): React.ReactElement {
             onAddTransitionClip: (kind, dur) => handleAddTransitionClip(kind, dur),
             onInsertSoundAsset: handleInsertSoundAsset
           }}
-        />
+            />
+            <EditStageReadyNotifier onReady={handleEditStageReady} />
+          </Suspense>
+        )}
       </AppShell>
 
-      <CommandPalette
-        open={commandPaletteOpen}
-        initialMagicMode={commandPaletteInitialMagic}
-        language={language}
-        actions={commandActions}
-        project={project}
-        playheadRef={playheadRef}
-        selectedClipId={selectedClipId}
-        swarmEnabled={swarmEnabled}
-        onClose={() => setCommandPaletteOpen(false)}
-        onEnterEditStage={() => {
-          if (activeStage !== 'edit') selectSubMode('mode-edit-timeline')
-        }}
-        onOpenMagicSettings={() => {
-          setSettingsInitialTab('ai')
-          setShowSettings(true)
-        }}
-        onAutoEdit={() => void handleAutoEdit()}
-        onRecordHistory={recordMagicHistory}
-        onToast={(msg, ms) => showToast(msg, ms ?? 3200)}
-        onMagicStageChange={handleMagicStageEvent}
-        onStartShowPlan={(plan) => triggerShowPlan(plan)}
-        onMagicNote={(note) => scheduleMagicNote(note, 350)}
-      />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandPaletteOpen}
+            initialMagicMode={commandPaletteInitialMagic}
+            language={language}
+            actions={commandActions}
+            project={project}
+            playheadRef={playheadRef}
+            selectedClipId={selectedClipId}
+            swarmEnabled={swarmEnabled}
+            onClose={() => setCommandPaletteOpen(false)}
+            onEnterEditStage={() => {
+              if (activeStage !== 'edit') selectSubMode('mode-edit-timeline')
+            }}
+            onOpenMagicSettings={() => {
+              setSettingsInitialTab('ai')
+              setShowSettings(true)
+            }}
+            onAutoEdit={() => void handleAutoEdit()}
+            onRecordHistory={recordMagicHistory}
+            onToast={(msg, ms) => showToast(msg, ms ?? 3200)}
+            onMagicStageChange={handleMagicStageEvent}
+            onStartShowPlan={(plan) => triggerShowPlan(plan)}
+            onMagicNote={(note) => scheduleMagicNote(note, 350)}
+          />
+        </Suspense>
+      )}
 
-      {!editOnlyMode && (
-        <ByoaDirectorDrawer
-          lang={language}
-          open={byoaDrawerOpen}
-          projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
-          onClose={() => setByoaDrawerOpen(false)}
-          onRefreshWorkspace={async () => {
-            await studio.refreshState()
-            await studio.refreshCanvasGraph(false)
-          }}
-          onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-        />
+      {!editOnlyMode && (byoaDrawerOpen || byoaEverOpened) && (
+        <Suspense fallback={null}>
+          <ByoaDirectorDrawer
+            lang={language}
+            open={byoaDrawerOpen}
+            projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
+            onClose={() => setByoaDrawerOpen(false)}
+            onRefreshWorkspace={async () => {
+              await studio.refreshState()
+              await studio.refreshCanvasGraph(false)
+            }}
+            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+          />
+        </Suspense>
+      )}
+
+      {!editOnlyMode && Boolean(studio.upscaleDrawerTarget) && (
+        <Suspense fallback={null}>
+          <UpscaleDrawer
+            lang={language}
+            open={Boolean(studio.upscaleDrawerTarget)}
+            target={studio.upscaleDrawerTarget}
+            hwStatus={studio.hwStatus}
+            previewConfig={studio.studioState?.previewConfig || null}
+            busy={studio.busy}
+            onClose={() => studio.setUpscaleDrawerTarget(null)}
+            onUpdatePreviewConfig={async (patch) => {
+              await studio.runAction('set_studio_ui', patch, undefined, false)
+            }}
+            onRunUpscale={studio.handleRunUpscale}
+            onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+            onOpenFullUpscalePage={() => {
+              if (studio.upscaleDrawerTarget?.assetId) {
+                studio.setUpscalePreselectAssetId(studio.upscaleDrawerTarget.assetId)
+              }
+              studio.setUpscaleDrawerTarget(null)
+              selectSubMode('mode-upscale')
+            }}
+          />
+        </Suspense>
       )}
 
       {!editOnlyMode && (
-        <UpscaleDrawer
-          lang={language}
-          open={Boolean(studio.upscaleDrawerTarget)}
-          target={studio.upscaleDrawerTarget}
-          hwStatus={studio.hwStatus}
-          previewConfig={studio.studioState?.previewConfig || null}
-          busy={studio.busy}
-          onClose={() => studio.setUpscaleDrawerTarget(null)}
-          onUpdatePreviewConfig={async (patch) => {
-            await studio.runAction('set_studio_ui', patch, undefined, false)
-          }}
-          onRunUpscale={studio.handleRunUpscale}
-          onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
-          onOpenFullUpscalePage={() => {
-            if (studio.upscaleDrawerTarget?.assetId) {
-              studio.setUpscalePreselectAssetId(studio.upscaleDrawerTarget.assetId)
-            }
-            studio.setUpscaleDrawerTarget(null)
-            selectSubMode('mode-upscale')
-          }}
-        />
-      )}
-
-      {!editOnlyMode && (
-        <AgentDownloadConfirmModal
-          language={language}
-          onToast={(msg, ms) => showToast(msg, ms ?? 2800)}
-          onResolved={() => {
-            void studio.refreshTelaStatus()
-          }}
-        />
+        <Suspense fallback={null}>
+          <AgentDownloadConfirmModal
+            language={language}
+            onToast={(msg, ms) => showToast(msg, ms ?? 2800)}
+            onResolved={() => {
+              void studio.refreshTelaStatus()
+            }}
+          />
+        </Suspense>
       )}
 
       {contextMenu && (
@@ -5927,6 +6204,6 @@ export function App(): React.ReactElement {
         }}
         onDone={() => setMagicNote(null)}
       />
-    </StudioI18nProvider>
+    </>
   )
 }

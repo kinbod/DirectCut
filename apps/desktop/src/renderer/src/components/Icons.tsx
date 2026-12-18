@@ -595,6 +595,56 @@ export const MoonIcon: React.FC<IconProps> = ({ size = 14, className, style }) =
   </svg>
 )
 
+export const SkipStartIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M3.4 3.4V12.6" />
+    <path d="M12.6 3.8L6.2 8L12.6 12.2V3.8Z" fill="currentColor" />
+  </svg>
+)
+
+export const SkipEndIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M3.4 3.8L9.8 8L3.4 12.2V3.8Z" fill="currentColor" />
+    <path d="M12.6 3.4V12.6" />
+  </svg>
+)
+
+export const StepPrevIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M4.2 3.8V12.2" />
+    <path d="M11.6 3.8L6.8 8L11.6 12.2" />
+  </svg>
+)
+
+export const StepNextIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M4.4 3.8L9.2 8L4.4 12.2" />
+    <path d="M11.8 3.8V12.2" />
+  </svg>
+)
+
+export const VolumeIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M2.4 6.2H5.1L8.6 3.4V12.6L5.1 9.8H2.4V6.2Z" />
+    <path d="M10.9 5.9C11.9 6.9 11.9 9.1 10.9 10.1" />
+    <path d="M12.6 4.2C14.3 5.9 14.3 10.1 12.6 11.8" />
+  </svg>
+)
+
+export const VolumeMuteIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M2.4 6.2H5.1L8.6 3.4V12.6L5.1 9.8H2.4V6.2Z" />
+    <path d="M10.9 6.1L14.1 9.9M14.1 6.1L10.9 9.9" />
+  </svg>
+)
+
+export const GridIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <rect x="2.4" y="2.4" width="11.2" height="11.2" rx="1.2" />
+    <path d="M6.1 2.4V13.6M9.9 2.4V13.6M2.4 6.1H13.6M2.4 9.9H13.6" />
+  </svg>
+)
+
 export type StudioIconName =
   | 'home'
   | 'book'
@@ -675,6 +725,13 @@ export type StudioIconName =
   | 'dna'
   | 'bell'
   | 'layers'
+  | 'skipStart'
+  | 'skipEnd'
+  | 'stepPrev'
+  | 'stepNext'
+  | 'volume'
+  | 'volumeMute'
+  | 'grid'
 
 const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   home: HomeIcon,
@@ -755,7 +812,14 @@ const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   scale: ScaleIcon,
   dna: DnaIcon,
   bell: BellIcon,
-  layers: LayersIcon
+  layers: LayersIcon,
+  skipStart: SkipStartIcon,
+  skipEnd: SkipEndIcon,
+  stepPrev: StepPrevIcon,
+  stepNext: StepNextIcon,
+  volume: VolumeIcon,
+  volumeMute: VolumeMuteIcon,
+  grid: GridIcon
 }
 
 export const StudioIcon: React.FC<IconProps & { name: StudioIconName }> = ({ name, size = 13, className, style }) => {

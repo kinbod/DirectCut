@@ -1,14 +1,27 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React from 'react'
+import React, { Suspense } from 'react'
+import '../studio/styles/index.css'
 import { StudioIcon } from '../components/Icons'
-import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
 import type { AppLanguage } from '../i18n'
+import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
-import { CanvasStudioView, Director3DStageView, InteractiveStoryView } from '../studio'
 import type { StudioCanvasGraph, StudioSubtitleCue } from '../studio/studioTypes'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
+
+const LazyTelaFirstRunWizard = React.lazy(() =>
+  import('../components/TelaFirstRunWizard').then((m) => ({ default: m.TelaFirstRunWizard }))
+)
+const LazyCanvasStudioView = React.lazy(() =>
+  import('../studio/components/CanvasStudioView').then((m) => ({ default: m.CanvasStudioView }))
+)
+const LazyDirector3DStageView = React.lazy(() =>
+  import('../studio/components/Director3DStageView').then((m) => ({ default: m.Director3DStageView }))
+)
+const LazyInteractiveStoryView = React.lazy(() =>
+  import('../studio/components/InteractiveStoryView').then((m) => ({ default: m.InteractiveStoryView }))
+)
 
 export interface ComposeStageProps {
   language: AppLanguage
@@ -53,17 +66,19 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
       )}
       {studio.showTelaFirstRunWizard && (
         <div className="dc-tela-wizard-overlay">
-          <TelaFirstRunWizard
-            language={language}
-            status={studio.telaStatus}
-            onDismiss={() => studio.setWizardDismissed(true)}
-            onConfigured={(st) => {
-              studio.setTelaStatus(st)
-              studio.setWizardDismissed(true)
-            }}
-            onOpenSettings={onOpenTelaSettings}
-            onToast={(m) => onNotify(m, false)}
-          />
+          <Suspense fallback={null}>
+            <LazyTelaFirstRunWizard
+              language={language}
+              status={studio.telaStatus}
+              onDismiss={() => studio.setWizardDismissed(true)}
+              onConfigured={(st) => {
+                studio.setTelaStatus(st)
+                studio.setWizardDismissed(true)
+              }}
+              onOpenSettings={onOpenTelaSettings}
+              onToast={(m) => onNotify(m, false)}
+            />
+          </Suspense>
         </div>
       )}
     </>
@@ -71,59 +86,69 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
 
   if (subMode === 'mode-director3d') {
     return (
-      <div className="dc-stage-page" data-testid="stage-view-director3d">
-        {renderTelaGate()}
-        <Director3DStageView
-          lang={language}
-          initialStage3d={studio.project?.stage3d}
-          shots={studio.shots}
-          assets={studio.assets}
-          selectedShotId={studio.selectedShot?.id || ''}
-          busy={studio.busy}
-          onRefreshState={studio.refreshState}
-          onSyncShotPrompt={async (shotId, prompt) => {
-            await studio.runAction(
-              'update_shot',
-              { shotId, patch: { prompt } },
-              zh ? '已将 3D 空间提示词同步至分镜' : 'Synced 3D spatial prompt to shot'
-            )
-          }}
-          onOpenShotInVideo={(shotId) => {
-            void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
-            onNavigateSubMode('mode-video')
-          }}
-          onNotify={onNotify}
-        />
-      </div>
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-director3d">
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyDirector3DStageView
+              lang={language}
+              initialStage3d={studio.project?.stage3d}
+              shots={studio.shots}
+              assets={studio.assets}
+              selectedShotId={studio.selectedShot?.id || ''}
+              busy={studio.busy}
+              onRefreshState={studio.refreshState}
+              onSyncShotPrompt={async (shotId, prompt) => {
+                await studio.runAction(
+                  'update_shot',
+                  { shotId, patch: { prompt } },
+                  zh ? '已将 3D 空间提示词同步至分镜' : 'Synced 3D spatial prompt to shot'
+                )
+              }}
+              onOpenShotInVideo={(shotId) => {
+                void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
+                onNavigateSubMode('mode-video')
+              }}
+              onNotify={onNotify}
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
     )
   }
 
   if (subMode === 'mode-interactive') {
     return (
-      <div className="dc-stage-page" data-testid="stage-view-interactive">
-        {renderTelaGate()}
-        <InteractiveStoryView
-          lang={language}
-          initialStory={studio.project?.interactiveStory || null}
-          assets={studio.assets}
-          shots={studio.shots}
-          busy={studio.busy}
-          onRefreshState={studio.refreshState}
-          onOpenShotInVideo={(shotId) => {
-            void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
-            onNavigateSubMode('mode-video')
-          }}
-          onNotify={onNotify}
-        />
-      </div>
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-interactive">
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyInteractiveStoryView
+              lang={language}
+              initialStory={studio.project?.interactiveStory || null}
+              assets={studio.assets}
+              shots={studio.shots}
+              busy={studio.busy}
+              onRefreshState={studio.refreshState}
+              onOpenShotInVideo={(shotId) => {
+                void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
+                onNavigateSubMode('mode-video')
+              }}
+              onNotify={onNotify}
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
     )
   }
 
   // Default: mode-canvas
   return (
-    <div className="dc-stage-page" data-testid="stage-view-canvas">
-      {renderTelaGate()}
-      <CanvasStudioView
+    <StudioI18nProvider lang={language}>
+      <div className="dc-stage-page" data-testid="stage-view-canvas">
+        {renderTelaGate()}
+        <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+          <LazyCanvasStudioView
         lang={language}
         graph={studio.canvasGraph}
         subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
@@ -218,7 +243,9 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
         onRefineShot={(shotId, tier) => {
           void studio.runAction('refine_shot', { shotId, tier, async: true }, zh ? `已提交 ${tier} 精修队列` : `Queued ${tier} refine`, false)
         }}
-      />
-    </div>
+          />
+        </Suspense>
+      </div>
+    </StudioI18nProvider>
   )
 }

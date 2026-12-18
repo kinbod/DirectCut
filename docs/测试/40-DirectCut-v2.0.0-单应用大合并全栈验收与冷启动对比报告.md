@@ -127,3 +127,29 @@
 - **冷启动与无 Tela 证据**：`measure_cold_start_v2.mjs`、`u5_qa_cold_start.json`、`u5_qa_no_tela.json`、`u5_qa_matrix_notela.log`、`outputs/v2_ui_matrix/`（71 张矩阵 PNG）；
 - **Tela `v0.5.24` 实装与兼容证据**：`verify_tela_live.mjs`、`verify_tela_live_result.json`、`verify_v0524_compat.mjs`、`v0524_compat_result.json`、`v0524_doctor.json`、`v0524_studio_selftest.log`、`v0524_smoke_*.log`；
 - **阶段 4A 发版与零捆绑校验日志**：`p4_*.log`（`release:dry-run v2.0.0`, `scanned=218 staged files, forbidden=0`）。
+
+---
+
+## 七、`v2.0.0` 精修优化轮验收追加（冷启动拆包 + U3.6 帧精确监看器 + UI 动效/质感）
+
+在完成 v2.0.0 主合并后，针对首包体积、制片监看器播放精度与界面动效细节完成了三线并行精修并全量复验：
+
+### 7.1 按阶段拆包与主包瘦身对比（`out/renderer/assets/`）
+
+| 产物 | 精修前 (KB) | 精修后 (KB) | 变化 |
+| :--- | ---: | ---: | :--- |
+| **`index-*.js`（主入口）** | `1,360.17` | **`215.79`** | **`-84.1%`**（含 `core-runtime` `279.47 KB` 合计 `495.26 KB`，净压减 **`-63.6%`**，0 circular chunk warnings） |
+| **`index-*.css`（首屏样式）** | `233.79` | **`162.31`** | **`-30.6%`**（4 份制片 CSS 剥离为按需 chunk，仅剪辑模式 0 加载） |
+| 仅剪辑模式制片污染核验（V8 `Debugger.scriptParsed` + `document.styleSheets`） | 同步加载全部制片 JS/CSS | **`0` 个制片 JS / `0` 份制片 CSS** | 3/3 轮 `allZeroStudioChunkPollution = true`，`allZeroTelaProbed = true` |
+
+### 7.2 精修后冷启动对比实测（`scratch/opt_qa_cold_start.json`）
+
+- **完整 6 阶段模式（3 轮中位数）**：HTTP 监听 **`222.9 ms`**（优于 `v1.5.0` `228.8 ms` 与精修前 `258.6 ms`）、`/health` **`232.5 ms`**、MCP `initialize` **`890.9 ms`**（快于精修前 `-93.5 ms`，反超 `v1.5.0` `905.4 ms`）、最优轮双 rAF 首帧 **`976.0 ms`**（首次打入 1 秒以内，优于 `v1.5.0` `1,024.5 ms`），3/3 轮 0 Tela 探测；
+- **仅剪辑模式（`DIRECTCUT_EDIT_ONLY=1`）**：稳态轮（无 Windows 250ms `spawn()` 进程拉起抖动）HTTP 监听 **`219.8 ms`**、`/health` **`229.4 ms`**、MCP `initialize` **`892.3–931.0 ms`**、双 rAF 首帧 **`1,048.3 ms`**（R2），3/3 轮 `101` 工具、3 阶段、0 Tela 探测、0 制片 chunk。
+
+### 7.3 U3.6 制片监看器帧精确升级（新增持久回归 `M13`）与 UI 质感精修
+
+- **`StudioPrecisionPlayer` 彻底替代原生 `<video controls>`**：`requestVideoFrameCallback` 锁帧 `HH:MM:SS:FF` + 帧号 `F040 / 124 @ 24fps`、帧对齐可拖拽 Scrub 进度条 + 悬浮预览气泡、`,`/`.` 逐帧步进（严守不拦截 `←/→` 保护 `M03`）、`J/K/L` 与 `0.25×–2×` 倍速、三分网格 / 9:16 避脸安全区 / 居中十字 SVG 覆盖层；
+- **A/B 分屏双视频锁帧同步实测（`M13`）**：共用底部唯一传输条，实测同步偏差 **逐帧 `0.0000s`、拖拽 Scrub `0.0000s`、播放中 `0.0064s`、暂停后 `0.0000s`**（远优于 `<= 0.05s`）；
+- **UI 质感与动效**：四套主题 6px 极细圆角滚动条、140ms 零卸载阶段切换微动效（遵循 `prefers-reduced-motion`）、`⌘K`/弹窗毛玻璃 `backdrop-filter: blur(12px)` 与多层柔和阴影、全域 `tabular-nums` 等宽防抖及紧凑/标准密度联动；
+- **精修后全栈门禁终验全绿（`scratch/opt_qa_*.log`）**：`codegen --check --strict-cpp` **135/135**、`check-studio-i18n` **33 files / 0 ZH / 0 emoji**、`check-testid-conflicts` **606 testids / 0 conflicts**、`pnpm test:unit` **99/99**、`typecheck && build` **0 errors**、`pnpm mcp:check` **135/5/9/14**、`pnpm test:mcp` **108/108 (`called=135/135`)**、`pnpm test:ui` **36/36（含新 `M13`, `exceptions=0, consoleErrors=0`）**。

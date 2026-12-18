@@ -1,14 +1,12 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { Suspense, useEffect, useMemo, useState } from 'react'
 import type { McpServerStatus } from '../../../preload/index.d'
 import { StudioIcon } from '../components/Icons'
-import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import type { ShellSubModeId } from '../shell/stages'
-import { DramaAdaptView, HomeStudioView } from '../studio'
 import {
   getCaseLibraryBridge,
   pickLocalizedCaseText,
@@ -16,6 +14,44 @@ import {
   type CaseLibraryItem
 } from '../types/caseLibrary'
 import { mapStudioWorkspaceModeToSubMode, type StudioWorkspaceController } from './useStudioWorkspace'
+
+const LazyTelaFirstRunWizard = React.lazy(() =>
+  import('../components/TelaFirstRunWizard').then((m) => ({ default: m.TelaFirstRunWizard }))
+)
+
+const LazyHomeStudioView = React.lazy(async () => {
+  const [, i18nMod, viewMod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('../studio/styles/index.css'),
+    import('../i18nStudio'),
+    import('../studio/components/HomeStudioView')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { HomeStudioView } = viewMod
+  const Wrapped: React.FC<React.ComponentProps<typeof HomeStudioView>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <HomeStudioView {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+})
+
+const LazyDramaAdaptView = React.lazy(async () => {
+  const [, i18nMod, viewMod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('../studio/styles/index.css'),
+    import('../i18nStudio'),
+    import('../studio/components/DramaAdaptView')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { DramaAdaptView } = viewMod
+  const Wrapped: React.FC<React.ComponentProps<typeof DramaAdaptView>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <DramaAdaptView {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+})
 
 export interface StartStageProps {
   language: AppLanguage
@@ -126,30 +162,34 @@ export const StartStage: React.FC<StartStageProps> = ({
           </div>
         )}
 
-        <DramaAdaptView
-          lang={language}
-          busy={studio.busy}
-          onRefreshState={studio.refreshState}
-          onProjectBuilt={(targetMode) => {
-            void studio.refreshCanvasGraph(false)
-            onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
-          }}
-          onNotify={onNotify}
-        />
+        <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+          <LazyDramaAdaptView
+            lang={language}
+            busy={studio.busy}
+            onRefreshState={studio.refreshState}
+            onProjectBuilt={(targetMode) => {
+              void studio.refreshCanvasGraph(false)
+              onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
+            }}
+            onNotify={onNotify}
+          />
+        </Suspense>
 
         {studio.showTelaFirstRunWizard && (
           <div className="dc-tela-wizard-overlay">
-            <TelaFirstRunWizard
-              language={language}
-              status={studio.telaStatus}
-              onDismiss={() => studio.setWizardDismissed(true)}
-              onConfigured={(st) => {
-                studio.setTelaStatus(st)
-                studio.setWizardDismissed(true)
-              }}
-              onOpenSettings={onOpenTelaSettings}
-              onToast={(m) => onNotify(m, false)}
-            />
+            <Suspense fallback={null}>
+              <LazyTelaFirstRunWizard
+                language={language}
+                status={studio.telaStatus}
+                onDismiss={() => studio.setWizardDismissed(true)}
+                onConfigured={(st) => {
+                  studio.setTelaStatus(st)
+                  studio.setWizardDismissed(true)
+                }}
+                onOpenSettings={onOpenTelaSettings}
+                onToast={(m) => onNotify(m, false)}
+              />
+            </Suspense>
           </div>
         )}
       </div>
@@ -212,49 +252,51 @@ export const StartStage: React.FC<StartStageProps> = ({
 
       {launcherTab === 'ai-templates' && !editOnlyMode ? (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <HomeStudioView
-            lang={language}
-            project={studio.project}
-            availableTemplates={studio.studioState?.availableTemplates}
-            hwStatus={studio.hwStatus}
-            mcpStatus={studioMcpInfo}
-            busy={studio.busy}
-            onBlankCanvas={async () => {
-              await studio.ensureStudioLoaded()
-              const r = await studio.runAction(
-                'new_studio_project',
-                { name: zh ? '新建空白画布工程' : 'Blank Canvas Project' },
-                zh ? '已新建空白画布工程' : 'Created blank canvas project'
-              )
-              if (r) {
-                await studio.refreshCanvasGraph(false)
-                onNavigateSubMode('mode-canvas')
-              }
-            }}
-            onGoto3D={() => onNavigateSubMode('mode-director3d')}
-            onGotoAdapt={() => onNavigateSubMode('mode-adapt')}
-            onGotoInteractive={() => onNavigateSubMode('mode-interactive')}
-            onOpenProjectFile={onOpenProjectFile}
-            onOpenRecentProject={async (p) => {
-              if (/\.(room|dcut|cutplay)$/i.test(p)) {
-                onOpenRecentProjectFile(p)
-                return
-              }
-              await studio.ensureStudioLoaded()
-              const r = await studio.runAction('open_studio_project', { path: p }, zh ? `已打开工程: ${p}` : `Opened: ${p}`)
-              if (r) {
-                await studio.refreshCanvasGraph(false)
-                onNavigateSubMode('mode-video')
-              }
-            }}
-            onRefreshState={studio.refreshState}
-            onAfterInstantiateTemplate={(_tpl, targetMode) => {
-              void studio.refreshCanvasGraph(false)
-              onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
-            }}
-            onChangeWorkspaceMode={(wm) => onNavigateSubMode(mapStudioWorkspaceModeToSubMode(wm))}
-            onNotify={onNotify}
-          />
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyHomeStudioView
+              lang={language}
+              project={studio.project}
+              availableTemplates={studio.studioState?.availableTemplates}
+              hwStatus={studio.hwStatus}
+              mcpStatus={studioMcpInfo}
+              busy={studio.busy}
+              onBlankCanvas={async () => {
+                await studio.ensureStudioLoaded()
+                const r = await studio.runAction(
+                  'new_studio_project',
+                  { name: zh ? '新建空白画布工程' : 'Blank Canvas Project' },
+                  zh ? '已新建空白画布工程' : 'Created blank canvas project'
+                )
+                if (r) {
+                  await studio.refreshCanvasGraph(false)
+                  onNavigateSubMode('mode-canvas')
+                }
+              }}
+              onGoto3D={() => onNavigateSubMode('mode-director3d')}
+              onGotoAdapt={() => onNavigateSubMode('mode-adapt')}
+              onGotoInteractive={() => onNavigateSubMode('mode-interactive')}
+              onOpenProjectFile={onOpenProjectFile}
+              onOpenRecentProject={async (p) => {
+                if (/\.(room|dcut|cutplay)$/i.test(p)) {
+                  onOpenRecentProjectFile(p)
+                  return
+                }
+                await studio.ensureStudioLoaded()
+                const r = await studio.runAction('open_studio_project', { path: p }, zh ? `已打开工程: ${p}` : `Opened: ${p}`)
+                if (r) {
+                  await studio.refreshCanvasGraph(false)
+                  onNavigateSubMode('mode-video')
+                }
+              }}
+              onRefreshState={studio.refreshState}
+              onAfterInstantiateTemplate={(_tpl, targetMode) => {
+                void studio.refreshCanvasGraph(false)
+                onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
+              }}
+              onChangeWorkspaceMode={(wm) => onNavigateSubMode(mapStudioWorkspaceModeToSubMode(wm))}
+              onNotify={onNotify}
+            />
+          </Suspense>
         </div>
       ) : (
         <div className="dc-stage-scroll" data-testid="start-edit-cases-panel">

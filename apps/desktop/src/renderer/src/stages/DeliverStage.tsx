@@ -5,7 +5,6 @@ import React, { Suspense } from 'react'
 import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import type { ShellSubModeId } from '../shell/stages'
-import { ExportShareView } from '../studio'
 import type { StudioSubtitleCue } from '../studio/studioTypes'
 import { projectDuration, type Project } from '../types/project'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
@@ -16,6 +15,22 @@ const ExportModal = React.lazy(() =>
 const VersionHistoryModal = React.lazy(() =>
   import('../components/VersionHistoryModal').then((m) => ({ default: m.VersionHistoryModal }))
 )
+const LazyExportShareView = React.lazy(async () => {
+  const [, i18nMod, viewMod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('../studio/styles/index.css'),
+    import('../i18nStudio'),
+    import('../studio/components/ExportShareView')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { ExportShareView } = viewMod
+  const Wrapped: React.FC<React.ComponentProps<typeof ExportShareView>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <ExportShareView {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+})
 
 export interface DeliverStageProps {
   language: AppLanguage
@@ -78,20 +93,22 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   if (subMode === 'mode-localization' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-localization">
-        <ExportShareView
-          lang={language}
-          sectionMode="localization"
-          project={studio.project}
-          projectFilePath={studio.studioState?.projectFilePath || projectPath}
-          subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
-          busy={studio.busy}
-          onRefreshState={studio.refreshState}
-          onExportBundle={studio.handleExportBundle}
-          onRunAudit={async () => {
-            onOpenHealthCheck()
-          }}
-          onNotify={onNotify}
-        />
+        <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+          <LazyExportShareView
+            lang={language}
+            sectionMode="localization"
+            project={studio.project}
+            projectFilePath={studio.studioState?.projectFilePath || projectPath}
+            subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
+            busy={studio.busy}
+            onRefreshState={studio.refreshState}
+            onExportBundle={studio.handleExportBundle}
+            onRunAudit={async () => {
+              onOpenHealthCheck()
+            }}
+            onNotify={onNotify}
+          />
+        </Suspense>
       </div>
     )
   }
@@ -99,20 +116,22 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   if (subMode === 'mode-share' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-share">
-        <ExportShareView
-          lang={language}
-          sectionMode="share"
-          project={studio.project}
-          projectFilePath={studio.studioState?.projectFilePath || projectPath}
-          subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
-          busy={studio.busy}
-          onRefreshState={studio.refreshState}
-          onExportBundle={studio.handleExportBundle}
-          onRunAudit={async () => {
-            onOpenHealthCheck()
-          }}
-          onNotify={onNotify}
-        />
+        <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+          <LazyExportShareView
+            lang={language}
+            sectionMode="share"
+            project={studio.project}
+            projectFilePath={studio.studioState?.projectFilePath || projectPath}
+            subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
+            busy={studio.busy}
+            onRefreshState={studio.refreshState}
+            onExportBundle={studio.handleExportBundle}
+            onRunAudit={async () => {
+              onOpenHealthCheck()
+            }}
+            onNotify={onNotify}
+          />
+        </Suspense>
       </div>
     )
   }

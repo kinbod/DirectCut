@@ -88,13 +88,17 @@
   font-size: 12px;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 0.14s, background 0.14s;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .proj-menu-trigger:hover,
 .proj-menu-trigger.open {
   border-color: var(--control);
   background: var(--raised);
+}
+
+.proj-menu-trigger:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .proj-menu-name {
@@ -112,11 +116,13 @@
   padding: 6px;
   border-radius: 9px;
   border: 1px solid var(--control);
-  background: var(--panel);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--dc-popover-shadow, 0 14px 36px rgba(0, 0, 0, 0.42)), inset 0 1px 0 var(--top-light);
   display: flex;
   flex-direction: column;
   gap: 2px;
+  animation: dcPopoverPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .proj-menu-item {
@@ -190,16 +196,22 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s, color 0.12s;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
-.stage-subtab-btn:hover {
+.stage-subtab-btn:hover:not(.active) {
   color: var(--text);
+  background: var(--hover);
+}
+
+.stage-subtab-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .stage-subtab-btn.active {
   background: var(--accent);
   color: var(--on-text);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
 .cmd-trigger-btn {
@@ -214,12 +226,17 @@
   font-size: 11px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 90ms ease;
 }
 
 .cmd-trigger-btn:hover {
   border-color: var(--control);
   color: var(--text);
   background: var(--raised);
+}
+
+.cmd-trigger-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .cmd-trigger-btn kbd {
@@ -271,18 +288,23 @@
   justify-content: center;
   gap: 2px;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s, border-color 0.14s;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 140ms ease;
 }
 
 .stage-rail-btn:hover {
-  background: var(--sheet);
+  background: var(--hover);
   color: var(--text);
+}
+
+.stage-rail-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .stage-rail-btn.active {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--text);
+  box-shadow: inset 0 1px 0 var(--top-light);
 }
 
 .stage-rail-shortcut {
@@ -292,6 +314,7 @@
   font-size: 9px;
   font-weight: 700;
   color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .stage-rail-btn.active .stage-rail-shortcut {
@@ -323,6 +346,7 @@
   border-top: 1px solid var(--stroke);
   font-size: 11px;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
   position: relative;
   z-index: 35;
 }
@@ -412,11 +436,13 @@
   max-height: 290px;
   border-radius: 9px;
   border: 1px solid var(--control);
-  background: var(--panel);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--dc-popover-shadow, 0 14px 36px rgba(0, 0, 0, 0.42)), inset 0 1px 0 var(--top-light);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: dcPopoverPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .statusbar-queue-list {
@@ -515,11 +541,13 @@
   max-height: 380px;
   border-radius: 10px;
   border: 1px solid var(--control);
-  background: var(--panel);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--dc-modal-shadow, 0 18px 48px rgba(0, 0, 0, 0.42)), inset 0 1px 0 var(--top-light);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: dcPopoverPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .notification-list {
@@ -573,11 +601,16 @@
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(0, 0, 0, 0.58);
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: 76px;
+}
+
+[data-theme='light'] .cmd-palette-backdrop {
+  background: rgba(15, 23, 42, 0.24);
 }
 
 .cmd-palette-card {
@@ -585,11 +618,13 @@
   max-width: calc(100vw - 32px);
   border-radius: 12px;
   border: 1px solid var(--control);
-  background: var(--panel);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--dc-modal-shadow, 0 18px 48px rgba(0, 0, 0, 0.42)), inset 0 1px 0 var(--top-light);
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  animation: dcModalPopIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .cmd-palette-input-row {

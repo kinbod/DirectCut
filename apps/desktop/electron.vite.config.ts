@@ -29,14 +29,102 @@ export default defineConfig({
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/scheduler')) {
+            const norm = id.replace(/\\/g, '/')
+            if (
+              norm.includes('node_modules/react/') ||
+              norm.includes('node_modules/react-dom/') ||
+              norm.includes('node_modules/scheduler/')
+            ) {
               return 'vendor-react'
             }
-            if (id.includes('i18nExtra')) {
+            if (norm.endsWith('/i18nExtra.ts')) {
               return 'i18n-extra'
             }
-            if (id.includes('i18n.ts')) {
+            if (norm.endsWith('/i18nStudio.ts')) {
+              return 'i18n-studio'
+            }
+            if (
+              norm.endsWith('/i18n.ts') ||
+              norm.endsWith('/i18nWaveB.ts') ||
+              norm.endsWith('/src/shared/brand.ts')
+            ) {
               return 'i18n-core'
+            }
+            // Shared app-core utilities used by App.tsx & multiple stages — isolate from lazy stage chunks so Rollup never hoists them into stage-start/stage-deliver/stage-edit
+            if (
+              norm.includes('/src/shared/') ||
+              norm.includes('/src/renderer/src/types/') ||
+              norm.includes('/src/renderer/src/utils/') ||
+              norm.endsWith('/components/Icons.tsx') ||
+              norm.endsWith('/components/TopTitleBar.tsx') ||
+              norm.endsWith('/stages/useStudioWorkspace.ts') ||
+              norm.endsWith('/shell/stages.ts') ||
+              norm.includes('vite/preload-helper')
+            ) {
+              return 'core-runtime'
+            }
+            // Shared AI Studio runtime helpers used across AI stages (never statically imported by index or EditStage)
+            if (
+              norm.endsWith('/studio/studioTypes.ts') ||
+              norm.endsWith('/studio/directorPresets.ts') ||
+              norm.endsWith('/studio/dragConstants.ts') ||
+              norm.endsWith('/studio/components/AssetBrowser.tsx') ||
+              norm.endsWith('/studio/components/DirectorPresetDrawer.tsx') ||
+              norm.endsWith('/studio/components/TemplateDetailModal.tsx') ||
+              norm.endsWith('/studio/components/inspector/ShotInspectorHeader.tsx') ||
+              norm.endsWith('/studio/components/inspector/ShotRenderFooter.tsx')
+            ) {
+              return 'studio-shared'
+            }
+            if (
+              norm.endsWith('/studio/components/Director3DStageView.tsx') ||
+              norm.endsWith('/studio/components/stage3dEngine.ts')
+            ) {
+              return 'stage-compose-3d'
+            }
+            if (norm.endsWith('/studio/components/CanvasStudioView.tsx')) {
+              return 'stage-compose-canvas'
+            }
+            if (norm.endsWith('/stages/StartStage.tsx')) {
+              return 'stage-start'
+            }
+            if (
+              norm.endsWith('/stages/AssetsStage.tsx') ||
+              norm.endsWith('/studio/components/AssetsHubView.tsx')
+            ) {
+              return 'stage-assets'
+            }
+            if (norm.endsWith('/stages/DeliverStage.tsx')) {
+              return 'stage-deliver'
+            }
+            if (
+              norm.endsWith('/stages/ProduceStage.tsx') ||
+              norm.endsWith('/studio/components/MonitorStage.tsx') ||
+              norm.endsWith('/studio/components/MediaViewer.tsx') ||
+              norm.endsWith('/studio/components/StudioPrecisionPlayer.tsx') ||
+              norm.endsWith('/studio/components/ShotInspector.tsx') ||
+              norm.endsWith('/studio/components/StoryboardDock.tsx') ||
+              norm.endsWith('/studio/components/AssetSidebar.tsx') ||
+              norm.includes('/studio/components/inspector/')
+            ) {
+              return 'stage-produce'
+            }
+            if (
+              norm.endsWith('/stages/EditStage.tsx') ||
+              norm.endsWith('/components/TimelineCanvas.tsx') ||
+              norm.endsWith('/components/InspectorPane.tsx') ||
+              norm.endsWith('/components/ResourceDockPane.tsx') ||
+              norm.endsWith('/components/PreviewStagePane.tsx') ||
+              norm.endsWith('/components/TimelineToolbarAndHeaders.tsx') ||
+              norm.endsWith('/components/TimelineScrollBars.tsx') ||
+              norm.endsWith('/components/MediaLibraryPane.tsx') ||
+              norm.endsWith('/components/ViewerOverlay.tsx') ||
+              norm.endsWith('/components/VideoScopesPanel.tsx') ||
+              norm.endsWith('/components/VoiceoverBar.tsx') ||
+              norm.endsWith('/components/ColorWheel.tsx') ||
+              norm.endsWith('/components/InspectorPrimitives.tsx')
+            ) {
+              return 'stage-edit'
             }
             return undefined
           }

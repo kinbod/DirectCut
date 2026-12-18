@@ -61,12 +61,30 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
     ? `${activeTake.width}×${activeTake.height} · ${activeTake.wallSec.toFixed(2)}s${activeTake.peakVramGib > 0 ? ` · ${activeTake.peakVramGib.toFixed(1)} GiB` : ''}`
     : undefined
 
+  const effectiveFps =
+    shot?.fps && shot.fps > 0
+      ? shot.fps
+      : activeTake && activeTake.frames > 0 && activeTake.durationSec > 0
+        ? Math.max(1, Math.round(activeTake.frames / activeTake.durationSec))
+        : 24
+  const totalFramesHint =
+    activeTake && activeTake.frames > 0
+      ? activeTake.frames
+      : shot && shot.frames > 0
+        ? shot.frames
+        : undefined
+  const aspectW = activeTake?.width || shot?.width || 0
+  const aspectH = activeTake?.height || shot?.height || 0
+  const compareAspectRatio = aspectW > 0 && aspectH > 0 ? `${aspectW}/${aspectH}` : undefined
+
   return (
     <MediaViewer
       regionTestId="region-monitor"
       title={title}
       subtitle={subtitle}
       mediaPath={activeTake?.outputPath || ''}
+      fps={effectiveFps}
+      totalFramesHint={totalFramesHint}
       upscaleTarget={
         activeTake && shot
           ? { inputPath: activeTake.outputPath, shotId: shot.id, title: `${shot.code} · ${shot.title}` }
@@ -77,6 +95,7 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
       canCompare={canCompare}
       compareActive={compareMode}
       compareLabel={t('monCompareLabel')}
+      compareAspectRatio={compareAspectRatio}
       compareButtonTestId="btn-split-compare"
       splitCompareTestId="split-compare-stage"
       compareLeft={
