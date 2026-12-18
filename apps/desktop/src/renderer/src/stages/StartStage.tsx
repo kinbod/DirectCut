@@ -1,0 +1,340 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
+import React, { useEffect, useMemo, useState } from 'react'
+import type { McpServerStatus } from '../../../preload/index.d'
+import { StudioIcon } from '../components/Icons'
+import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
+import type { AppLanguage } from '../i18n'
+import { getExtraTranslations } from '../i18nExtra'
+import type { ShellSubModeId } from '../shell/stages'
+import { DramaAdaptView, HomeStudioView } from '../studio'
+import {
+  getCaseLibraryBridge,
+  pickLocalizedCaseText,
+  type CaseLibraryCategory,
+  type CaseLibraryItem
+} from '../types/caseLibrary'
+import { mapStudioWorkspaceModeToSubMode, type StudioWorkspaceController } from './useStudioWorkspace'
+
+export interface StartStageProps {
+  language: AppLanguage
+  subMode: ShellSubModeId
+  editOnlyMode: boolean
+  mcpStatus: McpServerStatus | null
+  studio: StudioWorkspaceController
+  caseLoadingId: string | null
+  caseLoadingMode: 'direct' | 'animated' | null
+  onLoadCase: (item: CaseLibraryItem, mode: 'direct' | 'animated') => void
+  onImportDemoPack: () => void
+  onNewEditProject: () => void
+  onOpenProjectFile: () => void
+  onOpenRecentProjectFile: (path: string) => void
+  onNavigateSubMode: (mode: ShellSubModeId) => void
+  onOpenTelaSettings: () => void
+  onNotify: (msg: string, err?: boolean) => void
+}
+
+type LauncherTab = 'ai-templates' | 'edit-cases'
+
+export const StartStage: React.FC<StartStageProps> = ({
+  language,
+  subMode,
+  editOnlyMode,
+  mcpStatus,
+  studio,
+  caseLoadingId,
+  caseLoadingMode,
+  onLoadCase,
+  onImportDemoPack,
+  onNewEditProject,
+  onOpenProjectFile,
+  onOpenRecentProjectFile,
+  onNavigateSubMode,
+  onOpenTelaSettings,
+  onNotify
+}) => {
+  const zh = language === 'zh-CN'
+  const ex = getExtraTranslations(language)
+
+  const [launcherTab, setLauncherTab] = useState<LauncherTab>(editOnlyMode ? 'edit-cases' : 'ai-templates')
+  const [caseItems, setCaseItems] = useState<CaseLibraryItem[]>([])
+  const [casesLoading, setCasesLoading] = useState(false)
+  const [caseCat, setCaseCat] = useState<'all' | CaseLibraryCategory>('all')
+
+  // Load DirectCut editing case library only when viewing edit-cases tab (zero Tela probing)
+  useEffect(() => {
+    if (launcherTab !== 'edit-cases' || caseItems.length > 0) return
+    const bridge = getCaseLibraryBridge()
+    if (!bridge?.listCaseLibrary) return
+    let alive = true
+    setCasesLoading(true)
+    void bridge
+      .listCaseLibrary()
+      .then((list) => {
+        if (alive && Array.isArray(list)) setCaseItems(list)
+      })
+      .finally(() => {
+        if (alive) setCasesLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [launcherTab, caseItems.length])
+
+  const filteredCases = useMemo(() => {
+    if (caseCat === 'all') return caseItems
+    return caseItems.filter((c) => c.category === caseCat)
+  }, [caseItems, caseCat])
+
+  const categoryLabels: Record<'all' | CaseLibraryCategory, string> = {
+    all: ex.casesAllFilter,
+    shorts: ex.casesCategoryShorts,
+    cinema: ex.casesCategoryCinema,
+    montage: ex.casesCategoryMontage,
+    podcast: ex.casesCategoryPodcast,
+    hdr: ex.casesCategoryHdr
+  }
+
+  if (subMode === 'mode-adapt') {
+    return (
+      <div className="dc-stage-page" data-testid="stage-view-adapt">
+        {studio.showTelaUnconfiguredBanner && (
+          <div className="dc-tela-banner">
+            <div className="dc-tela-banner-main">
+              <StudioIcon name="alert" size={13} />
+              <span>
+                {zh
+                  ? '尚未配置 Tela AI 引擎，剧本拆解可正常浏览，渲染前请先安装或接管 Tela。'
+                  : 'Tela AI engine not configured yet. Configure Tela before rendering shots.'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
+                {zh ? '打开四步引导' : 'Setup Wizard'}
+              </button>
+              <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
+                {zh ? 'AI 引擎设置' : 'AI Engine'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <DramaAdaptView
+          lang={language}
+          busy={studio.busy}
+          onRefreshState={studio.refreshState}
+          onProjectBuilt={(targetMode) => {
+            void studio.refreshCanvasGraph(false)
+            onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
+          }}
+          onNotify={onNotify}
+        />
+
+        {studio.showTelaFirstRunWizard && (
+          <div className="dc-tela-wizard-overlay">
+            <TelaFirstRunWizard
+              language={language}
+              status={studio.telaStatus}
+              onDismiss={() => studio.setWizardDismissed(true)}
+              onConfigured={(st) => {
+                studio.setTelaStatus(st)
+                studio.setWizardDismissed(true)
+              }}
+              onOpenSettings={onOpenTelaSettings}
+              onToast={(m) => onNotify(m, false)}
+            />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // Default: mode-home (Unified Launcher: AI Studio Templates + DirectCut Editing Cases)
+  const studioMcpInfo = mcpStatus
+    ? { running: mcpStatus.running, port: mcpStatus.port, url: mcpStatus.endpoint, toolCount: mcpStatus.toolCount }
+    : null
+
+  return (
+    <div className="dc-stage-page" data-testid="stage-view-home">
+      <div className="dc-stage-toolbar">
+        <div className="dc-stage-toolbar-group">
+          <div className="dc-seg-group" role="tablist">
+            {!editOnlyMode && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={launcherTab === 'ai-templates'}
+                data-testid="start-tab-ai-templates"
+                className={`dc-seg-btn ${launcherTab === 'ai-templates' ? 'active' : ''}`}
+                onClick={() => setLauncherTab('ai-templates')}
+              >
+                <StudioIcon name="spark" size={12} />
+                <span>{zh ? 'AI 制片模板' : 'AI Studio Templates'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={launcherTab === 'edit-cases'}
+              data-testid="start-tab-edit-cases"
+              className={`dc-seg-btn ${launcherTab === 'edit-cases' ? 'active' : ''}`}
+              onClick={() => setLauncherTab('edit-cases')}
+            >
+              <StudioIcon name="scissors" size={12} />
+              <span>{zh ? '剪辑案例工程' : 'Editing Case Projects'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="dc-stage-toolbar-group">
+          <button
+            type="button"
+            data-testid="start-btn-new-edit"
+            className="pill-btn"
+            onClick={onNewEditProject}
+          >
+            <StudioIcon name="scissors" size={12} />
+            <span>{zh ? '直接进入剪辑台' : 'Open Edit Timeline'}</span>
+          </button>
+          <button type="button" className="tool-btn" onClick={onOpenProjectFile}>
+            <StudioIcon name="folder" size={12} />
+            <span>{zh ? '打开本地工程' : 'Open File'}</span>
+          </button>
+        </div>
+      </div>
+
+      {launcherTab === 'ai-templates' && !editOnlyMode ? (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <HomeStudioView
+            lang={language}
+            project={studio.project}
+            availableTemplates={studio.studioState?.availableTemplates}
+            hwStatus={studio.hwStatus}
+            mcpStatus={studioMcpInfo}
+            busy={studio.busy}
+            onBlankCanvas={async () => {
+              await studio.ensureStudioLoaded()
+              const r = await studio.runAction(
+                'new_studio_project',
+                { name: zh ? '新建空白画布工程' : 'Blank Canvas Project' },
+                zh ? '已新建空白画布工程' : 'Created blank canvas project'
+              )
+              if (r) {
+                await studio.refreshCanvasGraph(false)
+                onNavigateSubMode('mode-canvas')
+              }
+            }}
+            onGoto3D={() => onNavigateSubMode('mode-director3d')}
+            onGotoAdapt={() => onNavigateSubMode('mode-adapt')}
+            onGotoInteractive={() => onNavigateSubMode('mode-interactive')}
+            onOpenProjectFile={onOpenProjectFile}
+            onOpenRecentProject={async (p) => {
+              if (/\.(room|dcut|cutplay)$/i.test(p)) {
+                onOpenRecentProjectFile(p)
+                return
+              }
+              await studio.ensureStudioLoaded()
+              const r = await studio.runAction('open_studio_project', { path: p }, zh ? `已打开工程: ${p}` : `Opened: ${p}`)
+              if (r) {
+                await studio.refreshCanvasGraph(false)
+                onNavigateSubMode('mode-video')
+              }
+            }}
+            onRefreshState={studio.refreshState}
+            onAfterInstantiateTemplate={(_tpl, targetMode) => {
+              void studio.refreshCanvasGraph(false)
+              onNavigateSubMode(targetMode === 'canvas' ? 'mode-canvas' : 'mode-video')
+            }}
+            onChangeWorkspaceMode={(wm) => onNavigateSubMode(mapStudioWorkspaceModeToSubMode(wm))}
+            onNotify={onNotify}
+          />
+        </div>
+      ) : (
+        <div className="dc-stage-scroll" data-testid="start-edit-cases-panel">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+            <div>
+              <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 3 }}>{ex.casesModalTitle}</h2>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{ex.casesModalSubtitle}</div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {(['all', 'shorts', 'cinema', 'montage', 'podcast', 'hdr'] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={`pill-btn ${caseCat === cat ? 'active' : ''}`}
+                  onClick={() => setCaseCat(cat)}
+                >
+                  {categoryLabels[cat]}
+                </button>
+              ))}
+              <button type="button" className="tool-btn" onClick={onImportDemoPack}>
+                <StudioIcon name="package" size={12} />
+                <span>{zh ? '导入演示素材包' : 'Import Demo Pack'}</span>
+              </button>
+            </div>
+          </div>
+
+          {casesLoading ? (
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>
+              {zh ? '正在加载剪辑案例库…' : 'Loading editing case library…'}
+            </div>
+          ) : filteredCases.length === 0 ? (
+            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>
+              {ex.casesEmpty}
+            </div>
+          ) : (
+            <div className="dc-card-grid">
+              {filteredCases.map((item) => {
+                const title = pickLocalizedCaseText(item.title, language, item.id)
+                const desc = pickLocalizedCaseText(item.subtitle, language, '')
+                const isBusy = caseLoadingId === item.id
+                return (
+                  <div key={item.id} className="dc-surface-card" data-testid={`start-case-card-${item.id}`}>
+                    {item.thumbDataUrl && (
+                      <div style={{ height: 118, borderRadius: 6, overflow: 'hidden', border: '1px solid var(--stroke)', background: 'var(--field)' }}>
+                        <img src={item.thumbDataUrl} alt={title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>{title}</span>
+                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                        {item.aspect} · {item.fps}fps
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', lineHeight: 1.5, flex: 1 }}>
+                      {desc}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                        {item.durationSec.toFixed(1)}s · {item.clipCount} {zh ? '片段' : 'clips'}
+                      </span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          disabled={Boolean(caseLoadingId)}
+                          onClick={() => onLoadCase(item, 'animated')}
+                        >
+                          {isBusy && caseLoadingMode === 'animated' ? '…' : ex.casesPlayMagicShow}
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn prominent"
+                          disabled={Boolean(caseLoadingId)}
+                          onClick={() => onLoadCase(item, 'direct')}
+                        >
+                          {isBusy && caseLoadingMode === 'direct' ? '…' : ex.casesOpenDirect}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

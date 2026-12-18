@@ -1,6 +1,74 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
+import type {
+  AgentConfirmationResponseResult,
+  AgentDownloadConfirmationRequest,
+  DirectCutTelaApi,
+  StudioAgentHostSetupResult,
+  StudioAgentHostStatus,
+  StudioByoaAgentInfo,
+  StudioByoaStreamEvent,
+  StudioMcpStatus,
+  StudioToolCallResult,
+  TelaAdoptExeResult,
+  TelaAdoptModelDirResult,
+  TelaConfigPatch,
+  TelaDownloadPacksRequest,
+  TelaDownloadPacksResult,
+  TelaImportCustomModelRequest,
+  TelaInstallVersionRequest,
+  TelaInstallVersionResult
+} from '../shared/telaIpcTypes'
+
+export type {
+  AgentConfirmationResponseResult,
+  AgentDownloadConfirmationRequest,
+  DirectCutTelaApi,
+  StudioAgentHostSetupResult,
+  StudioAgentHostStatus,
+  StudioByoaAgentInfo,
+  StudioByoaStreamEvent,
+  StudioMcpStatus,
+  StudioToolCallResult,
+  TelaAdoptExeResult,
+  TelaAdoptModelDirResult,
+  TelaConfigPatch,
+  TelaDownloadPacksRequest,
+  TelaDownloadPacksResult,
+  TelaImportCustomModelRequest,
+  TelaInstallVersionRequest,
+  TelaInstallVersionResult
+}
+
+export interface DirectStudioBridgeApi {
+  callTool<T = Record<string, unknown>>(name: string, args?: Record<string, unknown>): Promise<{ ok: boolean; data?: T; error?: string }>
+  getMcpStatus(): Promise<StudioMcpStatus>
+  getAgentConfigs(): Promise<Record<string, string>>
+  detectAgentHosts(): Promise<StudioAgentHostStatus[]>
+  setupAgentHost(host: string, transport?: 'stdio' | 'http', installSkills?: boolean): Promise<StudioAgentHostSetupResult>
+  installAgentSkills(host: string): Promise<{ ok: boolean; destDir: string; installed: string[]; error?: string }>
+  discoverByoaAgents(): Promise<StudioByoaAgentInfo[]>
+  runByoaTurn(opts: {
+    agentId: string
+    model?: string
+    prompt: string
+    projectSummary?: string
+  }): Promise<{ ok: boolean; error?: string }>
+  cancelByoaTurn(): Promise<boolean>
+  onByoaEvent(cb: (evt: StudioByoaStreamEvent) => void): () => void
+  pickFile(opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }): Promise<string | null>
+  saveFile(opts?: { title?: string; defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }): Promise<string | null>
+  openPath(targetPath: string): Promise<boolean>
+  saveTempMask(dataUrl: string): Promise<string | null>
+  saveDataUrlImage(
+    dataUrl: string,
+    suggestedName?: string
+  ): Promise<{ ok: boolean; filePath?: string; error?: string }>
+  copyText(text: string): Promise<boolean>
+  mediaUrl(filePath: string): string
+}
+
 export interface EngineStatus {
   addonLoaded: boolean
   gpuAvailable: boolean
@@ -1160,10 +1228,12 @@ export interface DirectCutBridge {
     updatedRoomJson?: string
     error?: string
   }>
+  tela: DirectCutTelaApi
 }
 
 declare global {
   interface Window {
     directCut: DirectCutBridge
+    directStudio: DirectStudioBridgeApi
   }
 }

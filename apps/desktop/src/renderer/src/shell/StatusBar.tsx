@@ -1,0 +1,428 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
+import React, { useEffect, useRef, useState } from 'react'
+import type { EngineStatus, ExportQueueJob, McpServerStatus } from '../../../preload/index.d'
+import type { DownloadQueueState, EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
+import { StudioIcon } from '../components/Icons'
+import { formatShortGpuName, type ResolvedTheme, type ThemeMode } from '../components/TopTitleBar'
+import { getTranslations, LANGUAGE_OPTIONS, type AppLanguage } from '../i18n'
+import { MCP_SSOT_TOOL_COUNT } from '../../../shared/mcpGeneratedCatalog'
+import type { RenderJob, TelaHardwareStatus } from '../studio/studioTypes'
+import { TaskCenter } from './TaskCenter'
+
+export interface StatusBarProps {
+  language: AppLanguage
+  theme: ThemeMode
+  resolvedTheme: ResolvedTheme
+  editOnlyMode: boolean
+  engineStatus: EngineStatus | null
+  mcpStatus: McpServerStatus | null
+  hwStatus: TelaHardwareStatus | null
+  telaStatus: EngineStatusSnapshot | null
+  telaQueue: DownloadQueueState | null
+  renderJobs: RenderJob[]
+  exportJobs: ExportQueueJob[]
+  byoaReadyCount: number
+  byoaDrawerOpen: boolean
+  notifBadgeCount: number
+  notificationPanelOpen: boolean
+  onOpenTelaSettings: () => void
+  onOpenMcpModal: () => void
+  onToggleByoaDrawer: () => void
+  onChangeLanguage: (lang: AppLanguage) => void
+  onChangeTheme: (theme: ThemeMode) => void
+  onToggleNotifications: () => void
+  onCancelRenderJob: (jobId: string) => void
+  onCancelExportJob: (jobId: string) => void
+  onShowExportInFolder: (filePath: string) => void
+  onClearFinishedExports: () => void
+  onPauseDownload: (id: string) => void
+  onResumeDownload: (id: string) => void
+  onCancelDownload: (id: string) => void
+}
+
+const THEME_DOTS: Record<ThemeMode, string> = {
+  dark: '#15161b',
+  grey: '#3a3a3a',
+  amber: '#f5a623',
+  light: '#f4f4f2',
+  system: 'linear-gradient(135deg, #15161b 50%, #f4f4f2 50%)'
+}
+
+export const StatusBar: React.FC<StatusBarProps> = ({
+  language,
+  theme,
+  resolvedTheme,
+  editOnlyMode,
+  engineStatus,
+  mcpStatus,
+  hwStatus,
+  telaStatus,
+  telaQueue,
+  renderJobs,
+  exportJobs,
+  byoaReadyCount,
+  byoaDrawerOpen,
+  notifBadgeCount,
+  notificationPanelOpen,
+  onOpenTelaSettings,
+  onOpenMcpModal,
+  onToggleByoaDrawer,
+  onChangeLanguage,
+  onChangeTheme,
+  onToggleNotifications,
+  onCancelRenderJob,
+  onCancelExportJob,
+  onShowExportInFolder,
+  onClearFinishedExports,
+  onPauseDownload,
+  onResumeDownload,
+  onCancelDownload
+}) => {
+  const tr = getTranslations(language)
+  const zh = language === 'zh-CN'
+
+  const [taskCenterOpen, setTaskCenterOpen] = useState(false)
+  const [langMenuOpen, setLangMenuOpen] = useState(false)
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false)
+
+  const langRef = useRef<HTMLDivElement>(null)
+  const themeRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!langMenuOpen && !themeMenuOpen) return
+    const onDown = (e: MouseEvent): void => {
+      const target = e.target as Node | null
+      if (langMenuOpen && langRef.current && !langRef.current.contains(target)) {
+        setLangMenuOpen(false)
+      }
+      if (themeMenuOpen && themeRef.current && !themeRef.current.contains(target)) {
+        setThemeMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [langMenuOpen, themeMenuOpen])
+
+  const downloadTasks = telaQueue?.tasks ?? []
+  const activeRenderCount = renderJobs.filter((j) => j.status === 'running' || j.status === 'queued').length
+  const activeExportCount = exportJobs.filter((j) => j.status === 'running' || j.status === 'queued').length
+  const activeDownloadCount = downloadTasks.filter(
+    (t) => t.state === 'downloading' || t.state === 'queued' || t.state === 'verifying' || t.state === 'extracting'
+  ).length
+  const totalActiveTasks = activeRenderCount + activeExportCount + activeDownloadCount
+
+  // Aggregate progress percentage for active tasks
+  const activeProgressPct = (() => {
+    const runningExport = exportJobs.find((j) => j.status === 'running')
+    if (runningExport) return Math.round(runningExport.progress ?? 0)
+    if (activeDownloadCount > 0 && telaQueue && telaQueue.totalBytes > 0) {
+      return Math.round((telaQueue.downloadedBytes / telaQueue.totalBytes) * 100)
+    }
+    return null
+  })()
+
+  // GPU label
+  const gpuShort = engineStatus?.addonLoaded
+    ? formatShortGpuName(engineStatus.deviceName)
+    : hwStatus?.gpu?.name
+      ? formatShortGpuName(hwStatus.gpu.name)
+      : 'GPU'
+  const vramText =
+    hwStatus?.gpu && hwStatus.gpu.totalVramMiB > 0
+      ? ` ${(hwStatus.gpu.freeVramMiB / 1024).toFixed(0)}/${(hwStatus.gpu.totalVramMiB / 1024).toFixed(0)}G`
+      : ''
+
+  // Tela status pill (zero eager probing on cold start!)
+  const telaIndicator = (() => {
+    if (editOnlyMode) {
+      return {
+        tone: 'idle' as const,
+        label: zh ? '仅剪辑模式' : 'Edit Only',
+        title: zh ? '当前已隐藏 AI 制片阶段（不加载 Tela），点击配置 AI 引擎' : 'Edit-only mode (Tela unloaded). Click to open AI Engine settings.'
+      }
+    }
+    if (activeDownloadCount > 0) {
+      const pct =
+        telaQueue && telaQueue.totalBytes > 0
+          ? Math.round((telaQueue.downloadedBytes / telaQueue.totalBytes) * 100)
+          : 0
+      return {
+        tone: 'downloading' as const,
+        label: zh ? `Tela 下载 ${pct}%` : `Tela DL ${pct}%`,
+        title: zh ? '正在后台下载 Tela 或模型权重，点击查看详情' : 'Downloading Tela or models in background'
+      }
+    }
+    if (!telaStatus && !hwStatus) {
+      return {
+        tone: 'idle' as const,
+        label: zh ? 'Tela 按需' : 'Tela Idle',
+        title: zh ? '冷启动按需懒加载：点击打开设置 › AI 引擎配置或检测 Tela' : 'Lazy on-demand engine: click to open Settings › AI Engine'
+      }
+    }
+    const warmWorkers = (hwStatus?.workers || []).filter((w) => w.running).length
+    if (telaStatus?.configured) {
+      const ver = telaStatus.activeVersion?.version || hwStatus?.telaVersion || ''
+      if (!telaStatus.meetsMinVersion || telaStatus.updateAvailable) {
+        return {
+          tone: 'warn' as const,
+          label: telaStatus.updateAvailable
+            ? `Tela v${ver} ↑`
+            : zh ? `Tela v${ver} 需升级` : `Tela v${ver} Old`,
+          title: telaStatus.updateAvailable
+            ? zh ? `有可用新版本 v${telaStatus.latestVersion}` : `Update available: v${telaStatus.latestVersion}`
+            : zh ? `最低要求 Tela v${telaStatus.minTelaVersion}` : `Requires Tela >= v${telaStatus.minTelaVersion}`
+        }
+      }
+      return {
+        tone: 'ready' as const,
+        label: warmWorkers > 0
+          ? zh ? `Tela v${ver} · ${warmWorkers}热机` : `Tela v${ver} · ${warmWorkers} warm`
+          : `Tela v${ver || 'OK'}`,
+        title: telaStatus.telaExeResolved || 'Tela ready'
+      }
+    }
+    return {
+      tone: 'idle' as const,
+      label: zh ? 'Tela 未安装' : 'Tela Setup',
+      title: zh ? '未安装 Tela，剪辑与交付完全可用；点击前往 设置 › AI 引擎 安装或接管' : 'Tela not installed. Click to install or adopt in Settings › AI Engine.'
+    }
+  })()
+
+  const curLangOpt = LANGUAGE_OPTIONS.find((o) => o.code === language) ?? LANGUAGE_OPTIONS[0]
+  const themeChoices: Array<{ id: ThemeMode; label: string }> = [
+    { id: 'dark', label: tr.themeDark },
+    { id: 'grey', label: tr.themeGrey },
+    { id: 'amber', label: tr.themeAmber },
+    { id: 'light', label: tr.themeLight },
+    { id: 'system', label: tr.themeSystem }
+  ]
+  const curThemeLabel =
+    themeChoices.find((t) => t.id === theme)?.label ??
+    (resolvedTheme === 'light' ? tr.themeLight : tr.themeDark)
+
+  const mcpPort = mcpStatus?.port || 47920
+  const mcpCount = mcpStatus?.toolCount ?? MCP_SSOT_TOOL_COUNT
+
+  return (
+    <footer className="dc-statusbar" data-testid="shell-statusbar">
+      {/* Left: GPU · Tela · Unified Task Center */}
+      <div className="dc-statusbar-left">
+        <div
+          className="dc-sb-chip dc-sb-static mono"
+          data-testid="statusbar-gpu"
+          title={
+            engineStatus?.addonLoaded
+              ? `${engineStatus.deviceName} [${engineStatus.backendName}]${engineStatus.audioAvailable ? ' · WASAPI' : ''}`
+              : 'wgpu-native WGSL + FFmpeg 9.1'
+          }
+        >
+          <span className={`dc-sb-dot ${engineStatus?.addonLoaded && engineStatus?.gpuAvailable ? 'ok' : 'warn'}`} />
+          <span>{gpuShort}{vramText}</span>
+        </div>
+
+        <button
+          type="button"
+          className="dc-sb-chip mono"
+          data-testid="statusbar-tela"
+          onClick={onOpenTelaSettings}
+          title={telaIndicator.title}
+        >
+          {telaIndicator.tone === 'downloading' ? (
+            <span className="dc-mini-spinner" />
+          ) : (
+            <span
+              className={`dc-sb-dot ${
+                telaIndicator.tone === 'ready'
+                  ? 'ok'
+                  : telaIndicator.tone === 'warn'
+                    ? 'warn'
+                    : 'idle'
+              }`}
+            />
+          )}
+          <span>{telaIndicator.label}</span>
+        </button>
+
+        <div className="dc-sb-anchor">
+          <button
+            type="button"
+            data-testid="statusbar-task-center"
+            className={`dc-sb-chip ${taskCenterOpen || totalActiveTasks > 0 ? 'active' : ''}`}
+            onClick={() => setTaskCenterOpen((v) => !v)}
+            title={zh ? '统一任务中心（渲染 / 超分 / 导出 / 下载）' : 'Unified Task Center (Render / Upscale / Export / Downloads)'}
+          >
+            {totalActiveTasks > 0 ? (
+              <span className="dc-mini-spinner" />
+            ) : (
+              <StudioIcon name="layers" size={11} />
+            )}
+            <span>
+              {totalActiveTasks > 0
+                ? activeProgressPct !== null
+                  ? zh ? `任务 ${totalActiveTasks} (${activeProgressPct}%)` : `Tasks ${totalActiveTasks} (${activeProgressPct}%)`
+                  : zh ? `运行中 ${totalActiveTasks}` : `Running ${totalActiveTasks}`
+                : zh ? '任务中心' : 'Tasks'}
+            </span>
+          </button>
+
+          <TaskCenter
+            language={language}
+            open={taskCenterOpen}
+            renderJobs={renderJobs}
+            exportJobs={exportJobs}
+            downloadTasks={downloadTasks}
+            onClose={() => setTaskCenterOpen(false)}
+            onCancelRenderJob={onCancelRenderJob}
+            onCancelExportJob={onCancelExportJob}
+            onShowExportInFolder={onShowExportInFolder}
+            onClearFinishedExports={onClearFinishedExports}
+            onPauseDownload={onPauseDownload}
+            onResumeDownload={onResumeDownload}
+            onCancelDownload={onCancelDownload}
+          />
+        </div>
+      </div>
+
+      {/* Right: MCP · BYOA · Language (6 langs + A1) · Theme (4 themes) · Notifications */}
+      <div className="dc-statusbar-right">
+        <button
+          type="button"
+          data-testid="top-bar-mcp"
+          className="dc-sb-chip mono"
+          onClick={onOpenMcpModal}
+          title={`MCP Streamable HTTP :${mcpPort} · ${mcpCount} tools`}
+        >
+          <span className={`dc-sb-dot ${mcpStatus?.running ? 'ok' : 'warn'}`} />
+          <span>MCP :{mcpPort} · {mcpCount}</span>
+        </button>
+
+        {!editOnlyMode && (
+          <button
+            type="button"
+            data-testid="statusbar-byoa"
+            className={`dc-sb-chip ${byoaDrawerOpen ? 'active' : ''}`}
+            onClick={onToggleByoaDrawer}
+            title={zh ? '打开 BYOA 编程 Agent 导演抽屉' : 'Toggle BYOA Coding Agent Director Drawer'}
+          >
+            <StudioIcon name="bot" size={12} />
+            <span>BYOA{byoaReadyCount > 0 ? ` (${byoaReadyCount})` : ''}</span>
+          </button>
+        )}
+
+        {/* Language selector (6 languages with Decision A1 badge for ja/fr/de/ko) */}
+        <div ref={langRef} className="dc-sb-anchor">
+          <button
+            type="button"
+            data-testid="statusbar-language"
+            className={`dc-sb-chip ${langMenuOpen ? 'active' : ''}`}
+            onClick={() => {
+              setThemeMenuOpen(false)
+              setLangMenuOpen((v) => !v)
+            }}
+            title={zh ? '切换界面语言（6 语种）' : 'Switch interface language (6 languages)'}
+          >
+            <StudioIcon name="globe" size={11} />
+            <span>{curLangOpt.shortBadge}</span>
+          </button>
+
+          {langMenuOpen && (
+            <div className="dc-popover dc-sb-menu" role="menu" data-testid="statusbar-language-menu">
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = opt.code === language
+                const a1Hint = opt.studioFallbackEnglish
+                  ? opt.studioFallbackNotice?.[zh ? 'zh-CN' : 'en'] || (zh ? '部分界面为英文' : 'Partial EN')
+                  : null
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={`dc-menu-item ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      onChangeLanguage(opt.code)
+                      setLangMenuOpen(false)
+                    }}
+                  >
+                    <span className="dc-menu-item-main">
+                      <span>{opt.nativeLabel}</span>
+                      {a1Hint && <span className="dc-a1-badge">{a1Hint}</span>}
+                    </span>
+                    <span className="mono dc-menu-badge">{opt.shortBadge}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Theme selector (4 DirectCut themes + System) */}
+        <div ref={themeRef} className="dc-sb-anchor">
+          <button
+            type="button"
+            data-testid="statusbar-theme"
+            className={`dc-sb-chip ${themeMenuOpen ? 'active' : ''}`}
+            onClick={() => {
+              setLangMenuOpen(false)
+              setThemeMenuOpen((v) => !v)
+            }}
+            title={zh ? '切换界面主题（暗黑 / 深灰 / 琥珀 / 亮色）' : 'Switch Theme'}
+          >
+            <StudioIcon name={resolvedTheme === 'light' ? 'sun' : 'moon'} size={11} />
+            <span>{curThemeLabel}</span>
+          </button>
+
+          {themeMenuOpen && (
+            <div className="dc-popover dc-sb-menu dc-sb-menu-sm" role="menu" data-testid="statusbar-theme-menu">
+              {themeChoices.map((item) => {
+                const active = item.id === theme
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={active}
+                    className={`dc-menu-item ${active ? 'active' : ''}`}
+                    onClick={() => {
+                      onChangeTheme(item.id)
+                      setThemeMenuOpen(false)
+                    }}
+                  >
+                    <span className="dc-menu-item-main">
+                      <span
+                        className="dc-theme-dot"
+                        style={{ background: THEME_DOTS[item.id] }}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {active && <span className="mono dc-menu-badge">✓</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Notification Bell (badge counts errors & warnings ONLY) */}
+        <button
+          type="button"
+          data-testid="statusbar-notifications"
+          className={`dc-sb-chip ${notificationPanelOpen ? 'active' : ''}`}
+          onClick={onToggleNotifications}
+          title={zh ? '通知中心（角标仅计错误与警告）' : 'Notifications (badge counts errors & warnings only)'}
+          aria-label={zh ? '通知中心' : 'Notifications'}
+        >
+          <StudioIcon name="bell" size={12} />
+          {notifBadgeCount > 0 && (
+            <span className="dc-sb-err-badge mono" data-testid="statusbar-notif-badge">
+              {notifBadgeCount > 99 ? '99+' : notifBadgeCount}
+            </span>
+          )}
+        </button>
+      </div>
+    </footer>
+  )
+}

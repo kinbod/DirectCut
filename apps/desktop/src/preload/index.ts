@@ -2,6 +2,62 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type {
+  DownloadProgressEvent,
+  GpuHardwareProfile,
+  ModelQuantVariant
+} from '../shared/telaEngineTypes'
+import type {
+  AgentDownloadConfirmationRequest,
+  DirectCutTelaApi,
+  StudioByoaStreamEvent,
+  TelaConfigPatch,
+  TelaDownloadPacksRequest,
+  TelaImportCustomModelRequest,
+  TelaInstallVersionRequest
+} from '../shared/telaIpcTypes'
+
+const telaApi: DirectCutTelaApi = {
+  getStatus: (gpu?: GpuHardwareProfile) => ipcRenderer.invoke('tela:get-status', gpu),
+  getCatalog: () => ipcRenderer.invoke('tela:get-catalog'),
+  listVersions: (opts?: { refreshRemote?: boolean }) => ipcRenderer.invoke('tela:list-versions', opts),
+  installVersion: (opts?: TelaInstallVersionRequest) => ipcRenderer.invoke('tela:install-version', opts),
+  activateVersion: (idOrTag: string) => ipcRenderer.invoke('tela:activate-version', idOrTag),
+  uninstallVersion: (id: string) => ipcRenderer.invoke('tela:uninstall-version', id),
+  adoptExe: (exePath?: string, opts?: { versionHint?: string; activate?: boolean; notes?: string }) =>
+    ipcRenderer.invoke('tela:adopt-exe', exePath, opts),
+  adoptModelDir: (dirPath?: string, opts?: { asPrimary?: boolean; verifySha256InBackground?: boolean }) =>
+    ipcRenderer.invoke('tela:adopt-model-dir', dirPath, opts),
+  listPacks: (opts?: { quantVariant?: ModelQuantVariant; gpu?: GpuHardwareProfile }) =>
+    ipcRenderer.invoke('tela:list-packs', opts),
+  downloadPacks: (req: TelaDownloadPacksRequest) => ipcRenderer.invoke('tela:download-packs', req),
+  pauseDownload: (id: string) => ipcRenderer.invoke('tela:pause-download', id),
+  resumeDownload: (id: string) => ipcRenderer.invoke('tela:resume-download', id),
+  cancelDownload: (id?: string) => ipcRenderer.invoke('tela:cancel-download', id),
+  inspectDeletePackImpact: (packId: string) => ipcRenderer.invoke('tela:inspect-delete-pack-impact', packId),
+  deletePack: (packId: string, opts?: { deleteDiskFiles?: boolean }) =>
+    ipcRenderer.invoke('tela:delete-pack', packId, opts),
+  importCustomModel: (req: TelaImportCustomModelRequest) => ipcRenderer.invoke('tela:import-custom-model', req),
+  acceptLicense: (licenseId: string, meta?: { repo?: string; url?: string; version?: string }) =>
+    ipcRenderer.invoke('tela:accept-license', licenseId, meta),
+  setConfig: (patch: TelaConfigPatch) => ipcRenderer.invoke('tela:set-config', patch),
+  refreshCatalog: () => ipcRenderer.invoke('tela:refresh-catalog'),
+  pickDirectory: (title?: string) => ipcRenderer.invoke('tela:pick-directory', title),
+  pickFile: (opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) =>
+    ipcRenderer.invoke('tela:pick-file', opts),
+  respondAgentConfirmation: (confirmationId: string, approved: boolean, acceptedLicenseIds?: string[]) =>
+    ipcRenderer.invoke('tela:respond-agent-confirmation', confirmationId, approved, acceptedLicenseIds),
+  onProgress: (cb: (ev: DownloadProgressEvent) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, payload: DownloadProgressEvent): void => cb(payload)
+    ipcRenderer.on('tela:progress', fn)
+    return () => ipcRenderer.removeListener('tela:progress', fn)
+  },
+  onConfirmationRequired: (cb: (req: AgentDownloadConfirmationRequest) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, payload: AgentDownloadConfirmationRequest): void => cb(payload)
+    ipcRenderer.on('engine:confirmation-required', fn)
+    return () => ipcRenderer.removeListener('engine:confirmation-required', fn)
+  }
+}
 
 const api = {
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
@@ -346,7 +402,48 @@ const api = {
     versionId?: string
     name?: string
     kind?: 'manual' | 'auto'
-  }) => ipcRenderer.invoke('versions:action', req)
+  }) => ipcRenderer.invoke('versions:action', req),
+
+  // v2.0.0: External Tela AI Engine & Local Model Library Manager (lazy)
+  tela: telaApi
+}
+
+const directStudioApi = {
+  callTool: <T = Record<string, unknown>>(name: string, args: Record<string, unknown> = {}) =>
+    ipcRenderer.invoke('studio:call-tool', name, args) as Promise<{
+      ok: boolean
+      data?: T
+      imageBase64?: string
+      imageMime?: string
+      error?: string
+    }>,
+  getMcpStatus: () => ipcRenderer.invoke('studio:mcp-status'),
+  getAgentConfigs: () => ipcRenderer.invoke('studio:agent-configs'),
+  detectAgentHosts: () => ipcRenderer.invoke('studio:detect-agent-hosts'),
+  setupAgentHost: (host: string, transport: 'stdio' | 'http' = 'stdio', installSkills = true) =>
+    ipcRenderer.invoke('studio:setup-agent-host', host, transport, installSkills),
+  installAgentSkills: (host: string) => ipcRenderer.invoke('studio:install-agent-skills', host),
+  discoverByoaAgents: () => ipcRenderer.invoke('studio:discover-byoa-agents'),
+  runByoaTurn: (opts: { agentId: string; model?: string; prompt: string; projectSummary?: string }) =>
+    ipcRenderer.invoke('studio:run-byoa-turn', opts),
+  cancelByoaTurn: () => ipcRenderer.invoke('studio:cancel-byoa-turn'),
+  onByoaEvent: (cb: (evt: StudioByoaStreamEvent) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, payload: StudioByoaStreamEvent): void => cb(payload)
+    ipcRenderer.on('studio:byoa-event', fn)
+    return () => ipcRenderer.removeListener('studio:byoa-event', fn)
+  },
+  pickFile: (opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) =>
+    ipcRenderer.invoke('studio:pick-file', opts),
+  saveFile: (opts?: { title?: string; defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }) =>
+    ipcRenderer.invoke('studio:save-file', opts),
+  openPath: (targetPath: string) => ipcRenderer.invoke('studio:open-path', targetPath),
+  saveTempMask: (dataUrl: string) => ipcRenderer.invoke('studio:save-temp-mask', dataUrl),
+  saveDataUrlImage: (dataUrl: string, suggestedName?: string) =>
+    ipcRenderer.invoke('studio:save-data-url-image', dataUrl, suggestedName),
+  copyText: (text: string) => ipcRenderer.invoke('studio:copy-text', text),
+  mediaUrl: (filePath: string): string =>
+    filePath ? `directstudio-media://local?path=${encodeURIComponent(filePath)}` : ''
 }
 
 contextBridge.exposeInMainWorld('directCut', api)
+contextBridge.exposeInMainWorld('directStudio', directStudioApi)

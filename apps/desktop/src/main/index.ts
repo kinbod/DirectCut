@@ -1,12 +1,13 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
-import { existsSync, mkdirSync, promises as fsp, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { createReadStream, existsSync, mkdirSync, promises as fsp, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, dirname, extname, join, resolve } from 'path'
+import { Readable } from 'stream'
 import {
   connectAgentClient,
   disconnectAgentClient,
@@ -18,6 +19,7 @@ import { DesktopExportQueue, type ExportQueueJob } from './exportQueue'
 import {
   DesktopMcpServer,
   resolveAgentColor,
+  type DesktopMcpToolDelegate,
   type MagicGhostClip,
   type MagicShowOp,
   type MagicShowPlan,
@@ -67,7 +69,35 @@ import {
   trackInteractiveMattePointsSafe
 } from './nativeBridge'
 import { DesktopUpdater, type UpdaterStatus } from './updater'
+import { queryDiskSpace } from './telaDownloadEngine'
 import { TelaEngineManager } from './telaEngineManager'
+import type {
+  DownloadAuthorizationResult,
+  DownloadProgressEvent,
+  EngineStatusSnapshot,
+  GpuHardwareProfile,
+  LicenseSpec,
+  ModelPresetId,
+  ModelQuantVariant,
+  TelaCudaVariant
+} from '../shared/telaEngineTypes'
+import type {
+  AgentConfirmationResponseResult,
+  AgentDownloadConfirmationRequest,
+  TelaConfigPatch,
+  TelaDownloadPacksRequest,
+  TelaImportCustomModelRequest,
+  TelaInstallVersionRequest
+} from '../shared/telaIpcTypes'
+import {
+  buildUnifiedAgentMcpConfigs,
+  callStudioTool,
+  configureStudioBridge,
+  getStudioMcpStatus,
+  getStudioWorkspaceDir
+} from './studio/studioBridge'
+import { configureAgentHost, detectAllAgentHosts, installHostSkills } from './studio/mcpHosts'
+import { cancelByoaDirectorTurn, discoverLocalByoaAgents, runByoaDirectorTurn } from './studio/byoaAgents'
 import {
   applyScreencastCommandLineSwitches,
   attachNativeScreencast,
@@ -84,6 +114,7 @@ let modelManager: DesktopModelManager | null = null
 let telaEngineManager: TelaEngineManager | null = null
 let folderWatcher: DesktopFolderWatcher | null = null
 let mcpDesktopBridge: ReturnType<typeof createDesktopMcpBridge> | null = null
+let desktopToolDelegate: DesktopMcpToolDelegate | null = null
 let forceClosingWindow = false
 let quitPromptInFlight = false
 let dirtyState: { hasDirty: boolean; dirtyTitles: string[] } = { hasDirty: false, dirtyTitles: [] }
@@ -660,8 +691,181 @@ function createWindow(): BrowserWindow {
 app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost;::1')
 applyScreencastCommandLineSwitches()
 
+// Register privileged local media schemes before app.whenReady() for Studio preview & video seeking.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'directstudio-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true
+    }
+  },
+  {
+    scheme: 'studio-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true
+    }
+  }
+])
+
+const LOCAL_MEDIA_MIME_BY_EXT: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.ts': 'video/mp2t',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.flac': 'audio/flac',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.json': 'application/json',
+  '.srt': 'text/plain; charset=utf-8',
+  '.vtt': 'text/vtt; charset=utf-8'
+}
+
+function extractLocalMediaPath(requestUrl: string): string {
+  const u = new URL(requestUrl)
+  const queryPath = u.searchParams.get('path')
+  if (queryPath && queryPath.trim()) {
+    return queryPath.trim()
+  }
+  const decodedPath = decodeURIComponent(u.pathname || '')
+  if (process.platform === 'win32') {
+    // Handle directstudio-media://local/C:/path or directstudio-media:///C:/path
+    if (/^\/[a-zA-Z]:[\\/]/.test(decodedPath)) {
+      return decodedPath.slice(1)
+    }
+    // Handle directstudio-media://c/path normalized by Chromium URL parser
+    if (/^[a-zA-Z]$/.test(u.hostname) && decodedPath.startsWith('/')) {
+      return `${u.hostname.toUpperCase()}:${decodedPath}`
+    }
+  }
+  return decodedPath
+}
+
+function handleLocalMediaProtocol(request: Request): Response {
+  try {
+    const rawPath = extractLocalMediaPath(request.url)
+    if (!rawPath || rawPath.includes('\0')) {
+      return new Response('Bad media path', { status: 400 })
+    }
+    const absPath = resolve(rawPath)
+    if (!existsSync(absPath)) {
+      return new Response('Media file not found', { status: 404 })
+    }
+    const st = statSync(absPath)
+    if (!st.isFile()) {
+      return new Response('Forbidden: non-file target', { status: 403 })
+    }
+
+    const fileSize = st.size
+    const ext = extname(absPath).toLowerCase()
+    const mime = LOCAL_MEDIA_MIME_BY_EXT[ext] || 'application/octet-stream'
+    const isHead = request.method.toUpperCase() === 'HEAD'
+
+    if (fileSize === 0) {
+      return new Response(isHead ? null : new Uint8Array(0), {
+        status: 200,
+        headers: {
+          'Content-Type': mime,
+          'Content-Length': '0',
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-cache'
+        }
+      })
+    }
+
+    const rangeHeader = request.headers.get('range') || request.headers.get('Range')
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim())
+      if (!match) {
+        return new Response('Range Not Satisfiable', {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${fileSize}` }
+        })
+      }
+      const startStr = match[1]
+      const endStr = match[2]
+      let start: number
+      let end: number
+      if (startStr === '' && endStr !== '') {
+        const suffix = Number.parseInt(endStr, 10)
+        if (!Number.isFinite(suffix) || suffix <= 0) {
+          return new Response('Range Not Satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${fileSize}` }
+          })
+        }
+        start = Math.max(0, fileSize - suffix)
+        end = fileSize - 1
+      } else {
+        start = startStr === '' ? 0 : Number.parseInt(startStr, 10)
+        end = endStr === '' ? fileSize - 1 : Math.min(fileSize - 1, Number.parseInt(endStr, 10))
+      }
+
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= fileSize || end < start) {
+        return new Response('Range Not Satisfiable', {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${fileSize}` }
+        })
+      }
+
+      const chunkLength = end - start + 1
+      const body = isHead ? null : (Readable.toWeb(createReadStream(absPath, { start, end })) as unknown as BodyInit)
+      return new Response(body, {
+        status: 206,
+        headers: {
+          'Content-Type': mime,
+          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+          'Content-Length': String(chunkLength),
+          'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-cache'
+        }
+      })
+    }
+
+    const body = isHead ? null : (Readable.toWeb(createReadStream(absPath)) as unknown as BodyInit)
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': mime,
+        'Content-Length': String(fileSize),
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache'
+      }
+    })
+  } catch {
+    return new Response('Bad directstudio-media request', { status: 400 })
+  }
+}
+
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock && !allowMultiInstance) return
+
+  protocol.handle('directstudio-media', handleLocalMediaProtocol)
+  protocol.handle('studio-media', handleLocalMediaProtocol)
 
   desktopUpdater = new DesktopUpdater((status: UpdaterStatus) => {
     if (mainWin && !mainWin.isDestroyed()) {
@@ -2582,6 +2786,26 @@ app.whenReady().then(() => {
     if (!ALLOWED_DESKTOP_MCP_TOOLS.has(toolName)) {
       return { ok: false, error: `Tool not permitted via desktop IPC: ${toolName}` }
     }
+    if (toolName === 'manage_engine' && desktopToolDelegate?.interceptToolCall) {
+      try {
+        const intercepted = await desktopToolDelegate.interceptToolCall(toolName, toolArgs || {}, {
+          clientName: 'DirectCutUI',
+          draftToken: ''
+        })
+        if (intercepted) {
+          const text = JSON.stringify(intercepted.data)
+          return {
+            ok: intercepted.ok,
+            text,
+            data: intercepted.data,
+            images: [],
+            mutated: false
+          }
+        }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
     const addon = getNativeAddon()
     if (!addon?.mcpDispatch) {
       return { ok: false, error: 'Native MCP engine not loaded' }
@@ -2738,7 +2962,7 @@ app.whenReady().then(() => {
   if (!process.env['ELECTRON_RENDERER_URL']) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       const csp =
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: directstudio-media: studio-media:; font-src 'self' data:; media-src 'self' blob: data: directstudio-media: studio-media:; connect-src 'self' http://127.0.0.1:* http://localhost:* directstudio-media: studio-media:; object-src 'none'; base-uri 'self'"
       callback({
         responseHeaders: {
           ...details.responseHeaders,
@@ -2823,14 +3047,15 @@ app.whenReady().then(() => {
     forceClosingWindow = false
   })
 
-  // Lazily construct TelaEngineManager on first manage_engine call (zero cold-start overhead in Edit-only mode)
+  // Lazily construct TelaEngineManager on first manage_engine or tela:* IPC call (zero cold-start overhead)
   const getTelaEngineManager = (): TelaEngineManager | null => {
     if (telaEngineManager) return telaEngineManager
     try {
       const envCfgRaw = String(process.env.DIRECTCUT_TELA_CONFIG_PATH || '').trim()
       const envCfgLow = envCfgRaw.toLowerCase()
+      const isIsolated = envCfgLow === 'none' || envCfgLow === 'disabled' || envCfgLow === 'off'
       let configPath: string | undefined
-      if (envCfgLow === 'none' || envCfgLow === 'disabled' || envCfgLow === 'off') {
+      if (isIsolated) {
         configPath = join(tmpdir(), `directcut-tela-isolated-${process.pid}`, 'tela.json')
       } else if (envCfgRaw) {
         configPath = resolve(envCfgRaw)
@@ -2856,14 +3081,53 @@ app.whenReady().then(() => {
       telaEngineManager = new TelaEngineManager({
         ...(configPath ? { configPath } : {}),
         ...(catalogPath ? { catalogPath } : {}),
-        ...(envCfgLow === 'none' || envCfgLow === 'disabled' || envCfgLow === 'off'
-          ? { systemPathLookup: () => null }
-          : {})
+        ...(isIsolated
+          ? {
+              env: {
+                ...process.env,
+                PATH: '',
+                DIRECTCUT_TELA_EXE: '',
+                DIRECTSTUDIO_TELA_EXE: ''
+              }
+            }
+          : {}),
+        onProgress: (ev: DownloadProgressEvent) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('tela:progress', ev)
+          }
+        }
       })
       return telaEngineManager
     } catch (err) {
       console.warn('[DirectCut] Failed to lazily initialize TelaEngineManager:', err)
       return null
+    }
+  }
+
+  const buildTelaStatusSnapshot = (mgr: TelaEngineManager, gpu?: GpuHardwareProfile): EngineStatusSnapshot => {
+    const snap = mgr.getStatusSnapshot(gpu)
+    if (!snap.diskSpace) {
+      try {
+        snap.diskSpace = queryDiskSpace(snap.modelsDir || mgr.enginesInstallDir)
+      } catch {
+        snap.diskSpace = null
+      }
+    }
+    return snap
+  }
+
+  interface PendingAgentConfirmation extends AgentDownloadConfirmationRequest {
+    createdAtMs: number
+  }
+  const pendingAgentConfirmations = new Map<string, PendingAgentConfirmation>()
+  const AGENT_CONFIRMATION_TTL_MS = 30 * 60 * 1000
+
+  const pruneExpiredConfirmations = (): void => {
+    const now = Date.now()
+    for (const [id, entry] of pendingAgentConfirmations.entries()) {
+      if (now - entry.createdAtMs > AGENT_CONFIRMATION_TTL_MS) {
+        pendingAgentConfirmations.delete(id)
+      }
     }
   }
 
@@ -2878,6 +3142,81 @@ app.whenReady().then(() => {
     getTelaEngineManager,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
+
+  // Wrap desktop MCP tool delegate to track pending Agent confirmation requests for tela:respond-agent-confirmation
+  desktopToolDelegate = {
+    async interceptToolCall(toolName, args, ctx) {
+      const res = (await mcpDesktopBridge?.delegate.interceptToolCall?.(toolName, args, ctx)) ?? null
+      if (
+        res &&
+        res.ok &&
+        (toolName === 'manage_engine' || toolName === 'get_hardware_and_tela_status') &&
+        res.data?.status === 'PENDING_USER_CONFIRMATION' &&
+        typeof res.data.confirmation_id === 'string'
+      ) {
+        pruneExpiredConfirmations()
+        const confirmationId = res.data.confirmation_id
+        const act = res.data.action === 'install_tela' ? 'install_tela' : 'download_models'
+        const version = typeof args.version === 'string' && args.version.trim() ? args.version.trim() : undefined
+        const packIds = Array.isArray(args.pack_ids)
+          ? args.pack_ids.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          : undefined
+        const rawPreset = typeof args.preset === 'string' ? args.preset.trim().toLowerCase() : ''
+        const preset =
+          rawPreset === 'minimal' || rawPreset === 'standard' || rawPreset === 'full'
+            ? (rawPreset as ModelPresetId)
+            : undefined
+        const rawCuda = typeof args.cuda_variant === 'string' ? args.cuda_variant.trim().toLowerCase() : ''
+        const cudaVariant =
+          rawCuda === 'auto' || rawCuda === 'cu128' || rawCuda === 'cu134'
+            ? (rawCuda as TelaCudaVariant)
+            : undefined
+        const includeW4a4 = typeof args.include_w4a4 === 'boolean' ? args.include_w4a4 : undefined
+        const rawQuant = typeof args.quant_variant === 'string' ? args.quant_variant.trim().toLowerCase() : ''
+        const quantVariant = rawQuant ? (rawQuant as ModelQuantVariant) : undefined
+        const totalGb = Number(res.data.total_download_gb ?? 0)
+        const thresholdGb = Number(res.data.threshold_gb ?? 5)
+        const pendingLicenses = Array.isArray(res.data.licenses_to_accept)
+          ? (res.data.licenses_to_accept as LicenseSpec[])
+          : []
+        const reasons = Array.isArray(res.data.reasons)
+          ? (res.data.reasons as DownloadAuthorizationResult['reasons'])
+          : []
+        const authorization: DownloadAuthorizationResult = {
+          allowed: false,
+          needsUserConfirmation: true,
+          reasons,
+          reason: typeof res.data.message === 'string' ? res.data.message : String(res.data.reason || ''),
+          totalBytes: Math.round(totalGb * 1e9),
+          totalGb,
+          thresholdGb,
+          pendingLicenses,
+          filesToDownloadCount: 0,
+          localImportOnlyPacks: []
+        }
+        pendingAgentConfirmations.set(confirmationId, {
+          confirmationId,
+          action: act,
+          ...(version ? { version } : {}),
+          ...(packIds ? { packIds } : {}),
+          ...(preset ? { preset } : {}),
+          ...(cudaVariant ? { cudaVariant } : {}),
+          ...(includeW4a4 !== undefined ? { includeW4a4 } : {}),
+          ...(quantVariant ? { quantVariant } : {}),
+          authorization,
+          requestedAt: new Date().toISOString(),
+          createdAtMs: Date.now()
+        })
+      }
+      return res
+    },
+    augmentToolResult(toolName, args, nativeData, nativeIsError, ctx) {
+      return mcpDesktopBridge?.delegate.augmentToolResult
+        ? mcpDesktopBridge.delegate.augmentToolResult(toolName, args, nativeData, nativeIsError, ctx)
+        : Promise.resolve(null)
+    }
+  }
+
   mcpServer = new DesktopMcpServer(
     magicCallbacks.onProjectMutated,
     magicCallbacks.onPlaybackChanged,
@@ -2891,10 +3230,454 @@ app.whenReady().then(() => {
     magicCallbacks.onSwarmEvent,
     magicCallbacks.onMagicStage
   )
-  mcpServer.setToolDelegate(mcpDesktopBridge.delegate)
+  mcpServer.setToolDelegate(desktopToolDelegate)
   const preferredMcpPortRaw = getBrandEnv('MCP_PORT')
   const preferredMcpPort = preferredMcpPortRaw ? Number.parseInt(preferredMcpPortRaw, 10) : DesktopMcpServer.DEFAULT_PORT
   mcpServer.start(Number.isFinite(preferredMcpPort) && preferredMcpPort > 0 ? preferredMcpPort : DesktopMcpServer.DEFAULT_PORT)
+
+  // Configure unified single-process Studio bridge (zero cold-start cost, shares the sole directcut_core.node McpEngine)
+  const getStudioWorkspaceDefault = (): string => {
+    const envWs = (process.env.DIRECTCUT_STUDIO_WORKSPACE || process.env.DIRECTSTUDIO_WORKSPACE || '').trim()
+    if (envWs) return resolve(envWs)
+    return join(app.getPath('documents'), 'DirectCutStudio')
+  }
+
+  configureStudioBridge({
+    getToolDelegate: () => desktopToolDelegate,
+    getMcpServerStatus: () => mcpServer?.getStatus() ?? null,
+    onProjectMutated: magicCallbacks.onProjectMutated,
+    onPlaybackChanged: magicCallbacks.onPlaybackChanged,
+    onUiStatePatched: magicCallbacks.onUiStatePatched,
+    onProjectMetaChanged: magicCallbacks.onProjectMetaChanged,
+    getDefaultWorkspaceDir: getStudioWorkspaceDefault
+  })
+
+  // ==================== Unified DirectStudio IPC (studio:*) ====================
+  ipcMain.handle('studio:call-tool', (_ev, name: string, args: Record<string, unknown> = {}) =>
+    callStudioTool(name, args || {})
+  )
+  ipcMain.handle('studio:mcp-status', () => getStudioMcpStatus())
+  ipcMain.handle('studio:agent-configs', () => buildUnifiedAgentMcpConfigs(loadAppPrefs().language))
+  ipcMain.handle('studio:detect-agent-hosts', () => detectAllAgentHosts())
+  ipcMain.handle(
+    'studio:setup-agent-host',
+    (_ev, host: string, transport: 'stdio' | 'http' = 'stdio', installSkills = true) => {
+      const st = getStudioMcpStatus()
+      return configureAgentHost(host, transport, locateCliBinary(), st.url, installSkills)
+    }
+  )
+  ipcMain.handle('studio:install-agent-skills', (_ev, host: string) => installHostSkills(host))
+  ipcMain.handle('studio:discover-byoa-agents', () => discoverLocalByoaAgents())
+  ipcMain.handle(
+    'studio:run-byoa-turn',
+    (_ev, opts: { agentId: string; model?: string; prompt: string; projectSummary?: string }) => {
+      const st = getStudioMcpStatus()
+      const wsDir = getStudioWorkspaceDir(getStudioWorkspaceDefault())
+      mkdirSync(wsDir, { recursive: true })
+      return runByoaDirectorTurn(
+        {
+          agentId: opts.agentId,
+          model: opts.model,
+          prompt: opts.prompt,
+          mcpUrl: st.url,
+          workspaceDir: wsDir,
+          projectSummary: opts.projectSummary || ''
+        },
+        (evt) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('studio:byoa-event', evt)
+          }
+        }
+      )
+    }
+  )
+  ipcMain.handle('studio:cancel-byoa-turn', () => cancelByoaDirectorTurn())
+  ipcMain.handle(
+    'studio:pick-file',
+    async (_ev, opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
+      const dlgOpts = {
+        title: opts?.title || 'Select File',
+        properties: ['openFile'] as Array<'openFile'>,
+        filters: opts?.filters
+      }
+      const r =
+        mainWin && !mainWin.isDestroyed()
+          ? await dialog.showOpenDialog(mainWin, dlgOpts)
+          : await dialog.showOpenDialog(dlgOpts)
+      return r.canceled || r.filePaths.length === 0 ? null : r.filePaths[0]
+    }
+  )
+  ipcMain.handle(
+    'studio:save-file',
+    async (
+      _ev,
+      opts?: { title?: string; defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }
+    ) => {
+      const dlgOpts = {
+        title: opts?.title || 'Save File',
+        defaultPath: opts?.defaultPath,
+        filters: opts?.filters
+      }
+      const r =
+        mainWin && !mainWin.isDestroyed()
+          ? await dialog.showSaveDialog(mainWin, dlgOpts)
+          : await dialog.showSaveDialog(dlgOpts)
+      return r.canceled || !r.filePath ? null : r.filePath
+    }
+  )
+  ipcMain.handle('studio:open-path', async (_ev, targetPath: string) => {
+    if (!targetPath || typeof targetPath !== 'string') return false
+    if (/^https?:\/\//i.test(targetPath)) {
+      await shell.openExternal(targetPath)
+      return true
+    }
+    const abs = resolve(targetPath)
+    if (!existsSync(abs)) return false
+    try {
+      if (statSync(abs).isDirectory()) {
+        const err = await shell.openPath(abs)
+        return !err
+      }
+      shell.showItemInFolder(abs)
+      return true
+    } catch {
+      return false
+    }
+  })
+  ipcMain.handle('studio:save-temp-mask', (_ev, dataUrl: string) => {
+    if (!dataUrl || typeof dataUrl !== 'string') return null
+    try {
+      const m = dataUrl.match(/^data:image\/\w+;base64,(.+)$/)
+      const b64 = m ? m[1] : dataUrl
+      const maskDir = join(getStudioWorkspaceDir(getStudioWorkspaceDefault()), 'masks')
+      mkdirSync(maskDir, { recursive: true })
+      const outPath = join(maskDir, `mask_${Date.now()}.png`)
+      writeFileSync(outPath, Buffer.from(b64, 'base64'))
+      return outPath
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('studio:save-data-url-image', (_ev, dataUrl: string, suggestedName?: string) => {
+    try {
+      if (!dataUrl || typeof dataUrl !== 'string') {
+        return { ok: false, error: 'dataUrl is required' }
+      }
+      const m = dataUrl.trim().match(/^data:image\/(png|jpeg|jpg|webp);base64,([\s\S]+)$/i)
+      const ext = m ? (m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase()) : 'png'
+      const b64 = (m ? m[2] : dataUrl).replace(/\s+/g, '')
+      const buf = Buffer.from(b64, 'base64')
+      if (!buf || buf.length < 16) {
+        return { ok: false, error: 'Invalid base64 image data' }
+      }
+      const safeStem =
+        (suggestedName || `stage3d_${Date.now()}`)
+          .replace(/\.(png|jpg|jpeg|webp)$/i, '')
+          .replace(/[^a-zA-Z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 64) || `stage3d_${Date.now()}`
+      const captureDir = join(getStudioWorkspaceDir(getStudioWorkspaceDefault()), 'stage3d_captures')
+      mkdirSync(captureDir, { recursive: true })
+      const outPath = join(captureDir, `${safeStem}.${ext}`)
+      writeFileSync(outPath, buf)
+      return { ok: true, filePath: outPath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('studio:copy-text', (_ev, text: string) => {
+    clipboard.writeText(text || '')
+    return true
+  })
+
+  // ==================== Tela External AI Engine Manager IPC (tela:*) — strictly lazy ====================
+  const requireTelaManager = (): TelaEngineManager => {
+    const mgr = getTelaEngineManager()
+    if (!mgr) {
+      throw new Error('TelaEngineManager failed to initialize')
+    }
+    return mgr
+  }
+
+  ipcMain.handle('tela:get-status', (_ev, gpu?: GpuHardwareProfile) => {
+    return buildTelaStatusSnapshot(requireTelaManager(), gpu)
+  })
+  ipcMain.handle('tela:get-catalog', () => requireTelaManager().getCatalog())
+  ipcMain.handle('tela:list-versions', (_ev, opts?: { refreshRemote?: boolean }) =>
+    requireTelaManager().listTelaVersions(opts)
+  )
+  ipcMain.handle('tela:install-version', (_ev, opts?: TelaInstallVersionRequest) =>
+    requireTelaManager().installTelaVersion(opts)
+  )
+  ipcMain.handle('tela:activate-version', (_ev, idOrTag: string) =>
+    requireTelaManager().activateTelaVersion(idOrTag)
+  )
+  ipcMain.handle('tela:uninstall-version', (_ev, id: string) =>
+    requireTelaManager().uninstallTelaVersion(id)
+  )
+  ipcMain.handle(
+    'tela:adopt-exe',
+    async (_ev, exePath?: string, opts?: { versionHint?: string; activate?: boolean; notes?: string }) => {
+      let targetPath = typeof exePath === 'string' ? exePath.trim() : ''
+      if (!targetPath) {
+        const dlgOpts = {
+          title: 'Select Local Tela Executable (tela.exe)',
+          properties: ['openFile'] as Array<'openFile'>,
+          filters:
+            process.platform === 'win32'
+              ? [{ name: 'Tela Executable', extensions: ['exe'] }]
+              : [{ name: 'Executable', extensions: ['*'] }]
+        }
+        const picked =
+          mainWin && !mainWin.isDestroyed()
+            ? await dialog.showOpenDialog(mainWin, dlgOpts)
+            : await dialog.showOpenDialog(dlgOpts)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { ok: false, canceled: true }
+        }
+        targetPath = picked.filePaths[0]
+      }
+      return requireTelaManager().adoptTelaExe(targetPath, { activate: true, ...opts })
+    }
+  )
+  ipcMain.handle(
+    'tela:adopt-model-dir',
+    async (_ev, dirPath?: string, opts?: { asPrimary?: boolean; verifySha256InBackground?: boolean }) => {
+      let targetDir = typeof dirPath === 'string' ? dirPath.trim() : ''
+      if (!targetDir) {
+        const dlgOpts = {
+          title: 'Select Existing Local AI Models Directory',
+          properties: ['openDirectory'] as Array<'openDirectory'>
+        }
+        const picked =
+          mainWin && !mainWin.isDestroyed()
+            ? await dialog.showOpenDialog(mainWin, dlgOpts)
+            : await dialog.showOpenDialog(dlgOpts)
+        if (picked.canceled || picked.filePaths.length === 0) {
+          return { ok: false, canceled: true }
+        }
+        targetDir = picked.filePaths[0]
+      }
+      try {
+        const scan = requireTelaManager().adoptModelDir(targetDir, opts)
+        return { ok: true, canceled: false, scan }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  )
+  ipcMain.handle('tela:list-packs', (_ev, opts?: { quantVariant?: ModelQuantVariant; gpu?: GpuHardwareProfile }) =>
+    requireTelaManager().listModelPackStatuses(opts)
+  )
+  ipcMain.handle('tela:download-packs', (_ev, req: TelaDownloadPacksRequest) =>
+    requireTelaManager().downloadModelPacks(req || {})
+  )
+  ipcMain.handle('tela:pause-download', (_ev, id: string) =>
+    requireTelaManager().downloadEngine.pauseTask(id)
+  )
+  ipcMain.handle('tela:resume-download', (_ev, id: string) =>
+    requireTelaManager().downloadEngine.resumeTask(id)
+  )
+  ipcMain.handle('tela:cancel-download', (_ev, id?: string) => {
+    const engine = requireTelaManager().downloadEngine
+    if (typeof id === 'string' && id.trim()) {
+      return { ok: true, canceled: engine.cancelTask(id.trim()) ? 1 : 0 }
+    }
+    return { ok: true, canceled: engine.cancelAll() }
+  })
+  ipcMain.handle('tela:inspect-delete-pack-impact', (_ev, packId: string) => {
+    try {
+      const impact = requireTelaManager().inspectDeletePackImpact(packId)
+      return { ok: true, impact }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('tela:delete-pack', (_ev, packId: string, opts?: { deleteDiskFiles?: boolean }) =>
+    requireTelaManager().deleteModelPack(packId, opts)
+  )
+  ipcMain.handle('tela:import-custom-model', (_ev, req: TelaImportCustomModelRequest) =>
+    requireTelaManager().importCustomModel(req)
+  )
+  ipcMain.handle(
+    'tela:accept-license',
+    (_ev, licenseId: string, meta?: { repo?: string; url?: string; version?: string }) => {
+      try {
+        const config = requireTelaManager().acceptLicense(licenseId, meta)
+        return { ok: true, config }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  )
+  ipcMain.handle('tela:set-config', (_ev, patch: TelaConfigPatch) => {
+    try {
+      const mgr = requireTelaManager()
+      if (patch && (patch.modelsDir !== undefined || patch.extraModelDirs !== undefined)) {
+        const nextPrimary = patch.modelsDir !== undefined ? patch.modelsDir : mgr.getConfig().modelsDir
+        mgr.setModelDirectories(nextPrimary, patch.extraModelDirs)
+      }
+      if (patch?.network && typeof patch.network === 'object') {
+        mgr.updateNetworkSettings(patch.network)
+      }
+      if (typeof patch?.agentConfirmThresholdGb === 'number' && Number.isFinite(patch.agentConfirmThresholdGb)) {
+        mgr.setAgentConfirmThresholdGb(patch.agentConfirmThresholdGb)
+      }
+      return { ok: true, status: buildTelaStatusSnapshot(mgr) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('tela:refresh-catalog', async () => {
+    try {
+      const mgr = requireTelaManager()
+      const res = await mgr.refreshRemoteCatalog()
+      return { ok: true, ...res, catalog: mgr.getCatalog() }
+    } catch (err) {
+      return {
+        ok: false,
+        updatedTelaReleases: 0,
+        updatedModelFiles: 0,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  })
+  ipcMain.handle('tela:pick-directory', async (_ev, title?: string) => {
+    const dlgOpts = {
+      title: title || 'Select Directory',
+      properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>
+    }
+    const picked =
+      mainWin && !mainWin.isDestroyed()
+        ? await dialog.showOpenDialog(mainWin, dlgOpts)
+        : await dialog.showOpenDialog(dlgOpts)
+    return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0]
+  })
+  ipcMain.handle(
+    'tela:pick-file',
+    async (_ev, opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
+      const dlgOpts = {
+        title: opts?.title || 'Select File',
+        properties: ['openFile'] as Array<'openFile'>,
+        filters: opts?.filters
+      }
+      const picked =
+        mainWin && !mainWin.isDestroyed()
+          ? await dialog.showOpenDialog(mainWin, dlgOpts)
+          : await dialog.showOpenDialog(dlgOpts)
+      return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0]
+    }
+  )
+  ipcMain.handle(
+    'tela:respond-agent-confirmation',
+    async (
+      _ev,
+      confirmationId: string,
+      approved: boolean,
+      acceptedLicenseIds?: string[]
+    ): Promise<AgentConfirmationResponseResult> => {
+      pruneExpiredConfirmations()
+      const pending = pendingAgentConfirmations.get(confirmationId)
+      if (!pending) {
+        return {
+          ok: false,
+          confirmationId,
+          approved: Boolean(approved),
+          error: `Unknown or expired confirmation request: ${confirmationId}`
+        }
+      }
+      if (!approved) {
+        pendingAgentConfirmations.delete(confirmationId)
+        return {
+          ok: true,
+          confirmationId,
+          approved: false,
+          action: pending.action
+        }
+      }
+      try {
+        const mgr = requireTelaManager()
+        if (Array.isArray(acceptedLicenseIds)) {
+          const licById = new Map<string, LicenseSpec>(
+            (pending.authorization.pendingLicenses || []).map((l) => [l.id, l])
+          )
+          for (const rawId of acceptedLicenseIds) {
+            const licId = typeof rawId === 'string' ? rawId.trim() : ''
+            if (!licId) continue
+            const spec = licById.get(licId)
+            mgr.acceptLicense(licId, { repo: spec?.repo || '', url: spec?.url || '' })
+          }
+        }
+
+        if (pending.action === 'install_tela') {
+          const installResult = await mgr.installTelaVersion({
+            version: pending.version,
+            cudaVariant: pending.cudaVariant,
+            includeW4a4: pending.includeW4a4,
+            activate: true,
+            initiatedByAgent: false
+          })
+          if (installResult.needsUserConfirmation) {
+            return {
+              ok: false,
+              confirmationId,
+              approved: true,
+              action: 'install_tela',
+              needsUserConfirmation: true,
+              authorization: installResult.authorization,
+              installResult,
+              error: installResult.error
+            }
+          }
+          pendingAgentConfirmations.delete(confirmationId)
+          return {
+            ok: installResult.ok,
+            confirmationId,
+            approved: true,
+            action: 'install_tela',
+            installResult,
+            ...(installResult.error ? { error: installResult.error } : {})
+          }
+        }
+
+        const downloadResult = mgr.downloadModelPacks({
+          packIds: pending.packIds,
+          preset: pending.preset,
+          quantVariant: pending.quantVariant,
+          initiatedByAgent: false
+        })
+        if (downloadResult.needsUserConfirmation) {
+          return {
+            ok: false,
+            confirmationId,
+            approved: true,
+            action: 'download_models',
+            needsUserConfirmation: true,
+            authorization: downloadResult.authorization,
+            downloadResult,
+            error: downloadResult.error
+          }
+        }
+        pendingAgentConfirmations.delete(confirmationId)
+        return {
+          ok: downloadResult.ok,
+          confirmationId,
+          approved: true,
+          action: 'download_models',
+          downloadResult,
+          ...(downloadResult.error ? { error: downloadResult.error } : {})
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          confirmationId,
+          approved: true,
+          action: pending.action,
+          error: err instanceof Error ? err.message : String(err)
+        }
+      }
+    }
+  )
 
   void ensureNativeAddonAsync().then((addon) => {
     if (!addon) return
@@ -2945,6 +3728,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   void screencastRecorder?.stop()
   screencastRecorder = null
+  cancelByoaDirectorTurn()
   mcpDesktopBridge?.cancelAllPending()
   folderWatcher?.unwatchAll()
   modelManager?.cancelAll()
@@ -2957,6 +3741,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     void screencastRecorder?.stop()
     screencastRecorder = null
+    cancelByoaDirectorTurn()
     mcpDesktopBridge?.cancelAllPending()
     folderWatcher?.unwatchAll()
     modelManager?.cancelAll()

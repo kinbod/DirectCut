@@ -1,0 +1,641 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DownloadQueueState, EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
+import type { AppLanguage } from '../i18n'
+import type { UpscaleTarget } from '../studio/components/AssetBrowser'
+import type { UpscaleRunRequest, UpscaleRunResult } from '../studio/components/UpscaleDrawer'
+import type {
+  AssetKind,
+  ByoaAgentInfo,
+  LivePreviewState,
+  ProjectAuditReport,
+  QualityTier,
+  RenderJob,
+  StudioAsset,
+  StudioCanvasGraph,
+  StudioStateSnapshot,
+  StudioTemplateInfo,
+  TelaHardwareStatus,
+  WorkspaceMode
+} from '../studio/studioTypes'
+import type { NotificationLevel } from '../shell/NotificationCenter'
+import type { ShellStageId, ShellSubModeId } from '../shell/stages'
+
+export interface UseStudioWorkspaceOptions {
+  language: AppLanguage
+  activeStage: ShellStageId
+  activeSubMode: ShellSubModeId
+  editOnlyMode: boolean
+  onNotify: (msg: string, level?: NotificationLevel) => void
+  onNavigateSubMode: (mode: ShellSubModeId) => void
+}
+
+export function mapStudioWorkspaceModeToSubMode(mode: WorkspaceMode): ShellSubModeId {
+  switch (mode) {
+    case 'home':
+      return 'mode-home'
+    case 'adapt':
+      return 'mode-adapt'
+    case 'assets':
+      return 'mode-assets'
+    case 'image':
+      return 'mode-image'
+    case 'upscale':
+      return 'mode-upscale'
+    case 'canvas':
+      return 'mode-canvas'
+    case 'director3d':
+      return 'mode-director3d'
+    case 'interactive':
+      return 'mode-interactive'
+    case 'video':
+      return 'mode-video'
+    case 'export':
+      return 'mode-export'
+    default:
+      return 'mode-video'
+  }
+}
+
+/**
+ * Lazy Studio & Tela workspace controller.
+ *
+ * Cold-start invariant: NEVER probes Tela or invokes `get_studio_state` /
+ * `get_hardware_and_tela_status` while the user stays in Start (`mode-home`) or Edit.
+ * Initializes lazily on first entry into an AI stage/mode or explicit user action.
+ */
+export function useStudioWorkspace({
+  language,
+  activeStage,
+  activeSubMode,
+  editOnlyMode,
+  onNotify,
+  onNavigateSubMode
+}: UseStudioWorkspaceOptions) {
+  const zh = language === 'zh-CN'
+
+  const [studioLoaded, setStudioLoaded] = useState(false)
+  const [studioState, setStudioState] = useState<StudioStateSnapshot | null>(null)
+  const [jobs, setJobs] = useState<RenderJob[]>([])
+  const [livePreview, setLivePreview] = useState<LivePreviewState | null>(null)
+  const [hwStatus, setHwStatus] = useState<TelaHardwareStatus | null>(null)
+  const [canvasGraph, setCanvasGraph] = useState<StudioCanvasGraph | null>(null)
+  const [byoaAgents, setByoaAgents] = useState<ByoaAgentInfo[]>([])
+  const [busy, setBusy] = useState(false)
+
+  // External Tela engine status (lazy) + live download queue events
+  const [telaStatus, setTelaStatus] = useState<EngineStatusSnapshot | null>(null)
+  const [telaQueue, setTelaQueue] = useState<DownloadQueueState | null>(null)
+  const [wizardDismissed, setWizardDismissed] = useState(false)
+
+  // Auxiliary studio overlays
+  const [upscalePreselectAssetId, setUpscalePreselectAssetId] = useState('')
+  const [upscaleDrawerTarget, setUpscaleDrawerTarget] = useState<UpscaleTarget | null>(null)
+  const [auditReport, setAuditReport] = useState<ProjectAuditReport | null>(null)
+  const [showTemplatesModal, setShowTemplatesModal] = useState(false)
+  const [templateDetailTarget, setTemplateDetailTarget] = useState<StudioTemplateInfo | null>(null)
+  const [showGenModal, setShowGenModal] = useState(false)
+
+  const loadingRef = useRef(false)
+  const lastQueueSigRef = useRef('')
+  const lastPreviewSigRef = useRef('')
+
+  // Subscribe to passive Tela download progress events (zero probing overhead on cold start)
+  useEffect(() => {
+    const off = window.directCut?.tela?.onProgress?.((ev) => {
+      if (ev?.queue) {
+        setTelaQueue(ev.queue)
+      }
+      if (ev?.task?.state === 'completed') {
+        onNotify(
+          zh ? `下载完成：${ev.task.label || ev.task.filename}` : `Download completed: ${ev.task.label || ev.task.filename}`,
+          'info'
+        )
+        void window.directCut?.tela?.getStatus?.().then((st) => {
+          if (st) {
+            setTelaStatus(st)
+            setTelaQueue(st.queue)
+          }
+        })
+      } else if (ev?.task?.state === 'failed') {
+        onNotify(
+          zh
+            ? `下载失败：${ev.task.filename}${ev.task.errorMessage ? ` (${ev.task.errorMessage})` : ''}`
+            : `Download failed: ${ev.task.filename}${ev.task.errorMessage ? ` (${ev.task.errorMessage})` : ''}`,
+          'error'
+        )
+      }
+    })
+    return () => off?.()
+  }, [onNotify, zh])
+
+  const refreshTelaStatus = useCallback(async () => {
+    try {
+      const st = await window.directCut?.tela?.getStatus?.()
+      if (st) {
+        setTelaStatus(st)
+        setTelaQueue(st.queue)
+      }
+      return st ?? null
+    } catch {
+      return null
+    }
+  }, [])
+
+  const refreshState = useCallback(async () => {
+    if (!window.directStudio?.callTool) return
+    const [stRes, jqRes] = await Promise.all([
+      window.directStudio.callTool<StudioStateSnapshot>('get_studio_state').catch(() => null),
+      window.directStudio.callTool<{ jobs: RenderJob[]; livePreview?: LivePreviewState }>('get_job_queue').catch(() => null)
+    ])
+    if (stRes?.ok && stRes.data) setStudioState(stRes.data)
+    if (jqRes?.ok && jqRes.data?.jobs) setJobs(jqRes.data.jobs)
+    if (jqRes?.ok && jqRes.data?.livePreview) setLivePreview(jqRes.data.livePreview)
+  }, [])
+
+  const refreshHardware = useCallback(async () => {
+    const [telaSt, ba] = await Promise.all([
+      refreshTelaStatus(),
+      window.directStudio?.discoverByoaAgents?.().catch(() => [])
+    ])
+    if (Array.isArray(ba)) setByoaAgents(ba)
+    if (telaSt?.configured && window.directStudio?.callTool) {
+      const r = await window.directStudio.callTool<TelaHardwareStatus>('get_hardware_and_tela_status').catch(() => null)
+      if (r?.ok && r.data) setHwStatus(r.data)
+    }
+  }, [refreshTelaStatus])
+
+  const refreshCanvasGraph = useCallback(async (autoLayout = false) => {
+    if (!window.directStudio?.callTool) return
+    const r = await window.directStudio
+      .callTool<StudioCanvasGraph & { ok?: boolean }>('get_canvas_graph', {
+        autoSync: true,
+        autoLayout
+      })
+      .catch(() => null)
+    if (r?.ok && r.data) {
+      setCanvasGraph({
+        revision: r.data.revision,
+        nodes: r.data.nodes || [],
+        edges: r.data.edges || []
+      })
+    }
+  }, [])
+
+  const ensureStudioLoaded = useCallback(async () => {
+    if (studioLoaded || loadingRef.current) return
+    loadingRef.current = true
+    try {
+      await Promise.all([refreshState(), refreshHardware()])
+      setStudioLoaded(true)
+    } finally {
+      loadingRef.current = false
+    }
+  }, [refreshHardware, refreshState, studioLoaded])
+
+  // Lazy trigger ONLY when navigating into an AI-enabled stage or AI sub-mode
+  const needsAiRuntime =
+    !editOnlyMode &&
+    (activeStage === 'assets' ||
+      activeStage === 'compose' ||
+      activeStage === 'produce' ||
+      activeSubMode === 'mode-adapt' ||
+      activeSubMode === 'mode-localization' ||
+      activeSubMode === 'mode-share')
+
+  useEffect(() => {
+    if (needsAiRuntime && !studioLoaded) {
+      void ensureStudioLoaded()
+    }
+  }, [ensureStudioLoaded, needsAiRuntime, studioLoaded])
+
+  // Refresh canvas DAG when entering infinite canvas
+  useEffect(() => {
+    if (activeSubMode === 'mode-canvas' && studioLoaded && !canvasGraph) {
+      void refreshCanvasGraph(false)
+    }
+  }, [activeSubMode, canvasGraph, refreshCanvasGraph, studioLoaded])
+
+  // Poll studio render job queue ONLY while jobs are actively queued/running
+  const hasActiveJobs = busy || jobs.some((j) => j.status === 'running' || j.status === 'queued')
+  useEffect(() => {
+    if (!studioLoaded || !hasActiveJobs) return
+    const id = window.setInterval(() => {
+      void window.directStudio
+        ?.callTool<{ jobs: RenderJob[]; livePreview?: LivePreviewState }>('get_job_queue')
+        .then((r) => {
+          if (!r?.ok || !r.data) return
+          if (r.data.jobs) {
+            const sig = r.data.jobs.map((j) => `${j.jobId}:${j.status}:${j.wallSec}`).join('|')
+            if (sig !== lastQueueSigRef.current) {
+              lastQueueSigRef.current = sig
+              setJobs(r.data.jobs)
+            }
+          }
+          if (r.data.livePreview) {
+            const lp = r.data.livePreview
+            const pSig = `${lp.active}:${lp.stage}:${lp.stepText}:${lp.kittyFrameCount}:${lp.frameDataUrl.length}`
+            if (pSig !== lastPreviewSigRef.current) {
+              lastPreviewSigRef.current = pSig
+              setLivePreview(lp)
+            }
+          }
+        })
+        .catch(() => {
+          // ignore transient polling errors
+        })
+    }, 550)
+    return () => window.clearInterval(id)
+  }, [hasActiveJobs, studioLoaded])
+
+  const runAction = useCallback(
+    async <T = Record<string, unknown>>(
+      tool: string,
+      args: Record<string, unknown> = {},
+      successMsg?: string,
+      lockUi = true
+    ): Promise<T | null> => {
+      if (!window.directStudio?.callTool) {
+        onNotify(zh ? 'Studio 桥接未就绪' : 'Studio bridge unavailable', 'error')
+        return null
+      }
+      if (lockUi) setBusy(true)
+      try {
+        const r = await window.directStudio.callTool<T>(tool, args)
+        if (!r.ok) {
+          onNotify(r.error || `${tool} failed`, 'error')
+          return null
+        }
+        await refreshState()
+        if (successMsg) onNotify(successMsg, 'info')
+        return r.data || ({} as T)
+      } finally {
+        if (lockUi) setBusy(false)
+      }
+    },
+    [onNotify, refreshState, zh]
+  )
+
+  const project = studioState?.project ?? null
+  const shots = project?.shots ?? []
+  const assets = project?.assets ?? []
+  const uiState = studioState?.uiState
+  const selectedShot = shots.find((s) => s.id === uiState?.selectedShotId) || shots[0] || null
+
+  const handleImportAsset = useCallback(
+    async (kind: AssetKind) => {
+      const p = await window.directStudio?.pickFile?.({
+        title: zh ? '导入本地参考资产' : 'Import Local Reference Asset'
+      })
+      if (p) {
+        await runAction('import_asset', { path: p, kind }, zh ? '参考资产已导入' : 'Reference asset imported')
+      }
+    },
+    [runAction, zh]
+  )
+
+  const handleBindShot = useCallback(
+    async (asset: StudioAsset, role: 'first_frame' | 'last_frame' | 'ref' | 'motion') => {
+      if (!selectedShot) return
+      if (role === 'first_frame') {
+        await runAction('bind_shot_refs', { shotId: selectedShot.id, firstFrameAssetId: asset.id }, zh ? `已绑定首帧: ${asset.name}` : `Bound first frame: ${asset.name}`)
+      } else if (role === 'last_frame') {
+        await runAction('bind_shot_refs', { shotId: selectedShot.id, lastFrameAssetId: asset.id }, zh ? `已绑定尾帧: ${asset.name}` : `Bound last frame: ${asset.name}`)
+      } else if (role === 'motion') {
+        await runAction('bind_shot_refs', { shotId: selectedShot.id, motionVideoAssetId: asset.id, motionVideoPath: asset.filePath }, undefined, false)
+        await runAction('update_shot', { shotId: selectedShot.id, patch: { mode: 'motion2va' } }, zh ? `已绑定参考动作视频: ${asset.name}` : `Bound motion video: ${asset.name}`)
+      } else {
+        const nextRefs = [
+          ...selectedShot.refs,
+          { assetId: asset.id, role: asset.kind === 'audio' ? 'audio' : asset.kind === 'refmod' ? 'refmod' : 'ref', sizeMode: 'match', strength: 0.85 }
+        ]
+        await runAction('bind_shot_refs', { shotId: selectedShot.id, refs: nextRefs }, zh ? `已绑定参考槽: ${asset.name}` : `Bound ref slot: ${asset.name}`)
+      }
+    },
+    [runAction, selectedShot, zh]
+  )
+
+  const handleClearRef = useCallback(
+    async (shotId: string, role: 'first_frame' | 'last_frame' | 'motion' | 'ref_index', index?: number) => {
+      const shot = shots.find((s) => s.id === shotId)
+      if (!shot) return
+      if (role === 'first_frame') {
+        await runAction('bind_shot_refs', { shotId, firstFrameAssetId: '' }, zh ? '已清除首帧' : 'Cleared first frame', false)
+      } else if (role === 'last_frame') {
+        await runAction('bind_shot_refs', { shotId, lastFrameAssetId: '' }, zh ? '已清除尾帧' : 'Cleared last frame', false)
+      } else if (role === 'motion') {
+        await runAction('bind_shot_refs', { shotId, motionVideoAssetId: '', motionVideoPath: '' }, zh ? '已清除参考动作视频' : 'Cleared motion video', false)
+      } else if (role === 'ref_index' && typeof index === 'number') {
+        const nextRefs = shot.refs.filter((_, i) => i !== index)
+        await runAction('bind_shot_refs', { shotId, refs: nextRefs }, zh ? '已移除参考槽' : 'Removed ref slot', false)
+      }
+    },
+    [runAction, shots, zh]
+  )
+
+  const handlePickAndBindImage = useCallback(
+    async (shotId: string, role: 'first_frame' | 'last_frame' | 'ref') => {
+      const p = await window.directStudio?.pickFile?.({
+        title: zh ? '选择本地参考图片' : 'Select Local Reference Image',
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+      })
+      if (!p) return
+      const imp = await runAction<{ assetId: string }>('import_asset', { path: p, kind: role === 'first_frame' ? 'character' : 'scene' }, undefined, false)
+      if (!imp?.assetId) return
+      if (role === 'first_frame') {
+        await runAction('bind_shot_refs', { shotId, firstFrameAssetId: imp.assetId }, zh ? '已导入并绑定首帧' : 'Imported & bound first frame')
+      } else if (role === 'last_frame') {
+        await runAction('bind_shot_refs', { shotId, lastFrameAssetId: imp.assetId }, zh ? '已导入并绑定尾帧' : 'Imported & bound last frame')
+      } else {
+        const shot = shots.find((s) => s.id === shotId)
+        const nextRefs = [...(shot?.refs || []), { assetId: imp.assetId, role: 'ref', sizeMode: 'match', strength: 1.0 }]
+        await runAction('bind_shot_refs', { shotId, refs: nextRefs }, zh ? '已导入并绑定参考图' : 'Imported & bound reference')
+      }
+    },
+    [runAction, shots, zh]
+  )
+
+  const handlePickMotionVideo = useCallback(
+    async (shotId: string) => {
+      const p = await window.directStudio?.pickFile?.({
+        title: zh ? '选择参考动作视频 (MP4 / MOV / MKV)' : 'Select Reference Motion Video',
+        filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm'] }]
+      })
+      if (!p) return
+      const imp = await runAction<{ assetId: string }>('import_asset', { path: p, kind: 'scene', name: `Motion_${p.split(/[\\/]/).pop()}` }, undefined, false)
+      if (imp?.assetId) {
+        await runAction('update_shot', { shotId, patch: { mode: 'motion2va', motionVideoAssetId: imp.assetId, motionVideoPath: p } }, zh ? '已导入并绑定参考动作视频' : 'Bound motion video')
+      } else {
+        await runAction('update_shot', { shotId, patch: { mode: 'motion2va', motionVideoPath: p } }, zh ? '已绑定本地参考动作视频' : 'Bound local motion video')
+      }
+    },
+    [runAction, zh]
+  )
+
+  const handleBindViggle = useCallback(
+    async (a: StudioAsset, mode: 'viggle_swap' | 'viggle_edit') => {
+      if (!selectedShot) {
+        const addRes = await runAction<{ shotId: string }>(
+          'add_shot',
+          {
+            title: `${mode === 'viggle_swap' ? 'Viggle Swap' : 'Viggle Edit'} · ${a.name}`,
+            mode,
+            motionVideoAssetId: a.id,
+            motionVideoPath: a.filePath,
+            videoEngine: mode,
+            viggleQuant: 'nvfp4',
+            vigglePins: '12',
+            viggleMegapixels: 0.38
+          },
+          zh ? `已新建 ${mode} 分镜并绑定源视频` : `Created ${mode} shot`
+        )
+        if (addRes?.shotId) {
+          await runAction('set_studio_ui', { selectedShotId: addRes.shotId }, undefined, false)
+          onNavigateSubMode('mode-video')
+        }
+        return
+      }
+      await runAction(
+        'update_shot',
+        {
+          shotId: selectedShot.id,
+          patch: {
+            mode,
+            videoEngine: mode,
+            motionVideoAssetId: a.id,
+            motionVideoPath: a.filePath,
+            viggleQuant: selectedShot.viggleQuant || 'nvfp4',
+            vigglePins: selectedShot.vigglePins || '12',
+            viggleMegapixels: selectedShot.viggleMegapixels || 0.38
+          }
+        },
+        zh ? `已绑定 Viggle 驱动源: ${a.name}` : `Bound Viggle source: ${a.name}`
+      )
+      onNavigateSubMode('mode-video')
+    },
+    [onNavigateSubMode, runAction, selectedShot, zh]
+  )
+
+  const handleRunUpscale = useCallback(
+    async (req: UpscaleRunRequest): Promise<UpscaleRunResult | null> => {
+      return runAction<UpscaleRunResult>(
+        'upscale_media',
+        {
+          inputPath: req.inputPath,
+          ...(req.assetId ? { assetId: req.assetId } : {}),
+          engine: req.engine,
+          ...(req.scale ? { scale: req.scale } : {}),
+          quant: req.quant,
+          ...(req.colorFix ? { colorFix: req.colorFix } : {}),
+          ...(req.interval ? { interval: req.interval } : {}),
+          ...(req.detail !== undefined ? { detail: req.detail } : {}),
+          ...(req.batch ? { batch: req.batch } : {}),
+          ...(req.overlap ? { overlap: req.overlap } : {}),
+          ...(req.tile ? { tile: req.tile } : {}),
+          ...(req.tileOverlap ? { tileOverlap: req.tileOverlap } : {}),
+          ...(req.noise !== undefined ? { noise: req.noise } : {}),
+          ...(req.seed ? { seed: req.seed } : {}),
+          vramBudget: req.vramBudget,
+          autoImport: req.autoImport,
+          async: false
+        },
+        zh ? `超分完成 (${req.engine})` : `Upscale finished (${req.engine})`
+      )
+    },
+    [runAction, zh]
+  )
+
+  const handleStepShot = useCallback(
+    (delta: -1 | 1) => {
+      if (shots.length === 0) return
+      const curIdx = shots.findIndex((s) => s.id === selectedShot?.id)
+      const nextIdx = curIdx < 0 ? 0 : Math.max(0, Math.min(shots.length - 1, curIdx + delta))
+      const target = shots[nextIdx]
+      if (target && target.id !== selectedShot?.id) {
+        void runAction('set_studio_ui', { selectedShotId: target.id }, undefined, false)
+      }
+    },
+    [runAction, selectedShot?.id, shots]
+  )
+
+  const handleStepTake = useCallback(
+    (delta: -1 | 1) => {
+      if (!selectedShot || selectedShot.takes.length === 0) return
+      const curIdx = selectedShot.takes.findIndex((t) => t.id === selectedShot.activeTakeId)
+      const baseIdx = curIdx < 0 ? selectedShot.takes.length - 1 : curIdx
+      const nextIdx = Math.max(0, Math.min(selectedShot.takes.length - 1, baseIdx + delta))
+      const take = selectedShot.takes[nextIdx]
+      if (take && take.id !== selectedShot.activeTakeId) {
+        void runAction('manage_takes', { shotId: selectedShot.id, action: 'set_active', takeId: take.id }, undefined, false)
+      }
+    },
+    [runAction, selectedShot]
+  )
+
+  const handleAddShot = useCallback(async () => {
+    const r = await runAction<{ shotId: string }>('add_shot', {
+      title: zh ? `镜头 ${shots.length + 1}` : `Shot ${shots.length + 1}`,
+      mode: 'fl2va',
+      frames: 56,
+      prompt: 'Warm sunlit cinematic scene with smooth natural movement and clean ambient sound.'
+    })
+    if (r?.shotId) {
+      await runAction('set_studio_ui', { selectedShotId: r.shotId }, undefined, false)
+    }
+    return r?.shotId ?? null
+  }, [runAction, shots.length, zh])
+
+  const handleRenderCurrentShot = useCallback(() => {
+    if (!selectedShot) return
+    void runAction(
+      'render_shot_draft',
+      { shotId: selectedShot.id, async: true },
+      zh ? `已提交 ${selectedShot.code} Draft 渲染` : `Queued Draft render for ${selectedShot.code}`,
+      false
+    )
+  }, [runAction, selectedShot, zh])
+
+  const handleBatchDraft = useCallback(() => {
+    void runAction(
+      'batch_render_shots',
+      { tier: 'draft', reuseUnchanged: true, wait: false },
+      zh ? '已智能入队 Draft 队列（跳过未改动）' : 'Queued smart Draft batch render',
+      false
+    )
+  }, [runAction, zh])
+
+  const handleExportBundle = useCallback(async () => {
+    const target = await window.directStudio?.saveFile?.({
+      title: zh ? '导出自包含便携工程包 (.dstudio.zip)' : 'Export Portable Bundle (.dstudio.zip)',
+      defaultPath: `${(project?.name || 'directcut_project').replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '_')}.dstudio.zip`,
+      filters: [{ name: 'Portable Bundle', extensions: ['zip'] }]
+    })
+    if (target) {
+      await runAction(
+        'save_studio_project',
+        { path: target, bundle: true, includeTakes: true },
+        zh ? `已导出便携工程包: ${target}` : `Exported portable bundle: ${target}`
+      )
+    }
+  }, [project?.name, runAction, zh])
+
+  const handleRunAudit = useCallback(
+    async (tier: QualityTier = 'draft') => {
+      const r = await runAction<ProjectAuditReport>('lint_h3_prompt', { scope: 'project', tier }, undefined, false)
+      if (r) setAuditReport(r)
+      return r
+    },
+    [runAction]
+  )
+
+  const handleInspectKitty = useCallback(
+    async (args: { assetId?: string; shotId?: string; path?: string; title: string }) => {
+      const r = await runAction<{ width?: number; height?: number; kittyOk?: boolean; kittyError?: string }>(
+        'inspect_asset_frame',
+        {
+          ...(args.assetId ? { assetId: args.assetId } : {}),
+          ...(args.shotId ? { shotId: args.shotId } : {}),
+          ...(args.path ? { path: args.path } : {}),
+          kittyPreview: true,
+          kittyCols: 60
+        },
+        undefined,
+        false
+      )
+      if (r?.kittyOk) {
+        onNotify(zh ? `Kitty 帧检查就绪: ${args.title} (${r.width}×${r.height})` : `Kitty frame ready: ${args.title}`, 'info')
+      } else if (r?.kittyError) {
+        onNotify(r.kittyError, 'warn')
+      }
+    },
+    [onNotify, runAction, zh]
+  )
+
+  const handleSendShotsToTimeline = useCallback(async () => {
+    const res = await runAction<{ appendedCount?: number }>(
+      'studio_shots_to_timeline',
+      { scope: 'all' },
+      undefined,
+      false
+    )
+    if (res) {
+      onNotify(
+        zh
+          ? `已将分镜片段同步至剪辑时间线${typeof res.appendedCount === 'number' ? ` (${res.appendedCount} 镜)` : ''}`
+          : `Sent studio shots to timeline${typeof res.appendedCount === 'number' ? ` (${res.appendedCount})` : ''}`,
+        'info'
+      )
+      onNavigateSubMode('mode-edit-timeline')
+    } else {
+      onNavigateSubMode('mode-edit-timeline')
+    }
+  }, [onNavigateSubMode, onNotify, runAction, zh])
+
+  const showTelaFirstRunWizard =
+    needsAiRuntime && studioLoaded && Boolean(telaStatus) && !telaStatus?.configured && !wizardDismissed
+
+  const showTelaUnconfiguredBanner =
+    needsAiRuntime && studioLoaded && Boolean(telaStatus) && !telaStatus?.configured && wizardDismissed
+
+  return {
+    studioLoaded,
+    studioState,
+    project,
+    shots,
+    assets,
+    uiState,
+    selectedShot,
+    jobs,
+    livePreview,
+    hwStatus,
+    canvasGraph,
+    setCanvasGraph,
+    byoaAgents,
+    busy,
+    telaStatus,
+    setTelaStatus,
+    telaQueue,
+    wizardDismissed,
+    setWizardDismissed,
+    showTelaFirstRunWizard,
+    showTelaUnconfiguredBanner,
+    upscalePreselectAssetId,
+    setUpscalePreselectAssetId,
+    upscaleDrawerTarget,
+    setUpscaleDrawerTarget,
+    auditReport,
+    setAuditReport,
+    showTemplatesModal,
+    setShowTemplatesModal,
+    templateDetailTarget,
+    setTemplateDetailTarget,
+    showGenModal,
+    setShowGenModal,
+    ensureStudioLoaded,
+    refreshState,
+    refreshHardware,
+    refreshTelaStatus,
+    refreshCanvasGraph,
+    runAction,
+    handleImportAsset,
+    handleBindShot,
+    handleClearRef,
+    handlePickAndBindImage,
+    handlePickMotionVideo,
+    handleBindViggle,
+    handleRunUpscale,
+    handleStepShot,
+    handleStepTake,
+    handleAddShot,
+    handleRenderCurrentShot,
+    handleBatchDraft,
+    handleExportBundle,
+    handleRunAudit,
+    handleInspectKitty,
+    handleSendShotsToTimeline
+  }
+}
+
+export type StudioWorkspaceController = ReturnType<typeof useStudioWorkspace>

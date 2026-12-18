@@ -4,6 +4,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import type {
   AgentClientStatus,
+  MagicConfig,
+  MagicEffort,
+  MagicProviderKind,
   McpServerStatus,
   ModelDownloadProgress,
   ModelListItem,
@@ -12,6 +15,9 @@ import type {
   OnnxRuntimeEpStatus,
   UpdaterStatus
 } from '../../../preload/index.d'
+import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
+import type { UiDensity } from '../shell/stages'
+import { TelaEngineSettingsTabs } from './TelaEngineSettingsTabs'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { setShortcutRecordingActive } from '../hooks/useEditorShortcuts'
 import {
@@ -36,7 +42,7 @@ import {
 } from '../utils/shortcuts'
 
 export type ThemePreference = 'dark' | 'grey' | 'amber' | 'light' | 'system'
-export type SettingsTabId = 'general' | 'shortcuts' | 'ai' | 'models' | 'updates'
+export type SettingsTabId = 'general' | 'tela' | 'shortcuts' | 'ai' | 'models' | 'updates'
 export type TimeDisplayStyle = 'timecode' | 'seconds'
 
 function formatBytesHuman(bytes: number): string {
@@ -54,6 +60,9 @@ interface SettingsModalProps {
   initialTab?: SettingsTabId
   onActiveTabChange?: (tab: SettingsTabId) => void
   timeStyle?: TimeDisplayStyle
+  uiDensity?: UiDensity
+  editOnlyMode?: boolean
+  defaultStartInEdit?: boolean
   autoSaveEnabled?: boolean
   hideMagic?: boolean
   proxyEnabled?: boolean
@@ -63,10 +72,14 @@ interface SettingsModalProps {
   onChangeLanguage: (lang: AppLanguage) => void
   onChangeTheme: (theme: ThemePreference) => void
   onChangeTimeStyle?: (style: TimeDisplayStyle) => void
+  onChangeUiDensity?: (density: UiDensity) => void
+  onToggleEditOnlyMode?: (next: boolean) => void
+  onToggleDefaultStartInEdit?: (next: boolean) => void
   onToggleAutoSave?: (next: boolean) => void
   onToggleHideMagic?: (next: boolean) => void
   onToggleProxy?: (next: boolean) => void
   onToggleSwarm: (next: boolean) => void
+  onTelaStatusChange?: (status: EngineStatusSnapshot) => void
   onOpenMcp: () => void
   onOpenShortcuts: () => void
   onToast?: (msg: string, ms?: number) => void
@@ -170,6 +183,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialTab = 'general',
   onActiveTabChange,
   timeStyle = 'timecode',
+  uiDensity = 'comfortable',
+  editOnlyMode = false,
+  defaultStartInEdit = false,
   autoSaveEnabled = true,
   hideMagic = false,
   proxyEnabled = false,
@@ -179,10 +195,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeLanguage,
   onChangeTheme,
   onChangeTimeStyle,
+  onChangeUiDensity,
+  onToggleEditOnlyMode,
+  onToggleDefaultStartInEdit,
   onToggleAutoSave,
   onToggleHideMagic,
   onToggleProxy,
   onToggleSwarm,
+  onTelaStatusChange,
   onOpenMcp,
   onToast,
   onClose
@@ -210,6 +230,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [agentClients, setAgentClients] = useState<AgentClientStatus[]>([])
   const [cliPath, setCliPath] = useState('')
   const [agentBusyId, setAgentBusyId] = useState<string | null>(null)
+  const [magicCfg, setMagicCfg] = useState<MagicConfig>({
+    provider: 'auto',
+    baseUrl: '',
+    apiKey: '',
+    model: '',
+    previewInDraft: true,
+    swarmEnabled: true,
+    effort: 'medium'
+  })
+  const [magicSaving, setMagicSaving] = useState(false)
 
   // Models tab state
   const [modelsSnap, setModelsSnap] = useState<ModelManagerSnapshot | null>(null)
@@ -279,6 +309,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void window.directCut?.getMcpStatus?.().then((st) => st && setMcpStatus(st))
     void window.directCut?.getAgentClients?.().then((list) => Array.isArray(list) && setAgentClients(list))
     void window.directCut?.getCliPath?.().then((p) => typeof p === 'string' && setCliPath(p))
+    void window.directCut?.getMagicConfig?.().then((cfg) => cfg && setMagicCfg(cfg))
   }, [activeTab])
 
   // Load & subscribe Model Manager snapshot + ONNX GPU EP status when Models tab is opened
@@ -549,6 +580,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const tabs: Array<{ id: SettingsTabId; label: string }> = [
     { id: 'general', label: zh ? '常规与外观' : ja ? '一般と外観' : ko ? '일반 및 외관' : 'General' },
+    { id: 'tela', label: zh ? 'AI 引擎 (Tela)' : 'AI Engine (Tela)' },
     { id: 'shortcuts', label: zh ? '快捷键' : ja ? 'ショートカット' : ko ? '단축키' : 'Shortcuts' },
     { id: 'ai', label: zh ? 'AI 与代理' : ja ? 'AI とエージェント' : ko ? 'AI 및 에이전트' : 'AI & Agents' },
     { id: 'models', label: zh ? '模型管理' : ja ? 'モデル管理' : ko ? '모델 관리' : 'Models' },
@@ -794,10 +826,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <span className="settings-lang-native">{opt.nativeLabel}</span>
                           <span className="settings-lang-badge mono">{opt.shortBadge}</span>
                         </div>
-                        <div className="settings-lang-en">{opt.englishName}</div>
+                        <div className="settings-lang-en">
+                          {opt.englishName}
+                          {opt.studioFallbackEnglish && (
+                            <span style={{ marginLeft: 5, fontSize: 9.5, color: 'var(--amber)' }}>
+                              · {opt.studioFallbackNotice?.[zh ? 'zh-CN' : 'en'] || 'Partial EN'}
+                            </span>
+                          )}
+                        </div>
                       </button>
                     )
                   })}
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="section-label">{zh ? '界面密度与工作流模式' : 'Interface Density & Workflow Mode'}</div>
+                <div className="settings-toggle-row">
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>{zh ? '界面密度' : 'UI Density'}</div>
+                    <div className="settings-hint" style={{ marginTop: 2 }}>
+                      {zh ? '标准模式适合 1920px+ 大屏，紧凑模式在 1280px 笔记本屏幕下释放更多工作区' : 'Standard for wide displays, Compact for 1280px laptop screens'}
+                    </div>
+                  </div>
+                  <div className="settings-seg-group">
+                    <button
+                      type="button"
+                      data-testid="settings-density-comfortable"
+                      className={`pill-btn ${uiDensity === 'comfortable' ? 'active' : ''}`}
+                      onClick={() => onChangeUiDensity?.('comfortable')}
+                    >
+                      {zh ? '标准' : 'Standard'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="settings-density-compact"
+                      className={`pill-btn ${uiDensity === 'compact' ? 'active' : ''}`}
+                      onClick={() => onChangeUiDensity?.('compact')}
+                    >
+                      {zh ? '紧凑' : 'Compact'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="settings-toggle-row" style={{ marginTop: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>{zh ? '仅剪辑模式（隐藏 AI 阶段）' : 'Edit-Only Mode (Hide AI Stages)'}</div>
+                    <div className="settings-hint" style={{ marginTop: 2 }}>
+                      {zh ? '侧栏仅保留 开始 / 剪辑 / 交付，完全不检测也不加载 Tela 运行时' : 'Show only Start / Edit / Deliver in the sidebar and never load Tela runtime'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-edit-only-toggle"
+                    className={`pill-btn ${editOnlyMode ? 'active' : ''}`}
+                    onClick={() => onToggleEditOnlyMode?.(!editOnlyMode)}
+                  >
+                    {editOnlyMode ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="settings-toggle-row" style={{ marginTop: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>{zh ? '启动时默认进入剪辑阶段' : 'Start directly in Edit stage'}</div>
+                    <div className="settings-hint" style={{ marginTop: 2 }}>
+                      {zh ? '关闭时启动默认进入「开始」启动台；开启后直接打开时间线剪辑台' : 'Off: open Start launcher (default). On: launch straight into Edit timeline.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-default-edit-toggle"
+                    className={`pill-btn ${defaultStartInEdit ? 'active' : ''}`}
+                    onClick={() => onToggleDefaultStartInEdit?.(!defaultStartInEdit)}
+                  >
+                    {defaultStartInEdit ? 'ON' : 'OFF'}
+                  </button>
                 </div>
               </div>
 
@@ -988,6 +1091,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </>
           )}
 
+          {activeTab === 'tela' && (
+            <TelaEngineSettingsTabs
+              language={language}
+              onToast={onToast}
+              onStatusChange={onTelaStatusChange}
+            />
+          )}
+
           {activeTab === 'shortcuts' && (
             <div className="settings-section" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -1058,6 +1169,100 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'ai' && (
             <>
+              <div className="settings-section" data-testid="settings-magic-ai-section">
+                <div className="section-label">{zh ? 'Magic AI 编排器通道（⌘K › >）' : 'Magic AI Orchestrator (⌘K › >)'}</div>
+                <div className="settings-hint">
+                  {zh
+                    ? '统一通过 Ctrl+K 输入 ">" 唤起 Magic AI；在此配置模型通道、API 端点与 Draft 审阅策略'
+                    : 'Trigger Magic AI via Ctrl+K with ">" prefix; configure provider, API endpoint & Draft review here'}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>
+                    <span>{zh ? '推理通道 (Provider)' : 'Provider'}</span>
+                    <select
+                      className="inspector-select"
+                      value={magicCfg.provider}
+                      onChange={(e) => setMagicCfg((c) => ({ ...c, provider: e.target.value as MagicProviderKind }))}
+                    >
+                      <option value="auto">{zh ? '自动选择 (Auto)' : 'Auto'}</option>
+                      <option value="fastpath">{zh ? '本地 Fastpath（零延迟）' : 'Local Fastpath'}</option>
+                      <option value="claude-cli">Claude CLI</option>
+                      <option value="codex-cli">Codex CLI</option>
+                      <option value="ollama">Ollama (Local)</option>
+                      <option value="lmstudio">LM Studio (Local)</option>
+                      <option value="openai">OpenAI Compatible API</option>
+                      <option value="anthropic">Anthropic API</option>
+                    </select>
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>
+                    <span>{zh ? '默认思考深度' : 'Default Effort'}</span>
+                    <select
+                      className="inspector-select"
+                      value={magicCfg.effort || 'medium'}
+                      onChange={(e) => setMagicCfg((c) => ({ ...c, effort: e.target.value as MagicEffort }))}
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>
+                    <span>Base URL</span>
+                    <input
+                      type="text"
+                      className="inspector-input mono"
+                      placeholder="http://127.0.0.1:11434/v1"
+                      value={magicCfg.baseUrl}
+                      onChange={(e) => setMagicCfg((c) => ({ ...c, baseUrl: e.target.value }))}
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>
+                    <span>{zh ? '模型名 (Model)' : 'Model'}</span>
+                    <input
+                      type="text"
+                      className="inspector-input mono"
+                      placeholder="gpt-5 / claude / qwen2.5:14b"
+                      value={magicCfg.model}
+                      onChange={(e) => setMagicCfg((c) => ({ ...c, model: e.target.value }))}
+                    />
+                  </label>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                  <input
+                    type="password"
+                    className="inspector-input mono"
+                    style={{ flex: 1 }}
+                    placeholder={zh ? 'API Key（本地 Fastpath / CLI / Ollama 可留空）' : 'API Key (optional for Fastpath / CLI / Ollama)'}
+                    value={magicCfg.apiKey}
+                    onChange={(e) => setMagicCfg((c) => ({ ...c, apiKey: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className={`pill-btn ${magicCfg.previewInDraft ? 'active' : ''}`}
+                    onClick={() => setMagicCfg((c) => ({ ...c, previewInDraft: !c.previewInDraft }))}
+                  >
+                    {zh ? 'Draft 沙箱审阅' : 'Draft Review'}: {magicCfg.previewInDraft ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn prominent"
+                    disabled={magicSaving}
+                    onClick={async () => {
+                      setMagicSaving(true)
+                      try {
+                        const updated = await window.directCut?.setMagicConfig?.(magicCfg)
+                        if (updated) setMagicCfg(updated)
+                        onToast?.(zh ? 'Magic AI 通道配置已保存' : 'Magic AI configuration saved', 2200)
+                      } finally {
+                        setMagicSaving(false)
+                      }
+                    }}
+                  >
+                    {magicSaving ? '…' : zh ? '保存通道配置' : 'Save Magic Config'}
+                  </button>
+                </div>
+              </div>
+
               <div className="settings-section">
                 <div className="section-label">{tr.settingsAiSection}</div>
                 <div className="settings-toggle-row">

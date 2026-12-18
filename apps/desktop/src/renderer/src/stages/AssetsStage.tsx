@@ -1,0 +1,369 @@
+// Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
+// Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
+
+import React, { useMemo, useState } from 'react'
+import { StudioIcon } from '../components/Icons'
+import { TelaFirstRunWizard } from '../components/TelaFirstRunWizard'
+import type { AppLanguage } from '../i18n'
+import type { ShellSubModeId } from '../shell/stages'
+import { AssetsHubView, ImageStudioView, UpscaleStudioView } from '../studio'
+import type { StudioStateSnapshot, UpscalerEngineId } from '../studio/studioTypes'
+import type { MediaAsset } from '../types/project'
+import type { StudioWorkspaceController } from './useStudioWorkspace'
+
+export interface AssetsStageProps {
+  language: AppLanguage
+  subMode: ShellSubModeId
+  studio: StudioWorkspaceController
+  editMediaAssets: MediaAsset[]
+  editMediaThumbs: Record<string, string>
+  onOpenImportEditMedia: () => void
+  onAppendEditAssetToTimeline: (asset: MediaAsset) => void
+  onNavigateSubMode: (mode: ShellSubModeId) => void
+  onOpenTelaSettings: () => void
+  onNotify: (msg: string, err?: boolean) => void
+}
+
+type AssetSourceFilter = 'reference' | 'edit-media'
+
+export const AssetsStage: React.FC<AssetsStageProps> = ({
+  language,
+  subMode,
+  studio,
+  editMediaAssets,
+  editMediaThumbs,
+  onOpenImportEditMedia,
+  onAppendEditAssetToTimeline,
+  onNavigateSubMode,
+  onOpenTelaSettings,
+  onNotify
+}) => {
+  const zh = language === 'zh-CN'
+  const [sourceTab, setSourceTab] = useState<AssetSourceFilter>('reference')
+  const [mediaQuery, setMediaQuery] = useState('')
+
+  const filteredEditMedia = useMemo(() => {
+    const q = mediaQuery.trim().toLowerCase()
+    if (!q) return editMediaAssets
+    return editMediaAssets.filter(
+      (a) => a.name.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q)
+    )
+  }, [editMediaAssets, mediaQuery])
+
+  const renderTelaGate = () => (
+    <>
+      {studio.showTelaUnconfiguredBanner && (
+        <div className="dc-tela-banner">
+          <div className="dc-tela-banner-main">
+            <StudioIcon name="alert" size={13} />
+            <span>
+              {zh
+                ? '尚未安装或配置 Tela 引擎，本地 AI 生图与视频超分需先完成配置。'
+                : 'Tela engine is not configured yet. Configure Tela to enable local AI image generation & upscaling.'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
+              {zh ? '打开四步引导' : 'Setup Wizard'}
+            </button>
+            <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
+              {zh ? '配置 AI 引擎' : 'Configure Tela'}
+            </button>
+          </div>
+        </div>
+      )}
+      {studio.showTelaFirstRunWizard && (
+        <div className="dc-tela-wizard-overlay">
+          <TelaFirstRunWizard
+            language={language}
+            status={studio.telaStatus}
+            onDismiss={() => studio.setWizardDismissed(true)}
+            onConfigured={(st) => {
+              studio.setTelaStatus(st)
+              studio.setWizardDismissed(true)
+            }}
+            onOpenSettings={onOpenTelaSettings}
+            onToast={(m) => onNotify(m, false)}
+          />
+        </div>
+      )}
+    </>
+  )
+
+  if (subMode === 'mode-image') {
+    return (
+      <div className="dc-stage-page" data-testid="stage-view-image">
+        {renderTelaGate()}
+        <ImageStudioView
+          lang={language}
+          assets={studio.assets}
+          selectedAssetId={studio.uiState?.selectedAssetId || ''}
+          hasSelectedShot={Boolean(studio.selectedShot)}
+          busy={studio.busy}
+          hwStatus={studio.hwStatus}
+          previewConfig={studio.studioState?.previewConfig || null}
+          livePreview={studio.livePreview}
+          onUpdatePreviewConfig={async (patch) => {
+            await studio.runAction('set_studio_ui', patch, undefined, false)
+          }}
+          onInspectKittyPreview={async (a) => {
+            await studio.handleInspectKitty({ assetId: a.id, title: a.name })
+          }}
+          onSelectAsset={(id) => void studio.runAction('set_studio_ui', { selectedAssetId: id }, undefined, false)}
+          onGenerateImage={async (params) => {
+            return studio.runAction<{ assetId: string; wallSec?: number; peakVram?: string; model?: string; task?: string }>(
+              'generate_asset_image',
+              params,
+              params.task && params.task !== 't2i'
+                ? zh ? `图片编辑完成: ${params.name}` : `Image edited: ${params.name}`
+                : zh ? `AI 生图完成: ${params.name}` : `Image generated: ${params.name}`
+            )
+          }}
+          onImportLocalImage={async (imgKind) => {
+            const p = await window.directStudio?.pickFile?.({
+              title: zh ? '选择要编辑的本地图片' : 'Select Local Image',
+              filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+            })
+            if (!p) return null
+            const res = await studio.runAction<{ assetId: string }>('import_asset', { path: p, kind: imgKind }, zh ? '已导入待编辑原图' : 'Imported image')
+            if (!res?.assetId) return null
+            const st = await window.directStudio?.callTool<StudioStateSnapshot>('get_studio_state')
+            return st?.ok ? st.data?.project.assets.find((x) => x.id === res.assetId) || null : null
+          }}
+          onUpscaleAsset={async (asset, engine: UpscalerEngineId) => {
+            const r = await studio.runAction<{ outputPath: string; importedAssetId?: string }>(
+              'upscale_media',
+              { inputPath: asset.filePath, assetId: asset.id, engine, autoImport: true, async: false },
+              zh ? `已完成 ${engine} 图片超分` : `Upscaled with ${engine}`
+            )
+            if (r?.importedAssetId) {
+              await studio.runAction('set_studio_ui', { selectedAssetId: r.importedAssetId }, undefined, false)
+            }
+          }}
+          onOpenUpscaleWithAsset={(asset) => {
+            studio.setUpscalePreselectAssetId(asset.id)
+            onNavigateSubMode('mode-upscale')
+          }}
+          onOpenUpscaleDrawer={(target) => studio.setUpscaleDrawerTarget(target)}
+          onBakeRefMod={async (a) => {
+            await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `RefMod 烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`)
+          }}
+          onBindAsFirstFrame={async (a) => {
+            await studio.handleBindShot(a, 'first_frame')
+          }}
+          onCreateShotFromImage={async (a) => {
+            const addRes = await studio.runAction<{ shotId: string }>('add_shot', {
+              title: a.name,
+              mode: 'i2va',
+              width: a.width > 0 ? a.width : 960,
+              height: a.height > 0 ? a.height : 544,
+              frames: 56,
+              prompt: a.prompt || 'Warm sunlit cinematic scene with smooth natural movement and clean ambient sound.'
+            })
+            if (addRes?.shotId) {
+              await studio.runAction('bind_shot_refs', { shotId: addRes.shotId, firstFrameAssetId: a.id }, undefined, false)
+              await studio.runAction('set_studio_ui', { selectedShotId: addRes.shotId }, zh ? `已新建 I2VA 镜头: ${a.name}` : `Created I2VA shot: ${a.name}`, false)
+              onNavigateSubMode('mode-video')
+            }
+          }}
+          onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+          onDeleteAsset={(id) => void studio.runAction('delete_asset', { assetId: id }, zh ? '已移除资产' : 'Asset removed')}
+        />
+      </div>
+    )
+  }
+
+  if (subMode === 'mode-upscale') {
+    return (
+      <div className="dc-stage-page" data-testid="stage-view-upscale">
+        {renderTelaGate()}
+        <UpscaleStudioView
+          lang={language}
+          assets={studio.assets}
+          shots={studio.shots}
+          preselectedAssetId={studio.upscalePreselectAssetId}
+          busy={studio.busy}
+          hwStatus={studio.hwStatus}
+          previewConfig={studio.studioState?.previewConfig || null}
+          livePreview={studio.livePreview}
+          onUpdatePreviewConfig={async (patch) => {
+            await studio.runAction('set_studio_ui', patch, undefined, false)
+          }}
+          onRunUpscale={studio.handleRunUpscale}
+          onInspectKittyPath={async (filePath, title) => {
+            await studio.handleInspectKitty({ path: filePath, title })
+          }}
+          onCreateShotFromUpscaledImage={async (filePath, title, w, h) => {
+            const imp = await studio.runAction<{ assetId: string }>('import_asset', {
+              path: filePath,
+              kind: 'scene',
+              name: title.slice(0, 40)
+            })
+            const addRes = await studio.runAction<{ shotId: string }>('add_shot', {
+              title: title.slice(0, 40),
+              mode: 'i2va',
+              width: w > 0 ? w : 1920,
+              height: h > 0 ? h : 1088,
+              frames: 56,
+              prompt: 'Crisp high-resolution sunlit scene with smooth natural camera movement and ambient sound.'
+            })
+            if (addRes?.shotId && imp?.assetId) {
+              await studio.runAction('bind_shot_refs', { shotId: addRes.shotId, firstFrameAssetId: imp.assetId }, undefined, false)
+              await studio.runAction('set_studio_ui', { selectedShotId: addRes.shotId }, zh ? '已以超分图新建镜头' : 'Created shot from upscaled image', false)
+              onNavigateSubMode('mode-video')
+            }
+          }}
+          onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+        />
+      </div>
+    )
+  }
+
+  // Default: mode-assets (Unified Reference Assets + DirectCut Editing Media Library)
+  return (
+    <div className="dc-stage-page" data-testid="stage-view-assets">
+      {renderTelaGate()}
+
+      <div className="dc-stage-toolbar">
+        <div className="dc-stage-toolbar-group">
+          <div className="dc-seg-group" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'reference'}
+              data-testid="assets-filter-reference"
+              className={`dc-seg-btn ${sourceTab === 'reference' ? 'active' : ''}`}
+              onClick={() => setSourceTab('reference')}
+            >
+              <StudioIcon name="user" size={12} />
+              <span>{zh ? `参考资产 (${studio.assets.length})` : `Reference Assets (${studio.assets.length})`}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'edit-media'}
+              data-testid="assets-filter-edit-media"
+              className={`dc-seg-btn ${sourceTab === 'edit-media' ? 'active' : ''}`}
+              onClick={() => setSourceTab('edit-media')}
+            >
+              <StudioIcon name="film" size={12} />
+              <span>{zh ? `剪辑媒体 (${editMediaAssets.length})` : `Editing Media (${editMediaAssets.length})`}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="dc-stage-toolbar-group">
+          {sourceTab === 'edit-media' && (
+            <>
+              <input
+                type="text"
+                className="inspector-input"
+                style={{ width: 190, height: 24, fontSize: 11 }}
+                placeholder={zh ? '筛选剪辑媒体…' : 'Filter editing media…'}
+                value={mediaQuery}
+                onChange={(e) => setMediaQuery(e.target.value)}
+              />
+              <button type="button" className="pill-btn" onClick={onOpenImportEditMedia}>
+                <StudioIcon name="plus" size={12} />
+                <span>{zh ? '导入剪辑媒体' : 'Import Media'}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {sourceTab === 'reference' ? (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <AssetsHubView
+            lang={language}
+            assets={studio.assets}
+            selectedAssetId={studio.uiState?.selectedAssetId || ''}
+            hasSelectedShot={Boolean(studio.selectedShot)}
+            selectedShotLabel={studio.selectedShot ? `${studio.selectedShot.code} · ${studio.selectedShot.title}` : undefined}
+            busy={studio.busy}
+            onSelectAsset={(id) => void studio.runAction('set_studio_ui', { selectedAssetId: id }, undefined, false)}
+            onImportAsset={studio.handleImportAsset}
+            onGotoImageStudio={() => onNavigateSubMode('mode-image')}
+            onGotoDirector3D={() => onNavigateSubMode('mode-director3d')}
+            onInspectKitty={(a) => studio.handleInspectKitty({ assetId: a.id, title: a.name })}
+            onBakeRefMod={async (a) => {
+              await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `RefMod 烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`)
+            }}
+            onBindShot={studio.handleBindShot}
+            onBindViggle={studio.handleBindViggle}
+            onOpenUpscaleDrawer={(target) => studio.setUpscaleDrawerTarget(target)}
+            onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+            onDeleteAsset={async (id) => {
+              await studio.runAction('delete_asset', { assetId: id }, zh ? '已移除资产' : 'Asset removed')
+            }}
+          />
+        </div>
+      ) : (
+        <div className="dc-stage-scroll" data-testid="assets-edit-media-grid">
+          {filteredEditMedia.length === 0 ? (
+            <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-dim)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <StudioIcon name="film" size={28} />
+              <div>{zh ? '当前剪辑工程尚未导入媒体素材' : 'No media imported in this editing project yet'}</div>
+              <button type="button" className="pill-btn prominent" onClick={onOpenImportEditMedia}>
+                {zh ? '导入视频 / 音频 / 图片' : 'Import Video / Audio / Image'}
+              </button>
+            </div>
+          ) : (
+            <div className="dc-card-grid">
+              {filteredEditMedia.map((asset) => {
+                const thumb = editMediaThumbs[asset.id]
+                return (
+                  <div key={asset.id} className="dc-surface-card">
+                    <div
+                      style={{
+                        height: 124,
+                        borderRadius: 6,
+                        background: 'var(--field)',
+                        overflow: 'hidden',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: '1px solid var(--stroke)'
+                      }}
+                    >
+                      {thumb ? (
+                        <img src={thumb} alt={asset.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      ) : (
+                        <StudioIcon name={asset.kind === 'audio' ? 'music' : asset.kind === 'image' ? 'image' : 'video'} size={24} />
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span className="dc-ellipsis" style={{ fontWeight: 600, fontSize: 12 }} title={asset.path}>
+                        {asset.name}
+                      </span>
+                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
+                        {asset.kind.toUpperCase()}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                        {asset.width && asset.height ? `${asset.width}×${asset.height} · ` : ''}
+                        {asset.duration.toFixed(1)}s
+                      </span>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => {
+                          onAppendEditAssetToTimeline(asset)
+                          onNavigateSubMode('mode-edit-timeline')
+                        }}
+                      >
+                        <StudioIcon name="plus" size={11} />
+                        <span>{zh ? '上时间线' : 'To Timeline'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
