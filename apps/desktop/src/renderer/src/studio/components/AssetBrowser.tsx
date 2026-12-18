@@ -241,7 +241,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
     if (url) {
       return <img src={url} alt={asset.name} loading="lazy" />
     }
-    return <span style={{ color: 'var(--text-2)', fontSize: 11 }}>{t('assetsNoPreview')}</span>
+    return <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>{t('assetsNoPreview')}</span>
   }
 
   const renderAssetMenu = (a: StudioAsset) => {
@@ -524,7 +524,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           <div className="ab-card-title-row">
             <div className="asset-name" title={a.name}>{a.name}</div>
           </div>
-          <div style={{ fontSize: 10, color: 'var(--text-2)', display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+          <div style={{ fontSize: 10, color: 'var(--text-faint)', display: 'flex', justifyContent: 'space-between', gap: 4 }}>
             <span>
               {mTag
                 ? `${mTag}${tTag && tTag !== 't2i' ? ` · ${tTag}` : ''}`
@@ -614,11 +614,42 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
         <div className="panel-body ab-compact-body">
           {filtered.length === 0 ? (
-            <div style={{ color: 'var(--text-2)', textAlign: 'center', marginTop: 32, lineHeight: 1.7 }}>
-              {emptyHint || (
-                <>
-                  {t('assetsEmptyCompactLine1')}<br />{t('assetsEmptyCompactLine2')}
-                </>
+            <div className="dc-empty-state-card compact" data-testid="assets-compact-empty-card" style={{ marginTop: 18 }}>
+              <div className="dc-empty-state-icon" aria-hidden="true">
+                <StudioIcon name="folderStack" size={16} />
+              </div>
+              <div className="dc-empty-state-desc">
+                {emptyHint || (
+                  <>
+                    {t('assetsEmptyCompactLine1')}<br />{t('assetsEmptyCompactLine2')}
+                  </>
+                )}
+              </div>
+              {(onImportAsset || onOpenGenModal || onGotoImageStudio) && (
+                <div className="dc-empty-state-actions">
+                  {onImportAsset && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      disabled={busy}
+                      onClick={() => onImportAsset('character')}
+                    >
+                      <StudioIcon name="folder" size={11} />
+                      <span>{t('assetsBtnImport')}</span>
+                    </button>
+                  )}
+                  {(onOpenGenModal || onGotoImageStudio) && (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-accent"
+                      disabled={busy}
+                      onClick={() => (onOpenGenModal ? onOpenGenModal() : onGotoImageStudio?.())}
+                    >
+                      <StudioIcon name="spark" size={11} />
+                      <span>{onOpenGenModal ? t('assetsBtnAiCreate') : t('assetsBtnGotoImage')}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ) : (
@@ -738,9 +769,38 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
           <div className="panel-body" style={{ padding: viewMode === 'grid' ? '14px 16px' : '0' }}>
             {filtered.length === 0 ? (
-              <div style={{ textAlign: 'center', color: 'var(--text-2)', padding: '56px 16px', lineHeight: 1.8 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-1)' }}>{t('assetsEmptyHubTitle')}</div>
-                <div>{t('assetsEmptyHubHint')}</div>
+              <div style={{ padding: '44px 16px' }}>
+                <div className="dc-empty-state-card" data-testid="assets-hub-empty-card">
+                  <div className="dc-empty-state-icon" aria-hidden="true">
+                    <StudioIcon name="folderStack" size={20} />
+                  </div>
+                  <div className="dc-empty-state-title">{t('assetsEmptyHubTitle')}</div>
+                  <div className="dc-empty-state-desc">{t('assetsEmptyHubHint')}</div>
+                  <div className="dc-empty-state-actions">
+                    {onImportAsset && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        disabled={busy}
+                        onClick={() => onImportAsset('character')}
+                      >
+                        <StudioIcon name="folder" size={12} />
+                        <span>{t('assetsBtnImportLocal')}</span>
+                      </button>
+                    )}
+                    {onGotoImageStudio && (
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-accent"
+                        disabled={busy}
+                        onClick={onGotoImageStudio}
+                      >
+                        <StudioIcon name="palette" size={12} />
+                        <span>{t('assetsBtnGotoImage')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             ) : viewMode === 'grid' ? (
               <div className="hub-grid" data-testid="assets-hub-grid">
@@ -774,7 +834,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                           <div className="hub-table-thumb">{renderThumbContent(a, true)}</div>
                         </td>
                         <td>
-                          <div style={{ fontWeight: 700, color: 'var(--text-0)' }}>{a.name}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--text)' }}>{a.name}</div>
                           {isStage3dCapture(a) && (
                             <span className="wb-pill purple" style={{ marginTop: 3 }}>{t('assetsBadge3dCapture')}</span>
                           )}
@@ -797,7 +857,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                           </div>
                         </td>
                         <td
-                          style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-2)' }}
+                          style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-faint)' }}
                           title={a.filePath}
                         >
                           {a.relativePath || a.filePath}
@@ -853,7 +913,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
           <div className="panel-body">
             {!selectedAsset ? (
-              <div style={{ color: 'var(--text-2)', textAlign: 'center', marginTop: 48, lineHeight: 1.7 }}>
+              <div style={{ color: 'var(--text-faint)', textAlign: 'center', marginTop: 48, lineHeight: 1.7 }}>
                 {t('assetsDetailEmpty')}
               </div>
             ) : (
@@ -881,7 +941,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                             <StudioIcon name="puzzle" size={16} />
                             {t('assetsRefmodConceptTitle')}
                           </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-1)', marginTop: 6 }}>
+                          <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
                             {selectedAsset.refmodPath || selectedAsset.filePath}
                           </div>
                         </div>
@@ -894,7 +954,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                             <StudioIcon name="brick" size={28} />
                           </div>
                           <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>{t('assetsGlbTitle')}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-1)' }}>
+                          <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                             {t('assetsGlbDesc')}
                           </div>
                           {onGotoDirector3D && (
@@ -917,7 +977,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                     if (url) {
                       return <img key={url} src={url} alt={selectedAsset.name} />
                     }
-                    return <span style={{ color: 'var(--text-2)' }}>{t('assetsNoMediaFile')}</span>
+                    return <span style={{ color: 'var(--text-faint)' }}>{t('assetsNoMediaFile')}</span>
                   })()}
                 </div>
 
@@ -926,7 +986,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                     <b style={{ fontSize: 14, wordBreak: 'break-word' }}>{selectedAsset.name}</b>
                     <span className="wb-pill accent">{kindLabels[selectedAsset.kind]}</span>
                   </div>
-                  <div style={{ fontSize: 11, color: 'var(--text-2)', marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <span>ID: {selectedAsset.id}</span>
                     {selectedAsset.width > 0 && (
                       <span>{t('assetsMetaResolution', { width: selectedAsset.width, height: selectedAsset.height })}</span>
@@ -940,7 +1000,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
                 {selectedAsset.tags.length > 0 && (
                   <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)', marginBottom: 5 }}>{t('assetsSectionTags')}</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 5 }}>{t('assetsSectionTags')}</div>
                     <div className="tpl-tag-row">
                       {selectedAsset.tags.map((tag) => (
                         <span key={tag} className="tpl-tag">#{tag}</span>
@@ -951,18 +1011,18 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
                 {selectedAsset.prompt && (
                   <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)', marginBottom: 4 }}>{t('assetsSectionPrompt')}</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 4 }}>{t('assetsSectionPrompt')}</div>
                     <div className="code-block" style={{ maxHeight: 110, overflowY: 'auto' }}>{selectedAsset.prompt}</div>
                   </div>
                 )}
 
                 <div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)', marginBottom: 4 }}>{t('assetsSectionLocalPath')}</div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 4 }}>{t('assetsSectionLocalPath')}</div>
                   <div className="code-block" style={{ fontSize: 10.5 }}>{selectedAsset.filePath || t('assetsNoDiskPath')}</div>
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-1)', marginBottom: 6 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 6 }}>
                     {t('assetsSectionActions')}
                   </div>
                   <div className="hub-action-grid">

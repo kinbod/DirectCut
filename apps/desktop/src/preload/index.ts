@@ -59,7 +59,14 @@ const telaApi: DirectCutTelaApi = {
   }
 }
 
+const envEditOnlyRaw = String(process.env.DIRECTCUT_EDIT_ONLY || process.env.OPENEDITROOM_EDIT_ONLY || '')
+  .trim()
+  .toLowerCase()
+const initialEditOnlyMode =
+  envEditOnlyRaw === '1' || envEditOnlyRaw === 'true' || envEditOnlyRaw === 'yes' || envEditOnlyRaw === 'on'
+
 const api = {
+  initialEditOnlyMode,
   getEngineStatus: () => ipcRenderer.invoke('engine:status'),
   openImportDialog: () => ipcRenderer.invoke('media:import-dialog'),
   getSampleMediaPaths: () => ipcRenderer.invoke('media:sample-files'),
@@ -166,6 +173,7 @@ const api = {
   // Phase 2+: Full-Software 56-Tool MCP Platform & Local AI Analysis
   getMcpStatus: () => ipcRenderer.invoke('mcp:status'),
   setMcpEnabled: (enabled: boolean) => ipcRenderer.invoke('mcp:set-enabled', enabled),
+  setMcpEditOnlyMode: (enabled: boolean) => ipcRenderer.invoke('mcp:set-edit-only-mode', enabled),
   syncUiState: (uiState: Record<string, unknown>) => ipcRenderer.invoke('mcp:sync-ui-state', uiState),
   getAgentClients: () => ipcRenderer.invoke('mcp:agents-status'),
   connectAgentClient: (id: 'claudeCode' | 'codex' | 'claudeDesktop') =>
@@ -327,6 +335,7 @@ const api = {
     timeStyle?: 'timecode' | 'seconds'
     autoSave?: boolean
     hideMagic?: boolean
+    editOnlyMode?: boolean
     recentFiles?: string[]
     lastExportDir?: string
   }) => ipcRenderer.invoke('settings:set-prefs', patch),

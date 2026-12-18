@@ -588,7 +588,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
           >
             -
           </button>
-          <span style={{ fontSize: 11, color: 'var(--text-1)' }}>{Math.round(zoom * 100)}%</span>
+          <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{Math.round(zoom * 100)}%</span>
           <button
             className="btn btn-xs"
             disabled={busy}
@@ -736,11 +736,11 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     <path
                       d={pathD}
                       fill="none"
-                      stroke={isEdgeSel ? '#ffffff' : color}
+                      stroke={isEdgeSel ? 'var(--accent)' : color}
                       strokeWidth={isEdgeSel ? 3.2 : 2.2}
                       strokeOpacity={isEdgeSel ? 0.96 : 0.78}
                     />
-                    <circle cx={x2} cy={y2} r={isEdgeSel ? 4.5 : 3.5} fill={isEdgeSel ? '#ffffff' : color} />
+                    <circle cx={x2} cy={y2} r={isEdgeSel ? 4.5 : 3.5} fill={isEdgeSel ? 'var(--accent)' : color} />
                   </g>
                 )
               })}
@@ -769,7 +769,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     top: node.y,
                     width: node.width || 240,
                     minHeight: node.height || 132,
-                    borderColor: isSelected ? '#ffffff' : meta.border
+                    borderColor: isSelected ? 'var(--accent)' : meta.border
                   }}
                   onMouseDown={(e) => {
                     e.stopPropagation()
@@ -824,7 +824,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                       {meta.label}
                     </span>
                     {isShot && (
-                      <span style={{ fontSize: 10, color: hasTake ? 'var(--green)' : 'var(--text-2)' }}>
+                      <span style={{ fontSize: 10, color: hasTake ? 'var(--green)' : 'var(--text-faint)' }}>
                         {hasTake ? t('canvasStatusRendered') : t('canvasStatusPending')}
                       </span>
                     )}
@@ -860,7 +860,15 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     </div>
                   )}
 
-                  <div className="canvas-node-title" title={node.label}>{node.label}</div>
+                  {(() => {
+                    const displayLabel =
+                      node.id === 'node_export_master'
+                        ? t('canvasExportMasterLabel')
+                        : node.id === 'node_subtitle_track'
+                          ? t('canvasSubtitleTrackLabel', { count: String(node.data?.cueCount ?? subtitles.length) })
+                          : node.label
+                    return <div className="canvas-node-title" title={displayLabel}>{displayLabel}</div>
+                  })()}
                   {isShot && (
                     <div className="canvas-node-meta">
                       {String(node.data?.mode || '').toUpperCase()} · {String(node.data?.aspectRatio || '')} · {String(node.data?.frames || 56)}f
@@ -996,6 +1004,57 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             )
           })()}
 
+          {nodes.length === 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: 24,
+                pointerEvents: 'none',
+                zIndex: 12
+              }}
+            >
+              <div
+                className="dc-empty-state-card"
+                data-testid="compose-canvas-empty-card"
+                style={{ pointerEvents: 'auto' }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <div className="dc-empty-state-icon" aria-hidden="true">
+                  <StudioIcon name="graph" size={20} />
+                </div>
+                <div className="dc-empty-state-title">{t('canvasBtnAddNode')}</div>
+                <div className="dc-empty-state-desc">{t('canvasEmptySelection')}</div>
+                <div className="dc-empty-state-actions">
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-accent"
+                    disabled={busy}
+                    onClick={() => {
+                      const shotSpec = QUICK_ADD_KINDS.find((k) => k.kind === 'shot') || QUICK_ADD_KINDS[0]
+                      if (shotSpec) void handleQuickAddNode(shotSpec)
+                    }}
+                  >
+                    <StudioIcon name="plus" size={12} />
+                    <span>{t('canvasQuickAddShot')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    disabled={busy}
+                    onClick={() => void onRefreshGraph(true)}
+                  >
+                    <StudioIcon name="fit" size={12} />
+                    <span>{t('canvasBtnAutoLayout')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* QuickSpawnPicker Floating Search Modal (Double-click Empty Area) */}
           {quickSpawn && (
             <div
@@ -1026,7 +1085,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
               />
               <div className="canvas-quick-spawn-list">
                 {quickSpawnCandidates.length === 0 ? (
-                  <div style={{ padding: 8, fontSize: 11, color: 'var(--text-2)' }}>{t('canvasQuickSpawnEmpty')}</div>
+                  <div style={{ padding: 8, fontSize: 11, color: 'var(--text-faint)' }}>{t('canvasQuickSpawnEmpty')}</div>
                 ) : (
                   quickSpawnCandidates.map((item) => (
                     <button
@@ -1045,7 +1104,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                         <StudioIcon name={item.icon} size={12} />
                         {item.title}
                       </span>
-                      <span style={{ fontSize: 10, color: 'var(--text-2)' }}>{item.subtitle}</span>
+                      <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>{item.subtitle}</span>
                     </button>
                   ))
                 )}
@@ -1133,9 +1192,9 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {selectedNode ? (
               <>
-                <div style={{ padding: 8, borderRadius: 7, border: '1px solid var(--border)', background: 'var(--bg-2)' }}>
+                <div style={{ padding: 8, borderRadius: 7, border: '1px solid var(--stroke)', background: 'var(--sheet)' }}>
                   <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>{selectedNode.label}</div>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-2)', marginBottom: 8 }}>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginBottom: 8 }}>
                     ID: <code>{selectedNode.id}</code> · {t('canvasMetaType')}: {selectedNode.kind} · ({Math.round(selectedNode.x)}, {Math.round(selectedNode.y)})
                   </div>
                   <div className="field">
@@ -1188,7 +1247,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                 </div>
 
                 {relatedEdges.length > 0 && (
-                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                  <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
                     <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <StudioIcon name="plug" size={12} />
                       {t('canvasRelatedEdgesTitle', { count: relatedEdges.length })}
@@ -1228,7 +1287,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                       {t('canvasBtnOpenShotInspector')}
                     </button>
 
-                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                    <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
                       <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                         <StudioIcon name="mic" size={12} />
                         {t('canvasVoSectionTitle')}
@@ -1266,21 +1325,21 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                 )}
               </>
             ) : (
-              <div style={{ fontSize: 12, color: 'var(--text-2)' }}>{t('canvasEmptySelection')}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('canvasEmptySelection')}</div>
             )}
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
               <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                 <StudioIcon name="message" size={12} />
                 {t('canvasSubtitlesTitle', { count: subtitles.length })}
               </div>
               {subtitles.length === 0 ? (
-                <div style={{ fontSize: 11, color: 'var(--text-2)' }}>{t('canvasSubtitlesEmpty')}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('canvasSubtitlesEmpty')}</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 220, overflowY: 'auto' }}>
                   {subtitles.map((c, idx) => (
-                    <div key={c.id || idx} style={{ padding: '5px 7px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 11 }}>
-                      <div style={{ color: 'var(--text-2)', fontSize: 10 }}>
+                    <div key={c.id || idx} style={{ padding: '5px 7px', borderRadius: 6, border: '1px solid var(--stroke)', fontSize: 11 }}>
+                      <div style={{ color: 'var(--text-faint)', fontSize: 10 }}>
                         #{idx + 1} · {c.startSec.toFixed(2)}s → {c.endSec.toFixed(2)}s {c.speaker ? `· ${c.speaker}` : ''}
                       </div>
                       <div>{c.text}</div>

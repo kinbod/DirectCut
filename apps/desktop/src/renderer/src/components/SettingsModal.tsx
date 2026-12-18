@@ -263,8 +263,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   } | null>(null)
 
   useEffect(() => {
-    setActiveTab(initialTab)
-  }, [initialTab])
+    setActiveTab(editOnlyMode && initialTab === 'tela' ? 'general' : initialTab)
+  }, [editOnlyMode, initialTab])
+
+  useEffect(() => {
+    if (editOnlyMode && activeTab === 'tela') {
+      setActiveTab('general')
+    }
+  }, [activeTab, editOnlyMode])
 
   useEffect(() => {
     void window.directCut?.getAppPrefs?.().then((prefs) => {
@@ -584,7 +590,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const tabs: Array<{ id: SettingsTabId; label: string }> = [
     { id: 'general', label: zh ? '常规与外观' : ja ? '一般と外観' : ko ? '일반 및 외관' : 'General' },
-    { id: 'tela', label: zh ? 'AI 引擎 (Tela)' : 'AI Engine (Tela)' },
+    ...(!editOnlyMode ? [{ id: 'tela' as const, label: zh ? 'AI 引擎 (Tela)' : 'AI Engine (Tela)' }] : []),
     { id: 'shortcuts', label: zh ? '快捷键' : ja ? 'ショートカット' : ko ? '단축키' : 'Shortcuts' },
     { id: 'ai', label: zh ? 'AI 与代理' : ja ? 'AI とエージェント' : ko ? 'AI 및 에이전트' : 'AI & Agents' },
     { id: 'models', label: zh ? '模型管理' : ja ? 'モデル管理' : ko ? '모델 관리' : 'Models' },

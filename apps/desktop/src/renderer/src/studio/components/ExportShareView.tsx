@@ -459,10 +459,35 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
             </div>
             <div className="export-card-body">
               {!activeLocaleEntry ? (
-                <div className="export-preview-empty" style={{ padding: '28px 12px' }}>
-                  {t('exportLocEmptyBefore')}
-                  <code>{t('exportLocEmptyCode')}</code>
-                  {t('exportLocEmptyAfter')}
+                <div className="dc-empty-state-card compact" data-testid="deliver-loc-empty-card" style={{ margin: '12px auto' }}>
+                  <div className="dc-empty-state-icon" aria-hidden="true">
+                    <StudioIcon name="globe" size={18} />
+                  </div>
+                  <div className="dc-empty-state-desc">
+                    {t('exportLocEmptyBefore')}
+                    <code>{t('exportLocEmptyCode')}</code>
+                    {t('exportLocEmptyAfter')}
+                  </div>
+                  <div className="dc-empty-state-actions">
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-accent"
+                      disabled={busy || locBusy}
+                      onClick={() => void handleInitLocale('en')}
+                    >
+                      <StudioIcon name="plus" size={12} />
+                      <span>EN</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      disabled={busy || locBusy}
+                      onClick={() => void handleInitLocale('ja')}
+                    >
+                      <StudioIcon name="plus" size={12} />
+                      <span>JA</span>
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
@@ -512,7 +537,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                           >
                             <StudioIcon name="mic" size={12} /> {t('exportLocSyncVoiceBtn')}
                           </button>
-                          <span style={{ fontSize: 10, color: ln.audioPath ? 'var(--green)' : 'var(--text-2)' }}>
+                          <span style={{ fontSize: 10, color: ln.audioPath ? 'var(--green)' : 'var(--text-faint)' }}>
                             {ln.audioPath
                               ? `${t('exportLocDubbed')}${ln.lipSynced ? t('exportLocLipSynced') : ''}`
                               : t('exportLocPendingDub')}
@@ -720,7 +745,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                         ? t('exportAuditPassed')
                         : t('exportAuditBlocked', { count: inlineAudit.blockedShots })}
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-1)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                       {t('exportAuditBreakdown', {
                         reusable: inlineAudit.reusableShots,
                         ready: inlineAudit.readyShots,
@@ -733,7 +758,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                 <div className="export-preview-stage">
                   {latestRenderedPreview ? (
                     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-1)', fontWeight: 600 }}>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-dim)', fontWeight: 600 }}>
                         {t('exportLatestTakePreview', {
                           code: latestRenderedPreview.code,
                           title: latestRenderedPreview.title
@@ -746,14 +771,34 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                       />
                     </div>
                   ) : (
-                    <div className="export-preview-empty">
-                      <div style={{ marginBottom: 6 }}>
-                        <StudioIcon name="film" size={22} />
+                    <div className="dc-empty-state-card compact" data-testid="deliver-share-empty-card">
+                      <div className="dc-empty-state-icon" aria-hidden="true">
+                        <StudioIcon name="film" size={18} />
                       </div>
-                      <div style={{ fontWeight: 700, color: 'var(--text-1)', marginBottom: 3 }}>
+                      <div className="dc-empty-state-title" style={{ fontSize: 12.5 }}>
                         {t('exportDeliverHintTitle')}
                       </div>
-                      <div>{t('exportDeliverHintDesc')}</div>
+                      <div className="dc-empty-state-desc">{t('exportDeliverHintDesc')}</div>
+                      <div className="dc-empty-state-actions">
+                        <button
+                          type="button"
+                          className="btn btn-xs btn-accent"
+                          disabled={busy}
+                          onClick={() => void handleQuickInlineAudit()}
+                        >
+                          <StudioIcon name="shield" size={12} />
+                          <span>{t('exportBtnRunAudit')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={busy || generatingManifest}
+                          onClick={() => void handleExportShareManifest()}
+                        >
+                          <StudioIcon name="doc" size={12} />
+                          <span>{t('exportBtnManifest')}</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

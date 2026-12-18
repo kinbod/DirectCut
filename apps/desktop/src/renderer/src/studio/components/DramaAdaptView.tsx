@@ -356,7 +356,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">1</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep1Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>{t('adaptStep1Sub')}</div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep1Sub')}</div>
           </div>
         </button>
 
@@ -369,7 +369,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">2</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep2Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>{t('adaptStep2Sub')}</div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep2Sub')}</div>
           </div>
         </button>
 
@@ -382,7 +382,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">3</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep3Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>{t('adaptStep3Sub')}</div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep3Sub')}</div>
           </div>
         </button>
 
@@ -395,7 +395,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">4</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep4Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>{t('adaptStep4Sub')}</div>
+            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep4Sub')}</div>
           </div>
         </button>
       </div>
@@ -426,8 +426,8 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                       <b style={{ fontSize: 12.5 }}>{s.title}</b>
                       <span className="wb-pill">{s.aspectRatio}</span>
                     </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-1)', lineHeight: 1.45 }}>{s.logline}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{s.genre} · {s.durationHint}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45 }}>{s.logline}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{s.genre} · {s.durationHint}</div>
                   </button>
                 ))}
               </div>
@@ -504,10 +504,10 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                 />
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 8, background: 'var(--bg-2)', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '10px 12px', borderRadius: 8, background: 'var(--sheet)', border: '1px solid var(--stroke)' }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 700 }}>{t('adaptS1RefVideoLabel')}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {referenceVideoPath || t('adaptS1RefVideoNone')}
                   </div>
                 </div>
@@ -574,10 +574,10 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                         <b style={{ fontSize: 12 }}>{t('adaptS2BeatLabel', { step: c.step, beat: c.beat })}</b>
                         <span className="wb-pill">{t('adaptS2Tension', { level: c.tensionLevel })}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-1)', lineHeight: 1.5 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.5 }}>
                         <b>{t('adaptS2Cause')}</b>{c.cause}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-0)', lineHeight: 1.5 }}>
+                      <div style={{ fontSize: 11, color: 'var(--text)', lineHeight: 1.5 }}>
                         <b>{t('adaptS2Effect')}</b>{c.effect}
                       </div>
                     </div>
@@ -596,8 +596,8 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                         <b>{ch.name}</b>
                         <span className="wb-pill">{ch.role} · {ch.archetype}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-1)' }}>{ch.visualPrompt}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{ch.visualPrompt}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                         {t('adaptS2VoiceStyle', { style: ch.voiceStyle })}
                       </div>
                     </div>
@@ -614,7 +614,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                         <b>{sc.name}</b>
                         <span className="wb-pill">{sc.tag} · {sc.timeOfDay}</span>
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--text-1)' }}>{sc.visualPrompt}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{sc.visualPrompt}</div>
                     </div>
                   ))}
                 </div>
@@ -643,8 +643,8 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                       <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600 }}>
                         {t('adaptS2HookStrategy', { strategy: dir.hookStrategy })}
                       </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-1)', lineHeight: 1.5 }}>{dir.summary}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-2)', marginTop: 'auto' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-dim)', lineHeight: 1.5 }}>{dir.summary}</div>
+                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 'auto' }}>
                         {t('adaptS2Tone', { tone: dir.tone })}
                       </div>
                     </button>
@@ -965,19 +965,19 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                       gap: 10,
                       padding: '8px 12px',
                       borderRadius: 8,
-                      background: 'var(--bg-2)',
-                      border: '1px solid var(--border)'
+                      background: 'var(--sheet)',
+                      border: '1px solid var(--stroke)'
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span className="wb-pill accent">{s.code}</span>
                       <b style={{ fontSize: 12 }}>{s.title}</b>
                       <span className="wb-pill">{s.mode}</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {s.dialogue ? `"${s.dialogue}"` : s.prompt}
                       </span>
                     </div>
-                    <span style={{ fontSize: 11, color: 'var(--text-2)', whiteSpace: 'nowrap' }}>{s.durationSec}s</span>
+                    <span style={{ fontSize: 11, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{s.durationSec}s</span>
                   </div>
                 ))}
               </div>

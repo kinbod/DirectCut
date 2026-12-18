@@ -133,7 +133,7 @@ export const ByoaDirectorDrawer: React.FC<ByoaDirectorDrawerProps> = ({
                     <span className={`dot ${a.installed ? '' : 'warn'}`} />
                     <span>{a.label}</span>
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>
                     {a.installed ? a.resolvedPath : t('byoaCliNotFound')}
                   </div>
                 </div>
@@ -270,7 +270,7 @@ export const ByoaDirectorDrawer: React.FC<ByoaDirectorDrawerProps> = ({
           </div>
           <div className="byoa-log-box">
             {events.length === 0 ? (
-              <span style={{ color: 'var(--text-2)' }}>{t('byoaStreamEmpty')}</span>
+              <span style={{ color: 'var(--text-faint)' }}>{t('byoaStreamEmpty')}</span>
             ) : (
               events.map((ev, i) => (
                 <div key={i} className={`byoa-log-line ${ev.type}`}>

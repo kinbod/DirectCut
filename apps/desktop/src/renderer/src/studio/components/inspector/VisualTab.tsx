@@ -175,7 +175,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
       <div className="field">
         <label className="field-label">
           <span>{t('inspVisPromptLabel')}</span>
-          <span style={{ color: 'var(--text-2)' }}>{t('inspVisPromptChars', { count: prompt.length })}</span>
+          <span style={{ color: 'var(--text-faint)' }}>{t('inspVisPromptChars', { count: prompt.length })}</span>
         </label>
         <textarea
           className="textarea"
@@ -408,7 +408,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }} data-testid="drop-slot-ref">
             {shot.refs.length === 0 ? (
-              <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('inspVisRefEmpty')}</div>
+              <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('inspVisRefEmpty')}</div>
             ) : (
               shot.refs.map((r, idx) => (
                 <div
@@ -419,7 +419,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                     alignItems: 'center',
                     gap: 4,
                     fontSize: 11,
-                    background: 'var(--bg-1)',
+                    background: 'var(--panel)',
                     padding: '3px 6px',
                     borderRadius: 4
                   }}
@@ -503,7 +503,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                   >
                     {resolvedMotionPath.split(/[\\/]/).pop()}
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-2)', marginTop: 2 }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>
                     {motionEngine === 'controlnet_canny'
                       ? t('inspVisMotionDescControlnet')
                       : t('inspVisMotionDescOmniref')}
@@ -703,7 +703,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
             })}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-              <span style={{ fontSize: 10.5, color: 'var(--text-1)' }}>{t('inspVisViggleSourceLabel')}</span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>{t('inspVisViggleSourceLabel')}</span>
               {onPickMotionVideo && (
                 <button
                   type="button"
@@ -737,7 +737,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                   >
                     {resolvedMotionPath.split(/[\\/]/).pop()}
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-2)' }}>{t('inspVisSourceAnchored')}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{t('inspVisSourceAnchored')}</div>
                 </div>
                 <button type="button" className="btn btn-xs" onClick={() => void onClearRef(shot.id, 'motion')}>
                   {t('inspVisClear')}

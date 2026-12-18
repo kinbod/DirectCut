@@ -45,6 +45,7 @@ import {
   getSubModeLabel,
   getVisibleStages,
   getVisibleSubModes,
+  isAiSubMode,
   loadStageSubModeMemory,
   loadStoredDefaultStartInEdit,
   loadStoredDensity,
@@ -453,13 +454,23 @@ export function App(): React.ReactElement {
   const [showGalleryModal, setShowGalleryModal] = useState(false)
   const [galleryInitialTab, setGalleryInitialTab] = useState<GalleryTab>('fx')
   const [uiDensity, setUiDensity] = useState<UiDensity>(() => loadStoredDensity())
-  const [editOnlyMode, setEditOnlyMode] = useState<boolean>(() => loadStoredEditOnlyMode())
+  const [editOnlyMode, setEditOnlyMode] = useState<boolean>(
+    () => Boolean(window.directCut?.initialEditOnlyMode) || loadStoredEditOnlyMode()
+  )
+  const editOnlyModeRef = useRef<boolean>(editOnlyMode)
+  editOnlyModeRef.current = editOnlyMode
   const [defaultStartInEdit, setDefaultStartInEdit] = useState<boolean>(() => loadStoredDefaultStartInEdit())
   const initialLaunchRoute = useMemo(
-    () => resolveInitialLaunchRoute(loadStoredEditOnlyMode(), loadStoredDefaultStartInEdit()),
+    () =>
+      resolveInitialLaunchRoute(
+        Boolean(window.directCut?.initialEditOnlyMode) || loadStoredEditOnlyMode(),
+        loadStoredDefaultStartInEdit()
+      ),
     []
   )
   const [activeSubMode, setActiveSubMode] = useState<ShellSubModeId>(initialLaunchRoute.subMode)
+  const activeSubModeRef = useRef<ShellSubModeId>(activeSubMode)
+  activeSubModeRef.current = activeSubMode
   const stageSubModeMemRef = useRef<Record<ShellStageId, ShellSubModeId>>(loadStageSubModeMemory())
   const activeStage: ShellStageId = getStageOfSubMode(activeSubMode)
   const activeStageRef = useRef<ShellStageId>(activeStage)
@@ -898,7 +909,7 @@ export function App(): React.ReactElement {
   const selectSubMode = useCallback(
     (nextMode: ShellSubModeId) => {
       const nextStage = getStageOfSubMode(nextMode)
-      if (editOnlyMode && getStageDef(nextStage).aiStage) return
+      if (editOnlyMode && (getStageDef(nextStage).aiStage || isAiSubMode(nextMode))) return
       stageSubModeMemRef.current[nextStage] = nextMode
       saveStageSubModeMemory(stageSubModeMemRef.current)
       setActiveSubMode(nextMode)
@@ -938,12 +949,20 @@ export function App(): React.ReactElement {
   const handleToggleEditOnlyMode = useCallback(
     (next: boolean) => {
       setEditOnlyMode(next)
+      editOnlyModeRef.current = next
       saveStoredEditOnlyMode(next)
-      if (next && getStageDef(activeStageRef.current).aiStage) {
-        selectSubMode('mode-edit-timeline')
+      void window.directCut?.setAppPrefs?.({ editOnlyMode: next })
+      void window.directCut?.setMcpEditOnlyMode?.(next).then((st) => {
+        if (st) setMcpStatus(st)
+      })
+      if (next) {
+        setByoaDrawerOpen(false)
+        if (getStageDef(activeStageRef.current).aiStage || isAiSubMode(activeSubModeRef.current)) {
+          setActiveSubMode('mode-edit-timeline')
+        }
       }
     },
-    [selectSubMode]
+    []
   )
 
   const handleToggleDefaultStartInEdit = useCallback((next: boolean) => {
@@ -1394,6 +1413,21 @@ export function App(): React.ReactElement {
         setHideMagic(patch.hide_magic)
         void window.directCut?.setAppPrefs?.({ hideMagic: patch.hide_magic })
       }
+      if (typeof patch.edit_only === 'boolean') {
+        pendingMcpUiRef.current.set('edit_only', patch.edit_only)
+        setEditOnlyMode(patch.edit_only)
+        editOnlyModeRef.current = patch.edit_only
+        saveStoredEditOnlyMode(patch.edit_only)
+        void window.directCut?.setMcpEditOnlyMode?.(patch.edit_only).then((st) => {
+          if (st) setMcpStatus(st)
+        })
+        if (patch.edit_only) {
+          setByoaDrawerOpen(false)
+          if (getStageDef(activeStageRef.current).aiStage || isAiSubMode(activeSubModeRef.current)) {
+            setActiveSubMode('mode-edit-timeline')
+          }
+        }
+      }
       if (typeof patch.audio_scrub === 'boolean') {
         pendingMcpUiRef.current.set('audio_scrub', patch.audio_scrub)
         setAudioScrubOn(patch.audio_scrub)
@@ -1436,6 +1470,7 @@ export function App(): React.ReactElement {
         setShowExport(patch.modal === 'export')
         setShowMcpModal(patch.modal === 'mcp')
         setShowMagicBar(patch.modal === 'magic')
+        if (patch.modal === 'magic') setCommandPaletteOpen(false)
         setShowShortcuts(patch.modal === 'shortcuts')
         setShowHealthModal(patch.modal === 'health')
         if (patch.modal === 'models') {
@@ -1482,6 +1517,11 @@ export function App(): React.ReactElement {
         setMagicEffort(cfg.effort)
       }
     })
+    if (editOnlyModeRef.current) {
+      void window.directCut.setMcpEditOnlyMode?.(true).then((st) => {
+        if (st) setMcpStatus(st)
+      })
+    }
     void window.directCut.getAppPrefs?.().then((prefs) => {
       if (!prefs) return
       const savedLang = normalizeLanguage(prefs.language)
@@ -1511,6 +1551,20 @@ export function App(): React.ReactElement {
       }
       if (typeof prefs.hideMagic === 'boolean') {
         setHideMagic(prefs.hideMagic)
+      }
+      if (!pendingMcpUiRef.current.has('edit_only')) {
+        const shouldEnableEditOnly = Boolean(prefs.editOnlyForcedByEnv || prefs.editOnlyMode)
+        if (shouldEnableEditOnly && !editOnlyModeRef.current) {
+          setEditOnlyMode(true)
+          editOnlyModeRef.current = true
+          setByoaDrawerOpen(false)
+          if (getStageDef(activeStageRef.current).aiStage || isAiSubMode(activeSubModeRef.current)) {
+            setActiveSubMode('mode-edit-timeline')
+          }
+          void window.directCut?.setMcpEditOnlyMode?.(true).then((st) => {
+            if (st) setMcpStatus(st)
+          })
+        }
       }
       if (Array.isArray(prefs.recentFiles)) {
         setRecentFiles(prefs.recentFiles.filter((x): x is string => typeof x === 'string'))
@@ -1579,7 +1633,9 @@ export function App(): React.ReactElement {
       carry_overlays: carryOverlays,
       fullscreen: fullscreenViewer,
       magic_engine: magicEngine,
-      magic_effort: magicEffort
+      magic_effort: magicEffort,
+      edit_only: editOnlyMode,
+      stage: activeStage === 'start' ? 'edit' : activeStage
     }
     const prev = prevRenderedUiRef.current
     const delta: Record<string, unknown> = {}
@@ -1628,7 +1684,9 @@ export function App(): React.ReactElement {
     carryOverlays,
     fullscreenViewer,
     magicEngine,
-    magicEffort
+    magicEffort,
+    editOnlyMode,
+    activeStage
   ])
 
   const flushSyncProjectToNative = useCallback(async (): Promise<void> => {
@@ -3263,14 +3321,14 @@ export function App(): React.ReactElement {
   )
 
   const openTelaSettings = useCallback(() => {
-    setSettingsInitialTab('tela')
+    setSettingsInitialTab(editOnlyModeRef.current ? 'general' : 'tela')
     setSettingsInitialTelaSubTab('versions')
     setSettingsInitialPackId(undefined)
     setShowSettings(true)
   }, [])
 
   const openModelDownload = useCallback((packId?: string) => {
-    setSettingsInitialTab('tela')
+    setSettingsInitialTab(editOnlyModeRef.current ? 'general' : 'tela')
     setSettingsInitialTelaSubTab('models')
     setSettingsInitialPackId(packId || undefined)
     setShowSettings(true)
@@ -3278,6 +3336,7 @@ export function App(): React.ReactElement {
 
   const handleStagePrimaryAction = useCallback(
     (stage: ShellStageId) => {
+      if (editOnlyMode && getStageDef(stage).aiStage) return
       if (stage === 'start') {
         createNewTab()
         selectSubMode('mode-edit-timeline')
@@ -3303,7 +3362,7 @@ export function App(): React.ReactElement {
         }
       }
     },
-    [activeSubMode, createNewTab, importFiles, selectSubMode, studio]
+    [activeSubMode, createNewTab, editOnlyMode, importFiles, selectSubMode, studio]
   )
 
   const hasAnyModalOpen =
@@ -4514,6 +4573,14 @@ export function App(): React.ReactElement {
             keywords: 'byoa agent codex claude',
             icon: 'bot',
             run: () => setByoaDrawerOpen(true)
+          },
+          {
+            id: 'sys-tela-settings',
+            category: zh ? '设置' : 'Settings',
+            label: zh ? '打开 AI 引擎 (Tela) 与模型库设置' : 'Open AI Engine (Tela) Settings',
+            keywords: 'tela engine model download 设置 引擎 模型',
+            icon: 'gear',
+            run: openTelaSettings
           }
         ]
 
@@ -4615,14 +4682,6 @@ export function App(): React.ReactElement {
         keywords: 'versions snapshot history 快照 版本',
         icon: 'clock',
         run: () => selectSubMode('mode-versions')
-      },
-      {
-        id: 'sys-tela-settings',
-        category: zh ? '设置' : 'Settings',
-        label: zh ? '打开 AI 引擎 (Tela) 与模型库设置' : 'Open AI Engine (Tela) Settings',
-        keywords: 'tela engine model download 设置 引擎 模型',
-        icon: 'gear',
-        run: openTelaSettings
       },
       {
         id: 'sys-settings',
@@ -4773,17 +4832,18 @@ export function App(): React.ReactElement {
           onOpenProject: () => {
             void handleOpenRoom().then(() => {
               const recalled = recallProjectStage(projectPathRef.current || projectTitleRef.current, 'edit')
-              selectSubMode(recalled.subMode)
+              selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
             })
           },
           onOpenRecentFile: (fp) => {
             void openExternalRoomFile(fp, false).then(() => {
               const recalled = recallProjectStage(fp, 'edit')
-              selectSubMode(recalled.subMode)
+              selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
             })
           },
           onSaveProject: (forceAs) => void handleSaveRoom(Boolean(forceAs)),
           onExportBundle: () => {
+            if (editOnlyMode) return
             void studio.ensureStudioLoaded().then(() => studio.handleExportBundle())
           },
           onOpenTemplates: () => selectSubMode('mode-home'),
@@ -4843,9 +4903,15 @@ export function App(): React.ReactElement {
               if (Array.isArray(next)) setExportJobs(next)
             })
           },
-          onPauseDownload: (id) => void window.directCut?.tela?.pauseDownload?.(id),
-          onResumeDownload: (id) => void window.directCut?.tela?.resumeDownload?.(id),
-          onCancelDownload: (id) => void window.directCut?.tela?.cancelDownload?.(id)
+          onPauseDownload: (id) => {
+            if (!editOnlyMode) void window.directCut?.tela?.pauseDownload?.(id)
+          },
+          onResumeDownload: (id) => {
+            if (!editOnlyMode) void window.directCut?.tela?.resumeDownload?.(id)
+          },
+          onCancelDownload: (id) => {
+            if (!editOnlyMode) void window.directCut?.tela?.cancelDownload?.(id)
+          }
         }}
         notificationCenter={{
           language,
@@ -4889,13 +4955,13 @@ export function App(): React.ReactElement {
             onOpenProjectFile={() => {
               void handleOpenRoom().then(() => {
                 const recalled = recallProjectStage(projectPathRef.current || projectTitleRef.current, 'edit')
-                selectSubMode(recalled.subMode)
+                selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
               })
             }}
             onOpenRecentProjectFile={(fp) => {
               void openExternalRoomFile(fp, false).then(() => {
                 const recalled = recallProjectStage(fp, 'edit')
-                selectSubMode(recalled.subMode)
+                selectSubMode(editOnlyMode && isAiSubMode(recalled.subMode) ? 'mode-edit-timeline' : recalled.subMode)
               })
             }}
             onNavigateSubMode={selectSubMode}
@@ -5436,47 +5502,53 @@ export function App(): React.ReactElement {
         onMagicNote={(note) => scheduleMagicNote(note, 350)}
       />
 
-      <ByoaDirectorDrawer
-        lang={language}
-        open={byoaDrawerOpen}
-        projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
-        onClose={() => setByoaDrawerOpen(false)}
-        onRefreshWorkspace={async () => {
-          await studio.refreshState()
-          await studio.refreshCanvasGraph(false)
-        }}
-        onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
-      />
+      {!editOnlyMode && (
+        <ByoaDirectorDrawer
+          lang={language}
+          open={byoaDrawerOpen}
+          projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
+          onClose={() => setByoaDrawerOpen(false)}
+          onRefreshWorkspace={async () => {
+            await studio.refreshState()
+            await studio.refreshCanvasGraph(false)
+          }}
+          onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+        />
+      )}
 
-      <UpscaleDrawer
-        lang={language}
-        open={Boolean(studio.upscaleDrawerTarget)}
-        target={studio.upscaleDrawerTarget}
-        hwStatus={studio.hwStatus}
-        previewConfig={studio.studioState?.previewConfig || null}
-        busy={studio.busy}
-        onClose={() => studio.setUpscaleDrawerTarget(null)}
-        onUpdatePreviewConfig={async (patch) => {
-          await studio.runAction('set_studio_ui', patch, undefined, false)
-        }}
-        onRunUpscale={studio.handleRunUpscale}
-        onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
-        onOpenFullUpscalePage={() => {
-          if (studio.upscaleDrawerTarget?.assetId) {
-            studio.setUpscalePreselectAssetId(studio.upscaleDrawerTarget.assetId)
-          }
-          studio.setUpscaleDrawerTarget(null)
-          selectSubMode('mode-upscale')
-        }}
-      />
+      {!editOnlyMode && (
+        <UpscaleDrawer
+          lang={language}
+          open={Boolean(studio.upscaleDrawerTarget)}
+          target={studio.upscaleDrawerTarget}
+          hwStatus={studio.hwStatus}
+          previewConfig={studio.studioState?.previewConfig || null}
+          busy={studio.busy}
+          onClose={() => studio.setUpscaleDrawerTarget(null)}
+          onUpdatePreviewConfig={async (patch) => {
+            await studio.runAction('set_studio_ui', patch, undefined, false)
+          }}
+          onRunUpscale={studio.handleRunUpscale}
+          onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+          onOpenFullUpscalePage={() => {
+            if (studio.upscaleDrawerTarget?.assetId) {
+              studio.setUpscalePreselectAssetId(studio.upscaleDrawerTarget.assetId)
+            }
+            studio.setUpscaleDrawerTarget(null)
+            selectSubMode('mode-upscale')
+          }}
+        />
+      )}
 
-      <AgentDownloadConfirmModal
-        language={language}
-        onToast={(msg, ms) => showToast(msg, ms ?? 2800)}
-        onResolved={() => {
-          void studio.refreshTelaStatus()
-        }}
-      />
+      {!editOnlyMode && (
+        <AgentDownloadConfirmModal
+          language={language}
+          onToast={(msg, ms) => showToast(msg, ms ?? 2800)}
+          onResolved={() => {
+            void studio.refreshTelaStatus()
+          }}
+        />
+      )}
 
       {contextMenu && (
         <ContextMenu

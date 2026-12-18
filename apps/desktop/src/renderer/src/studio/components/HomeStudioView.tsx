@@ -552,12 +552,12 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 <span className="wb-pill accent">
                   <StudioIcon name="play" size={11} /> {t('homeContinueBadge')}
                 </span>
-                <span style={{ fontSize: 11, color: 'var(--text-2)' }}>{t('homeShortcut4')}</span>
+                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('homeShortcut4')}</span>
               </div>
               <div style={{ fontSize: 16, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
                 {project?.name || latestSavedProject?.name || 'Untitled DirectCut'}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-1)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-dim)' }}>
                 <span>{t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })}</span>
                 <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{t('homeEnterVideoStudio')}</span>
               </div>
@@ -647,9 +647,9 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 style={{
                   padding: '8px 12px',
                   borderRadius: 8,
-                  border: '1px dashed var(--border-hi)',
-                  background: 'var(--bg-1)',
-                  color: 'var(--text-2)',
+                  border: '1px dashed var(--control)',
+                  background: 'var(--panel)',
+                  color: 'var(--text-faint)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -671,7 +671,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                         <span className="home-recent-name" title={entry.name}>{entry.name}</span>
                         <span className="wb-pill">{entry.aspectRatio || '16:9'}</span>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-1)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-dim)' }}>
                         <span>{t('homeShotsCount', { count: entry.shotCount })}</span>
                         <span>·</span>
                         <span>{entry.updatedAt ? entry.updatedAt.slice(0, 16).replace('T', ' ') : t('homeJustNow')}</span>
@@ -743,7 +743,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
             </div>
 
             <div className="home-tag-filter-row" data-testid="home-tpl-tag-filters">
-              <span style={{ fontSize: 11, color: 'var(--text-2)', fontWeight: 600 }}>{t('homeTagFilterLabel')}</span>
+              <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 600 }}>{t('homeTagFilterLabel')}</span>
               <button
                 type="button"
                 data-testid="home-tpl-tag-all"
@@ -766,7 +766,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
             </div>
 
             {filteredTemplates.length === 0 ? (
-              <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-2)', background: 'var(--bg-1)', borderRadius: 12, border: '1px solid var(--border)' }}>
+              <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-faint)', background: 'var(--panel)', borderRadius: 12, border: '1px solid var(--stroke)' }}>
                 {t('homeTemplateEmpty')}
               </div>
             ) : (

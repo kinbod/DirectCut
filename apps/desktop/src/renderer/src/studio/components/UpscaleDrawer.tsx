@@ -212,7 +212,7 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
           ))}
         </div>
 
-        <div style={{ fontSize: 10, color: 'var(--text-1)', marginTop: 6, lineHeight: 1.45 }}>
+        <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 6, lineHeight: 1.45 }}>
           {activeModel.description}
           {activeModel.recommendedFor ? ` · ${t('upsRecommendedFor', { value: activeModel.recommendedFor })}` : ''}
         </div>
@@ -339,7 +339,7 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
           <span>{showAdvanced ? `▴ ${t('upsCollapse')}` : `▾ ${t('upsExpand')}`}</span>
         </button>
         {showAdvanced && (
-          <div style={{ marginTop: 8, padding: 8, borderRadius: 6, background: 'var(--bg-2)', border: '1px solid var(--border)' }}>
+          <div style={{ marginTop: 8, padding: 8, borderRadius: 6, background: 'var(--sheet)', border: '1px solid var(--stroke)' }}>
             <div className="grid-2">
               <div className="field">
                 <label className="field-label">{t('upsTileSize')}</label>
@@ -576,7 +576,7 @@ export const UpscaleDrawer: React.FC<UpscaleDrawerProps> = ({
                 <div style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {target.title}
                 </div>
-                <div style={{ fontSize: 10, color: 'var(--text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={target.inputPath}>
+                <div style={{ fontSize: 10, color: 'var(--text-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={target.inputPath}>
                   {target.inputPath}
                 </div>
               </div>

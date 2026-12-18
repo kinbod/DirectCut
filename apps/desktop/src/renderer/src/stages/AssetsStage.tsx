@@ -307,12 +307,30 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
       ) : (
         <div className="dc-stage-scroll" data-testid="assets-edit-media-grid">
           {filteredEditMedia.length === 0 ? (
-            <div style={{ padding: 48, textAlign: 'center', color: 'var(--text-dim)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-              <StudioIcon name="film" size={28} />
-              <div>{zh ? '当前剪辑工程尚未导入媒体素材' : 'No media imported in this editing project yet'}</div>
-              <button type="button" className="pill-btn prominent" onClick={onOpenImportEditMedia}>
-                {zh ? '导入视频 / 音频 / 图片' : 'Import Video / Audio / Image'}
-              </button>
+            <div style={{ padding: '44px 16px' }}>
+              <div className="dc-empty-state-card" data-testid="assets-edit-media-empty-card">
+                <div className="dc-empty-state-icon" aria-hidden="true">
+                  <StudioIcon name="film" size={20} />
+                </div>
+                <div className="dc-empty-state-title">
+                  {zh ? '当前剪辑工程尚未导入媒体素材' : 'No media imported in this editing project yet'}
+                </div>
+                <div className="dc-empty-state-desc">
+                  {zh
+                    ? '导入本地视频、音频或图片后，即可一键送入时间线剪辑或作为参考资产。'
+                    : 'Import local video, audio, or image files to add them to your timeline or reference library.'}
+                </div>
+                <div className="dc-empty-state-actions">
+                  <button type="button" className="pill-btn prominent" onClick={onOpenImportEditMedia}>
+                    <StudioIcon name="folder" size={12} />
+                    <span>{zh ? '导入视频 / 音频 / 图片' : 'Import Video / Audio / Image'}</span>
+                  </button>
+                  <button type="button" className="tool-btn" onClick={() => onNavigateSubMode('mode-image')}>
+                    <StudioIcon name="palette" size={12} />
+                    <span>{zh ? '前往 AI 生图' : 'Open Image Studio'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <div className="dc-card-grid">

@@ -7,6 +7,21 @@
  * 1920x1080 and 1280x800.
  * ============================================================================ */
 
+:root,
+[data-theme='dark'],
+[data-theme='grey'],
+[data-theme='amber'] {
+  --dc-shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.28);
+  --dc-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
+  --dc-shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.62);
+}
+
+[data-theme='light'] {
+  --dc-shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.08);
+  --dc-shadow-md: 0 10px 24px rgba(0, 0, 0, 0.14);
+  --dc-shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.18);
+}
+
 .dc-app-shell {
   display: flex;
   flex-direction: column;
@@ -334,7 +349,7 @@
 
 .dc-subtab-btn.active {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
 }
 
 /* Titlebar Right Controls */
@@ -380,7 +395,7 @@
   border-radius: 7px;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
   font-size: 11.5px;
   font-weight: 600;
   display: inline-flex;
@@ -656,7 +671,7 @@
   border: 1px solid var(--control);
   background: var(--sheet);
   color: var(--text);
-  box-shadow: var(--studio-shadow-md, 0 14px 36px rgba(0, 0, 0, 0.5));
+  box-shadow: var(--dc-shadow-md, 0 14px 36px rgba(0, 0, 0, 0.5));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -941,7 +956,7 @@
   border: 1px solid var(--control);
   background: color-mix(in srgb, var(--sheet) 96%, transparent);
   color: var(--text);
-  box-shadow: var(--studio-shadow-md, 0 10px 28px rgba(0, 0, 0, 0.45));
+  box-shadow: var(--dc-shadow-md, 0 10px 28px rgba(0, 0, 0, 0.45));
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1076,7 +1091,7 @@
   border: 1px solid var(--control);
   background: var(--sheet);
   color: var(--text);
-  box-shadow: var(--studio-shadow-lg, 0 24px 64px rgba(0, 0, 0, 0.65));
+  box-shadow: var(--dc-shadow-lg, 0 24px 64px rgba(0, 0, 0, 0.65));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -1118,7 +1133,7 @@
 
 .dc-cmdk-mode-btn.active {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
 }
 
 .dc-cmdk-topbar-right {
@@ -1472,7 +1487,7 @@
   border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--sheet) 97%, var(--accent) 3%);
   color: var(--text);
-  box-shadow: var(--studio-shadow-md, 0 12px 32px rgba(0, 0, 0, 0.5));
+  box-shadow: var(--dc-shadow-md, 0 12px 32px rgba(0, 0, 0, 0.5));
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1709,4 +1724,113 @@
   .dc-deliver-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ============================================================================
+ * Unified High-Contrast Empty-State Cards & Banners (4 Themes: Dark/Grey/Amber/Light)
+ * ============================================================================ */
+
+.dc-empty-state-card {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 18px 22px;
+  border-radius: 12px;
+  border: 1px solid var(--stroke);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--dc-shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.dc-empty-state-card.compact {
+  max-width: 100%;
+  padding: 14px 12px;
+  border-radius: 10px;
+  gap: 6px;
+}
+
+.dc-empty-state-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--stroke);
+  background: var(--sheet);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dc-empty-state-card.compact .dc-empty-state-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.dc-empty-state-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.dc-empty-state-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.55;
+}
+
+.dc-empty-state-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.dc-empty-state-banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin: 10px 14px 0;
+  border-radius: 10px;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.dc-empty-state-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.dc-empty-state-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Amber theme high-contrast text on bright amber accent surfaces */
+[data-theme='amber'] .dc-subtab-btn.active,
+[data-theme='amber'] .dc-primary-action-btn,
+[data-theme='amber'] .dc-cmdk-mode-btn.active {
+  color: var(--on-text);
+}
+
+[data-theme='light'] .viewer-empty-card {
+  border-color: var(--control);
+  box-shadow: var(--dc-shadow-sm);
 }

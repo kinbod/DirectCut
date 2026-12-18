@@ -151,6 +151,44 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
         </div>
       </div>
 
+      {project.clips.length === 0 && (
+        <div className="dc-empty-state-banner" data-testid="deliver-empty-timeline-card">
+          <div className="dc-empty-state-banner-main">
+            <div className="dc-empty-state-icon" style={{ width: 32, height: 32, borderRadius: 8 }} aria-hidden="true">
+              <StudioIcon name="film" size={16} />
+            </div>
+            <div>
+              <div className="dc-empty-state-title" style={{ fontSize: 12.5 }}>
+                {zh ? '当前时间线暂无可导出片段' : 'No timeline clips ready to export yet'}
+              </div>
+              <div className="dc-empty-state-desc" style={{ fontSize: 11 }}>
+                {zh
+                  ? '请先前往剪辑时间线放置素材，或从开始页一键加载社区案例工程。'
+                  : 'Add media clips in the Edit timeline or load a starter case project from Start.'}
+              </div>
+            </div>
+          </div>
+          <div className="dc-empty-state-banner-actions">
+            <button
+              type="button"
+              className="pill-btn prominent"
+              onClick={() => onNavigateSubMode('mode-edit-timeline')}
+            >
+              <StudioIcon name="scissors" size={12} />
+              <span>{zh ? '前往剪辑时间线' : 'Go to Edit Timeline'}</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              onClick={() => onNavigateSubMode('mode-home')}
+            >
+              <StudioIcon name="home" size={12} />
+              <span>{zh ? '打开案例工程' : 'Browse Cases'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="dc-deliver-embed-body">
         <Suspense fallback={null}>
           <ExportModal

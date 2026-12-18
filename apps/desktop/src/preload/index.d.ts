@@ -263,6 +263,7 @@ export interface McpServerStatus {
   endpoint: string
   problem: string
   toolCount: number
+  editOnlyMode?: boolean
   clients: McpClientInfo[]
   recentLogs: McpActivityLog[]
 }
@@ -754,6 +755,8 @@ export interface AppPrefs {
   timeStyle?: 'timecode' | 'seconds'
   autoSave?: boolean
   hideMagic?: boolean
+  editOnlyMode?: boolean
+  editOnlyForcedByEnv?: boolean
   recentFiles?: string[]
   lastExportDir?: string
 }
@@ -1017,8 +1020,10 @@ export interface DirectCutBridge {
   getBuiltInLooks: () => Promise<string[]>
   getPathForFile: (file: File) => string
 
+  initialEditOnlyMode?: boolean
   getMcpStatus: () => Promise<McpServerStatus | null>
   setMcpEnabled: (enabled: boolean) => Promise<McpServerStatus | null>
+  setMcpEditOnlyMode?: (enabled: boolean) => Promise<McpServerStatus | null>
   syncUiState: (uiState: Record<string, unknown>) => Promise<boolean>
   getAgentClients: () => Promise<AgentClientStatus[]>
   connectAgentClient: (id: AgentClientId) => Promise<{ ok: boolean; message: string }>

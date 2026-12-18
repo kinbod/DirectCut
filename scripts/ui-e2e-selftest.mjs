@@ -32,8 +32,9 @@
  */
 
 import { spawn, execSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -67,6 +68,57 @@ function assertCheck(name, ok, detail = '') {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms))
+}
+
+function getFreePort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const srv = net.createServer()
+    srv.unref()
+    srv.on('error', rejectPort)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+      srv.close((err) => (err ? rejectPort(err) : resolvePort(port)))
+    })
+  })
+}
+
+function httpPostJson(urlStr, payload, headers = {}, timeoutMs = 10000) {
+  return new Promise((resolvePromise, reject) => {
+    const u = new URL(urlStr)
+    const body = JSON.stringify(payload)
+    const req = http.request(
+      {
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname + u.search,
+        method: 'POST',
+        headers: {
+          Host: `${u.hostname}:${u.port}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'Content-Length': String(Buffer.byteLength(body, 'utf8')),
+          ...headers
+        }
+      },
+      (res) => {
+        const chunks = []
+        res.on('data', (c) => chunks.push(c))
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          try {
+            resolvePromise({ status: res.statusCode || 0, headers: res.headers, json: JSON.parse(text), text })
+          } catch {
+            resolvePromise({ status: res.statusCode || 0, headers: res.headers, json: null, text })
+          }
+        })
+      }
+    )
+    req.on('error', reject)
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`HTTP POST timeout: ${urlStr}`)))
+    req.write(body)
+    req.end()
+  })
 }
 
 function httpGetJson(urlStr, timeoutMs = 5000) {
@@ -366,9 +418,9 @@ class CdpClient {
   }
 }
 
-async function launchIsolatedDesktopForCdp() {
+async function launchIsolatedDesktopForCdp(extraEnv = {}) {
   const { bin, shell } = resolveElectronLaunchSpec()
-  const stamp = `${Date.now()}_${process.pid}`
+  const stamp = `${Date.now()}_${process.pid}_${Math.floor(Math.random() * 10000)}`
   const userDataDir = join(tmpdir(), `directcut_ui_userdata_${stamp}`)
   const isolatedCacheDir = join(tmpdir(), `directcut_ui_cache_${stamp}`)
   mkdirSync(userDataDir, { recursive: true })
@@ -379,8 +431,10 @@ async function launchIsolatedDesktopForCdp() {
     ...process.env,
     DIRECTCUT_CACHE_DIR: isolatedCacheDir,
     DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
-    DIRECTCUT_NO_QUIT_PROMPT: '1'
+    DIRECTCUT_NO_QUIT_PROMPT: '1',
+    ...extraEnv
   }
+  delete childEnv.ELECTRON_RUN_AS_NODE
   if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
     const hostModelsDir = join(process.env.LOCALAPPDATA, 'DirectCut', 'Models')
     const hostDmlDll = join(hostModelsDir, 'runtime-dml', 'onnxruntime_dml.dll')
@@ -399,6 +453,7 @@ async function launchIsolatedDesktopForCdp() {
   })
 
   let logs = ''
+  let mcpPort = Number(childEnv.DIRECTCUT_MCP_PORT || 0) || 0
   try {
     const cdpPort = await new Promise((resolvePort, rejectPort) => {
       const timer = setTimeout(() => {
@@ -408,6 +463,8 @@ async function launchIsolatedDesktopForCdp() {
       const onChunk = (buf) => {
         const text = buf.toString('utf8')
         logs += text
+        const mm = logs.match(/MCP Server listening at http:\/\/127\.0\.0\.1:(\d+)\/mcp/)
+        if (mm) mcpPort = Number(mm[1])
         const m = logs.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser\//i)
         if (m) {
           clearTimeout(timer)
@@ -451,7 +508,7 @@ async function launchIsolatedDesktopForCdp() {
       throw new Error(`Could not discover renderer page target on CDP port ${cdpPort}.\nLogs:\n${logs}`)
     }
 
-    return { child, cdpPort, pageWsUrl, userDataDir, isolatedCacheDir, getLogs: () => logs }
+    return { child, cdpPort, getMcpPort: () => mcpPort, pageWsUrl, userDataDir, isolatedCacheDir, getLogs: () => logs }
   } catch (err) {
     killSpawnedDesktop(child)
     if (!KEEP_ARTIFACTS) {
@@ -582,17 +639,18 @@ async function runUiSuite(cdp) {
     return rect
   }
 
-  async function pressKey({ key, code, keyCode, text = '' }) {
+  async function pressKey({ key, code, keyCode, text = '', modifiers = 0 }) {
     const base = {
       key,
       code,
       windowsVirtualKeyCode: keyCode,
-      nativeVirtualKeyCode: keyCode
+      nativeVirtualKeyCode: keyCode,
+      ...(modifiers ? { modifiers } : {})
     }
     await cdp.send('Input.dispatchKeyEvent', {
       ...base,
-      type: text ? 'keyDown' : 'rawKeyDown',
-      ...(text ? { text, unmodifiedText: text } : {})
+      type: text && !modifiers ? 'keyDown' : 'rawKeyDown',
+      ...(text && !modifiers ? { text, unmodifiedText: text } : {})
     })
     await cdp.send('Input.dispatchKeyEvent', {
       ...base,
@@ -606,17 +664,21 @@ async function runUiSuite(cdp) {
     if (!rect || rect.width < 4 || rect.height < 4) {
       throw new Error(`Element ${selector} has invalid bounding box: ${JSON.stringify(rect)}`)
     }
-    const shot = await cdp.send('Page.captureScreenshot', {
-      format: 'png',
-      fromSurface: true,
-      clip: {
-        x: Math.max(0, rect.x),
-        y: Math.max(0, rect.y),
-        width: Math.max(4, rect.width),
-        height: Math.max(4, rect.height),
-        scale: 1
-      }
-    })
+    const shot = await cdp.send(
+      'Page.captureScreenshot',
+      {
+        format: 'png',
+        fromSurface: true,
+        clip: {
+          x: Math.max(0, rect.x),
+          y: Math.max(0, rect.y),
+          width: Math.max(4, rect.width),
+          height: Math.max(4, rect.height),
+          scale: 1
+        }
+      },
+      30000
+    )
     const pngBuf = Buffer.from(shot.data || '', 'base64')
     return { rect, stats: analyzePngPixels(pngBuf), pngBytes: pngBuf.length }
   }
@@ -2874,7 +2936,1076 @@ async function runUiSuite(cdp) {
   )
 
   // =========================================================================
-  // 21. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
+  // 21. DirectCut v2.0.0 Merge Special Suite (M01 - M12)
+  // =========================================================================
+
+  const blurActive = () =>
+    evalJson(`document.activeElement && typeof document.activeElement.blur === 'function' && document.activeElement.blur()`)
+
+  const dismissAnyTelaWizard = async () => {
+    await evalJson(`(() => {
+      const wiz = document.querySelector('[data-testid="tela-first-run-wizard"]');
+      if (!wiz) return;
+      const btns = Array.from(wiz.querySelectorAll('button'));
+      const skip = btns.find((b) => /跳过|暂不|关闭|Skip|Close|Later/i.test(b.textContent || ''));
+      if (skip) skip.click();
+    })()`)
+    await sleep(120)
+  }
+
+  // -------------------------------------------------------------------------
+  // M01: Start Landing + Ctrl+1..6 Switch All 6 Stages + Subview Memory
+  // -------------------------------------------------------------------------
+  const m01StageOrder = [
+    { num: 1, id: 'start', testId: 'stage-start', setSub: 'mode-adapt', defaultSub: 'mode-home' },
+    { num: 2, id: 'assets', testId: 'stage-assets', setSub: 'mode-image', defaultSub: 'mode-assets' },
+    { num: 3, id: 'compose', testId: 'stage-compose', setSub: 'mode-director3d', defaultSub: 'mode-canvas' },
+    { num: 4, id: 'produce', testId: 'stage-produce', setSub: null, defaultSub: 'mode-video' },
+    { num: 5, id: 'edit', testId: 'stage-edit', setSub: 'mode-edit-script', defaultSub: 'mode-edit-timeline' },
+    { num: 6, id: 'deliver', testId: 'stage-deliver', setSub: 'mode-versions', defaultSub: 'mode-export' }
+  ]
+
+  await blurActive()
+  const m01Pass1 = []
+  for (const st of m01StageOrder) {
+    await blurActive()
+    await pressKey({ key: String(st.num), code: `Digit${st.num}`, keyCode: 48 + st.num, modifiers: 2 })
+    const activeOk = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="${st.testId}"]')?.classList.contains('active')`),
+      `M01 Ctrl+${st.num} -> ${st.testId}`,
+      5000
+    )
+    await dismissAnyTelaWizard()
+    if (st.setSub) {
+      await clickSelector(`[data-testid="${st.setSub}"]`)
+      await waitFor(
+        () => evalJson(`document.querySelector('[data-testid="${st.setSub}"]')?.classList.contains('active')`),
+        `M01 select subview ${st.setSub}`,
+        5000
+      )
+    }
+    m01Pass1.push({ stage: st.id, activeOk: Boolean(activeOk) })
+  }
+
+  // Re-visit all 6 stages purely via Ctrl+1..6 and assert remembered subviews
+  const m01Memory = []
+  for (const st of m01StageOrder) {
+    await blurActive()
+    await pressKey({ key: String(st.num), code: `Digit${st.num}`, keyCode: 48 + st.num, modifiers: 2 })
+    await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="${st.testId}"]')?.classList.contains('active')`),
+      `M01 revisit Ctrl+${st.num} -> ${st.testId}`,
+      5000
+    )
+    if (st.setSub) {
+      const remembered = await waitFor(
+        () => evalJson(`document.querySelector('[data-testid="${st.setSub}"]')?.classList.contains('active')`),
+        `M01 remembered subview ${st.setSub}`,
+        4000
+      )
+      m01Memory.push(`${st.id}:${st.setSub}=${Boolean(remembered)}`)
+      // Restore default subview for clean subsequent checks
+      await clickSelector(`[data-testid="${st.defaultSub}"]`)
+      await sleep(100)
+    } else {
+      const prodMounted = await evalJson(`Boolean(document.querySelector('[data-testid="stage-view-produce"]'))`)
+      m01Memory.push(`${st.id}:mode-video=${Boolean(prodMounted)}`)
+    }
+  }
+
+  // Return to Edit stage Timeline cleanly
+  await blurActive()
+  await pressKey({ key: '5', code: 'Digit5', keyCode: 53, modifiers: 2 })
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'M01 returned to edit timeline', 6000)
+
+  const m01Ok =
+    Boolean(homeLanding?.homeW > 0 && homeLanding?.homeH > 0) &&
+    m01Pass1.length === 6 &&
+    m01Pass1.every((x) => x.activeOk) &&
+    m01Memory.length === 6 &&
+    m01Memory.every((s) => s.endsWith('=true'))
+  assertCheck(
+    'M01_start_landing_ctrl_1_to_6_and_subview_memory',
+    m01Ok,
+    `bootHome=${homeLanding?.homeW}x${homeLanding?.homeH} ctrl1_6=6/6 mem=[${m01Memory.join(', ')}]`
+  )
+
+  // -------------------------------------------------------------------------
+  // M02: Ctrl+K Command Execution + ">" Prefix Magic AI Local Fastpath Draft
+  // -------------------------------------------------------------------------
+  await blurActive()
+  await pressKey({ key: 'k', code: 'KeyK', keyCode: 75, modifiers: 2 })
+  await waitFor(() => getRect('[data-testid="cmdk-input"]'), 'M02 cmdk-input visible via Ctrl+K', 5000)
+  await clickSelector('[data-testid="cmdk-input"]')
+  await cdp.send('Input.insertText', { text: 'Deliver' })
+  await sleep(180)
+  const m02MatchedCount = await evalJson(`document.querySelectorAll('[data-testid="cmdk-list"] .dc-cmdk-item').length`)
+  await pressKey({ key: 'Enter', code: 'Enter', keyCode: 13 })
+  const m02CmdSwitchedDeliver = await waitFor(
+    () => evalJson(`document.querySelector('[data-testid="stage-deliver"]')?.classList.contains('active')`),
+    'M02 cmdk keyword command switched to Deliver stage',
+    5000
+  )
+
+  // Return to Edit stage, open Ctrl+K, type ">" to auto-switch to Magic AI local fastpath & generate Draft
+  await clickSelector('[data-testid="stage-edit"]')
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'M02 back to edit stage', 5000)
+  await blurActive()
+  await pressKey({ key: 'k', code: 'KeyK', keyCode: 75, modifiers: 2 })
+  await waitFor(() => getRect('[data-testid="cmdk-input"]'), 'M02 cmdk-input open for > Magic AI', 5000)
+  await clickSelector('[data-testid="cmdk-input"]')
+  await cdp.send('Input.insertText', { text: '>' })
+  const m02MagicPanelRect = await waitFor(
+    () => getRect('[data-testid="cmdk-magic-panel"]'),
+    'M02 ">" prefix switched to cmdk-magic-panel',
+    5000
+  )
+  // Select Local Fastpath & ensure Draft Review toggle is ON
+  await clickSelector('[data-testid="magic-engine-local"]')
+  await sleep(120)
+  await evalJson(`(() => {
+    const btn = document.querySelector('.dc-cmdk-magic-right-opts button.tool-btn');
+    if (btn && !btn.classList.contains('active')) btn.click();
+  })()`)
+  await sleep(120)
+  await clickSelector('[data-testid="magic-bar-input"]')
+  await cdp.send('Input.insertText', { text: 'Add a gentle zoom in on all clips' })
+  await sleep(120)
+  await clickSelector('[data-testid="cmdk-magic-run"]')
+  const m02DraftReady = await waitFor(async () => {
+    return evalJson(`(() => {
+      const applyBtn = document.querySelector('[data-testid="cmdk-magic-apply-draft"]');
+      const resBox = document.querySelector('[data-testid="cmdk-magic-result"]');
+      if (!applyBtn || !resBox) return null;
+      return {
+        reply: (resBox.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120)
+      };
+    })()`)
+  }, 'M02 Magic AI local fastpath generated sandbox Draft', 12000)
+
+  // Discard sandbox Draft cleanly and close palette via Escape
+  await evalJson(`(() => {
+    const bar = document.querySelector('.dc-cmdk-draft-bar');
+    const discard = bar ? Array.from(bar.querySelectorAll('button')).find((b) => b.getAttribute('data-testid') !== 'cmdk-magic-apply-draft') : null;
+    if (discard) discard.click();
+  })()`)
+  await sleep(180)
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  const m02Closed = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="command-palette"]')`),
+    'M02 command palette closed',
+    5000
+  )
+
+  const m02Ok = Boolean(
+    m02MatchedCount > 0 && m02CmdSwitchedDeliver && m02MagicPanelRect && m02DraftReady?.reply && m02Closed
+  )
+  assertCheck(
+    'M02_cmdk_command_and_magic_fastpath_draft',
+    m02Ok,
+    `cmdMatches=${m02MatchedCount} switchedDeliver=${m02CmdSwitchedDeliver} magicDraft="${(m02DraftReady?.reply || '').slice(0, 56)}"`
+  )
+
+  // -------------------------------------------------------------------------
+  // M03: Scoped Arrow Keys (Edit: Frame Step vs Produce: Shot Switch, Isolated)
+  // -------------------------------------------------------------------------
+  await clickSelector('[data-testid="stage-edit"]')
+  await clickSelector('[data-testid="mode-edit-timeline"]')
+  await evalJson(`window.directStudio.callTool('playback', { action: 'seek', time: 1.0 })`)
+  await sleep(220)
+
+  const parseTcFrames = (tc) => {
+    const m = String(tc || '').match(/(\d+):(\d+):(\d+):(\d+)/)
+    if (!m) return -1
+    return ((Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3])) * 30) + Number(m[4])
+  }
+
+  const m03ShotBeforeEdit = await evalJson(
+    `(async () => (await window.directStudio.callTool('get_studio_state', {}))?.data?.uiState?.selectedShotId || '')()`
+  )
+  const m03TcInit = await evalJson(`(document.querySelector('.timecode-main')?.textContent || '').trim()`)
+  await blurActive()
+  await pressKey({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 })
+  await pressKey({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 })
+  await pressKey({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 })
+  const m03TcAfterRight3 = await evalJson(`(document.querySelector('.timecode-main')?.textContent || '').trim()`)
+  await pressKey({ key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 })
+  const m03TcAfterLeft1 = await evalJson(`(document.querySelector('.timecode-main')?.textContent || '').trim()`)
+  const m03ShotAfterEdit = await evalJson(
+    `(async () => (await window.directStudio.callTool('get_studio_state', {}))?.data?.uiState?.selectedShotId || '')()`
+  )
+
+  const f0 = parseTcFrames(m03TcInit)
+  const fRight = parseTcFrames(m03TcAfterRight3)
+  const fLeft = parseTcFrames(m03TcAfterLeft1)
+  const m03EditStepOk = f0 >= 0 && fRight > f0 && fLeft < fRight && m03ShotBeforeEdit === m03ShotAfterEdit
+
+  // Switch to Produce stage and press ArrowRight / ArrowLeft: must switch shots without moving edit playhead
+  await clickSelector('[data-testid="stage-produce"]')
+  await waitFor(() => getRect('[data-testid="stage-view-produce"]'), 'M03 produce stage visible', 6000)
+  await dismissAnyTelaWizard()
+  const m03PlayheadBeforeProd = await evalJson(
+    `(async () => Number((await window.directStudio.callTool('get_project', {}))?.data?.playhead ?? -1))()`
+  )
+  const m03ProdShot0 = await evalJson(
+    `(async () => (await window.directStudio.callTool('get_studio_state', {}))?.data?.uiState?.selectedShotId || '')()`
+  )
+  await blurActive()
+  await pressKey({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 })
+  const m03ProdShotNext = await waitFor(async () => {
+    const id = await evalJson(
+      `(async () => (await window.directStudio.callTool('get_studio_state', {}))?.data?.uiState?.selectedShotId || '')()`
+    )
+    return id && id !== m03ProdShot0 ? id : null
+  }, 'M03 ArrowRight switched selected shot on Produce stage', 6000)
+
+  await pressKey({ key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 })
+  const m03ProdShotBack = await waitFor(async () => {
+    const id = await evalJson(
+      `(async () => (await window.directStudio.callTool('get_studio_state', {}))?.data?.uiState?.selectedShotId || '')()`
+    )
+    return id === m03ProdShot0 ? id : null
+  }, 'M03 ArrowLeft returned to previous shot on Produce stage', 6000)
+
+  const m03PlayheadAfterProd = await evalJson(
+    `(async () => Number((await window.directStudio.callTool('get_project', {}))?.data?.playhead ?? -1))()`
+  )
+  const m03ProdIsolatedOk =
+    Boolean(m03ProdShot0 && m03ProdShotNext && m03ProdShotNext !== m03ProdShot0 && m03ProdShotBack === m03ProdShot0) &&
+    Math.abs(m03PlayheadAfterProd - m03PlayheadBeforeProd) < 0.005
+
+  assertCheck(
+    'M03_scoped_arrow_keys_edit_vs_produce',
+    m03EditStepOk && m03ProdIsolatedOk,
+    `editTc=${m03TcInit}->${m03TcAfterRight3}->${m03TcAfterLeft1}(shotUnchanged=${m03ShotBeforeEdit === m03ShotAfterEdit}) produceShot=${m03ProdShot0}->${m03ProdShotNext}->${m03ProdShotBack}(playheadDelta=${Math.abs(m03PlayheadAfterProd - m03PlayheadBeforeProd).toFixed(4)}s)`
+  )
+
+  // -------------------------------------------------------------------------
+  // M04 / M05 / M06: Push 2 Shots to V1/A1 + Take Update Badge (In/Out) + Back to Produce
+  // -------------------------------------------------------------------------
+  const m04Prep = await evalJson(`(async () => {
+    const medRes = await window.directStudio.callTool('list_media', {});
+    const assets = Array.isArray(medRes?.data) ? medRes.data : [];
+    const videosWithAudio = assets.filter((a) => a && a.kind === 'video' && a.has_audio && typeof a.path === 'string' && a.path.length > 0);
+    const videosAny = assets.filter((a) => a && a.kind === 'video' && typeof a.path === 'string' && a.path.length > 0);
+    const pool = videosWithAudio.length > 0 ? videosWithAudio : videosAny;
+    if (pool.length === 0) return { ok: false, reason: 'no_video_media' };
+    const v1 = pool[0];
+    const v2 = pool[1] || pool[0];
+    await window.directStudio.callTool('new_project', { mode: 'studio', title: 'M04MatrixDemo' });
+    const r1 = await window.directStudio.callTool('add_shot', { title: 'M04 Shot A', code: 'M01', dialogue: 'Line one' });
+    const r2 = await window.directStudio.callTool('add_shot', { title: 'M04 Shot B', code: 'M02', dialogue: 'Line two' });
+    const s1 = r1?.data?.shotId || '';
+    const s2 = r2?.data?.shotId || '';
+    if (!s1 || !s2) return { ok: false, reason: 'add_shot_failed' };
+    const t1 = await window.directStudio.callTool('manage_takes', {
+      shotId: s1,
+      action: 'add',
+      take: { id: 'TK-M1', outputPath: v1.path, durationSec: Number(v1.duration) > 1.2 ? Number(v1.duration) : 3.0, hasAudio: true }
+    });
+    const t2 = await window.directStudio.callTool('manage_takes', {
+      shotId: s2,
+      action: 'add',
+      take: { id: 'TK-M2', outputPath: v2.path, durationSec: Number(v2.duration) > 1.2 ? Number(v2.duration) : 3.0, hasAudio: true }
+    });
+    return {
+      ok: Boolean(t1?.ok && t2?.ok),
+      s1,
+      s2,
+      mp4B: v2.path,
+      durB: Number(v2.duration) > 1.2 ? Number(v2.duration) : 3.0,
+      sourceHasAudio: Boolean(v1.has_audio || v2.has_audio)
+    };
+  })()`)
+
+  // Refresh ProduceStage state and push all 2 shots via real UI dropdown
+  await clickSelector('[data-testid="stage-edit"]')
+  await clickSelector('[data-testid="stage-produce"]')
+  await waitFor(() => getRect('[data-testid="btn-push-to-timeline"]'), 'M04 btn-push-to-timeline ready', 6000)
+  await clickSelector('[data-testid="btn-push-to-timeline"]')
+  await waitFor(() => getRect('[data-testid="push-to-timeline-menu"]'), 'M04 push menu open', 5000)
+  await clickSelector('[data-testid="btn-push-all-shots"]')
+  await waitFor(() => getRect('[data-testid="btn-toast-go-edit"]'), 'M04 toast go-edit visible', 10000)
+  await clickSelector('[data-testid="btn-toast-go-edit"]')
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'M04 entered edit stage', 8000)
+
+  const m04Verify = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const s1 = ${JSON.stringify(m04Prep?.s1 || '')};
+      const s2 = ${JSON.stringify(m04Prep?.s2 || '')};
+      const proj = (await window.directStudio.callTool('get_project', {}))?.data || {};
+      const clips = Array.isArray(proj.clips) ? proj.clips : [];
+      const markers = Array.isArray(proj.markers) ? proj.markers : [];
+      const v1 = clips.find((c) => c.kind !== 'audio' && (c.studio_shot_id === s1 || c.studioShotId === s1));
+      const v2 = clips.find((c) => c.kind !== 'audio' && (c.studio_shot_id === s2 || c.studioShotId === s2));
+      const a1 = clips.find((c) => c.kind === 'audio' && (c.studio_shot_id === s1 || c.studioShotId === s1));
+      const a2 = clips.find((c) => c.kind === 'audio' && (c.studio_shot_id === s2 || c.studioShotId === s2));
+      if (!v1 || !v2) return null;
+      const m1 = markers.some((m) => String(m.name || '').includes('M01'));
+      const m2 = markers.some((m) => String(m.name || '').includes('M02'));
+      return {
+        v1Id: v1.id,
+        v1Start: Number(v1.start || 0),
+        v1Dur: Number(v1.duration || 0),
+        v1Take: v1.studio_take_id || v1.studioTakeId || '',
+        v2Take: v2.studio_take_id || v2.studioTakeId || '',
+        hasA1: Boolean(a1 && (a1.studio_take_id || a1.studioTakeId) === 'TK-M1'),
+        hasA2: Boolean(a2 && (a2.studio_take_id || a2.studioTakeId) === 'TK-M2'),
+        markersOk: m1 && m2
+      };
+    })()`)
+  }, 'M04 2 shots appended to V1/A1 with markers & lineage metadata', 10000)
+
+  const m04AudioOk = !m04Prep?.sourceHasAudio || (m04Verify?.hasA1 && m04Verify?.hasA2)
+  assertCheck(
+    'M04_push_shots_to_timeline_v1_a1_markers_lineage',
+    Boolean(m04Prep?.ok && m04Verify?.v1Take === 'TK-M1' && m04Verify?.v2Take === 'TK-M2' && m04Verify?.markersOk && m04AudioOk),
+    `v1=${m04Verify?.v1Take} v2=${m04Verify?.v2Take} a1=${m04Verify?.hasA1} a2=${m04Verify?.hasA2}(srcAudio=${m04Prep?.sourceHasAudio}) markers=${m04Verify?.markersOk}`
+  )
+
+  // M05: Trim In/Out -> Switch Newer Take -> Outdated Badge -> Click Update -> In/Out Unchanged
+  const m05TrimStart = Number((m04Verify.v1Start + 0.3).toFixed(3))
+  const m05TrimDur = Number(Math.max(0.75, Math.min(1.4, m04Verify.v1Dur - 0.55)).toFixed(3))
+  const m05TrimEnd = Number((m05TrimStart + m05TrimDur).toFixed(3))
+
+  const m05Before = await evalJson(`(async () => {
+    const cid = ${JSON.stringify(m04Verify.v1Id)};
+    await window.directStudio.callTool('trim_clip', { clip_id: cid, start: ${m05TrimStart}, end: ${m05TrimEnd} });
+    await window.directStudio.callTool('manage_takes', {
+      shotId: ${JSON.stringify(m04Prep.s1)},
+      action: 'add',
+      take: { id: 'TK-M1-V2', outputPath: ${JSON.stringify(m04Prep.mp4B)}, durationSec: ${m04Prep.durB}, hasAudio: true }
+    });
+    const proj = (await window.directStudio.callTool('get_project', {}))?.data || {};
+    const c = (proj.clips || []).find((x) => x.id === cid);
+    return c ? { start: Number(c.start || 0), duration: Number(c.duration || 0) } : null;
+  })()`)
+
+  await clickSelector('[data-testid="dock-tab-generated"]')
+  await clickSelector('[data-testid="btn-refresh-generated-takes"]')
+  await sleep(220)
+  await evalJson(`window.directStudio.callTool('set_ui_state', { selected_clip_id: ${JSON.stringify(m04Verify.v1Id)}, playhead: ${m05TrimStart + 0.12} })`)
+
+  const m05BadgeBtn = await waitFor(
+    () => getRect('[data-testid="btn-update-studio-take"]'),
+    'M05 new-version badge & update button appeared',
+    10000
+  )
+  await clickSelector('[data-testid="btn-update-studio-take"]')
+  const m05Cleared = await waitFor(
+    () => evalJson(`!document.querySelector('[data-testid="btn-update-studio-take"]')`),
+    'M05 update badge cleared after replacement',
+    10000
+  )
+  const m05After = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const cid = ${JSON.stringify(m04Verify.v1Id)};
+      const proj = (await window.directStudio.callTool('get_project', {}))?.data || {};
+      const c = (proj.clips || []).find((x) => x.id === cid);
+      const tid = c ? (c.studio_take_id || c.studioTakeId || '') : '';
+      return tid === 'TK-M1-V2' ? { takeId: tid, start: Number(c.start || 0), duration: Number(c.duration || 0) } : null;
+    })()`)
+  }, 'M05 clip take updated to TK-M1-V2', 8000)
+
+  const m05InOutOk =
+    Boolean(m05Before && m05After) &&
+    Math.abs(m05After.start - m05Before.start) < 0.05 &&
+    Math.abs(m05After.duration - m05Before.duration) < 0.05
+  assertCheck(
+    'M05_take_update_badge_and_preserve_inout',
+    Boolean(m05BadgeBtn && m05Cleared && m05After?.takeId === 'TK-M1-V2' && m05InOutOk),
+    `before=${m05Before?.start?.toFixed(2)}+${m05Before?.duration?.toFixed(2)}s -> after=${m05After?.takeId}(${m05After?.start?.toFixed(2)}+${m05After?.duration?.toFixed(2)}s, preserved=${m05InOutOk})`
+  )
+
+  // M06: Click "Back to Produce Shot" on Selected Studio Clip -> Jump to Produce & Select Shot
+  await waitFor(() => getRect('[data-testid="btn-back-to-produce-shot"]'), 'M06 back-to-produce button visible', 6000)
+  await clickSelector('[data-testid="btn-back-to-produce-shot"]')
+  const m06Target = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const prod = document.querySelector('[data-testid="stage-view-produce"]');
+      if (!prod) return null;
+      const r = prod.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      const st = (await window.directStudio.callTool('get_studio_state', {}))?.data;
+      const sid = st?.uiState?.selectedShotId || '';
+      return sid === ${JSON.stringify(m04Prep.s1)} ? { ok: true, selectedShotId: sid } : null;
+    })()`)
+  }, 'M06 jumped to stage-produce and focused shot M01', 8000)
+
+  assertCheck(
+    'M06_back_to_produce_shot_navigation',
+    Boolean(m06Target?.ok),
+    `stage=produce selectedShotId=${m06Target?.selectedShotId || ''}`
+  )
+
+  // -------------------------------------------------------------------------
+  // M07: Bottom StatusBar TaskCenter Displays Live Background Tasks & Supports Cancel
+  // -------------------------------------------------------------------------
+  await clickSelector('[data-testid="stage-edit"]')
+  await waitFor(() => getRect('[data-testid="timeline-canvas"]'), 'M07 on edit stage', 6000)
+
+  const m07TmpDir = join(tmpdir(), `directcut_m07_export_${Date.now()}_${process.pid}`)
+  mkdirSync(m07TmpDir, { recursive: true })
+  const m07Out1 = join(m07TmpDir, 'm07_bg_task_1.mp4')
+  const m07Out2 = join(m07TmpDir, 'm07_bg_task_2.mp4')
+
+  const m07Queued = await evalJson(`(async () => {
+    const snap = await window.directCut.getEngineStatus ? true : true;
+    const projRes = await window.directStudio.callTool('get_project', {});
+    const p = projRes?.data || {};
+    // Save current live project to a temp .room so we have canonical roomJson for enqueueExport
+    const tmpRoom = ${JSON.stringify(join(m07TmpDir, 'm07_src.room'))};
+    await window.directStudio.callTool('save_project', { path: tmpRoom });
+    const readRes = await window.directCut.readRoomFile(tmpRoom);
+    if (!readRes || !readRes.content) return { ok: false, reason: 'read_room_failed' };
+    const common = {
+      format: 'mp4',
+      codec: 'h264',
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      rangeOnly: false,
+      quality: 'high',
+      noAudio: false
+    };
+    const q1 = await window.directCut.enqueueExport(readRes.content, {
+      ...common,
+      suggestedName: 'm07_bg_task_1',
+      outputPath: ${JSON.stringify(m07Out1)}
+    });
+    const q2 = await window.directCut.enqueueExport(readRes.content, {
+      ...common,
+      suggestedName: 'm07_bg_task_2',
+      outputPath: ${JSON.stringify(m07Out2)}
+    });
+    return {
+      ok: Boolean(q1?.ok && q2?.ok),
+      job1: q1?.jobId || '',
+      job2: q2?.jobId || '',
+      clipCount: Array.isArray(p.clips) ? p.clips.length : 0
+    };
+  })()`)
+
+  await clickSelector('[data-testid="statusbar-task-center"]')
+  const m07PanelAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const panel = document.querySelector('[data-testid="task-center-panel"]');
+      if (!panel) return null;
+      const rows = Array.from(panel.querySelectorAll('.dc-task-row'));
+      if (rows.length < 2) return null;
+      const tabs = Array.from(panel.querySelectorAll('.dc-task-tab')).length;
+      const cancelBtns = Array.from(panel.querySelectorAll('.dc-task-actions button'))
+        .filter((b) => /取消|Cancel/i.test((b.textContent || '').trim()));
+      return {
+        rowCount: rows.length,
+        tabCount: tabs,
+        cancelBtnCount: cancelBtns.length
+      };
+    })()`)
+  }, 'M07 task-center-panel shows queued/running background tasks', 8000)
+
+  // Click cancel button(s) inside TaskCenter via real mouse click on visible Cancel buttons
+  let m07ClickedCancel = false
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cancelRect = await evalJson(`(() => {
+      const panel = document.querySelector('[data-testid="task-center-panel"]');
+      if (!panel) return null;
+      const btns = Array.from(panel.querySelectorAll('.dc-task-actions button'))
+        .filter((b) => /取消|Cancel/i.test((b.textContent || '').trim()));
+      const target = btns[btns.length - 1];
+      if (!target) return null;
+      const r = target.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? { cx: r.left + r.width / 2, cy: r.top + r.height / 2 } : null;
+    })()`)
+    if (!cancelRect) break
+    await clickAt(cancelRect.cx, cancelRect.cy)
+    m07ClickedCancel = true
+    await sleep(160)
+  }
+
+  const m07QueueSettled = await waitFor(async () => {
+    return evalJson(`(async () => {
+      const q = await window.directCut.getExportQueue();
+      if (!Array.isArray(q)) return null;
+      const j1 = q.find((x) => x.jobId === ${JSON.stringify(m07Queued?.job1 || '')});
+      const j2 = q.find((x) => x.jobId === ${JSON.stringify(m07Queued?.job2 || '')});
+      if (!j1 || !j2) return null;
+      const anyCancelled = j1.status === 'cancelled' || j2.status === 'cancelled';
+      const allSettled = ['done', 'failed', 'cancelled'].includes(j1.status) && ['done', 'failed', 'cancelled'].includes(j2.status);
+      return allSettled ? { j1: j1.status, j2: j2.status, anyCancelled } : null;
+    })()`)
+  }, 'M07 export tasks cancelled/settled', 25000)
+
+  // Clear finished exports and close TaskCenter
+  await evalJson(`window.directCut.clearFinishedExports && window.directCut.clearFinishedExports()`)
+  await sleep(120)
+  if (await evalJson(`Boolean(document.querySelector('[data-testid="task-center-panel"]'))`)) {
+    await clickSelector('[data-testid="statusbar-task-center"]')
+  }
+  await rmDirWithRetry(m07TmpDir)
+
+  assertCheck(
+    'M07_statusbar_task_center_live_task_and_cancel',
+    Boolean(
+      m07Queued?.ok &&
+        m07PanelAudit?.rowCount >= 2 &&
+        m07PanelAudit?.tabCount === 4 &&
+        m07ClickedCancel &&
+        m07QueueSettled?.anyCancelled
+    ),
+    `rows=${m07PanelAudit?.rowCount} tabs=${m07PanelAudit?.tabCount} cancelClicked=${m07ClickedCancel} statuses=(${m07QueueSettled?.j1},${m07QueueSettled?.j2})`
+  )
+
+  // -------------------------------------------------------------------------
+  // M08: i18n Switch (EN Zero Leaked CJK Across 6 Stages + JA/KO Decision A1 Fallback)
+  // -------------------------------------------------------------------------
+  const selectStatusBarLanguage = async (badgeOrLabel) => {
+    await clickSelector('[data-testid="statusbar-language"]')
+    await waitFor(() => getRect('[data-testid="statusbar-language-menu"]'), 'language menu open', 4000)
+    const targetRect = await evalJson(`(() => {
+      const menu = document.querySelector('[data-testid="statusbar-language-menu"]');
+      if (!menu) return null;
+      const items = Array.from(menu.querySelectorAll('button.dc-menu-item'));
+      const found = items.find((b) => (b.textContent || '').includes(${JSON.stringify(badgeOrLabel)}));
+      if (!found) return null;
+      const r = found.getBoundingClientRect();
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    })()`)
+    if (!targetRect) throw new Error(`Language menu item not found: ${badgeOrLabel}`)
+    await clickAt(targetRect.cx, targetRect.cy)
+    await sleep(260)
+  }
+
+  // Audit language menu A1 badges first (all 6 languages, 4 with A1 fallback badge)
+  await clickSelector('[data-testid="statusbar-language"]')
+  const m08LangMenuAudit = await waitFor(async () => {
+    return evalJson(`(() => {
+      const menu = document.querySelector('[data-testid="statusbar-language-menu"]');
+      if (!menu) return null;
+      const items = Array.from(menu.querySelectorAll('button.dc-menu-item')).map((b) => ({
+        text: (b.textContent || '').replace(/\\s+/g, ' ').trim(),
+        hasA1Badge: Boolean(b.querySelector('.dc-a1-badge')),
+        a1Text: (b.querySelector('.dc-a1-badge')?.textContent || '').trim()
+      }));
+      return { count: items.length, a1Count: items.filter((i) => i.hasA1Badge).length, items };
+    })()`)
+  }, 'M08 language menu with A1 fallback badges', 5000)
+  // Close language menu before switching
+  await clickSelector('[data-testid="statusbar-language"]')
+  await sleep(120)
+
+  // Switch to English and inspect all 6 stages for 0 leaked Chinese UI text
+  await selectStatusBarLanguage('English')
+  const m08Stages = ['stage-start', 'stage-assets', 'stage-compose', 'stage-produce', 'stage-edit', 'stage-deliver']
+  const m08EnLeaks = []
+  for (const stId of m08Stages) {
+    await clickSelector(`[data-testid="${stId}"]`)
+    await sleep(320)
+    await dismissAnyTelaWizard()
+    const leaks = await evalJson(`(() => {
+      const out = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        const raw = (node.nodeValue || '').trim();
+        if (!raw || !/[\\u4e00-\\u9fff]/.test(raw)) continue;
+        const el = node.parentElement;
+        if (!el) continue;
+        const tag = el.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        // Exclude user/project dynamic data: repo workspace folder name, project tab title, clip/asset filenames, toast echoes, language autonyms
+        if (el.closest('.dc-tab-title, .media-item-name, .clip-name, .case-card-title, .case-card-desc, [data-testid="statusbar-language-menu"]')) continue;
+        const stripped = raw
+          .replace(/自动剪辑/g, '')
+          .replace(/简体中文|中文|日本語|한국어/g, '')
+          .replace(/未命名/g, '');
+        if (!/[\\u4e00-\\u9fff]/.test(stripped)) continue;
+        out.push({
+          text: raw.slice(0, 60),
+          tag,
+          cls: String(el.className || '').slice(0, 40),
+          tid: el.getAttribute('data-testid') || el.closest('[data-testid]')?.getAttribute('data-testid') || ''
+        });
+      }
+      return out.slice(0, 12);
+    })()`)
+    if (Array.isArray(leaks) && leaks.length > 0) {
+      m08EnLeaks.push({ stage: stId, leaks })
+    }
+  }
+
+  // Switch to Japanese (ja): Edit stage shows Japanese, Produce stage falls back to English (Decision A1)
+  await selectStatusBarLanguage('日本語')
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(260)
+  const m08JaEditText = await evalJson(`(document.querySelector('[data-testid="media-library-pane"]')?.textContent || '') + ' ' + (document.querySelector('[data-testid="inspector-pane"]')?.textContent || '')`)
+  const m08JaEditHasKana = /[\u3040-\u30ff]/.test(m08JaEditText || '')
+  await clickSelector('[data-testid="stage-produce"]')
+  await sleep(260)
+  const m08JaProdText = await evalJson(`(document.querySelector('[data-testid="stage-view-produce"]')?.textContent || '')`)
+  const m08JaProdEnFallback = /Director Presets|To Timeline|Add Shot|Health Check/i.test(m08JaProdText || '') && !/[\u3040-\u30ff]/.test(
+    (await evalJson(`(document.querySelector('[data-testid="btn-push-to-timeline"]')?.textContent || '') + ' ' + (document.querySelector('[data-testid="produce-toggle-presets"]')?.textContent || '')`)) || ''
+  )
+
+  // Switch to Korean (ko): Edit stage shows Hangul, Produce stage falls back to English (Decision A1)
+  await selectStatusBarLanguage('한국어')
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(260)
+  const m08KoEditText = await evalJson(`(document.querySelector('[data-testid="media-library-pane"]')?.textContent || '') + ' ' + (document.querySelector('[data-testid="inspector-pane"]')?.textContent || '')`)
+  const m08KoEditHasHangul = /[\uac00-\ud7af]/.test(m08KoEditText || '')
+  await clickSelector('[data-testid="stage-produce"]')
+  await sleep(260)
+  const m08KoProdText = await evalJson(`(document.querySelector('[data-testid="stage-view-produce"]')?.textContent || '')`)
+  const m08KoProdEnFallback = /Director Presets|To Timeline|Add Shot|Health Check/i.test(m08KoProdText || '')
+
+  // Restore zh-CN
+  await selectStatusBarLanguage('简体中文')
+
+  const m08Ok = Boolean(
+    m08LangMenuAudit?.count === 6 &&
+      m08LangMenuAudit?.a1Count === 4 &&
+      m08EnLeaks.length === 0 &&
+      m08JaEditHasKana &&
+      m08JaProdEnFallback &&
+      m08KoEditHasHangul &&
+      m08KoProdEnFallback
+  )
+  assertCheck(
+    'M08_i18n_en_zero_cjk_and_a1_ja_ko_fallback',
+    m08Ok,
+    `langs=${m08LangMenuAudit?.count} a1Badges=${m08LangMenuAudit?.a1Count} enLeaks=${m08EnLeaks.length}${m08EnLeaks.length ? ' ' + JSON.stringify(m08EnLeaks).slice(0, 260) : ''} ja(edit=${m08JaEditHasKana},prodEn=${m08JaProdEnFallback}) ko(edit=${m08KoEditHasHangul},prodEn=${m08KoProdEnFallback})`
+  )
+
+  // -------------------------------------------------------------------------
+  // M09: Four Themes (Dark / Grey / Amber / Light) High-Contrast Audit Across 6 Stages
+  // -------------------------------------------------------------------------
+  const selectStatusBarTheme = async (themeIndex) => {
+    await clickSelector('[data-testid="statusbar-theme"]')
+    await waitFor(() => getRect('[data-testid="statusbar-theme-menu"]'), 'theme menu open', 4000)
+    const rect = await evalJson(`(() => {
+      const menu = document.querySelector('[data-testid="statusbar-theme-menu"]');
+      if (!menu) return null;
+      const items = Array.from(menu.querySelectorAll('button.dc-menu-item'));
+      const item = items[${themeIndex}];
+      if (!item) return null;
+      const r = item.getBoundingClientRect();
+      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+    })()`)
+    if (!rect) throw new Error(`Theme menu item index ${themeIndex} not found`)
+    await clickAt(rect.cx, rect.cy)
+    await sleep(220)
+  }
+
+  const m09Themes = [
+    { idx: 0, id: 'dark' },
+    { idx: 1, id: 'grey' },
+    { idx: 2, id: 'amber' },
+    { idx: 3, id: 'light' }
+  ]
+  const m09Issues = []
+  const m09Summary = []
+
+  for (const th of m09Themes) {
+    await selectStatusBarTheme(th.idx)
+    const appliedTheme = await evalJson(`document.documentElement.getAttribute('data-theme') || ''`)
+    let themeChecked = 0
+    let themeMinRatio = 21
+    for (const stId of m08Stages) {
+      await clickSelector(`[data-testid="${stId}"]`)
+      await sleep(220)
+      await dismissAnyTelaWizard()
+      const audit = await evalJson(`(() => {
+        const parseRgba = (str) => {
+          const m = String(str || '').match(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/i);
+          if (!m) return null;
+          return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+        };
+        const blend = (top, bot) => {
+          const a = top.a + bot.a * (1 - top.a);
+          if (a <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+          return {
+            r: (top.r * top.a + bot.r * bot.a * (1 - top.a)) / a,
+            g: (top.g * top.a + bot.g * bot.a * (1 - top.a)) / a,
+            b: (top.b * top.a + bot.b * bot.a * (1 - top.a)) / a,
+            a
+          };
+        };
+        const getEffectiveBg = (el) => {
+          const layers = [];
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            const c = parseRgba(getComputedStyle(cur).backgroundColor);
+            if (c && c.a > 0.01) {
+              layers.push(c);
+              if (c.a >= 0.99) break;
+            }
+            cur = cur.parentElement;
+          }
+          let acc = parseRgba(getComputedStyle(document.body).backgroundColor) || { r: 12, g: 13, b: 16, a: 1 };
+          for (let i = layers.length - 1; i >= 0; i--) acc = blend(layers[i], acc);
+          return acc;
+        };
+        const relLum = ({ r, g, b }) => {
+          const f = (v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        };
+        const ratio = (c1, c2) => {
+          const l1 = relLum(c1);
+          const l2 = relLum(c2);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        };
+
+        const els = Array.from(document.querySelectorAll('button, a, h1, h2, h3, h4, .section-label, .dc-stage-btn, .dc-sb-chip, .dc-subtab-btn, .pill-btn, .tool-btn, .dc-primary-action-btn, input[type="text"], select'));
+        let checked = 0;
+        let minR = 21;
+        const bad = [];
+        for (const el of els) {
+          if (el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.45) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width < 8 || r.height < 8 || r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) continue;
+          const txt = (el.tagName === 'INPUT' ? el.value : el.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (!txt || txt.length < 1) continue;
+          if (cs.backgroundImage && cs.backgroundImage !== 'none' && cs.backgroundImage.includes('gradient')) continue;
+          const fg = parseRgba(cs.color);
+          if (!fg || fg.a < 0.4) continue;
+          const bg = getEffectiveBg(el);
+          const cr = ratio(fg, bg);
+          checked++;
+          if (cr < minR) minR = cr;
+          const whiteOnWhite = relLum(bg) > 0.65 && relLum(fg) > 0.65;
+          const blackOnBlack = relLum(bg) < 0.06 && relLum(fg) < 0.06;
+          if (whiteOnWhite || blackOnBlack || cr < 2.2) {
+            bad.push({
+              tag: el.tagName,
+              cls: String(el.className || '').slice(0, 40),
+              tid: el.getAttribute('data-testid') || '',
+              txt: txt.slice(0, 28),
+              fg: cs.color,
+              bg: 'rgb(' + Math.round(bg.r) + ',' + Math.round(bg.g) + ',' + Math.round(bg.b) + ')',
+              cr: Number(cr.toFixed(2))
+            });
+          }
+        }
+        return { checked, minR: Number(minR.toFixed(2)), bad: bad.slice(0, 8) };
+      })()`)
+      themeChecked += audit?.checked || 0
+      if (typeof audit?.minR === 'number') themeMinRatio = Math.min(themeMinRatio, audit.minR)
+      if (audit?.bad?.length) {
+        m09Issues.push({ theme: th.id, stage: stId, bad: audit.bad })
+      }
+    }
+    if (appliedTheme !== th.id) {
+      m09Issues.push({ theme: th.id, stage: 'root', bad: [{ appliedTheme }] })
+    }
+    m09Summary.push(`${th.id}(checked=${themeChecked},minCR=${themeMinRatio.toFixed(2)})`)
+  }
+
+  // Restore dark theme
+  await selectStatusBarTheme(0)
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(160)
+
+  assertCheck(
+    'M09_four_themes_contrast_all_6_stages',
+    m09Issues.length === 0,
+    `${m09Summary.join(' ')}${m09Issues.length ? ' issues=' + JSON.stringify(m09Issues).slice(0, 900) : ' invisible=0'}`
+  )
+
+  // -------------------------------------------------------------------------
+  // M10: Isolated Process DIRECTCUT_EDIT_ONLY=1 (3 Stages, No Tela, 101 MCP Tools)
+  // -------------------------------------------------------------------------
+  let m10Spawned = null
+  let m10Cdp = null
+  let m10Detail = ''
+  let m10Ok = false
+  try {
+    const m10Port = await getFreePort()
+    m10Spawned = await launchIsolatedDesktopForCdp({
+      DIRECTCUT_EDIT_ONLY: '1',
+      DIRECTCUT_MCP_PORT: String(m10Port)
+    })
+    m10Cdp = new CdpClient(m10Spawned.pageWsUrl)
+    await m10Cdp.connect()
+    await m10Cdp.send('Runtime.enable')
+    await m10Cdp.send('Page.enable')
+
+    const m10Eval = async (expr) => {
+      const r = await m10Cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+      return r.result ? r.result.value : undefined
+    }
+
+    const m10Ui = await waitFor(async () => {
+      return m10Eval(`(() => {
+        const rail = document.querySelector('[data-testid="shell-stage-rail"]');
+        if (!rail) return null;
+        const stageIds = Array.from(rail.querySelectorAll('.dc-stage-btn')).map((b) => b.getAttribute('data-testid'));
+        if (stageIds.length === 0) return null;
+        return {
+          stageIds,
+          hasTelaChip: Boolean(document.querySelector('[data-testid="statusbar-tela"]')),
+          hasByoaChip: Boolean(document.querySelector('[data-testid="statusbar-byoa"]')),
+          initialEditOnly: Boolean(window.directCut?.initialEditOnlyMode)
+        };
+      })()`)
+    }, 'M10 edit-only shell mounted', 20000)
+
+    // Verify Ctrl+2/3/4 cannot enter hidden AI stages
+    await m10Cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '4', code: 'Digit4', windowsVirtualKeyCode: 52, modifiers: 2 })
+    await m10Cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '4', code: 'Digit4', windowsVirtualKeyCode: 52, modifiers: 2 })
+    await sleep(200)
+    const m10NoProduceAfterCtrl4 = await m10Eval(`!document.querySelector('[data-testid="stage-view-produce"]')`)
+
+    // Verify HTTP MCP tools/list returns exactly 101 tools in edit-only mode
+    const actualPort = m10Spawned.getMcpPort() || m10Port
+    const initRes = await waitFor(async () => {
+      try {
+        const r = await httpPostJson(`http://127.0.0.1:${actualPort}/mcp`, {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'm10-e2e', version: '2.0.0' } }
+        })
+        return r.status === 200 && r.json?.result ? r : null
+      } catch {
+        return null
+      }
+    }, 'M10 edit-only MCP initialize', 15000, 200)
+
+    const sessId = initRes.headers['mcp-session-id'] ? String(initRes.headers['mcp-session-id']) : ''
+    const listRes = await httpPostJson(
+      `http://127.0.0.1:${actualPort}/mcp`,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      sessId ? { 'Mcp-Session-Id': sessId } : {}
+    )
+    const toolCount = Array.isArray(listRes.json?.result?.tools) ? listRes.json.result.tools.length : -1
+    const m10Logs = m10Spawned.getLogs()
+    const noTelaLoadedLog = !/tela_runtime.*spawn|Starting tela serve|TelaEngineManager.*initialized/i.test(m10Logs)
+
+    const stagesExact =
+      Array.isArray(m10Ui.stageIds) &&
+      m10Ui.stageIds.length === 3 &&
+      m10Ui.stageIds[0] === 'stage-start' &&
+      m10Ui.stageIds[1] === 'stage-edit' &&
+      m10Ui.stageIds[2] === 'stage-deliver'
+
+    m10Ok = Boolean(
+      stagesExact &&
+        !m10Ui.hasTelaChip &&
+        !m10Ui.hasByoaChip &&
+        m10Ui.initialEditOnly &&
+        m10NoProduceAfterCtrl4 &&
+        toolCount === 101 &&
+        noTelaLoadedLog
+    )
+    m10Detail = `stages=[${(m10Ui.stageIds || []).join(',')}] telaChip=${m10Ui.hasTelaChip} byoaChip=${m10Ui.hasByoaChip} initFlag=${m10Ui.initialEditOnly} ctrl4Blocked=${m10NoProduceAfterCtrl4} mcpTools=${toolCount} noTelaLog=${noTelaLoadedLog}`
+  } catch (err) {
+    m10Ok = false
+    m10Detail = err instanceof Error ? err.message : String(err)
+  } finally {
+    if (m10Cdp) {
+      await m10Cdp.send('Browser.close', {}, 2000).catch(() => {})
+      m10Cdp.close()
+    }
+    if (m10Spawned) {
+      await sleep(200)
+      killSpawnedDesktop(m10Spawned.child)
+      if (!KEEP_ARTIFACTS) {
+        await rmDirWithRetry(m10Spawned.userDataDir)
+        await rmDirWithRetry(m10Spawned.isolatedCacheDir)
+      }
+    }
+  }
+  assertCheck('M10_edit_only_mode_isolated_process', m10Ok, m10Detail)
+
+  // -------------------------------------------------------------------------
+  // M11: Legacy .dstudio (Strip Machine Drive Paths on Save), .dcut, and .room Open
+  // -------------------------------------------------------------------------
+  const m11Dir = join(tmpdir(), `directcut_m11_projects_${Date.now()}_${process.pid}`)
+  mkdirSync(m11Dir, { recursive: true })
+  const m11LegacyDstudio = join(m11Dir, 'legacy_drive.dstudio')
+  const m11SavedDstudio = join(m11Dir, 'cleaned_saved.dstudio')
+  const m11DcutPath = join(m11Dir, 'compat_project.dcut')
+  const m11RoomPath = join(m11Dir, 'compat_project.room')
+
+  const legacyDstudioDoc = {
+    schemaVersion: 2,
+    id: 'legacy-m11-proj',
+    name: 'LegacyDriveProject',
+    width: 1280,
+    height: 720,
+    fps: 24,
+    telaConfig: {
+      telaExe: 'E:\\legacy_ai\\tela\\bin\\tela.exe',
+      modelsDir: 'E:\\legacy_ai\\tela\\models',
+      comfyuiModelsDir: 'D:\\legacy_comfy\\models',
+      outputDir: 'E:\\legacy_ai\\outputs',
+      vramBudget: 'auto'
+    },
+    assets: [],
+    shots: [
+      {
+        id: 'SH-LEGACY-1',
+        code: 'L01',
+        title: 'Legacy Shot One',
+        prompt: 'Bright daylight courtyard wide shot',
+        frames: 49,
+        fps: 24,
+        width: 1280,
+        height: 720
+      }
+    ],
+    canvas: { nodes: [], edges: [] },
+    subtitles: []
+  }
+  writeFileSync(m11LegacyDstudio, JSON.stringify(legacyDstudioDoc, null, 2), 'utf8')
+
+  const m11Result = await evalJson(`(async () => {
+    // 1. Open legacy .dstudio and save to new path to verify machine-specific drive paths are stripped
+    const openDs = await window.directStudio.callTool('open_project', { path: ${JSON.stringify(m11LegacyDstudio)} });
+    const stAfterDs = await window.directStudio.callTool('get_studio_state', {});
+    const saveDs = await window.directStudio.callTool('save_project', { target: 'studio', path: ${JSON.stringify(m11SavedDstudio)} });
+
+    // 2. Save current timeline as .dcut and .room, then open both cleanly
+    const saveDcut = await window.directStudio.callTool('save_project', { path: ${JSON.stringify(m11DcutPath)} });
+    const saveRoom = await window.directStudio.callTool('save_project', { path: ${JSON.stringify(m11RoomPath)} });
+    const openDcut = await window.directStudio.callTool('open_project', { path: ${JSON.stringify(m11DcutPath)} });
+    const dcutClips = Array.isArray(openDcut?.data?.clips) ? openDcut.data.clips.length : -1;
+    const openRoom = await window.directStudio.callTool('open_project', { path: ${JSON.stringify(m11RoomPath)} });
+    const roomClips = Array.isArray(openRoom?.data?.clips) ? openRoom.data.clips.length : -1;
+
+    return {
+      openDsOk: Boolean(openDs?.ok),
+      dsName: stAfterDs?.data?.project?.name || '',
+      dsShotCount: Array.isArray(stAfterDs?.data?.project?.shots) ? stAfterDs.data.project.shots.length : 0,
+      saveDsOk: Boolean(saveDs?.ok),
+      saveDcutOk: Boolean(saveDcut?.ok),
+      saveRoomOk: Boolean(saveRoom?.ok),
+      openDcutOk: Boolean(openDcut?.ok),
+      openRoomOk: Boolean(openRoom?.ok),
+      dcutClips,
+      roomClips
+    };
+  })()`)
+
+  let m11StrippedOk = false
+  let m11SavedRawSnippet = ''
+  if (existsSync(m11SavedDstudio)) {
+    const savedTxt = readFileSync(m11SavedDstudio, 'utf8')
+    m11StrippedOk =
+      !savedTxt.includes('legacy_ai') &&
+      !savedTxt.includes('legacy_comfy') &&
+      !savedTxt.includes('tela.exe') &&
+      !/"telaExe"\s*:\s*"[A-Za-z]:/i.test(savedTxt) &&
+      !/"modelsDir"\s*:\s*"[A-Za-z]:/i.test(savedTxt)
+    try {
+      const parsed = JSON.parse(savedTxt)
+      m11SavedRawSnippet = JSON.stringify(parsed.telaConfig || {}).slice(0, 120)
+    } catch {
+      m11SavedRawSnippet = 'parse_error'
+    }
+  }
+  await rmDirWithRetry(m11Dir)
+
+  const m11Ok = Boolean(
+    m11Result?.openDsOk &&
+      m11Result?.dsName === 'LegacyDriveProject' &&
+      m11Result?.dsShotCount === 1 &&
+      m11Result?.saveDsOk &&
+      m11StrippedOk &&
+      m11Result?.openDcutOk &&
+      m11Result?.dcutClips >= 0 &&
+      m11Result?.openRoomOk &&
+      m11Result?.roomClips >= 0
+  )
+  assertCheck(
+    'M11_open_legacy_dstudio_dcut_and_room_projects',
+    m11Ok,
+    `dstudio="${m11Result?.dsName}"(shots=${m11Result?.dsShotCount},stripped=${m11StrippedOk},telaCfg=${m11SavedRawSnippet}) dcut(ok=${m11Result?.openDcutOk},clips=${m11Result?.dcutClips}) room(ok=${m11Result?.openRoomOk},clips=${m11Result?.roomClips})`
+  )
+
+  // -------------------------------------------------------------------------
+  // M12: 1280x800 Viewport All 6 Stages Zero Overflow / Clip / Overlap
+  // -------------------------------------------------------------------------
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: 1280,
+    height: 800,
+    deviceScaleFactor: 1,
+    mobile: false
+  })
+  await sleep(240)
+
+  const m12StageAudits = []
+  let m12AllOk = true
+  for (const stId of m08Stages) {
+    await clickSelector(`[data-testid="${stId}"]`)
+    await sleep(260)
+    await dismissAnyTelaWizard()
+    const stAudit = await evalJson(`(() => {
+      const docOv = Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      const shell = document.querySelector('[data-testid="dc-app-shell"]');
+      const ws = document.querySelector('[data-testid="shell-stage-workspace"]');
+      const tb = document.querySelector('header.dc-titlebar');
+      const sb = document.querySelector('footer.dc-statusbar');
+      const rail = document.querySelector('[data-testid="shell-stage-rail"]');
+      const shellOv = shell ? Math.round(shell.scrollWidth - shell.clientWidth) : 999;
+      const wsOv = ws ? Math.round(ws.scrollWidth - ws.clientWidth) : 999;
+      const tbOv = tb ? Math.round(tb.scrollWidth - tb.clientWidth) : 999;
+      const sbOv = sb ? Math.round(sb.scrollWidth - sb.clientWidth) : 999;
+      const rr = rail ? rail.getBoundingClientRect() : null;
+      const wr = ws ? ws.getBoundingClientRect() : null;
+      const railNoOverlap = Boolean(rr && wr && rr.right <= wr.left + 2 && wr.right <= window.innerWidth + 2);
+      const sbChips = sb
+        ? Array.from(sb.querySelectorAll('.dc-sb-chip')).map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0)
+        : [];
+      let sbOverlaps = 0;
+      for (let i = 0; i < sbChips.length; i++) {
+        for (let j = i + 1; j < sbChips.length; j++) {
+          const a = sbChips[i];
+          const b = sbChips[j];
+          if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1) {
+            sbOverlaps++;
+          }
+        }
+      }
+      return { docOv, shellOv, wsOv, tbOv, sbOv, railNoOverlap, sbOverlaps };
+    })()`)
+    const ok = Boolean(
+      stAudit &&
+        stAudit.docOv <= 2 &&
+        stAudit.shellOv <= 2 &&
+        stAudit.wsOv <= 2 &&
+        stAudit.tbOv <= 2 &&
+        stAudit.sbOv <= 2 &&
+        stAudit.railNoOverlap &&
+        stAudit.sbOverlaps === 0
+    )
+    if (!ok) m12AllOk = false
+    m12StageAudits.push(`${stId.replace('stage-', '')}(doc=${stAudit?.docOv},ws=${stAudit?.wsOv},tb=${stAudit?.tbOv},sb=${stAudit?.sbOv},ov=${stAudit?.sbOverlaps},rail=${stAudit?.railNoOverlap})`)
+  }
+
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await sleep(180)
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(150)
+
+  assertCheck(
+    'M12_1280x800_all_6_stages_zero_overflow_clip_overlap',
+    m12AllOk,
+    m12StageAudits.join(' | ')
+  )
+
+  // =========================================================================
+  // 22. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
   // =========================================================================
   const zeroErrors = uncaughtExceptions.length === 0 && consoleErrors.length === 0
   if (!zeroErrors) {

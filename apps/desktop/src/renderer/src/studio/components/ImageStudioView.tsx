@@ -225,6 +225,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   const [modelId, setModelId] = useState<ImageModelId>('ideogram_4_6')
   const [customCheckpoint, setCustomCheckpoint] = useState('')
   const [showExtraModels, setShowExtraModels] = useState(false)
+  const [showAdvancedParams, setShowAdvancedParams] = useState(false)
   const [resolutionTier, setResolutionTier] = useState<ImageResolutionTier>('1k')
   const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>('1:1')
   const [width, setWidth] = useState(1024)
@@ -248,6 +249,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   const [lastMeta, setLastMeta] = useState<{ model: string; wallSec: number; peakVram: string; task?: string } | null>(null)
 
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const drawingRef = useRef(false)
   const maskHistoryRef = useRef<ImageData[]>([])
 
@@ -533,14 +535,14 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
       <aside className="panel" data-testid="image-studio-controls">
         <div className="panel-header">
           <span className="panel-title">{t('imgPanelTitle')}</span>
-          <span style={{ fontSize: 11, color: 'var(--text-1)' }}>
+          <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
             {activeModel.label}
           </span>
         </div>
 
-        <div className="panel-body">
+        <div className="panel-body img-controls-body">
           {/* 0. Task Mode Switch: Text-to-Image vs Image Editing */}
-          <div className="task-switch" data-testid="image-task-switch">
+          <div className="task-switch" data-testid="image-task-switch" style={{ marginBottom: 0 }}>
             <button
               type="button"
               data-testid="image-task-t2i"
@@ -563,7 +565,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
 
           {/* 0b. Image Edit Source & Submode Controls */}
           {taskTab === 'edit' && (
-            <div className="edit-box" data-testid="edit-controls-panel">
+            <div className="edit-box" data-testid="edit-controls-panel" style={{ marginBottom: 0 }}>
               <div className="field-label" style={{ marginBottom: 6 }}>
                 <span>{t('imgEditSourceLabel')}</span>
                 <div style={{ display: 'flex', gap: 4 }}>
@@ -619,7 +621,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                         </option>
                       ))}
                     </select>
-                    <div style={{ fontSize: 10, color: 'var(--text-1)' }}>
+                    <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
                       {t('imgSourceSize', { width: editSourceAsset.width, height: editSourceAsset.height })}
                     </div>
                   </div>
@@ -650,7 +652,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
               </div>
 
               {editSubMode === 'edit' && isIdeogramSelected && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-1)', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-dim)', cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     data-testid="toggle-snapback"
@@ -708,7 +710,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                       {t('imgMaskClear')}
                     </button>
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-1)' }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
                     {hasMaskStrokes ? `✓ ${t('imgMaskDrawnHint')}` : t('imgMaskEmptyHint')}
                   </div>
                 </div>
@@ -716,70 +718,85 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
             </div>
           )}
 
-          {/* 1. Model Selector (Dual Official Image Models + Expandable Extra) */}
-          <div className="field">
-            <div className="field-label">
-              <span>{t('imgModelSectionLabel')}</span>
-              <span style={{ color: activeModel.available ? 'var(--green)' : 'var(--amber)' }}>
-                {activeModel.available ? `● ${t('imgModelReady')}` : `○ ${t('imgModelMissing')}`}
-              </span>
-            </div>
-            <div className="primary-model-grid" data-testid="image-model-selector">
-              {models
-                .filter((m) => m.id === 'ideogram_4_6' || m.id === 'h3_image')
-                .map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    data-testid={`image-model-card-${m.id}`}
-                    className={`primary-model-card ${modelId === m.id ? 'active' : ''}`}
-                    onClick={() => applyModelSelection(m.id)}
-                    title={m.description}
-                  >
-                    <div className="model-card-top">
-                      <span className="model-card-title">{m.label}</span>
-                      <span className={`model-dot ${m.available ? 'ok' : 'warn'}`} />
-                    </div>
-                    <div className="model-card-sub">
-                      <span className="quant-pill">{m.detectedQuant || 'INT8'}</span>
-                      <span>{t('imgStepsCount', { steps: m.defaultSteps })}</span>
-                    </div>
-                  </button>
-                ))}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-              <button
-                type="button"
-                className="btn btn-xs"
-                data-testid="btn-toggle-extra-models"
-                onClick={() => setShowExtraModels(!showExtraModels)}
+          {/* Section 1: Core Prompt & Asset Identity (immediately accessible at 1280x800 without scrolling) */}
+          <div className="img-section-card" data-testid="image-section-prompt">
+            <div style={{ display: 'grid', gridTemplateColumns: '94px 1fr', gap: 6 }}>
+              <select
+                className="select"
+                aria-label={t('imgAssetKindLabel')}
+                value={kind}
+                onChange={(e) => setKind(e.target.value as 'character' | 'prop' | 'scene')}
               >
-                {showExtraModels ? `▾ ${t('imgHideExtraModels')}` : `▸ ${t('imgShowExtraModels')}`}
-              </button>
-              {activeModel.repoUrl && (
-                <button
-                  type="button"
-                  className="btn btn-xs"
-                  onClick={() => window.directStudio.openPath(activeModel.repoUrl!)}
-                  title={activeModel.repoUrl}
-                >
-                  {t('imgHfRepo')}
-                  <StudioIcon name="external" size={11} style={{ marginLeft: 4 }} />
-                </button>
-              )}
+                <option value="character">{t('assetsTabCharacter')}</option>
+                <option value="prop">{t('assetsTabProp')}</option>
+                <option value="scene">{t('assetsTabScene')}</option>
+              </select>
+              <input
+                className="input"
+                aria-label={t('imgAssetNameLabel')}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('imgAssetNameLabel')}
+              />
             </div>
 
-            {showExtraModels && (
-              <div className="model-grid" style={{ marginTop: 6 }}>
+            <div className="field">
+              <div className="field-label">
+                <span>{taskTab === 'edit' ? t('imgPromptEditLabel') : t('imgPromptT2iLabel')}</span>
+                <span style={{ color: 'var(--text-faint)' }}>{taskTab === 'edit' ? t('imgPromptEditSub') : t('imgPromptT2iSub')}</span>
+              </div>
+              <textarea
+                ref={promptTextareaRef}
+                className="textarea"
+                data-testid="image-studio-prompt"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder={taskTab === 'edit' ? t('imgPromptEditPlaceholder') : t('imgPromptT2iPlaceholder')}
+              />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                {taskTab === 'edit'
+                  ? EDIT_PRESETS.map((p) => (
+                      <button key={p.labelKey} type="button" className="btn btn-xs" onClick={() => setPrompt(p.prompt)}>
+                        <StudioIcon name={p.icon} size={11} style={{ marginRight: 4 }} />
+                        {t(p.labelKey)}
+                      </button>
+                    ))
+                  : T2I_PRESETS.map((p) => (
+                      <button
+                        key={p.labelKey}
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => {
+                          setKind(p.kind)
+                          setPrompt(p.prompt)
+                        }}
+                      >
+                        <StudioIcon name={p.icon} size={11} style={{ marginRight: 4 }} />
+                        {t(p.labelKey)}
+                      </button>
+                    ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Model & Resolution Quality (compact single-screen layout) */}
+          <div className="img-section-card" data-testid="image-section-model">
+            <div className="field">
+              <div className="field-label">
+                <span>{t('imgModelSectionLabel')}</span>
+                <span style={{ color: activeModel.available ? 'var(--green)' : 'var(--amber)' }}>
+                  {activeModel.available ? `● ${t('imgModelReady')}` : `○ ${t('imgModelMissing')}`}
+                </span>
+              </div>
+              <div className="primary-model-grid" data-testid="image-model-selector">
                 {models
-                  .filter((m) => m.id !== 'ideogram_4_6' && m.id !== 'h3_image')
+                  .filter((m) => m.id === 'ideogram_4_6' || m.id === 'h3_image')
                   .map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       data-testid={`image-model-card-${m.id}`}
-                      className={`model-card ${modelId === m.id ? 'active' : ''}`}
+                      className={`primary-model-card ${modelId === m.id ? 'active' : ''}`}
                       onClick={() => applyModelSelection(m.id)}
                       title={m.description}
                     >
@@ -788,307 +805,344 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                         <span className={`model-dot ${m.available ? 'ok' : 'warn'}`} />
                       </div>
                       <div className="model-card-sub">
-                        <span>{m.family.toUpperCase()}</span>
+                        <span className="quant-pill">{m.detectedQuant || 'INT8'}</span>
                         <span>{t('imgStepsCount', { steps: m.defaultSteps })}</span>
                       </div>
                     </button>
                   ))}
               </div>
-            )}
 
-            <div style={{ fontSize: 11, color: 'var(--text-1)', lineHeight: 1.45, marginTop: 5 }}>
-              {activeModel.description}
-            </div>
-            {activeModel.missingFiles && activeModel.missingFiles.length > 0 && (
-              <div className="missing-box" data-testid="model-missing-box">
-                <div><b>{t('imgMissingComponentsTitle')}</b></div>
-                {activeModel.missingFiles.map((mf) => (
-                  <div key={mf}>• {mf}</div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {modelId === 'custom' && (
-            <div className="field" style={{ padding: 8, background: 'var(--bg-2)', borderRadius: 8, border: '1px solid var(--border)' }}>
-              <label className="field-label">{t('imgCustomCkptLabel')}</label>
-              {hwStatus?.discoveredCheckpoints && hwStatus.discoveredCheckpoints.length > 0 && (
-                <select
-                  className="select"
-                  value={customCheckpoint}
-                  onChange={(e) => setCustomCheckpoint(e.target.value)}
-                  style={{ marginBottom: 6 }}
-                >
-                  <option value="">{t('imgCustomCkptPickPlaceholder')}</option>
-                  {hwStatus.discoveredCheckpoints.map((ck) => (
-                    <option key={ck.path || ck.name} value={ck.path || ck.name}>
-                      {ck.name} ({ck.family || 'ckpt'})
-                    </option>
-                  ))}
-                </select>
-              )}
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input
-                  className="input"
-                  placeholder={t('imgCustomCkptInputPlaceholder')}
-                  value={customCheckpoint}
-                  onChange={(e) => setCustomCheckpoint(e.target.value)}
-                />
-                <button type="button" className="btn btn-xs" onClick={() => void handlePickCustomCheckpoint()}>
-                  {t('imgBtnBrowse')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 2. Resolution Tier & Aspect Ratio */}
-          <div className="field">
-            <div className="field-label">
-              <span>{t('imgResolutionTierLabel')}</span>
-              <span style={{ color: 'var(--text-2)' }}>{alignDim32(width)}×{alignDim32(height)} · {mpText} MP</span>
-            </div>
-            <div className="tier-segment" data-testid="image-resolution-tier">
-              {resolutionTiers.map((tier) => (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 5 }}>
                 <button
-                  key={tier.id}
                   type="button"
-                  data-testid={`res-tier-${tier.id}`}
-                  className={`tier-btn ${resolutionTier === tier.id ? 'active' : ''}`}
-                  onClick={() => applyTierAndRatio(tier.id, aspectRatio)}
-                  title={tier.hint}
+                  className="btn btn-xs"
+                  data-testid="btn-toggle-extra-models"
+                  onClick={() => setShowExtraModels(!showExtraModels)}
                 >
-                  <span>{tier.label}</span>
+                  {showExtraModels ? `▾ ${t('imgHideExtraModels')}` : `▸ ${t('imgShowExtraModels')}`}
                 </button>
-              ))}
+                {activeModel.repoUrl && (
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    onClick={() => window.directStudio.openPath(activeModel.repoUrl!)}
+                    title={activeModel.repoUrl}
+                  >
+                    {t('imgHfRepo')}
+                    <StudioIcon name="external" size={11} style={{ marginLeft: 4 }} />
+                  </button>
+                )}
+              </div>
+
+              {showExtraModels && (
+                <div className="model-grid" style={{ marginTop: 5 }}>
+                  {models
+                    .filter((m) => m.id !== 'ideogram_4_6' && m.id !== 'h3_image')
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        data-testid={`image-model-card-${m.id}`}
+                        className={`model-card ${modelId === m.id ? 'active' : ''}`}
+                        onClick={() => applyModelSelection(m.id)}
+                        title={m.description}
+                      >
+                        <div className="model-card-top">
+                          <span className="model-card-title">{m.label}</span>
+                          <span className={`model-dot ${m.available ? 'ok' : 'warn'}`} />
+                        </div>
+                        <div className="model-card-sub">
+                          <span>{m.family.toUpperCase()}</span>
+                          <span>{t('imgStepsCount', { steps: m.defaultSteps })}</span>
+                        </div>
+                      </button>
+                    ))}
+                </div>
+              )}
+
+              {activeModel.missingFiles && activeModel.missingFiles.length > 0 && (
+                <div className="missing-box" data-testid="model-missing-box">
+                  <div><b>{t('imgMissingComponentsTitle')}</b></div>
+                  {activeModel.missingFiles.map((mf) => (
+                    <div key={mf}>• {mf}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {modelId === 'custom' && (
+              <div className="field" style={{ padding: 7, background: 'var(--panel)', borderRadius: 7, border: '1px solid var(--stroke)' }}>
+                <label className="field-label">{t('imgCustomCkptLabel')}</label>
+                {hwStatus?.discoveredCheckpoints && hwStatus.discoveredCheckpoints.length > 0 && (
+                  <select
+                    className="select"
+                    value={customCheckpoint}
+                    onChange={(e) => setCustomCheckpoint(e.target.value)}
+                    style={{ marginBottom: 6 }}
+                  >
+                    <option value="">{t('imgCustomCkptPickPlaceholder')}</option>
+                    {hwStatus.discoveredCheckpoints.map((ck) => (
+                      <option key={ck.path || ck.name} value={ck.path || ck.name}>
+                        {ck.name} ({ck.family || 'ckpt'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="input"
+                    placeholder={t('imgCustomCkptInputPlaceholder')}
+                    value={customCheckpoint}
+                    onChange={(e) => setCustomCheckpoint(e.target.value)}
+                  />
+                  <button type="button" className="btn btn-xs" onClick={() => void handlePickCustomCheckpoint()}>
+                    {t('imgBtnBrowse')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="field">
+              <div className="field-label">
+                <span>{t('imgResolutionTierLabel')}</span>
+                <span style={{ color: 'var(--text-faint)' }}>{alignDim32(width)}×{alignDim32(height)} · {mpText} MP</span>
+              </div>
+              <div className="tier-segment" data-testid="image-resolution-tier">
+                {resolutionTiers.map((tier) => (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    data-testid={`res-tier-${tier.id}`}
+                    className={`tier-btn ${resolutionTier === tier.id ? 'active' : ''}`}
+                    onClick={() => applyTierAndRatio(tier.id, aspectRatio)}
+                    title={tier.hint}
+                  >
+                    <span>{tier.label}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  data-testid="res-tier-custom"
+                  className={`tier-btn ${resolutionTier === 'custom' ? 'active' : ''}`}
+                  onClick={() => setResolutionTier('custom')}
+                >
+                  {t('commonCustom')}
+                </button>
+              </div>
+            </div>
+
+            <div className="field">
+              <div className="ratio-grid" data-testid="image-aspect-ratio">
+                {IMAGE_ASPECT_RATIOS.map((r) => {
+                  const maxSide = 12
+                  const scale = r.rw >= r.rh ? maxSide / r.rw : maxSide / r.rh
+                  const boxW = Math.max(5, Math.round(r.rw * scale))
+                  const boxH = Math.max(5, Math.round(r.rh * scale))
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      data-testid={`ratio-${r.id.replace(':', '-')}`}
+                      className={`ratio-btn ${aspectRatio === r.id && resolutionTier !== 'custom' ? 'active' : aspectRatio === r.id ? 'soft' : ''}`}
+                      onClick={() => applyTierAndRatio(resolutionTier === 'custom' ? '1k' : resolutionTier, r.id)}
+                    >
+                      <span className="ratio-glyph" style={{ width: boxW, height: boxH }} />
+                      <span>{r.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="dim-row">
+              <div className="dim-input-wrap">
+                <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>W</span>
+                <input
+                  type="number"
+                  className="input"
+                  data-testid="image-width-input"
+                  step={32}
+                  min={64}
+                  max={4096}
+                  value={width}
+                  onChange={(e) => {
+                    setResolutionTier('custom')
+                    setWidth(Number(e.target.value) || 1024)
+                  }}
+                  onBlur={() => setWidth(alignDim32(width))}
+                />
+              </div>
               <button
                 type="button"
-                data-testid="res-tier-custom"
-                className={`tier-btn ${resolutionTier === 'custom' ? 'active' : ''}`}
-                onClick={() => setResolutionTier('custom')}
+                className="btn btn-xs"
+                data-testid="btn-swap-dims"
+                onClick={swapDimensions}
+                title={t('imgSwapDimsTitle')}
               >
-                {t('commonCustom')}
+                ⇄
               </button>
+              <div className="dim-input-wrap">
+                <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>H</span>
+                <input
+                  type="number"
+                  className="input"
+                  data-testid="image-height-input"
+                  step={32}
+                  min={64}
+                  max={4096}
+                  value={height}
+                  onChange={(e) => {
+                    setResolutionTier('custom')
+                    setHeight(Number(e.target.value) || 1024)
+                  }}
+                  onBlur={() => setHeight(alignDim32(height))}
+                />
+              </div>
             </div>
+
+            {resolutionTier === '2k' && (modelId === 'fasth3_omniref_still' || modelId === 'h3_fl2va_still' || modelId === 'h3_ref2va_still') && (
+              <div style={{ fontSize: 10.5, color: 'var(--amber)', lineHeight: 1.4 }}>
+                <StudioIcon name="bulb" size={12} style={{ marginRight: 4 }} />
+                {t('img2kVideoStillTip')}
+              </div>
+            )}
           </div>
 
-          <div className="field">
-            <label className="field-label">{t('imgAspectRatioLabel')}</label>
-            <div className="ratio-grid" data-testid="image-aspect-ratio">
-              {IMAGE_ASPECT_RATIOS.map((r) => {
-                const maxSide = 14
-                const scale = r.rw >= r.rh ? maxSide / r.rw : maxSide / r.rh
-                const boxW = Math.max(5, Math.round(r.rw * scale))
-                const boxH = Math.max(5, Math.round(r.rh * scale))
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    data-testid={`ratio-${r.id.replace(':', '-')}`}
-                    className={`ratio-btn ${aspectRatio === r.id && resolutionTier !== 'custom' ? 'active' : aspectRatio === r.id ? 'soft' : ''}`}
-                    onClick={() => applyTierAndRatio(resolutionTier === 'custom' ? '1k' : resolutionTier, r.id)}
-                  >
-                    <span className="ratio-glyph" style={{ width: boxW, height: boxH }} />
-                    <span>{r.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div className="dim-row">
-            <div className="dim-input-wrap">
-              <span style={{ color: 'var(--text-2)', fontSize: 11 }}>W</span>
-              <input
-                type="number"
-                className="input"
-                data-testid="image-width-input"
-                step={32}
-                min={64}
-                max={4096}
-                value={width}
-                onChange={(e) => {
-                  setResolutionTier('custom')
-                  setWidth(Number(e.target.value) || 1024)
-                }}
-                onBlur={() => setWidth(alignDim32(width))}
-              />
-            </div>
+          {/* Section 3: Collapsible Advanced Sampling, LoRA, Presets & Reference Assets */}
+          <div className="img-accordion" data-testid="image-section-advanced">
             <button
               type="button"
-              className="btn btn-xs"
-              data-testid="btn-swap-dims"
-              onClick={swapDimensions}
-              title={t('imgSwapDimsTitle')}
+              className="img-accordion-trigger"
+              data-testid="btn-image-toggle-advanced"
+              aria-expanded={showAdvancedParams}
+              onClick={() => setShowAdvancedParams((v) => !v)}
             >
-              ⇄
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                <StudioIcon name="sliders" size={12} />
+                <span>{showAdvancedParams ? '▾' : '▸'} {t('imgStepsLabel')} · LoRA · --ref</span>
+              </span>
+              <span className="img-accordion-summary">
+                {steps} · {sampler} · CFG {cfg}{refAssetIds.length > 0 ? ` · ${t('imgRefsSelected', { count: refAssetIds.length })}` : ''}
+              </span>
             </button>
-            <div className="dim-input-wrap">
-              <span style={{ color: 'var(--text-2)', fontSize: 11 }}>H</span>
-              <input
-                type="number"
-                className="input"
-                data-testid="image-height-input"
-                step={32}
-                min={64}
-                max={4096}
-                value={height}
-                onChange={(e) => {
-                  setResolutionTier('custom')
-                  setHeight(Number(e.target.value) || 1024)
-                }}
-                onBlur={() => setHeight(alignDim32(height))}
-              />
-            </div>
-          </div>
 
-          {resolutionTier === '2k' && (modelId === 'fasth3_omniref_still' || modelId === 'h3_fl2va_still' || modelId === 'h3_ref2va_still') && (
-            <div style={{ fontSize: 11, color: 'var(--amber)', marginBottom: 8, lineHeight: 1.4 }}>
-              <StudioIcon name="bulb" size={12} style={{ marginRight: 4 }} />
-              {t('img2kVideoStillTip')}
-            </div>
-          )}
+            {showAdvancedParams && (
+              <div className="img-accordion-body">
+                <div className="grid-3">
+                  <div className="field">
+                    <label className="field-label">{t('imgStepsLabel')}</label>
+                    <input type="number" className="input" min={1} max={50} value={steps} onChange={(e) => setSteps(Math.max(1, Math.min(50, Number(e.target.value) || 8)))} />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">{t('imgSamplerLabel')}</label>
+                    <select className="select" value={sampler} onChange={(e) => setSampler(e.target.value)}>
+                      <option value="euler">euler</option>
+                      <option value="dpmpp_2m">dpmpp_2m</option>
+                      <option value="heun">heun</option>
+                      <option value="lcm">lcm</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="field-label">CFG</label>
+                    <input type="number" className="input" step={0.5} min={1} max={10} value={cfg} onChange={(e) => setCfg(Math.max(1, Number(e.target.value) || 1))} />
+                  </div>
+                </div>
 
-          {/* 3. Asset Metadata */}
-          <div className="grid-2">
-            <div className="field">
-              <label className="field-label">{t('imgAssetKindLabel')}</label>
-              <select className="select" value={kind} onChange={(e) => setKind(e.target.value as 'character' | 'prop' | 'scene')}>
-                <option value="character">{t('assetsTabCharacter')}</option>
-                <option value="prop">{t('assetsTabProp')}</option>
-                <option value="scene">{t('assetsTabScene')}</option>
-              </select>
-            </div>
-            <div className="field">
-              <label className="field-label">{t('imgAssetNameLabel')}</label>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-          </div>
+                <div className="grid-2">
+                  <div className="field">
+                    <label className="field-label">
+                      <span>Seed</span>
+                      <button type="button" className="btn btn-xs" onClick={() => setSeed(Math.floor(Math.random() * 90000000) + 10000000)}>
+                        <StudioIcon name="dice" size={11} style={{ marginRight: 3 }} />
+                        {t('imgRandomSeed')}
+                      </button>
+                    </label>
+                    <input type="number" className="input" value={seed} onChange={(e) => setSeed(Number(e.target.value) || 20261216)} />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">{t('imgPostUpscalerLabel')}</label>
+                    <select className="select" value={upscaler} onChange={(e) => setUpscaler(e.target.value as 'none' | UpscalerEngineId)}>
+                      <option value="none">{t('imgUpscalerNone')}</option>
+                      <option value="relayvsr_x2">{t('imgUpscalerRelayX2')}</option>
+                      <option value="relayvsr_x4">RelayVSR 4× (4K)</option>
+                      <option value="seedvr2_3b">SeedVR2 3B</option>
+                      <option value="seedvr2_7b">{t('imgUpscalerSeedvr27b')}</option>
+                      <option value="seedvr2_7b_sharp">SeedVR2 7B Sharp</option>
+                    </select>
+                  </div>
+                </div>
 
-          {/* 4. Prompt & Quick Presets */}
-          <div className="field">
-            <div className="field-label">
-              <span>{taskTab === 'edit' ? t('imgPromptEditLabel') : t('imgPromptT2iLabel')}</span>
-              <span style={{ color: 'var(--text-2)' }}>{taskTab === 'edit' ? t('imgPromptEditSub') : t('imgPromptT2iSub')}</span>
-            </div>
-            <textarea
-              className="textarea"
-              data-testid="image-studio-prompt"
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={taskTab === 'edit' ? t('imgPromptEditPlaceholder') : t('imgPromptT2iPlaceholder')}
-            />
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-              {taskTab === 'edit'
-                ? EDIT_PRESETS.map((p) => (
-                    <button key={p.labelKey} type="button" className="btn btn-xs" onClick={() => setPrompt(p.prompt)}>
-                      <StudioIcon name={p.icon} size={11} style={{ marginRight: 4 }} />
-                      {t(p.labelKey)}
+                <div className="field">
+                  <div className="field-label">
+                    <span>{t('imgLoraLabel', { strength: loraStrength.toFixed(2) })}</span>
+                    {modelId === 'ideogram_4_6' && !loraPath && (
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                        <input type="checkbox" checked={useSkinLora} onChange={(e) => setUseSkinLora(e.target.checked)} />
+                        <span>Skin LoRA (:fold)</span>
+                      </label>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+                    <select className="select" value={loraPath} onChange={(e) => setLoraPath(e.target.value)}>
+                      <option value="">{t('imgLoraNone')}</option>
+                      {(hwStatus?.discoveredLoras || []).map((lr) => (
+                        <option key={lr.path} value={lr.path}>{lr.name}</option>
+                      ))}
+                    </select>
+                    <button type="button" className="btn btn-xs" onClick={() => void handlePickLora()}>
+                      {t('imgBtnFile')}
                     </button>
-                  ))
-                : T2I_PRESETS.map((p) => (
-                    <button
-                      key={p.labelKey}
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={() => {
-                        setKind(p.kind)
-                        setPrompt(p.prompt)
-                      }}
-                    >
-                      <StudioIcon name={p.icon} size={11} style={{ marginRight: 4 }} />
-                      {t(p.labelKey)}
-                    </button>
-                  ))}
-            </div>
-            <div style={{ marginTop: 6 }}>
-              <StudioI18nProvider lang={activeLang}>
-                <DirectorPresetDrawer
-                  testIdPrefix="img-director-presets"
-                  onApplySnippet={(snip) => setPrompt((prev) => appendPresetSnippet(prev, snip))}
-                />
-              </StudioI18nProvider>
-            </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1.5}
+                    step={0.05}
+                    value={loraStrength}
+                    onChange={(e) => setLoraStrength(Number(e.target.value))}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+
+                <div>
+                  <StudioI18nProvider lang={activeLang}>
+                    <DirectorPresetDrawer
+                      testIdPrefix="img-director-presets"
+                      onApplySnippet={(snip) => setPrompt((prev) => appendPresetSnippet(prev, snip))}
+                    />
+                  </StudioI18nProvider>
+                </div>
+
+                {imageAssets.length > 0 && (
+                  <div className="field">
+                    <div className="field-label">
+                      <span>{taskTab === 'edit' ? t('imgRefsEditLabel') : t('imgRefsT2iLabel')}</span>
+                      <span style={{ color: 'var(--text-faint)' }}>{t('imgRefsSelected', { count: refAssetIds.length })}</span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {imageAssets.slice(0, 8).map((a) => {
+                        const selected = refAssetIds.includes(a.id)
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            className={`btn btn-xs ${selected ? 'btn-accent' : ''}`}
+                            onClick={() => toggleRefAsset(a.id)}
+                            title={a.name}
+                          >
+                            {selected ? '✓ ' : '+ '}{a.name.slice(0, 12)}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* 5. Sampling & LoRA */}
-          <div className="grid-3">
-            <div className="field">
-              <label className="field-label">{t('imgStepsLabel')}</label>
-              <input type="number" className="input" min={1} max={50} value={steps} onChange={(e) => setSteps(Math.max(1, Math.min(50, Number(e.target.value) || 8)))} />
-            </div>
-            <div className="field">
-              <label className="field-label">{t('imgSamplerLabel')}</label>
-              <select className="select" value={sampler} onChange={(e) => setSampler(e.target.value)}>
-                <option value="euler">euler</option>
-                <option value="dpmpp_2m">dpmpp_2m</option>
-                <option value="heun">heun</option>
-                <option value="lcm">lcm</option>
-              </select>
-            </div>
-            <div className="field">
-              <label className="field-label">CFG</label>
-              <input type="number" className="input" step={0.5} min={1} max={10} value={cfg} onChange={(e) => setCfg(Math.max(1, Number(e.target.value) || 1))} />
-            </div>
-          </div>
-
-          <div className="grid-2">
-            <div className="field">
-              <label className="field-label">
-                <span>Seed</span>
-                <button type="button" className="btn btn-xs" onClick={() => setSeed(Math.floor(Math.random() * 90000000) + 10000000)}>
-                  <StudioIcon name="dice" size={11} style={{ marginRight: 3 }} />
-                  {t('imgRandomSeed')}
-                </button>
-              </label>
-              <input type="number" className="input" value={seed} onChange={(e) => setSeed(Number(e.target.value) || 20261216)} />
-            </div>
-            <div className="field">
-              <label className="field-label">{t('imgPostUpscalerLabel')}</label>
-              <select className="select" value={upscaler} onChange={(e) => setUpscaler(e.target.value as 'none' | UpscalerEngineId)}>
-                <option value="none">{t('imgUpscalerNone')}</option>
-                <option value="relayvsr_x2">{t('imgUpscalerRelayX2')}</option>
-                <option value="relayvsr_x4">RelayVSR 4× (4K)</option>
-                <option value="seedvr2_3b">SeedVR2 3B</option>
-                <option value="seedvr2_7b">{t('imgUpscalerSeedvr27b')}</option>
-                <option value="seedvr2_7b_sharp">SeedVR2 7B Sharp</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="field">
-            <div className="field-label">
-              <span>{t('imgLoraLabel', { strength: loraStrength.toFixed(2) })}</span>
-              {modelId === 'ideogram_4_6' && !loraPath && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={useSkinLora} onChange={(e) => setUseSkinLora(e.target.checked)} />
-                  <span>Skin LoRA (:fold)</span>
-                </label>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
-              <select className="select" value={loraPath} onChange={(e) => setLoraPath(e.target.value)}>
-                <option value="">{t('imgLoraNone')}</option>
-                {(hwStatus?.discoveredLoras || []).map((lr) => (
-                  <option key={lr.path} value={lr.path}>{lr.name}</option>
-                ))}
-              </select>
-              <button type="button" className="btn btn-xs" onClick={() => void handlePickLora()}>
-                {t('imgBtnFile')}
-              </button>
-            </div>
-            <input
-              type="range"
-              min={0.1}
-              max={1.5}
-              step={0.05}
-              value={loraStrength}
-              onChange={(e) => setLoraStrength(Number(e.target.value))}
-              style={{ width: '100%' }}
-            />
-          </div>
-
-          {/* 5b. Inline Kitty Preview Control */}
-          <div className="kitty-bar" data-testid="kitty-preview-bar">
+          {/* Inline Kitty Preview Control (compact single row, always accessible) */}
+          <div className="kitty-bar" data-testid="kitty-preview-bar" style={{ marginBottom: 0 }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
               <input
                 type="checkbox"
@@ -1109,7 +1163,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
             <select
               className="select"
               data-testid="select-kitty-scale"
-              style={{ width: 82, padding: '2px 6px' }}
+              style={{ width: 76, padding: '2px 5px' }}
               value={String(previewConfig?.previewScale ?? 1)}
               onChange={(e) => void onUpdatePreviewConfig({ previewScale: Number(e.target.value) || 1 })}
               disabled={(previewConfig?.previewMode || 'on') === 'off'}
@@ -1121,35 +1175,9 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
               <option value="2">2.0×</option>
             </select>
           </div>
-
-          {/* 6. Reference Assets (Optional up to 4) */}
-          {imageAssets.length > 0 && (
-            <div className="field">
-              <div className="field-label">
-                <span>{taskTab === 'edit' ? t('imgRefsEditLabel') : t('imgRefsT2iLabel')}</span>
-                <span style={{ color: 'var(--text-2)' }}>{t('imgRefsSelected', { count: refAssetIds.length })}</span>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                {imageAssets.slice(0, 8).map((a) => {
-                  const selected = refAssetIds.includes(a.id)
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      className={`btn btn-xs ${selected ? 'btn-accent' : ''}`}
-                      onClick={() => toggleRefAsset(a.id)}
-                      title={a.name}
-                    >
-                      {selected ? '✓ ' : '+ '}{a.name.slice(0, 12)}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
         </div>
 
-        <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)', background: 'var(--bg-1)' }}>
+        <div className="img-studio-footer">
           {resolvedMissingCap && (
             <MissingCapabilityBanner
               info={resolvedMissingCap}
@@ -1240,9 +1268,33 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
         livePreviewActive={generating || livePreview?.active}
         livePreviewTestId="image-kitty-live-hud"
         emptyContent={
-          <div style={{ textAlign: 'center', color: 'var(--text-2)', lineHeight: 1.9 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>{t('imgEmptyTitle')}</div>
-            <div>{t('imgEmptyDesc')}</div>
+          <div className="dc-empty-state-card" data-testid="image-studio-empty-card">
+            <div className="dc-empty-state-icon" aria-hidden="true">
+              <StudioIcon name="palette" size={20} />
+            </div>
+            <div className="dc-empty-state-title">{t('imgEmptyTitle')}</div>
+            <div className="dc-empty-state-desc">{t('imgEmptyDesc')}</div>
+            <div className="dc-empty-state-actions">
+              <button
+                type="button"
+                className="btn btn-xs btn-accent"
+                onClick={() => promptTextareaRef.current?.focus()}
+              >
+                <StudioIcon name="spark" size={12} />
+                <span>{t('imgTabT2i')}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={async () => {
+                  const imp = await onImportLocalImage(kind)
+                  if (imp) startEditWithAsset(imp)
+                }}
+              >
+                <StudioIcon name="folder" size={12} />
+                <span>{t('imgBtnImportLocal')}</span>
+              </button>
+            </div>
           </div>
         }
         viewportOverride={
@@ -1317,7 +1369,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                 </>
               )}
             </div>
-            <span style={{ color: 'var(--text-2)', fontSize: 11, maxWidth: 380, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span style={{ color: 'var(--text-faint)', fontSize: 11, maxWidth: 380, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {previewAsset?.prompt || t('imgFooterFallback')}
             </span>
           </div>

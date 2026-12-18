@@ -276,7 +276,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
             <StudioIcon name="zoom" size={13} />
             {t('upsStudioTitle')}
           </span>
-          <span style={{ color: 'var(--text-2)', fontSize: 11 }}>RelayVSR &amp; SeedVR2</span>
+          <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>RelayVSR &amp; SeedVR2</span>
         </div>
 
         <div className="panel-body">
@@ -305,7 +305,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                   <div style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {currentSource.name}
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-1)', marginTop: 2 }}>
+                  <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
                     {isVideoPath(currentSource.path) ? t('upsSourceTypeVideo') : t('upsSourceTypeImage')}
                     {currentSource.width > 0 ? ` · ${currentSource.width}×${currentSource.height}` : ''}
                     {estWidth > 0 ? ` → ${estWidth}×${estHeight}` : ''}
@@ -371,7 +371,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
           />
         </div>
 
-        <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border)', background: 'var(--bg-1)' }}>
+        <div style={{ padding: '10px 12px', borderTop: '1px solid var(--stroke)', background: 'var(--panel)' }}>
           {resolvedMissingCap && (
             <MissingCapabilityBanner
               info={resolvedMissingCap}
@@ -460,8 +460,8 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
         livePreviewActive={running || livePreview?.active}
         livePreviewTestId="upscale-kitty-live-hud"
         emptyContent={
-          <div style={{ textAlign: 'center', color: 'var(--text-2)', lineHeight: 1.9 }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-1)' }}>{t('upsEmptyTitle')}</div>
+          <div style={{ textAlign: 'center', color: 'var(--text-faint)', lineHeight: 1.9 }}>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-dim)' }}>{t('upsEmptyTitle')}</div>
             <div>{t('upsEmptyDesc')}</div>
           </div>
         }
@@ -486,7 +486,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                 </button>
               )}
             </div>
-            <span style={{ color: 'var(--text-2)', fontSize: 11 }}>
+            <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>
               {t('upsFooterNotice')}
             </span>
           </div>
@@ -500,7 +500,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
         </div>
         <div className="panel-body">
           {history.length === 0 && upscaledGalleryAssets.length === 0 ? (
-            <div style={{ color: 'var(--text-2)', textAlign: 'center', marginTop: 32, lineHeight: 1.7 }}>
+            <div style={{ color: 'var(--text-faint)', textAlign: 'center', marginTop: 32, lineHeight: 1.7 }}>
               {t('upsHistoryEmptyLine1')}<br />{t('upsHistoryEmptyLine2')}
             </div>
           ) : (
@@ -524,7 +524,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                   </div>
                   <div className="asset-meta">
                     <div className="asset-name" title={h.title}>{h.title}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-1)' }}>
+                    <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
                       {h.wallSec.toFixed(2)}s{h.peakVram ? ` · ${h.peakVram}` : ''}
                     </div>
                   </div>
@@ -553,7 +553,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                     </div>
                     <div className="asset-meta">
                       <div className="asset-name" title={a.name}>{a.name}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-1)' }}>
+                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
                         {a.tags.find((tag) => tag.startsWith('engine:'))?.slice(7) || 'upscaled'}
                       </div>
                     </div>

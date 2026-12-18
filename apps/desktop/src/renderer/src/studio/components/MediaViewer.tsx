@@ -143,7 +143,7 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
             {title}
           </span>
           {subtitle && (
-            <span style={{ color: 'var(--text-1)', fontSize: 11, whiteSpace: 'nowrap' }}>
+            <span style={{ color: 'var(--text-dim)', fontSize: 11, whiteSpace: 'nowrap' }}>
               {subtitle}
             </span>
           )}
@@ -418,8 +418,8 @@ export const MediaViewer: React.FC<MediaViewerProps> = ({
           viewportOverride
         ) : !hasMedia ? (
           emptyContent || (
-            <div style={{ textAlign: 'center', color: 'var(--text-2)', lineHeight: 1.8 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t('mvEmptyTitle')}</div>
+            <div style={{ textAlign: 'center', color: 'var(--text-faint)', lineHeight: 1.8 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-dim)' }}>{t('mvEmptyTitle')}</div>
               <div>{t('mvEmptyHint')}</div>
             </div>
           )

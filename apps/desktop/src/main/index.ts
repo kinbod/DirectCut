@@ -354,15 +354,21 @@ interface AppPrefs {
   timeStyle?: 'timecode' | 'seconds'
   autoSave?: boolean
   hideMagic?: boolean
+  editOnlyMode?: boolean
+  editOnlyForcedByEnv?: boolean
   recentFiles?: string[]
   lastExportDir?: string
+}
+
+function isEditOnlyEnvEnabled(): boolean {
+  return isBrandEnvTrue('EDIT_ONLY')
 }
 
 function appPrefsPath(): string {
   return join(app.getPath('userData'), 'app-settings.json')
 }
 
-function loadAppPrefs(): AppPrefs {
+function loadAppPrefsRaw(): AppPrefs {
   try {
     const p = appPrefsPath()
     if (!existsSync(p)) return {}
@@ -375,6 +381,7 @@ function loadAppPrefs(): AppPrefs {
     if (parsed.timeStyle === 'timecode' || parsed.timeStyle === 'seconds') out.timeStyle = parsed.timeStyle
     if (typeof parsed.autoSave === 'boolean') out.autoSave = parsed.autoSave
     if (typeof parsed.hideMagic === 'boolean') out.hideMagic = parsed.hideMagic
+    if (typeof parsed.editOnlyMode === 'boolean') out.editOnlyMode = parsed.editOnlyMode
     if (typeof parsed.lastExportDir === 'string') out.lastExportDir = parsed.lastExportDir.trim()
     if (Array.isArray(parsed.recentFiles)) {
       out.recentFiles = parsed.recentFiles.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 10)
@@ -385,8 +392,17 @@ function loadAppPrefs(): AppPrefs {
   }
 }
 
+function loadAppPrefs(): AppPrefs {
+  const out = loadAppPrefsRaw()
+  if (isEditOnlyEnvEnabled()) {
+    out.editOnlyMode = true
+    out.editOnlyForcedByEnv = true
+  }
+  return out
+}
+
 function saveAppPrefs(patch: Partial<AppPrefs>): AppPrefs {
-  const next: AppPrefs = { ...loadAppPrefs() }
+  const next: AppPrefs = { ...loadAppPrefsRaw() }
   if (typeof patch.language === 'string' && patch.language.trim()) next.language = patch.language.trim()
   if (typeof patch.theme === 'string' && patch.theme.trim()) next.theme = patch.theme.trim()
   if (typeof patch.whisperBin === 'string') next.whisperBin = patch.whisperBin.trim()
@@ -394,6 +410,7 @@ function saveAppPrefs(patch: Partial<AppPrefs>): AppPrefs {
   if (patch.timeStyle === 'timecode' || patch.timeStyle === 'seconds') next.timeStyle = patch.timeStyle
   if (typeof patch.autoSave === 'boolean') next.autoSave = patch.autoSave
   if (typeof patch.hideMagic === 'boolean') next.hideMagic = patch.hideMagic
+  if (typeof patch.editOnlyMode === 'boolean') next.editOnlyMode = patch.editOnlyMode
   if (typeof patch.lastExportDir === 'string') next.lastExportDir = patch.lastExportDir.trim()
   if (Array.isArray(patch.recentFiles)) {
     next.recentFiles = patch.recentFiles.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 10)
@@ -1952,7 +1969,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle('mcp:status', () => mcpServer?.getStatus() ?? null)
   ipcMain.handle('mcp:set-enabled', (_ev, enabled: boolean) => mcpServer?.setEnabled(enabled) ?? null)
+  ipcMain.handle('mcp:set-edit-only-mode', (_ev, enabled: boolean) => mcpServer?.setEditOnlyMode(Boolean(enabled)) ?? null)
   ipcMain.handle('mcp:sync-ui-state', (_ev, uiState: Record<string, unknown>) => {
+    if (typeof uiState?.edit_only === 'boolean') {
+      mcpServer?.setEditOnlyMode(uiState.edit_only)
+    }
     const addon = getNativeAddon()
     if (!addon?.syncUiState) return false
     return addon.syncUiState(JSON.stringify(uiState))
@@ -2542,6 +2563,9 @@ app.whenReady().then(() => {
     const saved = saveAppPrefs(patch)
     if (patch.language !== undefined || patch.recentFiles !== undefined) {
       buildAndSetApplicationMenu()
+    }
+    if (typeof patch.editOnlyMode === 'boolean') {
+      mcpServer?.setEditOnlyMode(patch.editOnlyMode)
     }
     return saved
   })
@@ -3231,6 +3255,10 @@ app.whenReady().then(() => {
     magicCallbacks.onMagicStage
   )
   mcpServer.setToolDelegate(desktopToolDelegate)
+  const initialEditOnlyMode = isEditOnlyEnvEnabled() || Boolean(loadAppPrefsRaw().editOnlyMode)
+  if (initialEditOnlyMode) {
+    mcpServer.setEditOnlyMode(true)
+  }
   const preferredMcpPortRaw = getBrandEnv('MCP_PORT')
   const preferredMcpPort = preferredMcpPortRaw ? Number.parseInt(preferredMcpPortRaw, 10) : DesktopMcpServer.DEFAULT_PORT
   mcpServer.start(Number.isFinite(preferredMcpPort) && preferredMcpPort > 0 ? preferredMcpPort : DesktopMcpServer.DEFAULT_PORT)

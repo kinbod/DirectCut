@@ -277,21 +277,23 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
                 </span>
               </button>
 
-              <button
-                type="button"
-                role="menuitem"
-                data-testid="btn-export-bundle"
-                className="dc-menu-item"
-                onClick={() => {
-                  setProjectMenuOpen(false)
-                  onExportBundle()
-                }}
-              >
-                <span className="dc-menu-item-main">
-                  <StudioIcon name="package" size={13} />
-                  <span>{zh ? '导出便携工程包 (.dstudio.zip)' : 'Export Portable Bundle'}</span>
-                </span>
-              </button>
+              {!editOnlyMode && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="btn-export-bundle"
+                  className="dc-menu-item"
+                  onClick={() => {
+                    setProjectMenuOpen(false)
+                    onExportBundle()
+                  }}
+                >
+                  <span className="dc-menu-item-main">
+                    <StudioIcon name="package" size={13} />
+                    <span>{zh ? '导出便携工程包 (.dstudio.zip)' : 'Export Portable Bundle'}</span>
+                  </span>
+                </button>
+              )}
 
               {recentFiles.length > 0 && (
                 <>
@@ -508,16 +510,18 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
           >
             <span>{zh ? '另存为…' : 'Save As…'}</span>
           </button>
-          <button
-            type="button"
-            className="dc-menu-item"
-            onClick={() => {
-              setTabCtxMenu(null)
-              onExportBundle()
-            }}
-          >
-            <span>{zh ? '导出便携包' : 'Export Bundle'}</span>
-          </button>
+          {!editOnlyMode && (
+            <button
+              type="button"
+              className="dc-menu-item"
+              onClick={() => {
+                setTabCtxMenu(null)
+                onExportBundle()
+              }}
+            >
+              <span>{zh ? '导出便携包' : 'Export Bundle'}</span>
+            </button>
+          )}
           <div className="dc-menu-divider" />
           <button
             type="button"

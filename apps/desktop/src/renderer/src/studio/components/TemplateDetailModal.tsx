@@ -170,7 +170,7 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 </div>
               </div>
 
-              <div style={{ fontSize: 12, color: 'var(--text-1)', lineHeight: 1.6 }}>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.6 }}>
                 {template.description}
               </div>
 
@@ -266,7 +266,7 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
             </div>
           ) : (
             <div className="tpl-modal-premise">
-              <div style={{ fontWeight: 700, color: 'var(--text-0)', marginBottom: 4 }}>
+              <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: 4 }}>
                 {t('tplModalPremiseHeading')}
               </div>
               <div>{template.samplePremise || template.description}</div>
@@ -280,7 +280,7 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
 
           {relatedTemplates.length > 0 && onSelectTemplate && (
             <div>
-              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-1)', marginBottom: 8 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 8 }}>
                 {t('tplModalRelatedHeading')}
               </div>
               <div className="tpl-related-grid">
@@ -291,10 +291,10 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                     className="tpl-related-card"
                     onClick={() => onSelectTemplate(rel)}
                   >
-                    <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-0)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
                       {rel.name}
                     </div>
-                    <div style={{ fontSize: 10, color: 'var(--text-2)' }}>
+                    <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>
                       {t('tplModalRelatedMeta', { ratio: rel.aspectRatio, res: rel.resolution, count: rel.shotCount })}
                     </div>
                   </button>

@@ -3,9 +3,12 @@
 
 import http from 'http'
 import { randomUUID } from 'crypto'
-import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
+import { MCP_SSOT_TOOLS, MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
 import { isClaudeAppDisconnected } from './agentConnect'
 import { ensureNativeAddonAsync, getLoadedNativeAddon } from './nativeBridge'
+
+const MCP_EDIT_ONLY_GROUPS = 'edit,media,export,system'
+const MCP_EDIT_ONLY_TOOL_COUNT = MCP_SSOT_TOOLS.filter((t) => t.group !== 'studio').length
 
 export interface McpClientInfo {
   id: string
@@ -240,6 +243,7 @@ export interface McpServerStatus {
   endpoint: string
   problem: string
   toolCount: number
+  editOnlyMode?: boolean
   clients: McpClientInfo[]
   recentLogs: McpActivityLog[]
 }
@@ -315,6 +319,8 @@ export class DesktopMcpServer {
   private draftOwners = new Map<string, string>()
   private logs: McpActivityLog[] = []
   private cachedToolCount: number | null = null
+  private editOnlyMode = false
+  private syncedAddonEditOnly: boolean | null = null
   private toolDelegate: DesktopMcpToolDelegate | null = null
   private static readonly MAX_CLIENTS = 64
   private static readonly MAX_DRAFT_OWNERS = 64
@@ -385,7 +391,34 @@ export class DesktopMcpServer {
     this.toolDelegate = delegate
   }
 
+  setEditOnlyMode(enabled: boolean): McpServerStatus {
+    const next = Boolean(enabled)
+    const changed = this.editOnlyMode !== next
+    this.editOnlyMode = next
+    const addon = getLoadedNativeAddon()
+    if (addon?.syncUiState) {
+      try {
+        addon.syncUiState(JSON.stringify({ edit_only: next }))
+        this.syncedAddonEditOnly = next
+      } catch {
+        // retry lazily when addon becomes available in dispatchBody
+      }
+    } else {
+      this.syncedAddonEditOnly = null
+    }
+    if (changed) {
+      this.cachedToolCount = null
+      this.emitStatus()
+    }
+    return this.getStatus()
+  }
+
+  isEditOnlyMode(): boolean {
+    return this.editOnlyMode
+  }
+
   private resolveToolCount(): number {
+    if (this.editOnlyMode) return MCP_EDIT_ONLY_TOOL_COUNT
     if (this.cachedToolCount !== null) return this.cachedToolCount
     try {
       const addon = getLoadedNativeAddon()
@@ -417,6 +450,7 @@ export class DesktopMcpServer {
       endpoint: this.port > 0 ? `http://127.0.0.1:${this.port}/mcp` : `http://127.0.0.1:${DesktopMcpServer.DEFAULT_PORT}/mcp`,
       problem: this.problem,
       toolCount: this.resolveToolCount(),
+      editOnlyMode: this.editOnlyMode,
       clients: Array.from(this.clients.values()).sort((a, b) => b.lastSeen - a.lastSeen),
       recentLogs: this.logs.slice(0, 15)
     }
@@ -554,6 +588,14 @@ export class DesktopMcpServer {
       res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close' })
       res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Native MCP engine not loaded.' } }))
       return
+    }
+    if (this.syncedAddonEditOnly !== this.editOnlyMode && addon.syncUiState) {
+      try {
+        addon.syncUiState(JSON.stringify({ edit_only: this.editOnlyMode }))
+        this.syncedAddonEditOnly = this.editOnlyMode
+      } catch {
+        // ignore native sync error
+      }
     }
 
     const parsedUrlPre = new URL(rawUrl, 'http://127.0.0.1')
@@ -705,17 +747,24 @@ export class DesktopMcpServer {
       }
     }
 
-    // Forward HTTP query ?groups= and ?include_aliases= into JSON-RPC params for tools/list (zero nativeBridge ABI change)
+    // Forward HTTP query ?groups=, ?include_aliases=, and editOnlyMode default filter into JSON-RPC params for tools/list
     let dispatchBodyStr = body
-    if (method === 'tools/list' && (groupsQuery || includeAliasesQuery) && parsed) {
+    if (method === 'tools/list' && parsed) {
       const prevParams =
         parsed.params && typeof parsed.params === 'object' && !Array.isArray(parsed.params)
           ? (parsed.params as Record<string, unknown>)
           : {}
-      const nextParams: Record<string, unknown> = { ...prevParams }
-      if (groupsQuery && !nextParams.groups) nextParams.groups = groupsQuery
-      if (includeAliasesQuery && nextParams.include_aliases === undefined) nextParams.include_aliases = true
-      dispatchBodyStr = JSON.stringify({ ...parsed, params: nextParams })
+      const hasExplicitGroups = Boolean(
+        groupsQuery || (typeof prevParams.groups === 'string' && prevParams.groups.trim().length > 0)
+      )
+      const shouldInjectEditOnlyGroups = this.editOnlyMode && !hasExplicitGroups
+      if (groupsQuery || includeAliasesQuery || shouldInjectEditOnlyGroups) {
+        const nextParams: Record<string, unknown> = { ...prevParams }
+        if (groupsQuery && !nextParams.groups) nextParams.groups = groupsQuery
+        else if (shouldInjectEditOnlyGroups) nextParams.groups = MCP_EDIT_ONLY_GROUPS
+        if (includeAliasesQuery && nextParams.include_aliases === undefined) nextParams.include_aliases = true
+        dispatchBodyStr = JSON.stringify({ ...parsed, params: nextParams })
+      }
     }
 
     const result = addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)

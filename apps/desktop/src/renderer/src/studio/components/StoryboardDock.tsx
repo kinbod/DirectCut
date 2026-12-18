@@ -233,7 +233,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {s.code} · {s.title}
                       </span>
-                      <span style={{ fontSize: 10, color: 'var(--text-2)', flexShrink: 0 }}>{s.mode}</span>
+                      <span style={{ fontSize: 10, color: 'var(--text-faint)', flexShrink: 0 }}>{s.mode}</span>
                     </div>
                     <div className="shot-preview">
                       {tk && url ? (
@@ -258,7 +258,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <span style={{ fontSize: 10, color: 'var(--text-2)' }}>
+                      <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
                         {t('dockTakesCount', { count: s.takes.length })}
                       </span>
                       <div style={{ display: 'flex', gap: 3 }}>
@@ -290,7 +290,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
           ) : (
             <div className="timeline-track" data-testid="timeline-track">
               <div className="tl-lane">
-                <span style={{ width: 30, color: 'var(--text-2)', fontWeight: 700 }}>V1</span>
+                <span style={{ width: 30, color: 'var(--text-faint)', fontWeight: 700 }}>V1</span>
                 {shots.map((s) => {
                   const tk = s.takes.find((item) => item.id === s.activeTakeId) || s.takes[s.takes.length - 1]
                   const dur =
@@ -306,7 +306,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       <div style={{ fontWeight: 700, fontSize: 11 }}>
                         {s.code} {s.title}
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--text-1)' }}>
+                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
                         {dur.toFixed(2)}s · {tk ? `${tk.width}×${tk.height}` : t('dockPendingRender')}
                       </div>
                     </div>
@@ -328,11 +328,11 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                           width: px,
                           height: 40,
                           borderRadius: 5,
-                          border: '1px dashed var(--border)',
+                          border: '1px dashed var(--stroke)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          color: 'var(--text-2)',
+                          color: 'var(--text-faint)',
                           fontSize: 10
                         }}
                       >
@@ -355,7 +355,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                         <StudioIcon name="music" size={11} />
                         {t('dockAudioNative', { code: s.code })}
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--text-1)' }}>{dur.toFixed(2)}s</div>
+                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>{dur.toFixed(2)}s</div>
                     </div>
                   )
                 })}
@@ -366,7 +366,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
           {showQueue && !onOpenQueuePanel && (
             <div className="queue-drawer" data-testid="queue-drawer">
               {jobs.length === 0 ? (
-                <div style={{ color: 'var(--text-2)', padding: 6 }}>{t('dockQueueEmpty')}</div>
+                <div style={{ color: 'var(--text-faint)', padding: 6 }}>{t('dockQueueEmpty')}</div>
               ) : (
                 jobs
                   .slice()

@@ -293,7 +293,7 @@ export const ShotInspectorHeader: React.FC<ShotInspectorHeaderProps> = ({
               <div className="inspector-more-popover" data-testid="shot-mode-more-menu">
                 <label className="field-label" style={{ marginBottom: 4 }}>
                   <span>{t('inspFineModeLabel')}</span>
-                  <span style={{ color: 'var(--text-2)' }}>{shot.mode.toUpperCase()}</span>
+                  <span style={{ color: 'var(--text-faint)' }}>{shot.mode.toUpperCase()}</span>
                 </label>
                 <select
                   className="select"

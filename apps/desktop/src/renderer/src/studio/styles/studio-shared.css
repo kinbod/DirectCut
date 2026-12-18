@@ -11,7 +11,7 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  background: var(--bg-1);
+  background: var(--panel);
 }
 
 .ab-compact-panel {
@@ -24,8 +24,8 @@
 
 .ab-card {
   position: relative;
-  background: var(--bg-2);
-  border: 1px solid var(--border);
+  background: var(--sheet);
+  border: 1px solid var(--stroke);
   border-radius: 8px;
   overflow: visible;
   cursor: pointer;
@@ -35,7 +35,7 @@
 }
 
 .ab-card:hover {
-  border-color: var(--border-hi);
+  border-color: var(--control);
 }
 
 .ab-card.active {
@@ -119,8 +119,8 @@
   min-width: 148px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--border-hi);
-  background: var(--bg-1);
+  border: 1px solid var(--control);
+  background: var(--panel);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
@@ -133,7 +133,7 @@
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--text-0);
+  color: var(--text);
   text-align: left;
   font-size: 11px;
   cursor: pointer;
@@ -144,7 +144,7 @@
 }
 
 .ab-menu-item:hover:not(:disabled) {
-  background: var(--bg-3);
+  background: var(--raised);
 }
 
 .ab-menu-item:disabled {
@@ -158,16 +158,16 @@
 
 .ab-menu-sep {
   height: 1px;
-  background: var(--border);
+  background: var(--stroke);
   margin: 2px 4px;
 }
 
 .ab-drag-hint {
   font-size: 10px;
-  color: var(--text-2);
+  color: var(--text-faint);
   padding: 3px 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-0);
+  border-bottom: 1px solid var(--stroke);
+  background: var(--bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -175,7 +175,7 @@
 
 /* ---------- MediaViewer ---------- */
 .mv-stage {
-  background: var(--bg-0);
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -184,8 +184,8 @@
 
 .mv-toolbar {
   padding: 6px 10px;
-  background: var(--bg-1);
-  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  border-bottom: 1px solid var(--stroke);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -220,8 +220,8 @@
   min-width: 176px;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--border-hi);
-  background: var(--bg-1);
+  border: 1px solid var(--control);
+  background: var(--panel);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
@@ -234,7 +234,7 @@
   border: none;
   border-radius: 5px;
   background: transparent;
-  color: var(--text-0);
+  color: var(--text);
   text-align: left;
   font-size: 11px;
   font-weight: 500;
@@ -246,7 +246,7 @@
 }
 
 .mv-dropdown-item:hover:not(:disabled) {
-  background: var(--bg-3);
+  background: var(--raised);
 }
 
 .mv-dropdown-item.active {
@@ -273,8 +273,8 @@
 .ud-drawer {
   width: min(440px, 94vw);
   height: 100%;
-  background: var(--bg-1);
-  border-left: 1px solid var(--border-hi);
+  background: var(--panel);
+  border-left: 1px solid var(--control);
   display: flex;
   flex-direction: column;
   box-shadow: -16px 0 42px rgba(0, 0, 0, 0.6);
@@ -292,8 +292,8 @@
 
 .ud-drawer-footer {
   padding: 10px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-1);
+  border-top: 1px solid var(--stroke);
+  background: var(--panel);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -320,7 +320,7 @@
   border-radius: 7px;
   border: 1px solid rgba(245, 158, 11, 0.48);
   background: rgba(245, 158, 11, 0.11);
-  color: var(--text-0);
+  color: var(--text);
   font-size: 11px;
   line-height: 1.4;
 }
@@ -354,7 +354,7 @@
 .studio-missing-cap-files {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10px;
-  color: var(--text-1);
+  color: var(--text-dim);
   word-break: break-all;
   line-height: 1.35;
 }
@@ -368,7 +368,7 @@
   border-radius: 5px;
   border: 1px solid var(--amber);
   background: rgba(245, 158, 11, 0.18);
-  color: var(--text-0);
+  color: var(--text);
   font-size: 10.5px;
   font-weight: 700;
   cursor: pointer;

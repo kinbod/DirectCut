@@ -102,8 +102,9 @@ export function useStudioWorkspace({
   const lastQueueSigRef = useRef('')
   const lastPreviewSigRef = useRef('')
 
-  // Subscribe to passive Tela download progress events (zero probing overhead on cold start)
+  // Subscribe to passive Tela download progress events (zero Tela IPC in edit-only mode)
   useEffect(() => {
+    if (editOnlyMode) return
     const off = window.directCut?.tela?.onProgress?.((ev) => {
       if (ev?.queue) {
         setTelaQueue(ev.queue)
@@ -129,9 +130,10 @@ export function useStudioWorkspace({
       }
     })
     return () => off?.()
-  }, [onNotify, zh])
+  }, [editOnlyMode, onNotify, zh])
 
   const refreshTelaStatus = useCallback(async () => {
+    if (editOnlyMode) return null
     try {
       const st = await window.directCut?.tela?.getStatus?.()
       if (st) {
@@ -142,10 +144,10 @@ export function useStudioWorkspace({
     } catch {
       return null
     }
-  }, [])
+  }, [editOnlyMode])
 
   const refreshState = useCallback(async () => {
-    if (!window.directStudio?.callTool) return
+    if (editOnlyMode || !window.directStudio?.callTool) return
     const [stRes, jqRes] = await Promise.all([
       window.directStudio.callTool<StudioStateSnapshot>('get_studio_state').catch(() => null),
       window.directStudio.callTool<{ jobs: RenderJob[]; livePreview?: LivePreviewState }>('get_job_queue').catch(() => null)
@@ -153,9 +155,10 @@ export function useStudioWorkspace({
     if (stRes?.ok && stRes.data) setStudioState(stRes.data)
     if (jqRes?.ok && jqRes.data?.jobs) setJobs(jqRes.data.jobs)
     if (jqRes?.ok && jqRes.data?.livePreview) setLivePreview(jqRes.data.livePreview)
-  }, [])
+  }, [editOnlyMode])
 
   const refreshHardware = useCallback(async () => {
+    if (editOnlyMode) return
     const [telaSt, ba] = await Promise.all([
       refreshTelaStatus(),
       window.directStudio?.discoverByoaAgents?.().catch(() => [])
@@ -165,10 +168,10 @@ export function useStudioWorkspace({
       const r = await window.directStudio.callTool<TelaHardwareStatus>('get_hardware_and_tela_status').catch(() => null)
       if (r?.ok && r.data) setHwStatus(r.data)
     }
-  }, [refreshTelaStatus])
+  }, [editOnlyMode, refreshTelaStatus])
 
   const refreshCanvasGraph = useCallback(async (autoLayout = false) => {
-    if (!window.directStudio?.callTool) return
+    if (editOnlyMode || !window.directStudio?.callTool) return
     const r = await window.directStudio
       .callTool<StudioCanvasGraph & { ok?: boolean }>('get_canvas_graph', {
         autoSync: true,
@@ -182,10 +185,10 @@ export function useStudioWorkspace({
         edges: r.data.edges || []
       })
     }
-  }, [])
+  }, [editOnlyMode])
 
   const ensureStudioLoaded = useCallback(async () => {
-    if (studioLoaded || loadingRef.current) return
+    if (editOnlyMode || studioLoaded || loadingRef.current) return
     loadingRef.current = true
     try {
       const hwPromise = refreshHardware()
@@ -195,7 +198,7 @@ export function useStudioWorkspace({
     } finally {
       loadingRef.current = false
     }
-  }, [refreshHardware, refreshState, studioLoaded])
+  }, [editOnlyMode, refreshHardware, refreshState, studioLoaded])
 
   // Lazy trigger ONLY when navigating into an AI-enabled stage or AI sub-mode
   const needsAiRuntime =
@@ -228,10 +231,10 @@ export function useStudioWorkspace({
     }
   }, [activeSubMode, canvasGraph, refreshCanvasGraph, studioLoaded])
 
-  // Poll studio render job queue ONLY while jobs are actively queued/running
+  // Poll studio render job queue ONLY while jobs are actively queued/running (never in edit-only mode)
   const hasActiveJobs = busy || jobs.some((j) => j.status === 'running' || j.status === 'queued')
   useEffect(() => {
-    if (!studioLoaded || !hasActiveJobs) return
+    if (editOnlyMode || !studioLoaded || !hasActiveJobs) return
     const id = window.setInterval(() => {
       void window.directStudio
         ?.callTool<{ jobs: RenderJob[]; livePreview?: LivePreviewState }>('get_job_queue')
@@ -258,7 +261,7 @@ export function useStudioWorkspace({
         })
     }, 550)
     return () => window.clearInterval(id)
-  }, [hasActiveJobs, studioLoaded])
+  }, [editOnlyMode, hasActiveJobs, studioLoaded])
 
   const runAction = useCallback(
     async <T = Record<string, unknown>>(
@@ -267,6 +270,7 @@ export function useStudioWorkspace({
       successMsg?: string,
       lockUi = true
     ): Promise<T | null> => {
+      if (editOnlyMode) return null
       if (!window.directStudio?.callTool) {
         onNotify(zh ? 'Studio 桥接未就绪' : 'Studio bridge unavailable', 'error')
         return null
@@ -285,7 +289,7 @@ export function useStudioWorkspace({
         if (lockUi) setBusy(false)
       }
     },
-    [onNotify, refreshState, zh]
+    [editOnlyMode, onNotify, refreshState, zh]
   )
 
   const project = studioState?.project ?? null
@@ -533,7 +537,7 @@ export function useStudioWorkspace({
 
   const handleRunAudit = useCallback(
     async (tier: QualityTier = 'draft') => {
-      if (!window.directStudio?.callTool) return null
+      if (editOnlyMode || !window.directStudio?.callTool) return null
       const r = await window.directStudio.callTool<ProjectAuditReport>('lint_h3_prompt', { scope: 'project', tier })
       if (r?.ok && r.data) {
         setAuditReport(r.data)
@@ -541,7 +545,7 @@ export function useStudioWorkspace({
       }
       return null
     },
-    []
+    [editOnlyMode]
   )
 
   const handleSelectShotById = useCallback(
@@ -597,6 +601,7 @@ export function useStudioWorkspace({
       syncSubtitles?: boolean
       preserveInOut?: boolean
     }) => {
+      if (editOnlyMode) return null
       if (!window.directStudio?.callTool) {
         onNotify(zh ? 'Studio 桥接未就绪' : 'Studio bridge unavailable', 'error')
         return null
@@ -634,7 +639,7 @@ export function useStudioWorkspace({
       await refreshState()
       return res.data ?? {}
     },
-    [onNotify, refreshState, zh]
+    [editOnlyMode, onNotify, refreshState, zh]
   )
 
   const showTelaFirstRunWizard =

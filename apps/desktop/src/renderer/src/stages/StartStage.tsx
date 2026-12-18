@@ -62,6 +62,12 @@ export const StartStage: React.FC<StartStageProps> = ({
   const [casesLoading, setCasesLoading] = useState(false)
   const [caseCat, setCaseCat] = useState<'all' | CaseLibraryCategory>('all')
 
+  useEffect(() => {
+    if (editOnlyMode && launcherTab !== 'edit-cases') {
+      setLauncherTab('edit-cases')
+    }
+  }, [editOnlyMode, launcherTab])
+
   // Load DirectCut editing case library only when viewing edit-cases tab (zero Tela probing)
   useEffect(() => {
     if (launcherTab !== 'edit-cases' || caseItems.length > 0) return
@@ -96,7 +102,7 @@ export const StartStage: React.FC<StartStageProps> = ({
     hdr: ex.casesCategoryHdr
   }
 
-  if (subMode === 'mode-adapt') {
+  if (subMode === 'mode-adapt' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-adapt">
         {studio.showTelaUnconfiguredBanner && (

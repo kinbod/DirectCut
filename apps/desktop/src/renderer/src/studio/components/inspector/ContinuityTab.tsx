@@ -63,7 +63,7 @@ export const ContinuityTab: React.FC<ContinuityTabProps> = ({
         className="field"
         data-testid="shot-continuity-panel"
         style={{
-          border: '1px solid var(--border)',
+          border: '1px solid var(--stroke)',
           borderRadius: 6,
           padding: '8px 10px',
           background: 'rgba(255,255,255,0.02)'
@@ -79,7 +79,7 @@ export const ContinuityTab: React.FC<ContinuityTabProps> = ({
             {cutKind ? ` · ${cutKind}` : ''}
             {sceneTag ? ` · ${sceneTag}` : ''}
           </span>
-          <span style={{ fontSize: 10, color: 'var(--text-2)' }}>
+          <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
             {prevShot ? t('inspContPrevShot', { code: prevShot.code }) : t('inspContFirstShot')} →{' '}
             {nextShot ? t('inspContNextShot', { code: nextShot.code }) : t('inspContLastShot')}
           </span>

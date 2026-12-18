@@ -721,7 +721,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                 <div style={{ color: 'var(--green)', fontWeight: 700 }}>
                   {t('s3dScultaBuiltOk', { file: lastScultaResult.glbPath.split(/[\\/]/).pop() || '' })}
                 </div>
-                <div style={{ color: 'var(--text-1)' }}>
+                <div style={{ color: 'var(--text-dim)' }}>
                   {t('s3dScultaEngineStats', {
                     engine: lastScultaResult.engine,
                     tris: lastScultaResult.triangleCount,
@@ -757,7 +757,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
             )}
 
             {glbModels.length > 0 && (
-              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+              <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
                 <div className="field-label">{t('s3dMountedGlbLabel', { count: glbModels.length })}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {glbModels.map((gm) => (
@@ -773,7 +773,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                           {t('s3dBtnUnmount')}
                         </button>
                       </div>
-                      <div style={{ fontSize: 10, color: 'var(--text-2)', marginBottom: 4 }}>
+                      <div style={{ fontSize: 10, color: 'var(--text-faint)', marginBottom: 4 }}>
                         {t('s3dGlbStats', {
                           tris: gm.mesh.triangleCount,
                           scale: gm.scale.toFixed(2),
@@ -857,7 +857,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span className="field-label" style={{ margin: 0 }}>{t('s3dActorsSection', { count: scene.actors.length })}</span>
                 <button
@@ -886,7 +886,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span className="field-label" style={{ margin: 0 }}>{t('s3dCamerasSection', { count: scene.cameras.length })}</span>
                 <button
@@ -918,7 +918,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               </div>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
               <div className="field-label">{t('s3dPropsSection', { count: scene.props.length })}</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 6 }}>
                 {PROP_TEMPLATES.map((tpl) => (
@@ -1183,7 +1183,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                 />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 10.5, color: 'var(--text-1)' }}>{t('s3dFieldPrimaryColor')}</span>
+                <span style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>{t('s3dFieldPrimaryColor')}</span>
                 {actorColorPalette.map((c) => (
                   <button
                     key={c.value}

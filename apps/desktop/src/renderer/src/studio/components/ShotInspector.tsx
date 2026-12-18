@@ -76,8 +76,13 @@ export const ShotInspector: React.FC<ShotInspectorProps> = ({
         <div className="panel-header">
           <span className="panel-title">{t('inspTitle')}</span>
         </div>
-        <div className="panel-body" style={{ color: 'var(--text-2)', paddingTop: 40, textAlign: 'center' }}>
-          {t('inspEmptySelectShot')}
+        <div className="panel-body" style={{ paddingTop: 28 }}>
+          <div className="dc-empty-state-card compact" data-testid="produce-inspector-empty-card">
+            <div className="dc-empty-state-icon" aria-hidden="true">
+              <StudioIcon name="sliders" size={16} />
+            </div>
+            <div className="dc-empty-state-desc">{t('inspEmptySelectShot')}</div>
+          </div>
         </div>
       </aside>
     )

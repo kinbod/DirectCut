@@ -4,7 +4,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import './styles/theme.css'
-import './styles/studio-alias.css'
 import './studio/styles/index.css'
 import './shell/shell.css'
 import { detectInitialLanguage } from './i18n'

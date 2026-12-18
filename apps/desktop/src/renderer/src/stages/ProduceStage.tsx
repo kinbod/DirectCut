@@ -450,6 +450,8 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
               })
             }
             onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+            onAddShot={() => void studio.handleAddShot()}
+            onRenderDraft={studio.handleRenderCurrentShot}
           />
         </div>
 

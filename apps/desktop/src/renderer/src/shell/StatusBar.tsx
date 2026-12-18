@@ -222,28 +222,30 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <span>{gpuShort}{vramText}</span>
         </div>
 
-        <button
-          type="button"
-          className="dc-sb-chip mono"
-          data-testid="statusbar-tela"
-          onClick={onOpenTelaSettings}
-          title={telaIndicator.title}
-        >
-          {telaIndicator.tone === 'downloading' ? (
-            <span className="dc-mini-spinner" />
-          ) : (
-            <span
-              className={`dc-sb-dot ${
-                telaIndicator.tone === 'ready'
-                  ? 'ok'
-                  : telaIndicator.tone === 'warn'
-                    ? 'warn'
-                    : 'idle'
-              }`}
-            />
-          )}
-          <span>{telaIndicator.label}</span>
-        </button>
+        {!editOnlyMode && (
+          <button
+            type="button"
+            className="dc-sb-chip mono"
+            data-testid="statusbar-tela"
+            onClick={onOpenTelaSettings}
+            title={telaIndicator.title}
+          >
+            {telaIndicator.tone === 'downloading' ? (
+              <span className="dc-mini-spinner" />
+            ) : (
+              <span
+                className={`dc-sb-dot ${
+                  telaIndicator.tone === 'ready'
+                    ? 'ok'
+                    : telaIndicator.tone === 'warn'
+                      ? 'warn'
+                      : 'idle'
+                }`}
+              />
+            )}
+            <span>{telaIndicator.label}</span>
+          </button>
+        )}
 
         <div className="dc-sb-anchor">
           <button

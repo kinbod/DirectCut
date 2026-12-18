@@ -2888,7 +2888,7 @@ input[type='range'] {
 
 .viewer-chip-btn.active {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
   font-weight: 600;
 }
 
@@ -4500,8 +4500,8 @@ input[type='range'] {
 }
 
 .track-gain-pill.modified {
-  border-color: color-mix(in srgb, #f5c542 65%, var(--stroke));
-  color: #f5c542;
+  border-color: color-mix(in srgb, var(--amber) 65%, var(--stroke));
+  color: var(--amber);
 }
 
 .track-duck-popover {
@@ -6431,7 +6431,7 @@ input[type='range'] {
   left: 5px;
   right: auto;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
 }
 
 .gallery-tr-sweep {
@@ -6679,7 +6679,7 @@ input[type='range'] {
 .viewer-float-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
 }
 
 .viewer-float-btn.accent {
@@ -6952,7 +6952,7 @@ input[type='range'] {
   font-size: 9.5px;
   font-weight: 700;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-text);
 }
 
 .multicam-angle-info {
@@ -7610,15 +7610,15 @@ input[type='range'] {
 }
 
 .interactive-matte-pos-btn.active {
-  background: rgba(34, 197, 94, 0.2);
-  border-color: #22c55e;
-  color: #86efac;
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .interactive-matte-neg-btn.active {
-  background: rgba(239, 68, 68, 0.2);
-  border-color: #ef4444;
-  color: #fca5a5;
+  background: var(--red-soft);
+  border-color: var(--red);
+  color: var(--red);
 }
 
 .interactive-matte-points-list {
@@ -7642,15 +7642,15 @@ input[type='range'] {
 }
 
 .interactive-matte-point-pill.is-pos {
-  border-color: rgba(34, 197, 94, 0.5);
-  background: rgba(34, 197, 94, 0.12);
-  color: #86efac;
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
 }
 
 .interactive-matte-point-pill.is-neg {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.12);
-  color: #fca5a5;
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red);
 }
 
 .interactive-matte-point-pill .pill-x {
@@ -7741,13 +7741,13 @@ input[type='range'] {
 }
 
 .fx-pkg-test-summary.is-ok {
-  border-color: rgba(34, 197, 94, 0.45);
-  color: #86efac;
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .fx-pkg-test-summary.is-fail {
-  border-color: rgba(239, 68, 68, 0.45);
-  color: #fca5a5;
+  border-color: var(--red);
+  color: var(--red);
 }
 
 .tts-backend-status {
@@ -7761,13 +7761,13 @@ input[type='range'] {
 }
 
 .tts-backend-status.is-neural {
-  border-color: rgba(34, 197, 94, 0.45);
-  color: #86efac;
+  border-color: var(--green);
+  color: var(--green);
 }
 
 .tts-backend-status.is-fallback {
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fcd34d;
+  border-color: var(--amber);
+  color: var(--amber);
 }
 
 /* ---------- Wave 7: Cross-Frame Matte Tracking, Transition Packages & DirectML GPU EP ---------- */
@@ -7780,14 +7780,14 @@ input[type='range'] {
   padding: 4px 7px;
   margin-bottom: 6px;
   border-radius: 6px;
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.36);
+  background: var(--green-soft);
+  border: 1px solid var(--green);
 }
 
 .interactive-matte-track-badge {
   font-size: 9.5px;
   font-weight: 600;
-  color: #86efac;
+  color: var(--green);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

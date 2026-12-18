@@ -58,7 +58,7 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
           <span
             style={{
               fontSize: 10,
-              color: hwStatus?.videoCapabilities?.piH3154Step ? 'var(--green)' : 'var(--text-2)'
+              color: hwStatus?.videoCapabilities?.piH3154Step ? 'var(--green)' : 'var(--text-faint)'
             }}
           >
             {hwStatus?.videoCapabilities?.piH3154Step ? t('inspEngPiH3Ready') : t('inspEngAutoRoute')}
@@ -150,7 +150,7 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
         className="field"
         data-testid="toggle-advanced-engine-drawer"
         style={{
-          border: '1px solid var(--border)',
+          border: '1px solid var(--stroke)',
           borderRadius: 6,
           padding: '8px 10px',
           background: 'rgba(255,255,255,0.02)',

@@ -781,7 +781,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
               })}
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+            <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <b style={{ fontSize: 12 }}>{t('storyVarsHeader', { count: story.variables.length })}</b>
                 <button type="button" className="btn btn-xs" data-testid="btn-interactive-add-var" onClick={handleAddVariable}>
@@ -922,7 +922,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
 
           <div className="ist-pane-body">
             {!selectedNode ? (
-              <div style={{ color: 'var(--text-2)', textAlign: 'center', marginTop: 48 }}>
+              <div style={{ color: 'var(--text-faint)', textAlign: 'center', marginTop: 48 }}>
                 {t('storyEditorEmptyHint')}
               </div>
             ) : (
@@ -1080,7 +1080,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
                   </div>
 
                   {selectedNode.choices.length === 0 ? (
-                    <div style={{ color: 'var(--text-2)', fontSize: 11.5 }}>
+                    <div style={{ color: 'var(--text-faint)', fontSize: 11.5 }}>
                       {t('storyEmptyChoicesHint')}
                     </div>
                   ) : (
@@ -1255,7 +1255,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
                 <span className="wb-pill accent">
                   {simNode ? `${simNode.code} · ${simNode.title}` : t('storySimUnlocated')}
                 </span>
-                <span style={{ fontSize: 10.5, color: 'var(--text-2)' }}>
+                <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                   {t('storySimSteps', { count: simHistory.length })}
                 </span>
               </div>
@@ -1278,12 +1278,12 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
                     <img src={simMedia.url} alt={simNode?.title || 'Node Preview'} />
                   )
                 ) : (
-                  <div style={{ textAlign: 'center', padding: 14, color: 'var(--text-1)', fontSize: 11.5, lineHeight: 1.5 }}>
-                    <div style={{ fontWeight: 700, color: 'var(--text-0)', marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <div style={{ textAlign: 'center', padding: 14, color: 'var(--text-dim)', fontSize: 11.5, lineHeight: 1.5 }}>
+                    <div style={{ fontWeight: 700, color: 'var(--text)', marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <StudioIcon name={simStyleIcon} size={13} />
                       {simNode?.title || t('storySimStageFallback')}
                     </div>
-                    <div style={{ fontSize: 10.5, color: 'var(--text-2)' }}>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
                       {simNode?.prompt || t('storySimNoMediaHint')}
                     </div>
                   </div>
@@ -1370,7 +1370,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
                                 ch.label
                               )}
                             </span>
-                            <span style={{ fontSize: 10, color: allowed ? 'var(--text-2)' : 'var(--red)' }}>
+                            <span style={{ fontSize: 10, color: allowed ? 'var(--text-faint)' : 'var(--red)' }}>
                               {allowed ? (ch.effectExpr || '→') : t('storySimChoiceLocked', { expr: ch.conditionExpr || '' })}
                             </span>
                           </button>

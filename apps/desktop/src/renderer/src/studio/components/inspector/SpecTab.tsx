@@ -66,7 +66,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
       <div className="field">
         <label className="field-label">
           <span>{t('inspSpecPresetsTitle')}</span>
-          <span style={{ color: 'var(--text-2)' }}>
+          <span style={{ color: 'var(--text-faint)' }}>
             {alignedW}×{alignedH} · {alignedFrames}f
           </span>
         </label>
@@ -151,7 +151,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
           <div className="field">
             <div className="field-label">
               <span>{t('inspSpecResLabel')}</span>
-              <span style={{ color: 'var(--text-2)' }}>
+              <span style={{ color: 'var(--text-faint)' }}>
                 {alignedW}×{alignedH} · {mp} MP
               </span>
             </div>
@@ -182,7 +182,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
           <div className="field">
             <div className="field-label">
               <span>{t('inspSpecRatioLabel')}</span>
-              <span style={{ color: 'var(--text-2)' }}>{curRatio}</span>
+              <span style={{ color: 'var(--text-faint)' }}>{curRatio}</span>
             </div>
             <div className="ratio-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }} data-testid="video-ratio-grid">
               {VIDEO_ASPECT_RATIOS.map((r) => {
@@ -208,7 +208,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
 
           <div className="dim-row" style={{ marginBottom: 8 }}>
             <div className="dim-input-wrap">
-              <span style={{ fontSize: 10, color: 'var(--text-2)' }}>W</span>
+              <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>W</span>
               <input
                 className="input"
                 data-testid="video-width-input"
@@ -234,7 +234,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
               ⇄
             </button>
             <div className="dim-input-wrap">
-              <span style={{ fontSize: 10, color: 'var(--text-2)' }}>H</span>
+              <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>H</span>
               <input
                 className="input"
                 data-testid="video-height-input"
@@ -253,7 +253,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
           <div className="field" data-testid="video-duration-controls">
             <div className="field-label">
               <span>{t('inspSpecDurationLabel')}</span>
-              <span style={{ color: 'var(--text-2)' }}>
+              <span style={{ color: 'var(--text-faint)' }}>
                 {alignedFrames}f · {durSec.toFixed(2)}s
               </span>
             </div>
@@ -300,7 +300,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
                 }
                 title={t('inspSpecDurationSecTitle')}
               />
-              <span style={{ fontSize: 10, color: 'var(--text-2)' }}>s</span>
+              <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>s</span>
               <input
                 className="input"
                 data-testid="video-frames-input"
@@ -312,7 +312,7 @@ export const SpecTab: React.FC<SpecTabProps> = ({ shot, lang, onPatchShot }) => 
                 onChange={(e) => void onPatchShot(shot.id, { frames: Number(e.target.value) || 56 })}
                 title={t('inspFramesInputTitle')}
               />
-              <span style={{ fontSize: 10, color: 'var(--text-2)' }}>f</span>
+              <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>f</span>
             </div>
           </div>
 

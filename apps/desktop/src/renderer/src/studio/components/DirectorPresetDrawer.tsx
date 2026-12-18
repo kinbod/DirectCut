@@ -37,7 +37,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
       className="field"
       data-testid={`${testIdPrefix}-panel`}
       style={{
-        border: '1px solid var(--border)',
+        border: '1px solid var(--stroke)',
         borderRadius: 6,
         padding: '6px 8px',
         background: 'rgba(255,255,255,0.02)'
@@ -60,7 +60,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
           <StudioIcon name="sliders" size={13} />
           {t('presetDrawerTitle')}
         </span>
-        <span style={{ fontSize: 10, color: 'var(--text-2)' }}>
+        <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
           {open ? t('presetDrawerCollapse') : t('presetDrawerExpand')}
         </span>
       </div>
@@ -121,7 +121,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                <span style={{ fontSize: 9.5, color: 'var(--text-2)' }}>{c.description}</span>
+                <span style={{ fontSize: 9.5, color: 'var(--text-faint)' }}>{c.description}</span>
               </button>
             ))}
           </div>

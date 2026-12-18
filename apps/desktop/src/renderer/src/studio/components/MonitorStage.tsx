@@ -23,6 +23,8 @@ export interface MonitorStageProps {
   onVerifyQa: () => void
   onInspectKitty?: () => void
   onOpenFolder: (filePath: string) => void
+  onAddShot?: () => void
+  onRenderDraft?: () => void
 }
 
 export const MonitorStage: React.FC<MonitorStageProps> = ({
@@ -39,7 +41,9 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
   onContactSheet,
   onVerifyQa,
   onInspectKitty,
-  onOpenFolder
+  onOpenFolder,
+  onAddShot,
+  onRenderDraft
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
   const [compareMode, setCompareMode] = useState(false)
@@ -100,24 +104,47 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
       livePreview={livePreview}
       livePreviewTestId="monitor-kitty-live-hud"
       emptyContent={
-        <div style={{ textAlign: 'center', color: 'var(--text-2)', lineHeight: 1.8 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-1)' }}>{t('monEmptyTitle')}</div>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <span>{t('monEmptyHintBefore')}</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 600, color: 'var(--text-1)' }}>
-              <StudioIcon name="bolt" size={12} />
-              {t('inspBtnRenderDraft')}
-            </span>
-            <span>{t('monEmptyHintAfter')}</span>
+        <div className="dc-empty-state-card" data-testid="produce-monitor-empty-card">
+          <div className="dc-empty-state-icon" aria-hidden="true">
+            <StudioIcon name="clapper" size={20} />
+          </div>
+          <div className="dc-empty-state-title">{t('monEmptyTitle')}</div>
+          <div className="dc-empty-state-desc">
+            <span>{t('monEmptyHintBefore')} </span>
+            <strong style={{ color: 'var(--text)' }}>{t('inspBtnRenderDraft')}</strong>
+            <span> {t('monEmptyHintAfter')}</span>
+          </div>
+          <div className="dc-empty-state-actions">
+            {shot && onRenderDraft ? (
+              <button
+                type="button"
+                className="btn btn-xs btn-accent"
+                disabled={busy}
+                onClick={onRenderDraft}
+              >
+                <StudioIcon name="bolt" size={12} />
+                <span>{t('inspBtnRenderDraft')}</span>
+              </button>
+            ) : onAddShot ? (
+              <button
+                type="button"
+                className="btn btn-xs btn-accent"
+                disabled={busy}
+                onClick={onAddShot}
+              >
+                <StudioIcon name="plus" size={12} />
+                <span>{t('adaptBtnAddShot')}</span>
+              </button>
+            ) : null}
           </div>
         </div>
       }
       footerBar={
         <div className="monitor-bar">
           <div className="take-pills">
-            <span style={{ color: 'var(--text-2)', fontSize: 11 }}>{t('monTakeLabel')}</span>
+            <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>{t('monTakeLabel')}</span>
             {takes.length === 0 ? (
-              <span style={{ color: 'var(--text-2)', fontSize: 11 }}>{t('monTakeEmpty')}</span>
+              <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>{t('monTakeEmpty')}</span>
             ) : (
               takes.map((tk, idx) => (
                 <button
@@ -142,7 +169,7 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
           {activeTake?.engineSummary && (
             <span
               style={{
-                color: 'var(--text-2)',
+                color: 'var(--text-faint)',
                 fontSize: 10,
                 maxWidth: 420,
                 overflow: 'hidden',
