@@ -6,6 +6,7 @@ import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import type { Clip } from '../types/project'
+import { useShowPerfInfo } from '../utils/uiPrefs'
 import { PauseIcon, PlayIcon } from './Icons'
 import { ViewerOverlay, type ActiveCanvasCaption, type SafeZoneRect, type SlipPreviewState } from './ViewerOverlay'
 
@@ -242,6 +243,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
   const ex = getExtraTranslations(language)
   const wb = getWaveBTranslations(language)
 
+  const showPerfInfo = useShowPerfInfo()
   const [zoomMode, setZoomMode] = useState<ViewerZoomMode>('fit')
   const [editingTc, setEditingTc] = useState(false)
   const [tcDraft, setTcDraft] = useState('')
@@ -299,8 +301,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
           </select>
           <button
             type="button"
-            className={`tool-btn ${showGuides ? 'active' : ''}`}
-            style={{ height: 22, fontSize: 10.5, padding: '0 7px' }}
+            className={`tool-btn dc-viewer-ctrl-btn ${showGuides ? 'active' : ''}`}
             onClick={onToggleGuides}
             title={ex.guidesBtn}
           >
@@ -309,8 +310,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
           {onToggleSafeZones && (
             <button
               type="button"
-              className={`tool-btn ${showSafeZones ? 'active' : ''}`}
-              style={{ height: 22, fontSize: 10.5, padding: '0 7px' }}
+              className={`tool-btn dc-viewer-ctrl-btn ${showSafeZones ? 'active' : ''}`}
               onClick={onToggleSafeZones}
               title={language === 'zh-CN' ? '18×32 人脸避让安全区绿框' : '18×32 Face-Safe Zone Overlay'}
             >
@@ -319,8 +319,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
           )}
           <button
             type="button"
-            className={`tool-btn ${overlayEnabled ? 'active' : ''}`}
-            style={{ height: 22, fontSize: 10.5, padding: '0 7px' }}
+            className={`tool-btn dc-viewer-ctrl-btn ${overlayEnabled ? 'active' : ''}`}
             onClick={onToggleOverlay}
             title={ex.overlayBtn}
           >
@@ -328,8 +327,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
           </button>
           <button
             type="button"
-            className={`tool-btn ${fullscreenViewer ? 'active' : ''}`}
-            style={{ height: 22, fontSize: 10.5, padding: '0 7px' }}
+            className={`tool-btn dc-viewer-ctrl-btn ${fullscreenViewer ? 'active' : ''}`}
             onClick={onToggleFullscreen}
             title={fullscreenViewer ? wb.viewerExitFullscreen : wb.viewerFullscreen}
           >
@@ -363,7 +361,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
               <div className="viewer-empty-title">{wb.viewerEmptyTitle}</div>
               <div className="viewer-empty-sub">{wb.viewerEmptySub}</div>
               <div className="viewer-empty-actions">
-                <button type="button" className="pill-btn prominent" onClick={onOpenImport}>
+                <button type="button" className="pill-btn" onClick={onOpenImport}>
                   {tr.importBtn.trim().startsWith('+') ? tr.importBtn : `+ ${tr.importBtn}`}
                 </button>
                 <button type="button" className="pill-btn" onClick={onOpenCases}>
@@ -406,7 +404,7 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
         </div>
       </div>
 
-      <div className={`transport-bar ${fullscreenViewer ? 'transport-bar-fs' : ''}`}>
+      <div className={`transport-bar dc-transport ${fullscreenViewer ? 'transport-bar-fs' : ''}`}>
         <div className="transport-tc-group">
           {editingTc ? (
             <input
@@ -511,7 +509,11 @@ export const PreviewStagePane: React.FC<PreviewStagePaneProps> = React.memo(({
             data-testid="preview-transport-badge"
             data-render-backend={renderBackend}
             data-transport-mode={transportMode || ''}
-            className={`tool-btn mono transport-res-badge ${renderBackend !== '2d' ? 'active' : ''}`}
+            data-perf-visible={showPerfInfo ? '1' : '0'}
+            aria-hidden={showPerfInfo ? undefined : true}
+            className={`tool-btn mono transport-res-badge ${renderBackend !== '2d' ? 'active' : ''}${
+              showPerfInfo ? '' : ' dc-perf-hidden'
+            }`}
             title={
               `${renderWidth}×${renderHeight} · ${
                 renderBackend === 'webgl2-pbo'

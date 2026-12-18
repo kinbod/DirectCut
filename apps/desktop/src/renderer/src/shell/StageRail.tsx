@@ -6,6 +6,7 @@ import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { getTranslations } from '../i18n'
 import { getStageLabel, getVisibleStages, type ShellStageId } from './stages'
+import { kbd } from './kbd'
 
 export interface StageRailProps {
   language: AppLanguage
@@ -49,12 +50,9 @@ export const StageRail: React.FC<StageRailProps> = React.memo(({
               className={`dc-stage-btn ${active ? 'active' : ''}`}
               aria-current={active ? 'page' : undefined}
               onClick={() => onSelectStage(st.id)}
-              title={`${label} (${st.shortcutLabel})`}
+              title={`${label} (${kbd(st.shortcutLabel)})`}
             >
               <span className="dc-stage-btn-bar" aria-hidden="true" />
-              <span className="dc-stage-btn-num mono" aria-hidden="true">
-                {st.shortcutNum}
-              </span>
               <span className="dc-stage-btn-icon" aria-hidden="true">
                 <StudioIcon name={st.icon} size={17} />
               </span>
@@ -70,7 +68,7 @@ export const StageRail: React.FC<StageRailProps> = React.memo(({
           data-testid="top-bar-settings"
           className={`dc-rail-util-btn ${showSettings ? 'active' : ''}`}
           onClick={onOpenSettings}
-          title={`${tr.settings} (Ctrl+,)`}
+          title={`${tr.settings} (${kbd('Ctrl+,')})`}
           aria-label={tr.settings}
         >
           <StudioIcon name="gear" size={16} />

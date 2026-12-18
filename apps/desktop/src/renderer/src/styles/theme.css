@@ -32,6 +32,10 @@
   --clip-text: #452920;
   --clip-stroke: rgba(255, 255, 255, 0.14);
   --accent-soft: rgba(255, 74, 28, 0.16);
+  /* 中性选中态（页签 / 分段 / 筛选胶囊）：橙色只留给主操作与关键状态 */
+  --sel-bg: #343846;
+  --sel-fg: #f1f2f5;
+  --sel-border: #50566b;
   --green: #10b981;
   --green-soft: rgba(16, 185, 129, 0.14);
   --purple: #8b5cf6;
@@ -76,6 +80,9 @@
   --clip-text: #2a2a2a;
   --clip-stroke: #3c3c3c;
   --accent-soft: rgba(255, 74, 28, 0.18);
+  --sel-bg: #474747;
+  --sel-fg: #f2f2f0;
+  --sel-border: #646464;
   --green: #22c55e;
   --green-soft: rgba(34, 197, 94, 0.15);
   --purple: #a78bfa;
@@ -120,6 +127,9 @@
   --clip-text: #261c11;
   --clip-stroke: #3d2e1c;
   --accent-soft: rgba(255, 164, 58, 0.18);
+  --sel-bg: #47361f;
+  --sel-fg: #f7e7cf;
+  --sel-border: #6e5434;
   --green: #34d399;
   --green-soft: rgba(52, 211, 153, 0.15);
   --purple: #c084fc;
@@ -164,6 +174,10 @@
   --clip-text: #73736f;
   --clip-stroke: #858580;
   --accent-soft: rgba(240, 69, 26, 0.12);
+  /* 亮色主题用深色反白选中态，保证与白色底板拉开足够对比 */
+  --sel-bg: #3a3a37;
+  --sel-fg: #ffffff;
+  --sel-border: #3a3a37;
   --green: #047857;
   --green-soft: rgba(4, 120, 87, 0.12);
   --purple: #6d28d9;
@@ -8982,4 +8996,122 @@ input[type='range'] {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ============================================================================
+ * UX v2.0.0 · 强调色纪律（#7）：通用页签 / 分段切换 / 筛选胶囊的选中态改为中性高亮。
+ * 橙色实心只保留给阶段主操作按钮、当前阶段指示与关键状态。
+ * ============================================================================ */
+.pill-btn.active,
+.titlebar-seg-btn.active,
+.media-filter-pill.active,
+.media-folder-pill.active,
+.case-filter-pill.active,
+.gallery-tab-btn.active,
+.dock-pill.active,
+.magic-effort-btn.active,
+.transport-step-btn.active,
+.settings-tab-btn.active,
+.scope-tab-btn.active,
+.viewer-chip-btn.active,
+.viewer-float-btn.active {
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
+  font-weight: 600;
+}
+
+.media-view-btn.active,
+.resource-dock-tab.active {
+  color: var(--sel-fg, var(--text));
+}
+
+.resource-dock-tab.active::after,
+.inspector-capcut-tab.active::after {
+  background: var(--sel-fg, var(--text));
+}
+
+/* ============================================================================
+ * UX v2.0.0 · 最小字号基线（#16）：通用界面标签 ≥ 12px，徽章 / 键帽 ≥ 11px。
+ * 仅覆盖通用类；时间线内部刻度、电平、时间码等数值读数不在此列。
+ * ============================================================================ */
+.section-label {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.settings-hint,
+.pill-btn,
+.tool-btn,
+.library-header-actions .tool-btn,
+.media-filter-pill,
+.media-folder-pill,
+.media-folder-action-btn,
+.dock-pill,
+.case-filter-pill,
+.gallery-tab-btn,
+.magic-effort-btn,
+.magic-tier-btn,
+.settings-tab-btn,
+.theme-preview-label,
+.settings-lang-en,
+.case-meta-line,
+.model-card-meta,
+.version-row-meta,
+.caption-subhead,
+.timeline-tabs-action-btn,
+.viewer-chip-btn,
+.viewer-float-btn {
+  font-size: 12px;
+}
+
+.shortcut-kbd-btn {
+  font-size: 11.5px;
+}
+
+.autosave-indicator,
+.gpu-badge,
+.media-badge-tl,
+.media-duration,
+.magic-kbd,
+.magic-mode-badge,
+.shuttle-badge,
+.ctx-shortcut,
+.health-sev-badge,
+.settings-lang-badge,
+.transport-res-badge,
+.viewer-hud-badge,
+.case-count-pill,
+.case-filter-count,
+.case-badge,
+.case-author-pill,
+.case-highlight-tag,
+.viewer-source-badge,
+.export-est-badge,
+.export-reframe-tag,
+.magic-mention-pill,
+.own-agent-tag,
+.magic-dag-badge,
+.trans-headroom-badge,
+.model-badge,
+.watch-folder-tag,
+.transcript-speaker-pill,
+.version-kind-badge,
+.gallery-badge,
+.multicam-cam-badge,
+.multicam-live-badge,
+.interactive-matte-point-pill,
+.fx-pkg-kind-badge,
+.interactive-matte-track-badge,
+.viewer-matte-track-pill,
+.viewer-matte-track-badge,
+.onnx-ep-badge,
+.timeline-ai-menu-kbd,
+.timeline-ai-state-pill,
+.dock-gen-shot-pill,
+.dock-gen-take-pill,
+.dock-gen-status-pill,
+.dock-gen-badges-br span,
+.inspector-lineage-badge.is-outdated {
+  font-size: 11px;
 }

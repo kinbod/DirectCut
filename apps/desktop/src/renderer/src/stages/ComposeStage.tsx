@@ -238,7 +238,7 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
           await studio.refreshCanvasGraph(false)
         }}
         onRenderShotDraft={(shotId) => {
-          void studio.runAction('render_shot_draft', { shotId, async: true }, zh ? '已提交 Draft 渲染队列' : 'Queued Draft render', false)
+          void studio.runAction('render_shot_draft', { shotId, async: true }, zh ? '已提交草稿渲染队列' : 'Queued Draft render', false)
         }}
         onRefineShot={(shotId, tier) => {
           void studio.runAction('refine_shot', { shotId, tier, async: true }, zh ? `已提交 ${tier} 精修队列` : `Queued ${tier} refine`, false)

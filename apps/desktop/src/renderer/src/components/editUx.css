@@ -1,0 +1,301 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut | GPL-3.0-or-later OR Commercial */
+/* 剪辑阶段 UX 调整（资源坞页签 / 预览传输区 / 时间线工具条分组 / 二级工具栏序列信息） */
+
+/* ============================================================================
+ * 二级工具栏：当前序列信息（等宽小字）
+ * ============================================================================ */
+.dc-edit-seq-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-edit-seq-name {
+  color: var(--text);
+  font-weight: 600;
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dc-edit-seq-dot {
+  color: var(--text-faint);
+}
+
+/* ============================================================================
+ * P0 #1 资源坞 8 页签：宽度足够时「图标 + 文字」，窄宽自动切为「仅图标 + tooltip」
+ * 采用容器查询，阈值按中/英文标签自然宽度留足余量，任何宽度下 8 个页签都完整可见。
+ * ============================================================================ */
+.resource-dock-nav.dc-dock-nav {
+  container-type: inline-size;
+  container-name: dc-dock-nav;
+  gap: 2px;
+  padding: 6px 6px 0;
+  overflow: hidden;
+}
+
+.dc-dock-nav .resource-dock-tab {
+  flex: 1 0 auto;
+  min-width: 0;
+  padding: 6px 6px 7px;
+  gap: 3px;
+}
+
+.dc-dock-nav .resource-dock-tab-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 15px;
+  font-size: 14px;
+}
+
+.dc-dock-nav .resource-dock-tab-lbl {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 选中态：中性高亮（橙色只留给阶段主操作，与 theme.css --sel-* 四主题一致） */
+.dc-dock-nav .resource-dock-tab.active,
+.dc-dock-nav .resource-dock-tab.active:hover {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+}
+
+.dc-dock-nav .resource-dock-tab.active::after {
+  background: var(--sel-fg, var(--text));
+}
+
+@container dc-dock-nav (max-width: 371px) {
+  .dc-dock-nav.is-zh .resource-dock-tab {
+    flex: 1 1 0;
+    padding: 8px 0;
+  }
+  .dc-dock-nav.is-zh .resource-dock-tab-lbl {
+    display: none;
+  }
+}
+
+@container dc-dock-nav (max-width: 435px) {
+  .dc-dock-nav.is-en .resource-dock-tab {
+    flex: 1 1 0;
+    padding: 8px 0;
+  }
+  .dc-dock-nav.is-en .resource-dock-tab-lbl {
+    display: none;
+  }
+}
+
+/* ============================================================================
+ * P0 #6 预览传输区：时间码列按内容定宽永不截断；窄宽时隐藏电平条
+ * ============================================================================ */
+.transport-bar.dc-transport {
+  container-type: inline-size;
+  container-name: dc-transport;
+  grid-template-columns: max-content minmax(0, 1fr) minmax(0, max-content);
+}
+
+.dc-transport .transport-tc-group {
+  overflow: visible;
+}
+
+.dc-transport .timecode-total {
+  overflow: visible;
+  text-overflow: clip;
+  font-size: 12px;
+}
+
+.dc-transport .transport-controls-center {
+  justify-self: center;
+}
+
+@container dc-transport (max-width: 680px) {
+  .transport-bar.dc-transport {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .dc-transport .led-meter-box {
+    display: none;
+  }
+  .dc-transport .timecode-main {
+    font-size: 16px;
+  }
+  .dc-transport .transport-controls-center {
+    gap: 3px;
+  }
+}
+
+/* 预览区右上浮控按钮（≥ 12px 标签 + 中性 --sel-* 选中态） */
+.viewer-stage-controls .tool-btn.dc-viewer-ctrl-btn {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 7px;
+}
+
+.viewer-stage-controls .tool-btn.dc-viewer-ctrl-btn.active,
+.viewer-stage-controls .tool-btn.dc-viewer-ctrl-btn.active:hover {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+}
+
+@container dc-transport (max-width: 480px) {
+  .dc-transport .transport-step-btn {
+    width: 22px;
+  }
+  .dc-transport .timecode-main {
+    font-size: 15px;
+  }
+}
+
+/* P1 #11 渲染后端 / 耗时信息条：仅在「设置 › 显示性能信息」开启时显示（DOM 保留供自检读取） */
+.transport-res-badge.dc-perf-hidden {
+  display: none !important;
+}
+
+/* ============================================================================
+ * P1 #10 时间线工具条分组：图标按钮组 + 插入 ▾ / 吸附与联动 ▾ / AI 工具 ▾
+ * 选择器加 .dc-tl-toolbar 提升优先级，覆盖历史窄屏 9.8px 压缩规则（标签 ≥ 12px）。
+ * ============================================================================ */
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar {
+  padding: 0 8px;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .tool-group {
+  gap: 2px;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .tool-group + .tool-group {
+  padding-left: 8px;
+  margin-left: 0;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .tool-sep {
+  margin: 0 4px;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .tool-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .tool-btn.dc-tl-icon-btn {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .timeline-zoom-slider {
+  width: 72px;
+}
+
+.dc-tl-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 7px;
+  background: var(--well);
+  border: 1px solid var(--hairline);
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .dc-tl-seg .tool-btn.dc-tl-icon-btn {
+  height: 24px;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .dc-tl-seg .tool-btn.active,
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .dc-tl-seg .tool-btn.active:hover {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+}
+
+.dc-tl-menu-btn {
+  font-weight: 600;
+}
+
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .dc-tl-menu-btn.is-open,
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .dc-tl-menu-btn.is-open:hover,
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .timeline-ai-tools-btn.active,
+.dc-edit-host .timeline-toolbar.dc-tl-toolbar .timeline-ai-tools-btn.active:hover {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+}
+
+/* 下拉菜单（复用 AI 工具弹层外观） */
+.timeline-ai-popover.dc-tl-menu {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.dc-tl-menu .timeline-ai-popover-head {
+  font-size: 12px;
+}
+
+.dc-tl-menu .timeline-ai-menu-item {
+  font-size: 12px;
+}
+
+.dc-tl-menu .timeline-ai-menu-kbd,
+.dc-tl-menu .timeline-ai-state-pill {
+  font-size: 11px;
+}
+
+.dc-tl-menu-item[draggable='true'] {
+  cursor: grab;
+}
+
+.dc-tl-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid var(--control);
+  background: var(--well);
+  color: var(--text);
+}
+
+.dc-tl-menu-check.active .dc-tl-check {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--text-dim));
+}
+
+.dc-tl-menu-check.active .timeline-ai-menu-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dc-tl-menu-check:not(.active) .timeline-ai-menu-label {
+  color: var(--text-dim);
+}
+
+.dc-tl-menu-sep {
+  display: block;
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--stroke);
+  flex-shrink: 0;
+}
+
+.dc-tl-menu-subhead {
+  padding: 3px 9px 1px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-faint);
+  letter-spacing: 0.03em;
+}

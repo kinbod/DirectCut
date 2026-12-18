@@ -526,7 +526,12 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
         outlineOffset: -2
       }}
     >
-      <nav className="resource-dock-nav" aria-label={zh ? '剪辑资源导航' : 'Resource Dock'}>
+      {/* 窄宽（容器查询）自动切换为仅图标 + tooltip，保证 8 个页签在任意宽度下完整可见 */}
+      <nav
+        className={`resource-dock-nav dc-dock-nav ${zh ? 'is-zh' : 'is-en'}`}
+        aria-label={zh ? '剪辑资源导航' : 'Resource Dock'}
+        data-testid="resource-dock-nav"
+      >
         {DOCK_TABS.map((t) => (
           <button
             key={t.id}
@@ -535,9 +540,11 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
             className={`resource-dock-tab${dockTab === t.id ? ' active' : ''}`}
             onClick={() => setDockTab(t.id)}
             title={zh ? t.zh : t.en}
+            aria-label={zh ? t.zh : t.en}
+            aria-pressed={dockTab === t.id}
           >
             <span className="resource-dock-tab-ico" aria-hidden="true">
-              {t.id === 'generated' ? <StudioIcon name="clapper" size={13} /> : t.icon}
+              {t.id === 'generated' ? <StudioIcon name="clapper" size={14} /> : t.icon}
             </span>
             <span className="resource-dock-tab-lbl">{zh ? t.zh : t.en}</span>
             {t.id === 'generated' && hasOutdatedGeneratedTakes && (
@@ -885,7 +892,7 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                     <button
                       type="button"
                       data-testid="tts-insert-btn"
-                      className="pill-btn prominent"
+                      className="pill-btn"
                       style={{ flex: 1.4, justifyContent: 'center' }}
                       disabled={ttsBusy}
                       onClick={() => void handleSynthesizeSpeech(true)}
@@ -990,7 +997,7 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                 <>
                   <button
                     type="button"
-                    className="pill-btn prominent"
+                    className="pill-btn"
                     style={{ width: '100%', justifyContent: 'center', marginBottom: 6 }}
                     onClick={onAddPlainTitle}
                   >
@@ -1000,11 +1007,12 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                     <button
                       type="button"
                       data-testid="dock-auto-captions-btn"
-                      className="tool-btn active"
+                      className="tool-btn"
                       style={{ width: '100%', justifyContent: 'center', marginBottom: 8, height: 28 }}
                       onClick={onOneClickAutoCaptions}
                     >
-                      {zh ? '✨ 一键自动识别字幕' : '✨ One-Click Auto Captions'}
+                      <StudioIcon name="spark" size={12} />
+                      <span>{zh ? '一键自动识别字幕' : 'One-Click Auto Captions'}</span>
                     </button>
                   )}
 
@@ -1012,7 +1020,7 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                     <div style={{ marginBottom: 10 }}>
                       <div
                         style={{
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 700,
                           color: 'var(--text-dim)',
                           marginBottom: 5,
@@ -1239,15 +1247,16 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                 <>
                   <div className="fx-packages-section" data-testid="transition-packages-section">
                     <div className="fx-packages-header">
-                      <span className="fx-packages-title">
+                      <span className="fx-packages-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <StudioIcon name="spark" size={12} />
                         {zh
-                          ? `✨ 扩展转场包 (${filteredTransitionPackages.length})`
-                          : `✨ Extension Transition Packages (${filteredTransitionPackages.length})`}
+                          ? `扩展转场包 (${filteredTransitionPackages.length})`
+                          : `Extension Transition Packages (${filteredTransitionPackages.length})`}
                       </span>
                       <button
                         type="button"
                         className="tool-btn"
-                        style={{ height: 20, fontSize: 9.5, padding: '0 6px', flexShrink: 0 }}
+                        style={{ height: 22, fontSize: 11, padding: '0 6px', flexShrink: 0 }}
                         disabled={fxPackagesLoading}
                         onClick={() => void onReloadFxPackages?.()}
                         title={zh ? '重新扫描声明式转场包目录' : 'Reload declarative transition packages'}
@@ -1411,7 +1420,7 @@ export const ResourceDockPane: React.FC<ResourceDockPaneProps> = React.memo((pro
                       <button
                         type="button"
                         data-testid="btn-open-produce-stage"
-                        className="pill-btn prominent"
+                        className="pill-btn"
                         onClick={() => onOpenProduceStage?.()}
                         disabled={!onOpenProduceStage}
                       >

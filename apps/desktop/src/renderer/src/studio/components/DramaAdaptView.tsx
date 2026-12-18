@@ -356,7 +356,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">1</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep1Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep1Sub')}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('adaptStep1Sub')}</div>
           </div>
         </button>
 
@@ -369,7 +369,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">2</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep2Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep2Sub')}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('adaptStep2Sub')}</div>
           </div>
         </button>
 
@@ -382,7 +382,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">3</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep3Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep3Sub')}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('adaptStep3Sub')}</div>
           </div>
         </button>
 
@@ -395,7 +395,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
           <span className="adapt-step-num">4</span>
           <div>
             <div style={{ fontWeight: 700, fontSize: 12 }}>{t('adaptStep4Title')}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('adaptStep4Sub')}</div>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('adaptStep4Sub')}</div>
           </div>
         </button>
       </div>
@@ -427,7 +427,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                       <span className="wb-pill">{s.aspectRatio}</span>
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45 }}>{s.logline}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>{s.genre} · {s.durationHint}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{s.genre} · {s.durationHint}</div>
                   </button>
                 ))}
               </div>
@@ -532,7 +532,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                 <button
                   type="button"
-                  className="btn btn-accent"
+                  className="btn uxsa-btn-strong"
                   data-testid="btn-adapt-analyze"
                   disabled={effectiveBusy}
                   onClick={() => void handleAnalyze()}
@@ -597,7 +597,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                         <span className="wb-pill">{ch.role} · {ch.archetype}</span>
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{ch.visualPrompt}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
                         {t('adaptS2VoiceStyle', { style: ch.voiceStyle })}
                       </div>
                     </div>
@@ -644,7 +644,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                         {t('adaptS2HookStrategy', { strategy: dir.hookStrategy })}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--text-dim)', lineHeight: 1.5 }}>{dir.summary}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginTop: 'auto' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 'auto' }}>
                         {t('adaptS2Tone', { tone: dir.tone })}
                       </div>
                     </button>
@@ -668,7 +668,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-accent"
+                    className="btn uxsa-btn-strong"
                     data-testid="btn-adapt-draft"
                     disabled={effectiveBusy}
                     onClick={() => void handleDraftScript()}
@@ -696,7 +696,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                   <button type="button" className="btn btn-xs" onClick={() => setStep(2)}>
                     {t('adaptBtnPrevStep')}
                   </button>
-                  <button type="button" className="btn btn-xs btn-accent" data-testid="btn-adapt-goto-step4" onClick={() => setStep(4)}>
+                  <button type="button" className="btn btn-xs uxsa-btn-strong" data-testid="btn-adapt-goto-step4" onClick={() => setStep(4)}>
                     {t('adaptBtnGotoStep4')}
                   </button>
                 </div>
@@ -764,10 +764,10 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                           value={s.mode}
                           onChange={(e) => updateShot(idx, { mode: e.target.value as ShotMode })}
                         >
-                          <option value="i2va">{t('adaptModeI2va')}</option>
-                          <option value="fl2va">{t('adaptModeFl2va')}</option>
-                          <option value="ref2va">{t('adaptModeRef2va')}</option>
-                          <option value="t2va">{t('adaptModeT2va')}</option>
+                          <option value="i2va">{t('uxsaModeI2va')}</option>
+                          <option value="fl2va">{t('uxsaModeFl2va')}</option>
+                          <option value="ref2va">{t('uxsaModeRef2va')}</option>
+                          <option value="t2va">{t('uxsaModeT2va')}</option>
                         </select>
                         <input
                           className="input"
@@ -972,7 +972,17 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span className="wb-pill accent">{s.code}</span>
                       <b style={{ fontSize: 12 }}>{s.title}</b>
-                      <span className="wb-pill">{s.mode}</span>
+                      <span className="wb-pill" title={s.mode}>
+                        {s.mode === 'i2va'
+                          ? t('uxsaModeI2va')
+                          : s.mode === 'fl2va'
+                            ? t('uxsaModeFl2va')
+                            : s.mode === 'ref2va'
+                              ? t('uxsaModeRef2va')
+                              : s.mode === 't2va'
+                                ? t('uxsaModeT2va')
+                                : s.mode}
+                      </span>
                       <span style={{ fontSize: 11, color: 'var(--text-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {s.dialogue ? `"${s.dialogue}"` : s.prompt}
                       </span>
@@ -993,7 +1003,7 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  className="btn btn-accent"
+                  className="btn uxsa-btn-strong"
                   data-testid="btn-adapt-build-project"
                   disabled={effectiveBusy}
                   onClick={() => void handleBuildProject()}

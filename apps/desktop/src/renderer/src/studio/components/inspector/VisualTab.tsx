@@ -261,9 +261,9 @@ export const VisualTab: React.FC<VisualTabProps> = ({
             })}
           >
             <div className="field-label" style={{ marginBottom: 5 }}>
-              <span>
+              <span title={shot.mode === 'fl2va' ? 'FL2VA' : 'I2VA'}>
                 {t('inspVisFirstFrameLabel', {
-                  mode: shot.mode === 'fl2va' ? t('inspVisFirstFrameModeFl2va') : t('inspVisFirstFrameModeI2va')
+                  mode: shot.mode === 'fl2va' ? t('uxcpVisModeFl2va') : t('uxcpVisModeI2va')
                 })}
               </span>
               <div style={{ display: 'flex', gap: 4 }}>
@@ -275,7 +275,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                 {onPickAndBindImage && (
                   <button
                     type="button"
-                    className="btn btn-xs btn-accent"
+                    className="btn btn-xs"
                     onClick={() => void onPickAndBindImage(shot.id, 'first_frame')}
                   >
                     <StudioIcon name="folder" size={12} style={{ marginRight: 3 }} />
@@ -322,7 +322,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
             })}
           >
             <div className="field-label" style={{ marginBottom: 4 }}>
-              <span>{t('inspVisLastFrameLabel')}</span>
+              <span title="FL2VA">{t('uxcpVisLastFrameLabel')}</span>
               {shot.lastFrameAssetId && (
                 <button
                   type="button"
@@ -379,11 +379,11 @@ export const VisualTab: React.FC<VisualTabProps> = ({
           })}
         >
           <div className="field-label" style={{ marginBottom: 6 }}>
-            <span>{t('inspVisRefTitle')}</span>
+            <span title={t('uxcpVisRefTip')}>{t('uxcpVisRefTitle')}</span>
             {onPickAndBindImage && (
               <button
                 type="button"
-                className="btn btn-xs btn-accent"
+                className="btn btn-xs"
                 onClick={() => void onPickAndBindImage(shot.id, 'ref')}
               >
                 <StudioIcon name="folder" size={12} style={{ marginRight: 3 }} />
@@ -398,10 +398,10 @@ export const VisualTab: React.FC<VisualTabProps> = ({
               value={addRefId}
               onChange={(e) => void addRefBinding(e.target.value)}
             >
-              <option value="">{t('inspVisAddRefPh')}</option>
+              <option value="">{t('uxcpVisAddRefPh')}</option>
               {refCapableAssets.map((a) => (
                 <option key={a.id} value={a.id}>
-                  [{a.kind === 'refmod' ? 'RefMod' : a.kind}] {a.name}
+                  [{a.kind === 'refmod' ? t('uxcpRefModShort') : a.kind}] {a.name}
                 </option>
               ))}
             </select>
@@ -472,7 +472,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
               {onPickMotionVideo && (
                 <button
                   type="button"
-                  className="btn btn-xs btn-accent"
+                  className="btn btn-xs"
                   data-testid="btn-pick-motion-video"
                   onClick={() => void onPickMotionVideo(shot.id)}
                 >
@@ -503,10 +503,10 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                   >
                     {resolvedMotionPath.split(/[\\/]/).pop()}
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }} title={motionEngine === 'controlnet_canny' ? 'ControlNet Canny' : 'OmniRef 0.25MP'}>
                     {motionEngine === 'controlnet_canny'
                       ? t('inspVisMotionDescControlnet')
-                      : t('inspVisMotionDescOmniref')}
+                      : t('uxcpVisMotionDescOmniref')}
                   </div>
                 </div>
                 <button type="button" className="btn btn-xs" onClick={() => void onClearRef(shot.id, 'motion')}>
@@ -591,7 +591,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
               <span>{t('inspVisMotionEngineLabel')}</span>
               <span
                 style={{
-                  fontSize: 10,
+                  fontSize: 11,
                   color:
                     motionEngine === 'controlnet_canny'
                       ? hwStatus?.videoCapabilities?.motion2vaControlnet
@@ -599,12 +599,13 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                         : 'var(--amber)'
                       : 'var(--green)'
                 }}
+                title={motionEngine === 'controlnet_canny' ? 'ControlNet Canny' : 'OmniRef'}
               >
                 {motionEngine === 'controlnet_canny'
                   ? hwStatus?.videoCapabilities?.motion2vaControlnet
                     ? t('inspVisControlnetReady')
                     : t('inspVisControlnetMissing')
-                  : t('inspVisOmnirefReady')}
+                  : t('uxcpVisOmnirefReady')}
               </span>
             </label>
             <select
@@ -612,8 +613,9 @@ export const VisualTab: React.FC<VisualTabProps> = ({
               data-testid="select-motion-engine"
               value={motionEngine}
               onChange={(e) => void onPatchShot(shot.id, { motionEngine: e.target.value })}
+              title="OmniRef / ControlNet Canny"
             >
-              <option value="omniref_motion">{t('inspVisOptMotionOmniref')}</option>
+              <option value="omniref_motion">{t('uxcpVisOptMotionOmniref')}</option>
               <option value="controlnet_canny">{t('inspVisOptMotionControlnet')}</option>
             </select>
           </div>
@@ -707,7 +709,7 @@ export const VisualTab: React.FC<VisualTabProps> = ({
               {onPickMotionVideo && (
                 <button
                   type="button"
-                  className="btn btn-xs btn-accent"
+                  className="btn btn-xs"
                   onClick={() => void onPickMotionVideo(shot.id)}
                 >
                   <StudioIcon name="folder" size={12} style={{ marginRight: 3 }} />

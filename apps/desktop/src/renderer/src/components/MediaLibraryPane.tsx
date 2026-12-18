@@ -584,7 +584,7 @@ export const MediaLibraryPane: React.FC<MediaLibraryPaneProps> = React.memo(({
                 <div className="empty-cta-stack">
                   <button
                     type="button"
-                    className="pill-btn prominent"
+                    className="pill-btn"
                     onClick={onOpenCases}
                     title={ex.casesModalSubtitle}
                   >

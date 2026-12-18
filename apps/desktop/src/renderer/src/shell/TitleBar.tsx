@@ -8,6 +8,7 @@ import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import type { MagicStageState } from '../types/magicAnim'
+import { kbd } from './kbd'
 import {
   getStageDef,
   getStageLabel,
@@ -208,7 +209,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
                   <StudioIcon name="plus" size={13} />
                   <span>{zh ? '新建工程' : 'New Project'}</span>
                 </span>
-                <kbd className="mono">Ctrl+N</kbd>
+                <kbd className="mono">{kbd('Ctrl+N')}</kbd>
               </button>
 
               <button
@@ -224,7 +225,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
                   <StudioIcon name="folder" size={13} />
                   <span>{zh ? '打开工程 (.dcut / .room / .dstudio)' : 'Open Project…'}</span>
                 </span>
-                <kbd className="mono">Ctrl+O</kbd>
+                <kbd className="mono">{kbd('Ctrl+O')}</kbd>
               </button>
 
               <button
@@ -240,7 +241,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
                   <StudioIcon name="save" size={13} />
                   <span>{tr.save}</span>
                 </span>
-                <kbd className="mono">Ctrl+S</kbd>
+                <kbd className="mono">{kbd('Ctrl+S')}</kbd>
               </button>
 
               <button
@@ -256,7 +257,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
                   <StudioIcon name="doc" size={13} />
                   <span>{zh ? '另存为…' : 'Save As…'}</span>
                 </span>
-                <kbd className="mono">Ctrl+Shift+S</kbd>
+                <kbd className="mono">{kbd('Ctrl+Shift+S')}</kbd>
               </button>
 
               <div className="dc-menu-divider" />
@@ -395,7 +396,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
             type="button"
             className="dc-tab-add-btn"
             onClick={onCreateNewTab}
-            title={`${ex.scNewTab} (Ctrl+N)`}
+            title={`${ex.scNewTab} (${kbd('Ctrl+N')})`}
             aria-label={ex.scNewTab}
           >
             +
@@ -403,12 +404,18 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
         </div>
       </div>
 
-      {/* Center: Stage Breadcrumb + Sub-view Tabs (auto-hidden when stage has 1 sub-view) */}
+      {/* Center: Stage Breadcrumb + Sub-view Tabs.
+          子标签可见时面包屑只保留阶段名（当前子视图由子标签选中态表达，不重复）；
+          单子视图阶段（如制片）保留「阶段 › 子视图」。 */}
       <div className="dc-titlebar-center">
         <div className={`dc-breadcrumb ${!showSubTabs ? 'dc-breadcrumb-solo' : ''}`} title={`${stageLabel} › ${subLabel}`}>
           <span className="dc-breadcrumb-stage">{stageLabel}</span>
-          <span className="dc-breadcrumb-sep" aria-hidden="true">›</span>
-          <span className="dc-breadcrumb-sub">{subLabel}</span>
+          {!showSubTabs && (
+            <>
+              <span className="dc-breadcrumb-sep" aria-hidden="true">›</span>
+              <span className="dc-breadcrumb-sub">{subLabel}</span>
+            </>
+          )}
         </div>
 
         {showSubTabs && (
@@ -460,11 +467,11 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
             data-testid="btn-command-palette"
             className="dc-cmdk-trigger"
             onClick={() => onOpenCommandPalette(false)}
-            title={zh ? '统一命令面板与 > Magic AI (Ctrl+K)' : 'Command Palette & > Magic AI (Ctrl+K)'}
+            title={zh ? `统一命令面板与 > Magic AI (${kbd('Ctrl+K')})` : `Command Palette & > Magic AI (${kbd('Ctrl+K')})`}
           >
             <StudioIcon name="spark" size={12} />
             <span className="dc-cmdk-text">{zh ? '命令 / AI' : 'Cmd / AI'}</span>
-            <kbd className="mono">⌘K</kbd>
+            <kbd className="mono">{kbd('Ctrl+K')}</kbd>
           </button>
         )}
 
@@ -498,7 +505,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
             }}
           >
             <span>{tr.save}</span>
-            <kbd className="mono">Ctrl+S</kbd>
+            <kbd className="mono">{kbd('Ctrl+S')}</kbd>
           </button>
           <button
             type="button"

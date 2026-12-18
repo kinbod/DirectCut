@@ -23,8 +23,8 @@ export interface StoryboardDockProps {
   onAddShot: () => void
   onDeleteShot: (id: string) => void
   onMoveShot: (id: string, delta: -1 | 1) => void
-  onOpenAuditModal: () => void
-  onBatchDraft: () => void
+  onOpenAuditModal?: () => void
+  onBatchDraft?: () => void
   onExportRoughCut: () => void
   onCancelJob: (jobId: string) => void
 }
@@ -44,12 +44,34 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
   onAddShot,
   onDeleteShot,
   onMoveShot,
-  onOpenAuditModal,
-  onBatchDraft,
   onExportRoughCut,
   onCancelJob
 }) => {
   const { t } = useStudioI18n(lang)
+  const formatShotMode = (mode: StudioShot['mode']): string => {
+    switch (mode) {
+      case 't2va':
+        return t('inspModeT2vaShort')
+      case 'i2va':
+        return t('inspModeI2vaShort')
+      case 'fl2va':
+        return t('inspModeFl2vaShort')
+      case 'ref2va':
+        return t('inspModeRef2vaShort')
+      case 'motion2va':
+        return t('inspModeMotion2vaShort')
+      case 'viggle_swap':
+        return t('inspModeViggleSwapShort')
+      case 'viggle_edit':
+        return t('inspModeViggleEditShort')
+      case 'image':
+        return t('uxcpDockModeImage')
+      case 'upscale_only':
+        return t('uxcpDockModeUpscale')
+      default:
+        return mode
+    }
+  }
   const [showQueue, setShowQueue] = useState(false)
   const [localCollapsed, setLocalCollapsed] = useState(false)
   const [customHeight, setCustomHeight] = useState<number | null>(() => {
@@ -66,7 +88,7 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
   const isCollapsed = collapsed !== undefined ? collapsed : localCollapsed
   const activeCount = jobs.filter((j) => j.status === 'running' || j.status === 'queued').length
   const compactShots = !customHeight && shots.length <= 3 && viewMode === 'storyboard'
-  const baseHeight = customHeight ?? (compactShots ? 174 : 216)
+  const baseHeight = customHeight ?? (shots.length === 0 ? 152 : compactShots ? 174 : 216)
   const expandedExtra = showQueue ? 92 : 0
   const effectiveHeight = isCollapsed ? 36 : Math.min(440, baseHeight + expandedExtra)
 
@@ -168,44 +190,27 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
           >
             {t('dockViewTimeline')}
           </button>
-          <button className="btn btn-xs btn-accent" data-testid="btn-add-shot" onClick={onAddShot} disabled={busy}>
-            {t('dockAddShot')}
-          </button>
+          {(shots.length > 0 || isCollapsed) && (
+            <button type="button" className="btn btn-xs" data-testid="btn-add-shot" onClick={onAddShot} disabled={busy}>
+              {t('dockAddShot')}
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <button
             type="button"
             className="btn btn-xs"
-            data-testid="btn-preflight-audit"
-            onClick={onOpenAuditModal}
-            disabled={busy || shots.length === 0}
-            title={t('dockPreflightTitle')}
-          >
-            <StudioIcon name="shield" size={12} style={{ marginRight: 4 }} />
-            {t('dockPreflightBtn')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs"
-            onClick={onBatchDraft}
-            disabled={busy || shots.length === 0}
-            title={t('dockBatchDraftTitle')}
-          >
-            {t('dockBatchDraftBtn')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs"
             onClick={onExportRoughCut}
             disabled={busy || shots.length === 0}
+            title={t('uxcpDockRoughCutTitle')}
           >
-            {t('dockRoughCutBtn')}
+            {t('uxcpDockRoughCutBtn')}
           </button>
           <button
             type="button"
             data-testid="btn-toggle-queue"
-            className={`btn btn-xs ${activeCount > 0 ? 'btn-accent' : ''}`}
+            className={`btn btn-xs uxcp-toggle ${activeCount > 0 ? 'is-selected' : ''}`}
             onClick={handleQueueClick}
             title={t('dockQueueTitle')}
           >
@@ -218,7 +223,20 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
 
       {!isCollapsed && (
         <>
-          {viewMode === 'storyboard' ? (
+          {shots.length === 0 ? (
+            <div className="uxcp-storyboard-empty" data-testid="storyboard-empty-state">
+              <div className="uxcp-storyboard-empty-icon" aria-hidden="true">
+                <StudioIcon name="clapper" size={18} />
+              </div>
+              <div className="uxcp-storyboard-empty-copy">
+                <div className="uxcp-storyboard-empty-title">{t('uxcpDockEmptyTitle')}</div>
+                <div className="uxcp-storyboard-empty-desc">{t('uxcpDockEmptyDesc')}</div>
+              </div>
+              <button type="button" className="btn btn-xs" data-testid="btn-add-shot" onClick={onAddShot} disabled={busy}>
+                {t('dockAddShot')}
+              </button>
+            </div>
+          ) : viewMode === 'storyboard' ? (
             <div className="shot-strip">
               {shots.map((s, idx) => {
                 const tk = s.takes.find((item) => item.id === s.activeTakeId) || s.takes[s.takes.length - 1]
@@ -233,7 +251,9 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {s.code} · {s.title}
                       </span>
-                      <span style={{ fontSize: 10, color: 'var(--text-faint)', flexShrink: 0 }}>{s.mode}</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-faint)', flexShrink: 0 }} title={s.mode.toUpperCase()}>
+                        {formatShotMode(s.mode)}
+                      </span>
                     </div>
                     <div className="shot-preview">
                       {tk && url ? (
@@ -248,9 +268,10 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       {tk && (
                         <span
                           className="asset-badge"
+                          title={`${tk.tier === 'draft' ? 'Draft' : 'Refine'} · ${tk.width}p`}
                           style={{ background: tk.tier === 'draft' ? 'rgba(255,74,28,0.85)' : 'rgba(139,92,246,0.88)' }}
                         >
-                          {tk.tier === 'draft' ? 'Draft' : 'Refine'} · {tk.width}p
+                          {tk.tier === 'draft' ? t('uxcpTierDraft') : t('uxcpTierRefine')} · {tk.width}p
                         </span>
                       )}
                     </div>
@@ -258,8 +279,11 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
-                        {t('dockTakesCount', { count: s.takes.length })}
+                      <span
+                        style={{ fontSize: 11, color: 'var(--text-faint)' }}
+                        title={t('dockTakesCount', { count: s.takes.length })}
+                      >
+                        {t('uxcpDockTakesCount', { count: s.takes.length })}
                       </span>
                       <div style={{ display: 'flex', gap: 3 }}>
                         <button

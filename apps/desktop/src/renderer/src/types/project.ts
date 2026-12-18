@@ -1147,7 +1147,8 @@ export function makeDefaultProject(): Project {
     duration: 4.0,
     sourceStart: 0,
     speed: 1,
-    fadeIn: 0.25,
+    // 首段不带淡入：保证新建工程在 0s 预览/交付首帧即可看到色块，而非淡入起点的纯黑帧
+    fadeIn: 0,
     fadeOut: 0,
     gainDB: 0,
     color: { r: 0.16, g: 0.28, b: 0.42, a: 1 },

@@ -189,10 +189,12 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({
     <>
       <div className="modal-header-row">
         <div>
-          <div style={{ fontSize: embedded ? 15 : 14, fontWeight: 600 }}>
-            {zh ? '版本快照与自动里程碑' : 'Version History & Milestones'}
-          </div>
-          <div className="settings-hint mono" style={{ marginTop: 2 }}>
+          {!embedded && (
+            <div style={{ fontSize: 14, fontWeight: 600 }}>
+              {zh ? '版本快照与自动里程碑' : 'Version History & Milestones'}
+            </div>
+          )}
+          <div className="settings-hint mono" style={{ marginTop: embedded ? 0 : 2 }}>
             {zh
               ? `手动 ${manualCount}（永不淘汰）· 自动 ${autoCount}/30（30s 空闲 / 5m 保底 · SHA-256 去重）`
               : `Manual ${manualCount} (pinned) · Auto ${autoCount}/30 (30s idle / 5m ceiling · SHA-256 dedup)`}
@@ -218,7 +220,12 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({
           }}
           placeholder={zh ? '输入命名快照备注（如：粗剪定稿 / 调色前备份）…' : 'Name this snapshot (e.g. Rough cut locked)…'}
         />
-        <button type="button" className="pill-btn prominent" disabled={busy} onClick={() => void handleSaveManual()}>
+        <button
+          type="button"
+          className={embedded ? 'pill-btn' : 'pill-btn prominent'}
+          disabled={busy}
+          onClick={() => void handleSaveManual()}
+        >
           {zh ? '+ 保存快照' : '+ Save Snapshot'}
         </button>
       </div>

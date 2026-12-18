@@ -285,7 +285,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
               <span>{t('upsSourceHeader')}</span>
               <button
                 type="button"
-                className="btn btn-xs btn-accent"
+                className="btn btn-xs"
                 data-testid="btn-upscale-pick-local"
                 onClick={() => void handlePickLocalFile()}
               >
@@ -305,7 +305,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                   <div style={{ fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {currentSource.name}
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
                     {isVideoPath(currentSource.path) ? t('upsSourceTypeVideo') : t('upsSourceTypeImage')}
                     {currentSource.width > 0 ? ` · ${currentSource.width}×${currentSource.height}` : ''}
                     {estWidth > 0 ? ` → ${estWidth}×${estHeight}` : ''}
@@ -381,7 +381,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
           )}
           <button
             type="button"
-            className="btn btn-accent"
+            className="btn uxsa-btn-strong"
             data-testid="btn-upscale-run"
             style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
             title={
@@ -470,7 +470,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {activeResult && !activeResult.isVideo && (
                 <button
-                  className="btn btn-xs btn-purple"
+                  className="btn btn-xs"
                   disabled={busy || running}
                   onClick={() =>
                     void onCreateShotFromUpscaledImage(
@@ -524,7 +524,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                   </div>
                   <div className="asset-meta">
                     <div className="asset-name" title={h.title}>{h.title}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                       {h.wallSec.toFixed(2)}s{h.peakVram ? ` · ${h.peakVram}` : ''}
                     </div>
                   </div>
@@ -553,7 +553,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
                     </div>
                     <div className="asset-meta">
                       <div className="asset-name" title={a.name}>{a.name}</div>
-                      <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                      <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                         {a.tags.find((tag) => tag.startsWith('engine:'))?.slice(7) || 'upscaled'}
                       </div>
                     </div>

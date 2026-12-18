@@ -1,0 +1,40 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut | GPL-3.0-or-later OR Commercial */
+
+.dc-stage-toolbar {
+  flex: 0 0 36px;
+  height: 36px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--stroke);
+  background: var(--panel);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.dc-stage-toolbar-left,
+.dc-stage-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dc-stage-toolbar-left {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.dc-stage-toolbar-right {
+  flex: 0 0 auto;
+}
+
+[data-density='compact'] .dc-stage-toolbar {
+  flex-basis: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+}

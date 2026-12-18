@@ -281,7 +281,7 @@
 }
 
 .home-quick-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-faint);
   line-height: 1.35;
 }
@@ -367,7 +367,7 @@
 }
 
 .home-recent-path {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -498,7 +498,7 @@
 }
 
 .tpl-poster-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
@@ -557,7 +557,7 @@
 }
 
 .tpl-wf-step {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
@@ -566,7 +566,7 @@
 }
 
 .tpl-wf-arrow {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
 }
 
@@ -589,7 +589,8 @@
 }
 
 .tpl-tag {
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--sheet);
@@ -600,7 +601,7 @@
 /* Save Custom Template inline box */
 .home-save-tpl-box {
   background: var(--panel);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--control);
   border-radius: 12px;
   padding: 14px 16px;
   display: flex;
@@ -749,7 +750,7 @@
 }
 
 .tpl-modal-meta-k {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
 }
 
@@ -834,8 +835,8 @@
 }
 
 .hub-card.active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), 0 4px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: var(--sel-border, var(--control));
+  box-shadow: 0 0 0 1px var(--sel-border, var(--control)), var(--dc-shadow-sm);
 }
 
 .hub-card-thumb {
@@ -901,7 +902,7 @@
 }
 
 .hub-table tbody tr.active {
-  background: var(--accent-soft);
+  background: var(--raised);
 }
 
 .hub-table-thumb {
@@ -979,11 +980,10 @@
 
 .ab-compact-panel .tab-row.ab-compact-tabs,
 .ab-compact-panel .tab-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
   gap: 4px;
-  row-gap: 4px;
   padding: 6px 8px;
   overflow-x: visible;
   flex-shrink: 0;
@@ -991,15 +991,19 @@
 
 .ab-compact-panel .tab-row.ab-compact-tabs .tab-chip,
 .ab-compact-panel .tab-row .tab-chip {
-  padding: 2px 7px;
-  font-size: 10.5px;
-  line-height: 1.4;
-  border-radius: 999px;
+  padding: 3px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  border-radius: 6px;
   border: 1px solid var(--stroke);
   background: var(--sheet);
   color: var(--text-dim);
-  flex: 0 0 auto;
-  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ab-compact-panel .tab-row.ab-compact-tabs .tab-chip:hover,
@@ -1010,9 +1014,9 @@
 
 .ab-compact-panel .tab-row.ab-compact-tabs .tab-chip.active,
 .ab-compact-panel .tab-row .tab-chip.active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
   font-weight: 600;
 }
 
@@ -1036,8 +1040,8 @@
 
 [data-density='compact'] .ab-compact-panel .tab-row.ab-compact-tabs .tab-chip,
 [data-density='compact'] .ab-compact-panel .tab-row .tab-chip {
-  padding: 1.5px 6px;
-  font-size: 10px;
+  padding: 2px 4px;
+  font-size: 11px;
 }
 
 [data-density='compact'] .ab-compact-panel .asset-grid,
@@ -1079,9 +1083,10 @@
 }
 
 .adapt-step-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--sel-border, var(--control));
+  background: var(--raised);
   color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--sel-border, var(--control));
 }
 
 .adapt-step-btn.done {
@@ -1103,9 +1108,9 @@
 }
 
 .adapt-step-btn.active .adapt-step-num {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-text);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
 }
 
 .adapt-step-btn.done .adapt-step-num {
@@ -1155,8 +1160,9 @@
 }
 
 .adapt-sample-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--sel-border, var(--control));
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--sel-border, var(--control));
 }
 
 .adapt-direction-grid {
@@ -1189,8 +1195,9 @@
 }
 
 .adapt-direction-card.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--sel-border, var(--control));
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--sel-border, var(--control));
 }
 
 .adapt-causal-grid {
@@ -1290,4 +1297,270 @@
 [data-density='compact'] .adapt-panel {
   padding: 12px 14px;
   gap: 9px;
+}
+
+/* ==========================================================================
+   5. UX Polish — Start & Assets Stage (P1 #7/#8/#9, P2 #12/#13/#14/#17)
+   ========================================================================== */
+
+/* Neutral strong action & neutral active selection (consistent across all 4 themes) */
+.uxsa-btn-strong,
+.uxsa-selected {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+  font-weight: 600;
+}
+
+.uxsa-btn-strong:hover:not(:disabled),
+.uxsa-selected:hover:not(:disabled) {
+  filter: brightness(1.06);
+  border-color: var(--text-dim);
+}
+
+/* Neutral selection highlight for tabs, filters & segmented switches in Start / Assets */
+.dc-stage-page .dc-seg-btn {
+  font-size: 12px;
+}
+
+.dc-stage-page .dc-seg-btn.active,
+.wb-view-shell .tab-chip.active,
+.tpl-modal-card .tab-chip.active,
+.wb-view-shell .mode-switch-btn.active,
+.uxsa-mode-switch .mode-switch-btn.active,
+[data-theme] .dc-stage-page .image-studio-main .task-switch-btn.active,
+[data-theme] .dc-stage-page .image-studio-main .tier-btn.active,
+[data-theme] .dc-stage-page .image-studio-main .ratio-btn.active {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.wb-view-shell .tab-chip,
+.tpl-modal-card .tab-chip {
+  font-size: 12px;
+}
+
+/* Start stage: collapsed single-line empty recent projects notice */
+.uxsa-recent-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--stroke);
+  background: var(--panel);
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.uxsa-recent-empty b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.uxsa-recent-empty-sep {
+  color: var(--text-faint);
+}
+
+/* Start stage: template wall section actions & merged single-row filter bar */
+.uxsa-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.home-filter-bar.uxsa-filter-row {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.home-filter-bar.uxsa-filter-row .home-filter-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.home-filter-bar.uxsa-filter-row .home-filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.home-filter-bar.uxsa-filter-row .home-filter-controls {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.uxsa-filter-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.uxsa-filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  height: 28px;
+  padding: 0 10px;
+}
+
+.uxsa-filter-trigger.is-active {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+  font-weight: 600;
+}
+
+.uxsa-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.uxsa-pop-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.uxsa-pop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.uxsa-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid var(--stroke);
+}
+
+/* Start stage: streamlined template card (poster + single title + 1-line desc + 2 meta badges) */
+.tpl-card.uxsa-tpl-card .tpl-poster {
+  height: 118px;
+  padding: 11px 12px;
+}
+
+.tpl-card.uxsa-tpl-card .tpl-card-body {
+  padding: 10px 12px 12px;
+  gap: 8px;
+}
+
+.tpl-card-desc.uxsa-one-line {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.45;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+}
+
+.uxsa-tpl-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.uxsa-meta-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sheet);
+  border: 1px solid var(--stroke);
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Assets stage: toolbar import dropdown menu */
+.uxsa-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 172px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--control);
+  background: var(--panel);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.uxsa-menu-item {
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.uxsa-menu-item:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.uxsa-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Assets stage: collapse right detail pane when empty & single-row filter bar */
+.hub-layout.uxsa-no-detail {
+  grid-template-columns: 1fr;
+}
+
+.hub-toolbar.uxsa-hub-toolbar {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 8px 12px;
+}
+
+.uxsa-hub-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+}
+
+.uxsa-hub-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+[data-density='compact'] .tpl-card.uxsa-tpl-card .tpl-poster {
+  height: 102px;
+  padding: 9px 10px;
 }

@@ -40,7 +40,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
         border: '1px solid var(--stroke)',
         borderRadius: 6,
         padding: '6px 8px',
-        background: 'rgba(255,255,255,0.02)'
+        background: 'var(--sheet)'
       }}
     >
       <div
@@ -56,11 +56,14 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
           }
         }}
       >
-        <span style={{ fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <span
+          style={{ fontSize: 12, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          title={t('presetDrawerTitle')}
+        >
           <StudioIcon name="sliders" size={13} />
-          {t('presetDrawerTitle')}
+          {t('uxcpPresetDrawerTitle')}
         </span>
-        <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+        <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>
           {open ? t('presetDrawerCollapse') : t('presetDrawerExpand')}
         </span>
       </div>
@@ -74,7 +77,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
                 type="button"
                 data-testid={`${testIdPrefix}-tab-${item.id}`}
                 className={`tab-chip ${tab === item.id ? 'active' : ''}`}
-                style={{ fontSize: 10, padding: '2px 7px' }}
+                style={{ fontSize: 12, padding: '2px 8px' }}
                 onClick={() => setTab(item.id)}
               >
                 {item.label}
@@ -103,7 +106,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
                 title={c.promptSnippet}
               >
                 <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontWeight: 700, fontSize: 10 }}>{c.name}</span>
+                  <span style={{ fontWeight: 700, fontSize: 12 }}>{c.name}</span>
                   {c.swatchColors && c.swatchColors.length > 0 && (
                     <span style={{ display: 'inline-flex', gap: 2 }}>
                       {c.swatchColors.map((hex) => (
@@ -121,7 +124,7 @@ export const DirectorPresetDrawer: React.FC<DirectorPresetDrawerProps> = ({
                     </span>
                   )}
                 </div>
-                <span style={{ fontSize: 9.5, color: 'var(--text-faint)' }}>{c.description}</span>
+                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{c.description}</span>
               </button>
             ))}
           </div>

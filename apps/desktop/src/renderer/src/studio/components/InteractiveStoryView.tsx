@@ -15,6 +15,7 @@ import {
 } from '../studioTypes'
 import { tStudio, useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon, type StudioIconName } from '../../components/Icons'
+import { StageToolbar } from '../../shell/StageToolbar'
 import '../styles/studio-interactive.css'
 
 export interface InteractiveStoryViewProps {
@@ -650,97 +651,94 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
 
   return (
     <div className="ist-shell" data-testid="view-interactive-studio">
-      {/* Top Toolbar */}
-      <div className="ist-topbar">
-        <div className="ist-topbar-group">
-          <span className="panel-title" style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <StudioIcon name="gamepad" size={14} />
-            {t('storyTopbarTitle')}
-          </span>
-          <input
-            className="input"
-            style={{ width: 210 }}
-            data-testid="interactive-title-input"
-            value={story.title}
-            onChange={(e) => updateStory((prev) => ({ ...prev, title: e.target.value }))}
-            placeholder={t('storyTitlePlaceholder')}
-          />
-          <select
-            className="select"
-            style={{ width: 220 }}
-            data-testid="interactive-preset-select"
-            value={selectedPresetId}
-            onChange={(e) => setSelectedPresetId(e.target.value)}
-          >
-            {STORY_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>{t(p.labelKey)}</option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-xs"
-            data-testid="btn-interactive-load-preset"
-            disabled={effectiveBusy}
-            onClick={() => void handleLoadPreset()}
-          >
-            {t('storyBtnLoadPreset')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs"
-            data-testid="btn-interactive-import-shots"
-            disabled={effectiveBusy || shots.length === 0}
-            onClick={() => void handleImportFromShots()}
-          >
-            {t('storyBtnImportShots', { count: shots.length })}
-          </button>
-        </div>
-
-        <div className="ist-topbar-group">
-          <button
-            type="button"
-            className="btn btn-xs"
-            data-testid="btn-interactive-save"
-            disabled={effectiveBusy}
-            onClick={() => void handleSaveStory()}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="save" size={12} />
-            {t('storyBtnSave')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs btn-purple"
-            data-testid="btn-interactive-validate"
-            disabled={effectiveBusy}
-            onClick={() => void handleValidateGraph()}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="search" size={12} />
-            {t('storyBtnValidate')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs btn-accent"
-            data-testid="btn-interactive-export-html"
-            disabled={effectiveBusy}
-            onClick={() => void handleExportHtml(false)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="package" size={12} />
-            {t('storyBtnExportHtml')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs"
-            disabled={effectiveBusy}
-            onClick={() => void handleExportHtml(true)}
-            title={t('storyBtnSaveAsTitle')}
-          >
-            {t('storyBtnSaveAs')}
-          </button>
-        </div>
-      </div>
+      {/* Unified StageToolbar (P1 #9) */}
+      <StageToolbar
+        testId="compose-stage-toolbar"
+        className="uxcp-stage-toolbar"
+        left={
+          <>
+            <input
+              className="input uxcp-ist-title-input"
+              data-testid="interactive-title-input"
+              value={story.title}
+              onChange={(e) => updateStory((prev) => ({ ...prev, title: e.target.value }))}
+              placeholder={t('storyTitlePlaceholder')}
+              title={t('storyTopbarTitle')}
+            />
+            <select
+              className="select uxcp-ist-preset-select"
+              data-testid="interactive-preset-select"
+              value={selectedPresetId}
+              onChange={(e) => setSelectedPresetId(e.target.value)}
+            >
+              {STORY_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>{t(p.labelKey)}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-xs"
+              data-testid="btn-interactive-load-preset"
+              disabled={effectiveBusy}
+              onClick={() => void handleLoadPreset()}
+            >
+              {t('storyBtnLoadPreset')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs"
+              data-testid="btn-interactive-import-shots"
+              disabled={effectiveBusy || shots.length === 0}
+              onClick={() => void handleImportFromShots()}
+            >
+              {t('storyBtnImportShots', { count: shots.length })}
+            </button>
+          </>
+        }
+        right={
+          <>
+            <button
+              type="button"
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-interactive-save"
+              disabled={effectiveBusy}
+              onClick={() => void handleSaveStory()}
+            >
+              <StudioIcon name="save" size={12} />
+              {t('storyBtnSave')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-interactive-validate"
+              disabled={effectiveBusy}
+              onClick={() => void handleValidateGraph()}
+            >
+              <StudioIcon name="search" size={12} />
+              {t('storyBtnValidate')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-interactive-export-html"
+              disabled={effectiveBusy}
+              onClick={() => void handleExportHtml(false)}
+            >
+              <StudioIcon name="package" size={12} />
+              {t('storyBtnExportHtml')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs"
+              disabled={effectiveBusy}
+              onClick={() => void handleExportHtml(true)}
+              title={t('storyBtnSaveAsTitle')}
+            >
+              {t('storyBtnSaveAs')}
+            </button>
+          </>
+        }
+      />
 
       {/* Three-column Workspace */}
       <div className="ist-layout">
@@ -748,7 +746,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
         <aside className="ist-pane" data-testid="interactive-left-pane">
           <div className="panel-header">
             <span className="panel-title">{t('storyNodesHeader', { count: story.nodes.length })}</span>
-            <button type="button" className="btn btn-xs btn-accent" data-testid="btn-interactive-add-node" onClick={handleAddNode}>
+            <button type="button" className="btn btn-xs" data-testid="btn-interactive-add-node" onClick={handleAddNode}>
               {t('storyBtnAddNode')}
             </button>
           </div>
@@ -1071,7 +1069,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
                     <span>{t('storySectionChoices', { count: selectedNode.choices.length })}</span>
                     <button
                       type="button"
-                      className="btn btn-xs btn-accent"
+                      className="btn btn-xs"
                       data-testid="btn-interactive-add-choice"
                       onClick={handleAddChoice}
                     >

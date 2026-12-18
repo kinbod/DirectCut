@@ -742,6 +742,13 @@ async function runUiSuite(cdp) {
     return rects
   }, 'all 6 core workspace regions mounted', 20000)
 
+  // P0 #3 regression guard: default Untitled project (first Solid clip at t=0, fadeIn=0) must render non-black on cold start
+  const defaultPreviewCap = await waitFor(async () => {
+    const cap = await captureElementPixels('[data-testid="preview-canvas"]')
+    if (cap.stats.nonBlackRatio > 0.5 && cap.stats.meanLuma > 10) return cap
+    return null
+  }, 'default project 0s preview non-black pixels', 15000, 250)
+
   const brandInfo = await evalJson(`({
     title: document.title || '',
     hasDirectCut: typeof window.directCut === 'object' && window.directCut !== null,
@@ -751,8 +758,8 @@ async function runUiSuite(cdp) {
   const brandOk = Boolean(brandInfo?.title?.includes('DirectCut') && brandInfo?.hasDirectCut && brandInfo?.noLegacyEditQuickbar)
   assertCheck(
     'UI.01_boot_and_core_layout',
-    Boolean(homeLanding) && allPositive && brandOk,
-    `home=${homeLanding.homeW}x${homeLanding.homeH} tela="${homeLanding.telaText}" title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut} noQuickbar=${brandInfo?.noLegacyEditQuickbar} ` +
+    Boolean(homeLanding) && allPositive && brandOk && Boolean(defaultPreviewCap),
+    `home=${homeLanding.homeW}x${homeLanding.homeH} tela="${homeLanding.telaText}" defaultPreview(nonBlk=${(defaultPreviewCap.stats.nonBlackRatio * 100).toFixed(1)}%,mean=${defaultPreviewCap.stats.meanLuma.toFixed(1)}) title="${brandInfo?.title || ''}" bridge=${brandInfo?.hasDirectCut} noQuickbar=${brandInfo?.noLegacyEditQuickbar} ` +
       coreSelectors.map((id) => `${id}=${coreLayout[id].w}x${coreLayout[id].h}`).join(', ')
   )
 
@@ -855,18 +862,20 @@ async function runUiSuite(cdp) {
   // =========================================================================
   // 4. Preview & Timeline Live Rendered Pixels + WebGL2-PBO Transport Badge
   // =========================================================================
-  // Wait for first native frame render and transport badge hydration
+  // Wait for first native frame render and transport badge hydration (hidden by default unless showPerfInfo is enabled)
   const badgeInfo = await waitFor(async () => {
     return evalJson(`(() => {
       const el = document.querySelector('[data-testid="preview-transport-badge"]');
       if (!el) return null;
       const backend = el.getAttribute('data-render-backend') || '';
       const mode = el.getAttribute('data-transport-mode') || '';
+      const perfVis = el.getAttribute('data-perf-visible') || '';
+      const hiddenByDefault = getComputedStyle(el).display === 'none';
       const text = (el.textContent || '').replace(/\\s+/g, ' ').trim();
       if (!text) return null;
-      return { backend, mode, text };
+      return { backend, mode, perfVis, hiddenByDefault, text };
     })()`)
-  }, 'preview transport badge visible', 10000)
+  }, 'preview transport badge hydrated', 10000)
 
   // Wait until preview-canvas displays real non-black rendered frame pixels
   const previewCap = await waitFor(async () => {
@@ -1291,9 +1300,9 @@ async function runUiSuite(cdp) {
     const tlBar = document.querySelector('.timeline-toolbar');
     if (!tlBar) return null;
     const tbRect = tlBar.getBoundingClientRect();
-    const ids = ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage', 'btn-merge-clips'];
+    const visibleDirectIds = ['tl-btn-insert', 'tl-btn-snap-menu', 'btn-merge-clips'];
     const found = {};
-    for (const id of ids) {
+    for (const id of visibleDirectIds) {
       const el = document.querySelector('[data-testid="' + id + '"]');
       if (!el) return { missing: id };
       const r = el.getBoundingClientRect();
@@ -1323,6 +1332,7 @@ async function runUiSuite(cdp) {
     }
     return {
       overflow: Math.round(tlBar.scrollWidth - tlBar.clientWidth),
+      visibleBtnCount: btns.length,
       overlapCount,
       maxBtnH: Math.round(maxBtnH),
       found
@@ -1332,11 +1342,20 @@ async function runUiSuite(cdp) {
   await cdp.send('Emulation.clearDeviceMetricsOverride')
   await sleep(180)
 
-  // Verify Phase 1 timeline toolbar toggles respond to real clicks and restore cleanly
+  // Verify Phase 1 timeline toggles inside Snap & Link portal menu respond to real clicks and restore cleanly
+  const ensureSnapMenuOpen = async () => {
+    const open = await evalJson(`Boolean(document.querySelector('[data-testid="tl-snap-menu"]'))`)
+    if (!open) {
+      await clickSelector('[data-testid="tl-btn-snap-menu"]')
+      await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tl-snap-menu"]'))`), 'tl-snap-menu open', 4000)
+    }
+  }
   const phase1ToggleResults = {}
   for (const tid of ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage']) {
+    await ensureSnapMenuOpen()
     const before = await evalJson(`Boolean(document.querySelector('[data-testid="${tid}"]')?.classList.contains('active'))`)
     await clickSelector(`[data-testid="${tid}"]`)
+    await ensureSnapMenuOpen()
     const afterRes = await waitFor(
       () => evalJson(`(() => {
         const el = document.querySelector('[data-testid="${tid}"]');
@@ -1349,6 +1368,7 @@ async function runUiSuite(cdp) {
     )
     // Restore original toggle state
     await clickSelector(`[data-testid="${tid}"]`)
+    await ensureSnapMenuOpen()
     await waitFor(
       () => evalJson(`Boolean(document.querySelector('[data-testid="${tid}"]')?.classList.contains('active')) === ${JSON.stringify(before)}`),
       `${tid} restored`,
@@ -1356,13 +1376,21 @@ async function runUiSuite(cdp) {
     )
     phase1ToggleResults[tid] = { before, after: afterRes.active }
   }
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await sleep(100)
+  const snapMenuStillOpen = await evalJson(`Boolean(document.querySelector('[data-testid="tl-snap-menu"]'))`)
+  if (snapMenuStillOpen) {
+    await clickSelector('[data-testid="tl-btn-snap-menu"]')
+    await sleep(80)
+  }
   const phase1ControlsOk = Boolean(
     phase1ToolbarAudit &&
       !phase1ToolbarAudit.missing &&
       phase1ToolbarAudit.overflow <= 2 &&
+      phase1ToolbarAudit.visibleBtnCount <= 14 &&
       phase1ToolbarAudit.overlapCount === 0 &&
       phase1ToolbarAudit.maxBtnH <= 32 &&
-      ['toggle-frame-quantize', 'toggle-magnetic-timeline', 'toggle-linkage', 'btn-merge-clips'].every(
+      ['tl-btn-insert', 'tl-btn-snap-menu', 'btn-merge-clips'].every(
         (id) => phase1ToolbarAudit.found?.[id]?.inBounds
       ) &&
       phase1ToolbarAudit.found?.['btn-merge-clips']?.disabled === true &&
@@ -1373,7 +1401,7 @@ async function runUiSuite(cdp) {
     phase1ControlsOk,
     phase1ToolbarAudit?.missing
       ? `missing=${phase1ToolbarAudit.missing}`
-      : `ov=${phase1ToolbarAudit?.overflow} overlap=${phase1ToolbarAudit?.overlapCount} maxH=${phase1ToolbarAudit?.maxBtnH} toggles=${JSON.stringify(phase1ToggleResults)}`
+      : `ov=${phase1ToolbarAudit?.overflow} btns=${phase1ToolbarAudit?.visibleBtnCount} overlap=${phase1ToolbarAudit?.overlapCount} maxH=${phase1ToolbarAudit?.maxBtnH} toggles=${JSON.stringify(phase1ToggleResults)}`
   )
 
   // Inspect unified CommandPalette > Magic AI button geometry (no wrapped tall buttons, no horizontal overflow)
@@ -1658,9 +1686,13 @@ async function runUiSuite(cdp) {
   // =========================================================================
   // 13. Track Headers Full Content Height & Bottom Scroll Visibility (No Clipping)
   // =========================================================================
-  await clickSelector('.timeline-toolbar button[title="+ V"]')
+  await clickSelector('[data-testid="tl-btn-insert"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tl-insert-menu"]'))`), 'tl-insert-menu open for +V', 4000)
+  await clickSelector('[data-testid="tl-insert-video-track"]')
   await sleep(100)
-  await clickSelector('.timeline-toolbar button[title="+ A"]')
+  await clickSelector('[data-testid="tl-btn-insert"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tl-insert-menu"]'))`), 'tl-insert-menu open for +A', 4000)
+  await clickSelector('[data-testid="tl-insert-audio-track"]')
   await sleep(160)
 
   const headerScrollAudit = await evalJson(`(() => {
@@ -2042,6 +2074,8 @@ async function runUiSuite(cdp) {
   await clickSelector('[data-testid="audio-subtab-tts"]')
   const ttsPanelRect = await waitFor(() => getRect('[data-testid="tts-panel"]'), 'tts-panel visible', 4000)
 
+  await clickSelector('[data-testid="tl-btn-insert"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tl-insert-menu"]'))`), 'tl-insert-menu open for voiceover on', 4000)
   await clickSelector('[data-testid="btn-toggle-voiceover"]')
   const voiceoverBarRect = await waitFor(() => getRect('[data-testid="voiceover-bar"]'), 'voiceover-bar visible', 4000)
 
@@ -2054,6 +2088,8 @@ async function runUiSuite(cdp) {
   const w5Shot2 = await saveWave5Shot('wave5_ui_02_masks_tts_voiceover.png')
 
   // Toggle voiceover bar off & restore proxy via AI tools menu
+  await clickSelector('[data-testid="tl-btn-insert"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tl-insert-menu"]'))`), 'tl-insert-menu open for voiceover off', 4000)
   await clickSelector('[data-testid="btn-toggle-voiceover"]')
   await openTimelineAiToolsMenu()
   await clickSelector('[data-testid="ai-tool-proxy"]')
@@ -4351,6 +4387,128 @@ async function runUiSuite(cdp) {
     'M13_u36_precision_monitor_guides_and_ab_frame_sync',
     m13Ok,
     `nativeControls=${m13ControlsAudit?.nativeControlsGlobal} step(F${m13StartState?.frame}->F${m13AfterNext3?.frame}->F${m13AfterPrev1?.frame}, t=${m13StartState?.currentTime?.toFixed(3)}->${m13AfterNext3?.currentTime?.toFixed(3)}->${m13AfterPrev1?.currentTime?.toFixed(3)}s) guides(thirds=${Boolean(m13ThirdsAudit)},safe916=${Boolean(m13Safe916Audit)}) abSync(badge="${m13AbReady?.badgeText}",stepDiff=${m13AbStep?.diff?.toFixed(4)}s,scrubDiff=${m13AbScrub?.diff?.toFixed(4)}s,playDiff=${m13AbPlaying?.diff?.toFixed(4)}s,pauseDiff=${m13AbPaused?.diff?.toFixed(4)}s) shots=(${m13Shot1.bytes}B,${m13Shot2.bytes}B,${m13Shot3.bytes}B)`
+  )
+
+  // -------------------------------------------------------------------------
+  // M14: UX v2.0.0 Full Polish Invariants (0 ⌘ on Win, 6x 36px StageToolbar Alignment,
+  //      8 Dock Tabs Visible @1280/1920, <=1 Solid Accent Button, Perf Info Toggle)
+  // -------------------------------------------------------------------------
+  const m14Stages = [
+    { stage: 'stage-start', tb: 'start-stage-toolbar' },
+    { stage: 'stage-assets', tb: 'assets-stage-toolbar' },
+    { stage: 'stage-compose', tb: 'compose-stage-toolbar' },
+    { stage: 'stage-produce', tb: 'produce-stage-toolbar' },
+    { stage: 'stage-edit', tb: 'edit-stage-toolbar' },
+    { stage: 'stage-deliver', tb: 'deliver-stage-toolbar' }
+  ]
+  const m14StageAudit = []
+  let m14CmdSymbolTotal = 0
+  let m14ToolbarAligned = true
+  let m14AccentOk = true
+  let m14FirstTop = null
+  for (const s of m14Stages) {
+    await clickSelector(`[data-testid="${s.stage}"]`)
+    await sleep(220)
+    await dismissAnyTelaWizard()
+    const res = await evalJson(`(() => {
+      const tb = document.querySelector('[data-testid="${s.tb}"]');
+      const tbR = tb ? tb.getBoundingClientRect() : null;
+      const bodyText = document.body.innerText || '';
+      const cmdCount = (bodyText.match(/\\u2318/g) || []).length;
+      const isWin = /win/i.test(navigator.platform || navigator.userAgent || '');
+      const probe = document.createElement('span');
+      probe.style.background = 'var(--accent)';
+      document.body.appendChild(probe);
+      const accentRgb = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const accentBtns = Array.from(document.querySelectorAll('button')).filter((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width < 20 || r.height < 16) return false;
+        const st = getComputedStyle(b);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+        return st.backgroundColor === accentRgb;
+      }).map((b) => (b.getAttribute('data-testid') || b.textContent || '').trim().slice(0, 32));
+      return {
+        isWin,
+        cmdCount,
+        tbTop: tbR ? Math.round(tbR.top) : null,
+        tbH: tbR ? Math.round(tbR.height) : null,
+        accentBtns
+      };
+    })()`)
+    if (res?.isWin && res.cmdCount > 0) m14CmdSymbolTotal += res.cmdCount
+    if (res?.tbTop === null || res?.tbH === null || Math.abs(res.tbH - 36) > 2) m14ToolbarAligned = false
+    if (m14FirstTop === null && res?.tbTop !== null) m14FirstTop = res.tbTop
+    else if (res?.tbTop !== null && Math.abs(res.tbTop - m14FirstTop) > 2) m14ToolbarAligned = false
+    if (!res || res.accentBtns.length > 1) m14AccentOk = false
+    m14StageAudit.push(`${s.stage.replace('stage-', '')}(top=${res?.tbTop},h=${res?.tbH},cmd=${res?.cmdCount},acc=${res?.accentBtns?.length ?? -1}[${(res?.accentBtns || []).join(',')}])`)
+  }
+
+  // Dock 8 tabs visibility at 1280x800 and 1920x1080 on Edit stage
+  await clickSelector('[data-testid="stage-edit"]')
+  await sleep(160)
+  const checkDockTabs = async () => evalJson(`(() => {
+    const nav = document.querySelector('[data-testid="resource-dock-nav"]');
+    if (!nav) return { ok: false, count: 0, reason: 'no-nav' };
+    const nr = nav.getBoundingClientRect();
+    const tabs = Array.from(nav.querySelectorAll('button'));
+    const gen = nav.querySelector('[data-testid="dock-tab-generated"]');
+    const allIn = tabs.every((t) => {
+      const r = t.getBoundingClientRect();
+      return r.width > 12 && r.height > 12 && r.left >= nr.left - 1 && r.right <= nr.right + 1;
+    });
+    return { ok: tabs.length === 8 && Boolean(gen) && allIn && (nav.scrollWidth - nav.clientWidth) <= 2, count: tabs.length, ov: Math.round(nav.scrollWidth - nav.clientWidth), allIn, hasGen: Boolean(gen) };
+  })()`)
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  await sleep(200)
+  const dock1280 = await checkDockTabs()
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
+  await sleep(200)
+  const dock1920 = await checkDockTabs()
+  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await sleep(160)
+
+  // Perf info default hidden & toggle works live via Settings -> General
+  const perfDefault = await evalJson(`(() => {
+    const badge = document.querySelector('[data-testid="preview-transport-badge"]');
+    const sbText = (document.querySelector('footer.dc-statusbar')?.textContent || '');
+    return {
+      badgeHidden: badge ? getComputedStyle(badge).display === 'none' && badge.getAttribute('data-perf-visible') === '0' : false,
+      portHidden: !sbText.includes(':47920')
+    };
+  })()`)
+  await clickSelector('[data-testid="top-bar-settings"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="settings-show-perf-toggle"]'))`), 'settings-show-perf-toggle visible', 5000)
+  await clickSelector('[data-testid="settings-show-perf-toggle"]')
+  await sleep(120)
+  const perfShown = await evalJson(`(() => {
+    const badge = document.querySelector('[data-testid="preview-transport-badge"]');
+    const sbText = (document.querySelector('footer.dc-statusbar')?.textContent || '');
+    return {
+      badgeVisible: badge ? getComputedStyle(badge).display !== 'none' && badge.getAttribute('data-perf-visible') === '1' : false,
+      portShown: sbText.includes(':47920')
+    };
+  })()`)
+  await clickSelector('[data-testid="settings-show-perf-toggle"]')
+  await sleep(120)
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="settings-tab-general"]')`), 'settings closed after perf toggle', 4000)
+
+  const m14Ok = Boolean(
+    m14CmdSymbolTotal === 0 &&
+      m14ToolbarAligned &&
+      m14AccentOk &&
+      dock1280?.ok &&
+      dock1920?.ok &&
+      perfDefault?.badgeHidden &&
+      perfDefault?.portHidden &&
+      perfShown?.badgeVisible &&
+      perfShown?.portShown
+  )
+  assertCheck(
+    'M14_ux_v2_polish_invariants',
+    m14Ok,
+    `cmd=${m14CmdSymbolTotal} tbAligned=${m14ToolbarAligned} accentOk=${m14AccentOk} dock1280=${JSON.stringify(dock1280)} dock1920=${JSON.stringify(dock1920)} perfDef=${JSON.stringify(perfDefault)} perfOn=${JSON.stringify(perfShown)} stages=${m14StageAudit.join(' | ')}`
   )
 
   // =========================================================================

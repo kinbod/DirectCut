@@ -221,7 +221,7 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   flex-shrink: 1;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
@@ -324,7 +324,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-dim);
   white-space: nowrap;
   flex-shrink: 0;
@@ -360,7 +360,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -380,11 +380,12 @@
   transform: scale(0.985);
 }
 
+/* 中性选中态（#7）：子标签不再使用橙色实心，橙色只留给右侧阶段主操作 */
 .dc-subtab-btn.active {
-  background: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 85%, transparent);
-  color: var(--on-text);
-  box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 32%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
+  box-shadow: inset 0 1px 0 var(--top-light);
 }
 
 /* Titlebar Right Controls */
@@ -395,7 +396,7 @@
   border: 1px solid var(--stroke);
   background: var(--button);
   color: var(--text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -420,7 +421,7 @@
 }
 
 .dc-cmdk-trigger kbd {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 4px;
   border-radius: 4px;
   border: 1px solid var(--stroke);
@@ -436,7 +437,7 @@
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--on-text);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -467,7 +468,7 @@
  * ============================================================================ */
 
 .dc-stage-rail {
-  width: 60px;
+  width: 64px;
   flex-shrink: 0;
   background: var(--panel);
   border-right: 1px solid var(--stroke);
@@ -491,7 +492,7 @@
 
 .dc-stage-btn {
   position: relative;
-  width: 50px;
+  width: 56px;
   padding: 8px 2px 6px;
   border-radius: 9px;
   border: 1px solid transparent;
@@ -542,21 +543,6 @@
   box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-.dc-stage-btn-num {
-  position: absolute;
-  top: 2px;
-  right: 4px;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-  transition: color 120ms ease;
-}
-
-.dc-stage-btn.active .dc-stage-btn-num {
-  color: var(--accent);
-}
-
 .dc-stage-btn-icon {
   display: inline-flex;
   align-items: center;
@@ -569,17 +555,17 @@
 }
 
 .dc-stage-btn-label {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.1;
-  max-width: 48px;
+  line-height: 1.15;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .dc-rail-util-btn {
-  width: 48px;
+  width: 56px;
   padding: 6px 2px 5px;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -605,7 +591,7 @@
 }
 
 .dc-rail-util-label {
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -624,7 +610,7 @@
   padding: 0 8px;
   background: var(--panel);
   border-top: 1px solid var(--stroke);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
   position: relative;
@@ -653,7 +639,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
   align-items: center;
@@ -677,9 +663,9 @@
 }
 
 .dc-sb-chip.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--text);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
 }
 
 .dc-sb-dot {
@@ -702,13 +688,13 @@
 }
 
 .dc-sb-err-badge {
-  min-width: 15px;
-  height: 15px;
+  min-width: 16px;
+  height: 16px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--red);
   color: #ffffff;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -767,7 +753,7 @@
 }
 
 .dc-popover-count {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--raised);
@@ -804,7 +790,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -819,8 +805,9 @@
 }
 
 .dc-menu-item.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
 }
 
 .dc-menu-item:disabled {
@@ -829,7 +816,7 @@
 }
 
 .dc-menu-item kbd {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
 }
 
@@ -848,19 +835,19 @@
 
 .dc-menu-section-label {
   padding: 3px 9px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-faint);
   text-transform: uppercase;
 }
 
 .dc-menu-badge {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-dim);
 }
 
 .dc-a1-badge {
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--amber-soft);
@@ -912,7 +899,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -930,14 +917,14 @@
 }
 
 .dc-task-tab.active {
-  background: var(--raised);
-  border-color: var(--stroke);
-  color: var(--text);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--stroke));
+  color: var(--sel-fg, var(--text));
   font-weight: 600;
 }
 
 .dc-task-tab-badge {
-  font-size: 9.5px;
+  font-size: 11px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--button);
@@ -963,7 +950,7 @@
 }
 
 .dc-task-kind-tag {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   padding: 1px 5px;
   border-radius: 4px;
@@ -992,11 +979,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .dc-task-status {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -1015,7 +1002,7 @@
 }
 
 .dc-task-meta {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
@@ -1126,7 +1113,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-dim);
 }
 
@@ -1150,7 +1137,7 @@
   border: none;
   background: transparent;
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
   padding: 0;
 }
@@ -1216,7 +1203,7 @@
   border: none;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -1225,8 +1212,8 @@
 }
 
 .dc-cmdk-mode-btn.active {
-  background: var(--accent);
-  color: var(--on-text);
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 
 .dc-cmdk-topbar-right {
@@ -1236,7 +1223,7 @@
 }
 
 .dc-kbd-chip {
-  font-size: 10px;
+  font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
   border: 1px solid var(--stroke);
@@ -1293,8 +1280,8 @@
 }
 
 .dc-cmdk-item.active {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
 }
 
 .dc-cmdk-item-icon {
@@ -1303,11 +1290,11 @@
 }
 
 .dc-cmdk-item.active .dc-cmdk-item-icon {
-  color: var(--accent);
+  color: var(--sel-fg, var(--text));
 }
 
 .dc-cmdk-cat {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--raised);
@@ -1316,7 +1303,7 @@
 }
 
 .dc-cmdk-label {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   flex: 1;
   min-width: 0;
@@ -1326,7 +1313,7 @@
 }
 
 .dc-cmdk-hint {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-faint);
   max-width: 180px;
   overflow: hidden;
@@ -1341,7 +1328,7 @@
   padding: 7px 12px;
   border-top: 1px solid var(--stroke);
   background: var(--panel);
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--text-faint);
 }
 
@@ -1384,7 +1371,7 @@
   border: none;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -1393,8 +1380,8 @@
 }
 
 .dc-seg-btn.active {
-  background: var(--raised);
-  color: var(--text);
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
   font-weight: 600;
 }
 
@@ -1444,7 +1431,7 @@
   border: 1px solid var(--stroke);
   background: var(--panel);
   color: var(--text-dim);
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -1594,7 +1581,7 @@
 .dc-shell-action-toast-btn {
   height: 22px;
   padding: 0 10px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: 999px;
   flex-shrink: 0;
 }
@@ -1737,18 +1724,18 @@
 }
 
 [data-density='compact'] .dc-stage-rail {
-  width: 52px;
+  width: 58px;
   padding: 6px 3px;
 }
 
 [data-density='compact'] .dc-stage-btn {
-  width: 44px;
+  width: 52px;
   padding: 5px 2px 4px;
   gap: 2px;
 }
 
 [data-density='compact'] .dc-rail-util-btn {
-  width: 44px;
+  width: 52px;
   padding: 4px 2px;
 }
 
@@ -1817,12 +1804,15 @@
 /* 1280px Viewport Responsive Polish (Zero Wrapping / Zero Overflow) */
 @media (max-width: 1360px) {
   .dc-stage-rail {
-    width: 54px;
+    width: 60px;
     padding: 6px 3px;
   }
   .dc-stage-btn {
-    width: 46px;
+    width: 54px;
     padding: 6px 2px 5px;
+  }
+  .dc-rail-util-btn {
+    width: 54px;
   }
   .dc-edit-host .timeline-toolbar {
     padding: 0 4px;
@@ -1856,7 +1846,7 @@
   }
   .dc-subtab-btn {
     padding: 0 7px;
-    font-size: 11px;
+    font-size: 12px;
   }
   .dc-cmdk-text {
     display: none;
@@ -1964,9 +1954,7 @@
 }
 
 /* Amber theme high-contrast text on bright amber accent surfaces */
-[data-theme='amber'] .dc-subtab-btn.active,
-[data-theme='amber'] .dc-primary-action-btn,
-[data-theme='amber'] .dc-cmdk-mode-btn.active {
+[data-theme='amber'] .dc-primary-action-btn {
   color: var(--on-text);
 }
 

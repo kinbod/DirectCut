@@ -2200,10 +2200,22 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener('directcut:magic-config-sync', onMagicUiSync)
   }, [])
 
+  const initialPristineSyncRef = useRef(false)
+
   // Sync local edits to C++20 engine (throttled 33ms during continuous slider drags; immediate for discrete edits)
   useEffect(() => {
     if (!window.directCut) return
     if (localSyncSeqRef.current === syncedSeqRef.current) {
+      if (!initialPristineSyncRef.current && localSyncSeqRef.current === 0) {
+        initialPristineSyncRef.current = true
+        const json = serializeRoomDocument(projectRef.current)
+        void window.directCut
+          .syncProject(json, projectTitleRef.current, projectPathRef.current, true)
+          .then(() => {
+            void paintPreviewAt(playheadRef.current)
+          })
+        return
+      }
       void paintPreviewAt(playheadRef.current)
       return
     }

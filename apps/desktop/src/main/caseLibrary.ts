@@ -6,7 +6,7 @@ import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import type { MagicGhostClip, MagicShowOp, MagicShowPlan } from './mcpServer'
-import { getNativeAddon } from './nativeBridge'
+import { getNativeAddon, markNativeProjectTouched } from './nativeBridge'
 
 export type CaseLibraryId =
   | 'case1_kiwi_vertical'
@@ -337,7 +337,10 @@ export function loadCaseTemplate(
     const addon = getNativeAddon()
     const summary = `${title} · ${entry.clipCount} clips (${entry.aspect})`
     if (mode !== 'animated') {
-      addon?.setProjectJson?.(finalRoomJson, `${entry.id}.room`, '')
+      if (addon?.setProjectJson) {
+        markNativeProjectTouched()
+        addon.setProjectJson(finalRoomJson, `${entry.id}.room`, '')
+      }
       return {
         ok: true,
         caseId: entry.id,

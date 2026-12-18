@@ -16,6 +16,7 @@ import {
 } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { StageToolbar } from '../../shell/StageToolbar'
 import {
   applyCameraFramingPreset,
   compileStage3DToH3Prompt,
@@ -616,14 +617,72 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
     : null
 
   return (
-    <div className="stage3d-shell" data-testid="view-director-3d">
+    <div className="uxcp-compose-subview" data-testid="view-director-3d">
+      <StageToolbar
+        testId="compose-stage-toolbar"
+        className="uxcp-stage-toolbar"
+        left={
+          <>
+            <span className="status-pill uxcp-toolbar-badge">
+              <StudioIcon name="clapper" size={12} />
+              <span className="uxcp-toolbar-badge-text">{t('s3dViewportPill', { name: activePresetDisplayName })}</span>
+            </span>
+            <button
+              type="button"
+              className={`btn btn-xs uxcp-icon-btn uxcp-toggle ${dragMode === 'smart' ? 'is-selected' : ''}`}
+              onClick={() => setDragMode('smart')}
+              title={t('s3dModeSmartTitle')}
+            >
+              <StudioIcon name="hand" size={12} />
+              {t('s3dModeSmart')}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs uxcp-icon-btn uxcp-toggle ${dragMode === 'orbit' ? 'is-selected' : ''}`}
+              onClick={() => setDragMode('orbit')}
+            >
+              <StudioIcon name="refresh" size={12} />
+              {t('s3dModeOrbit')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs uxcp-icon-btn"
+              onClick={() => setOrbit(DEFAULT_ORBIT)}
+            >
+              <StudioIcon name="compass" size={12} />
+              {t('s3dBtnResetOrbit')}
+            </button>
+          </>
+        }
+        right={
+          <>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input
+                type="checkbox"
+                checked={scene.gridEnabled !== false}
+                onChange={(e) => updateScene((prev) => ({ ...prev, gridEnabled: e.target.checked }))}
+              />
+              {t('s3dToggleGrid')}
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <input
+                type="checkbox"
+                checked={showGuides}
+                onChange={(e) => setShowGuides(e.target.checked)}
+              />
+              {t('s3dToggleGuides')}
+            </label>
+          </>
+        }
+      />
+      <div className="stage3d-shell">
       {/* Left Narrow Rail: Presets, Lighting, Scene Roster / Sculta .glb */}
       <aside className="stage3d-left-rail">
         <div className="panel-header" style={{ padding: '6px 8px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, width: '100%' }}>
             <button
               type="button"
-              className={`btn btn-xs ${leftTab === 'scene' ? 'btn-accent' : ''}`}
+              className={`btn btn-xs uxcp-toggle ${leftTab === 'scene' ? 'is-selected' : ''}`}
               onClick={() => setLeftTab('scene')}
               style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
             >
@@ -633,7 +692,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
             <button
               type="button"
               data-testid="tab-stage3d-sculta"
-              className={`btn btn-xs ${leftTab === 'sculta' ? 'btn-accent' : ''}`}
+              className={`btn btn-xs uxcp-toggle ${leftTab === 'sculta' ? 'is-selected' : ''}`}
               onClick={() => setLeftTab('sculta')}
               style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
             >
@@ -686,7 +745,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 type="button"
-                className="btn btn-xs btn-accent"
+                className="btn btn-xs"
                 style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                 data-testid="btn-stage3d-sculta-build"
                 disabled={busy || buildingGlb}
@@ -810,7 +869,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
 
             <button
               type="button"
-              className="btn btn-xs btn-purple"
+              className="btn btn-xs"
               data-testid="btn-stage3d-multiview-capture"
               disabled={busy || capturing}
               onClick={() => void handleMultiviewCaptureToAssets()}
@@ -861,7 +920,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span className="field-label" style={{ margin: 0 }}>{t('s3dActorsSection', { count: scene.actors.length })}</span>
                 <button
-                  className="btn btn-xs btn-accent"
+                  className="btn btn-xs"
                   data-testid="btn-stage3d-add-actor"
                   onClick={handleAddActor}
                 >
@@ -890,7 +949,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span className="field-label" style={{ margin: 0 }}>{t('s3dCamerasSection', { count: scene.cameras.length })}</span>
                 <button
-                  className="btn btn-xs btn-purple"
+                  className="btn btn-xs"
                   data-testid="btn-stage3d-add-camera"
                   onClick={handleAddCamera}
                 >
@@ -954,58 +1013,6 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
 
       {/* Center Main 3D Software Raster Viewport */}
       <div className="stage3d-center">
-        <div className="stage3d-viewport-toolbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="status-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <StudioIcon name="clapper" size={12} />
-              {t('s3dViewportPill', { name: activePresetDisplayName })}
-            </span>
-            <button
-              className={`btn btn-xs ${dragMode === 'smart' ? 'btn-accent' : ''}`}
-              onClick={() => setDragMode('smart')}
-              title={t('s3dModeSmartTitle')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <StudioIcon name="hand" size={12} />
-              {t('s3dModeSmart')}
-            </button>
-            <button
-              className={`btn btn-xs ${dragMode === 'orbit' ? 'btn-accent' : ''}`}
-              onClick={() => setDragMode('orbit')}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <StudioIcon name="refresh" size={12} />
-              {t('s3dModeOrbit')}
-            </button>
-            <button
-              className="btn btn-xs"
-              onClick={() => setOrbit(DEFAULT_ORBIT)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <StudioIcon name="compass" size={12} />
-              {t('s3dBtnResetOrbit')}
-            </button>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={scene.gridEnabled !== false}
-                onChange={(e) => updateScene((prev) => ({ ...prev, gridEnabled: e.target.checked }))}
-              />
-              {t('s3dToggleGrid')}
-            </label>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={showGuides}
-                onChange={(e) => setShowGuides(e.target.checked)}
-              />
-              {t('s3dToggleGuides')}
-            </label>
-          </div>
-        </div>
-
         <div className="stage3d-viewport-wrap">
           <canvas
             ref={viewportCanvasRef}
@@ -1076,7 +1083,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                   {([24, 35, 50, 85] as Stage3DFocalLength[]).map((mm) => (
                     <button
                       key={mm}
-                      className={`btn btn-xs ${activeCamera.lensMm === mm ? 'btn-accent' : ''}`}
+                      className={`btn btn-xs uxcp-toggle ${activeCamera.lensMm === mm ? 'is-selected' : ''}`}
                       onClick={() =>
                         updateScene((prev) => ({
                           ...prev,
@@ -1093,7 +1100,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                   {(['16:9', '9:16', '21:9'] as Stage3DAspectRatio[]).map((ar) => (
                     <button
                       key={ar}
-                      className={`btn btn-xs ${activeCamera.aspectRatio === ar ? 'btn-purple' : ''}`}
+                      className={`btn btn-xs uxcp-toggle ${activeCamera.aspectRatio === ar ? 'is-selected' : ''}`}
                       onClick={() =>
                         updateScene((prev) => ({
                           ...prev,
@@ -1305,7 +1312,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                 </button>
               )}
               <button
-                className="btn btn-accent"
+                className="btn uxcp-draft-btn"
                 style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
                 data-testid="btn-stage3d-capture-shot"
                 disabled={busy || capturing}
@@ -1327,6 +1334,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
           </div>
         </div>
       </aside>
+      </div>
     </div>
   )
 }

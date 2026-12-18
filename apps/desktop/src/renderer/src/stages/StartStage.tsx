@@ -7,6 +7,7 @@ import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import type { ShellSubModeId } from '../shell/stages'
+import { StageToolbar } from '../shell/StageToolbar'
 import {
   getCaseLibraryBridge,
   pickLocalizedCaseText,
@@ -141,6 +142,14 @@ export const StartStage: React.FC<StartStageProps> = ({
   if (subMode === 'mode-adapt' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-adapt">
+        <StageToolbar
+          testId="start-stage-toolbar"
+          left={
+            <span className="dc-stage-toolbar-hint" style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+              {zh ? '短剧改编：四步把故事改编成可渲染的分镜工程' : 'Drama adaptation: turn a story into a storyboard project in four steps'}
+            </span>
+          }
+        />
         {studio.showTelaUnconfiguredBanner && (
           <div className="dc-tela-banner">
             <div className="dc-tela-banner-main">
@@ -201,10 +210,13 @@ export const StartStage: React.FC<StartStageProps> = ({
     ? { running: mcpStatus.running, port: mcpStatus.port, url: mcpStatus.endpoint, toolCount: mcpStatus.toolCount }
     : null
 
+  const showAiTemplates = launcherTab === 'ai-templates' && !editOnlyMode
+
   return (
     <div className="dc-stage-page" data-testid="stage-view-home">
-      <div className="dc-stage-toolbar">
-        <div className="dc-stage-toolbar-group">
+      <StageToolbar
+        testId="start-stage-toolbar"
+        left={
           <div className="dc-seg-group" role="tablist">
             {!editOnlyMode && (
               <button
@@ -231,26 +243,36 @@ export const StartStage: React.FC<StartStageProps> = ({
               <span>{zh ? '剪辑案例工程' : 'Editing Case Projects'}</span>
             </button>
           </div>
-        </div>
+        }
+        right={
+          <>
+            {!showAiTemplates && (
+              <>
+                <button type="button" className="tool-btn" data-testid="start-btn-import-demo" onClick={onImportDemoPack}>
+                  <StudioIcon name="package" size={12} />
+                  <span>{zh ? '导入演示素材包' : 'Import Demo Pack'}</span>
+                </button>
+                {/* AI 模板视图内已有「导入工程」快捷卡，此处仅在其不可见时提供唯一的打开工程入口 */}
+                <button type="button" className="tool-btn" data-testid="start-btn-open-project" onClick={onOpenProjectFile}>
+                  <StudioIcon name="folder" size={12} />
+                  <span>{zh ? '打开工程' : 'Open Project'}</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              data-testid="start-btn-new-edit"
+              className="pill-btn"
+              onClick={onNewEditProject}
+            >
+              <StudioIcon name="scissors" size={12} />
+              <span>{zh ? '直接进入剪辑台' : 'Open Edit Timeline'}</span>
+            </button>
+          </>
+        }
+      />
 
-        <div className="dc-stage-toolbar-group">
-          <button
-            type="button"
-            data-testid="start-btn-new-edit"
-            className="pill-btn"
-            onClick={onNewEditProject}
-          >
-            <StudioIcon name="scissors" size={12} />
-            <span>{zh ? '直接进入剪辑台' : 'Open Edit Timeline'}</span>
-          </button>
-          <button type="button" className="tool-btn" onClick={onOpenProjectFile}>
-            <StudioIcon name="folder" size={12} />
-            <span>{zh ? '打开本地工程' : 'Open File'}</span>
-          </button>
-        </div>
-      </div>
-
-      {launcherTab === 'ai-templates' && !editOnlyMode ? (
+      {showAiTemplates ? (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyHomeStudioView
@@ -306,20 +328,20 @@ export const StartStage: React.FC<StartStageProps> = ({
               <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{ex.casesModalSubtitle}</div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              {(['all', 'shorts', 'cinema', 'montage', 'podcast', 'hdr'] as const).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`pill-btn ${caseCat === cat ? 'active' : ''}`}
-                  onClick={() => setCaseCat(cat)}
-                >
-                  {categoryLabels[cat]}
-                </button>
-              ))}
-              <button type="button" className="tool-btn" onClick={onImportDemoPack}>
-                <StudioIcon name="package" size={12} />
-                <span>{zh ? '导入演示素材包' : 'Import Demo Pack'}</span>
-              </button>
+              <div className="dc-seg-group" role="tablist" data-testid="start-case-category-filter">
+                {(['all', 'shorts', 'cinema', 'montage', 'podcast', 'hdr'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="tab"
+                    aria-selected={caseCat === cat}
+                    className={`dc-seg-btn ${caseCat === cat ? 'active' : ''}`}
+                    onClick={() => setCaseCat(cat)}
+                  >
+                    {categoryLabels[cat]}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -346,7 +368,7 @@ export const StartStage: React.FC<StartStageProps> = ({
                     )}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <span style={{ fontSize: 13, fontWeight: 700 }}>{title}</span>
-                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                         {item.aspect} · {item.fps}fps
                       </span>
                     </div>
@@ -354,7 +376,7 @@ export const StartStage: React.FC<StartStageProps> = ({
                       {desc}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginTop: 4 }}>
-                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
                         {item.durationSec.toFixed(1)}s · {item.clipCount} {zh ? '片段' : 'clips'}
                       </span>
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -368,7 +390,7 @@ export const StartStage: React.FC<StartStageProps> = ({
                         </button>
                         <button
                           type="button"
-                          className="pill-btn prominent"
+                          className="pill-btn"
                           disabled={Boolean(caseLoadingId)}
                           onClick={() => onLoadCase(item, 'direct')}
                         >

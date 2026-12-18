@@ -9,6 +9,7 @@ import { formatShortGpuName, type ResolvedTheme, type ThemeMode } from '../compo
 import { getTranslations, LANGUAGE_OPTIONS, type AppLanguage } from '../i18n'
 import { MCP_SSOT_TOOL_COUNT } from '../../../shared/mcpGeneratedCatalog'
 import type { RenderJob, TelaHardwareStatus } from '../studio/studioTypes'
+import { useShowPerfInfo } from '../utils/uiPrefs'
 import { TaskCenter } from './TaskCenter'
 
 export interface StatusBarProps {
@@ -204,6 +205,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
   const mcpPort = mcpStatus?.port || 47920
   const mcpCount = mcpStatus?.toolCount ?? MCP_SSOT_TOOL_COUNT
+  const showPerfInfo = useShowPerfInfo()
 
   return (
     <footer className="dc-statusbar" data-testid="shell-statusbar">
@@ -297,7 +299,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           title={`MCP Streamable HTTP :${mcpPort} · ${mcpCount} tools`}
         >
           <span className={`dc-sb-dot ${mcpStatus?.running ? 'ok' : 'warn'}`} />
-          <span>MCP :{mcpPort} · {mcpCount}</span>
+          <span>{showPerfInfo ? `MCP :${mcpPort} · ${mcpCount}` : `MCP · ${mcpCount}`}</span>
         </button>
 
         {!editOnlyMode && (

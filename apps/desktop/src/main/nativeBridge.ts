@@ -389,6 +389,18 @@ function loadAddonBinaryOnly(): { addon: CoreAddonModule; dir: string; shaderDir
   return { addon: mod, dir, shaderDir: resolve(dir, 'shaders') }
 }
 
+let nativeProjectPristine = true
+
+/** Returns true if no project mutation has reached the C++ native engine since startup. */
+export function isNativeProjectPristine(): boolean {
+  return nativeProjectPristine
+}
+
+/** Marks the C++ native engine project as touched so startup pristine-seed sync will not overwrite it. */
+export function markNativeProjectTouched(): void {
+  nativeProjectPristine = false
+}
+
 /** Returns already-initialized addon without triggering synchronous GPU/audio startup. */
 export function getLoadedNativeAddon(): CoreAddonModule | null {
   return addonReady ? loadedAddon : null
@@ -1329,6 +1341,7 @@ export async function trackInteractiveMattePointsSafe(
         }
       })
       const res = addon.mcpDispatch(req, 'DirectCutUI', '')
+      if (res.liveProjectMutated) markNativeProjectTouched()
       const outer = parseJsonOrObject(res.responseJson)
       const resultObj = parseJsonOrObject(outer?.result)
       const contentArr = Array.isArray(resultObj?.content) ? resultObj.content : []

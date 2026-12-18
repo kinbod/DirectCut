@@ -1145,7 +1145,7 @@ async function runSuite(cdp, workspaceDir) {
     return val.includes('tailored charcoal coat') ? true : null;
   })()`), 'preset snippet appended to prompt')
 
-  await clickSelector('[data-testid="btn-preflight-audit"]')
+  await clickSelector('[data-testid="produce-btn-health-check"]')
   const auditModalOk = await waitFor(() => evalJson(`(() => {
     const m = document.querySelector('[data-testid="modal-preflight-audit"]');
     if (!m) return null;
@@ -1484,8 +1484,8 @@ async function runSuite(cdp, workspaceDir) {
   // 25. Canvas Round-2: TemplateQuickEdit, NodeParamDock (Reusing ShotInspectorHeader+Footer) & Double-Click QuickSpawnPicker
   await switchStageAndMode('compose', 'canvas')
   await waitFor(() =>
-    evalJson(`Boolean(document.querySelector('[data-testid="canvas-quick-edit"]') && document.querySelector('[data-testid="canvas-node-param-dock"]'))`)
-  , 'canvas quick edit and node param dock mounted')
+    evalJson(`Boolean(document.querySelector('[data-testid="canvas-quick-edit"]'))`)
+  , 'canvas quick edit mounted')
   await clickSelector('[data-testid="canvas-quick-edit"] button:nth-of-type(3)')
   await sleep(180)
 
@@ -1493,7 +1493,7 @@ async function runSuite(cdp, workspaceDir) {
     const vp = document.querySelector('.canvas-viewport');
     if (!vp) return null;
     const vr = vp.getBoundingClientRect();
-    const blockers = Array.from(document.querySelectorAll('.canvas-node-card, .canvas-quick-edit-bar, .canvas-node-param-dock, .canvas-minimap')).map((el) => el.getBoundingClientRect());
+    const blockers = Array.from(document.querySelectorAll('.canvas-node-card, .canvas-quick-edit-bar, .canvas-minimap')).map((el) => el.getBoundingClientRect());
     for (let gy = 0.25; gy <= 0.85; gy += 0.12) {
       for (let gx = 0.1; gx <= 0.85; gx += 0.12) {
         const px = Math.round(vr.left + vr.width * gx);

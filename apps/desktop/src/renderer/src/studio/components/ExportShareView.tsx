@@ -370,9 +370,24 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
       : sectionMode === 'share'
         ? t('exportTitleShare')
         : t('exportTitle')
+  // Embedded Deliver sub-views (sectionMode !== 'all'): project info lives in the stage toolbar and the
+  // sub-view name in the title bar, so the large header is omitted to avoid duplicate rows.
+  const showHeader = sectionMode === 'all'
+  const auditBtn = (
+    <button
+      type="button"
+      className="btn btn-xs"
+      data-testid="btn-export-run-audit"
+      disabled={busy}
+      onClick={() => void handleQuickInlineAudit()}
+    >
+      <StudioIcon name="shield" size={12} /> {t('exportBtnRunAudit')}
+    </button>
+  )
 
   return (
     <div className="export-share-shell" data-testid="view-export-share" data-section-mode={sectionMode}>
+      {showHeader && (
       <div className="export-share-header">
         <div>
           <h2 className="export-share-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -384,36 +399,28 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {sectionMode === 'all' && (
-            <div className="export-subtab-switch">
-              <button
-                type="button"
-                className={`btn btn-xs ${effectiveView === 'share' ? 'btn-accent' : ''}`}
-                data-testid="export-tab-delivery"
-                onClick={() => setActiveTab('share')}
-              >
-                <StudioIcon name="package" size={12} /> {t('exportTabDelivery')}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-xs ${effectiveView === 'localization' ? 'btn-accent' : ''}`}
-                data-testid="export-tab-localization"
-                onClick={() => setActiveTab('localization')}
-              >
-                <StudioIcon name="globe" size={12} /> {t('exportTabLocalization', { count: localization?.locales?.length || 0 })}
-              </button>
-            </div>
-          )}
-          <button
-            className="btn btn-xs"
-            data-testid="btn-export-run-audit"
-            disabled={busy}
-            onClick={() => void handleQuickInlineAudit()}
-          >
-            <StudioIcon name="shield" size={12} /> {t('exportBtnRunAudit')}
-          </button>
+          <div className="export-subtab-switch">
+            <button
+              type="button"
+              className={`btn btn-xs ${effectiveView === 'share' ? 'dlv-selected' : ''}`}
+              data-testid="export-tab-delivery"
+              onClick={() => setActiveTab('share')}
+            >
+              <StudioIcon name="package" size={12} /> {t('exportTabDelivery')}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs ${effectiveView === 'localization' ? 'dlv-selected' : ''}`}
+              data-testid="export-tab-localization"
+              onClick={() => setActiveTab('localization')}
+            >
+              <StudioIcon name="globe" size={12} /> {t('exportTabLocalization', { count: localization?.locales?.length || 0 })}
+            </button>
+          </div>
+          {auditBtn}
         </div>
       </div>
+      )}
 
       {effectiveView === 'localization' ? (
         <div className="export-localization-panel" data-testid="export-localization-panel">
@@ -429,7 +436,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                     <button
                       key={lp.locale}
                       type="button"
-                      className={`btn btn-xs ${exists && selectedLocale === lp.locale ? 'btn-accent' : ''}`}
+                      className={`btn btn-xs ${exists && selectedLocale === lp.locale ? 'dlv-selected' : ''}`}
                       data-testid={`btn-locale-add-${lp.locale}`}
                       disabled={busy || locBusy}
                       onClick={() =>
@@ -448,13 +455,14 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                 })}
                 <button
                   type="button"
-                  className="btn btn-xs btn-purple"
+                  className="btn btn-xs"
                   data-testid="btn-export-srt-bundle"
                   disabled={busy || locBusy || !localization?.locales?.length}
                   onClick={() => void handleExportSrtBundle()}
                 >
                   <StudioIcon name="package" size={12} /> {t('exportBtnExportSrtBundle')}
                 </button>
+                {!showHeader && auditBtn}
               </div>
             </div>
             <div className="export-card-body">
@@ -471,7 +479,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                   <div className="dc-empty-state-actions">
                     <button
                       type="button"
-                      className="btn btn-xs btn-accent"
+                      className="btn btn-xs"
                       disabled={busy || locBusy}
                       onClick={() => void handleInitLocale('en')}
                     >
@@ -531,7 +539,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                         <div className="export-locale-actions">
                           <button
                             type="button"
-                            className="btn btn-xs btn-accent"
+                            className="btn btn-xs"
                             disabled={busy || locBusy || !ln.translatedText.trim()}
                             onClick={() => void handleSyncLocaleVoiceover(activeLocaleEntry.locale, ln.shotId)}
                           >
@@ -600,7 +608,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                 <span className="panel-title">
                   <StudioIcon name="package" size={13} /> {t('exportSec2Title')}
                 </span>
-                <span className="status-pill" style={{ fontSize: 10 }}>{activePresetMeta.ratioHint}</span>
+                <span className="status-pill" style={{ fontSize: 11 }}>{activePresetMeta.ratioHint}</span>
               </div>
               <div className="export-card-body">
                 <div className="export-action-stack">
@@ -614,7 +622,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                   </button>
 
                   <button
-                    className="btn btn-purple"
+                    className="btn"
                     data-testid="btn-export-share-manifest"
                     disabled={busy || generatingManifest}
                     onClick={() => void handleExportShareManifest()}
@@ -660,7 +668,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                     onChange={(e) => setTemplateDesc(e.target.value)}
                   />
                   <button
-                    className="btn btn-xs btn-accent"
+                    className="btn btn-xs"
                     style={{ width: '100%', marginTop: 6 }}
                     data-testid="btn-export-save-template"
                     disabled={busy || savingTemplate}
@@ -714,9 +722,12 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                 <span className="panel-title">
                   <StudioIcon name="shield" size={13} /> {t('exportSec3Title')}
                 </span>
-                <span className="status-pill" style={{ fontSize: 10, color: metrics.renderedPct === 100 ? 'var(--green)' : 'var(--amber)' }}>
-                  {t('exportRenderedBadge', { rendered: metrics.renderedShots, total: metrics.totalShots })}
-                </span>
+                <div className="dlv-card-head-actions">
+                  <span className="status-pill" style={{ fontSize: 11, color: metrics.renderedPct === 100 ? 'var(--green)' : 'var(--amber)' }}>
+                    {t('exportRenderedBadge', { rendered: metrics.renderedShots, total: metrics.totalShots })}
+                  </span>
+                  {!showHeader && auditBtn}
+                </div>
               </div>
               <div className="export-card-body">
                 <div className="export-kpi-grid">
@@ -782,7 +793,7 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                       <div className="dc-empty-state-actions">
                         <button
                           type="button"
-                          className="btn btn-xs btn-accent"
+                          className="btn btn-xs"
                           disabled={busy}
                           onClick={() => void handleQuickInlineAudit()}
                         >

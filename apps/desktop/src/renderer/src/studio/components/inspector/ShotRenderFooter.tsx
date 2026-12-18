@@ -348,7 +348,7 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
 
   const draftTitle = effectiveDraftMissing
     ? t('capBlockedTooltip', { capability: effectiveDraftMissing.capabilityName })
-    : disabledReason || t('inspBtnRenderDraftTitle')
+    : disabledReason || t('uxcpRenderDraftTitle')
 
   const refineTitle = effectiveRefineMissing
     ? t('capBlockedTooltip', { capability: effectiveRefineMissing.capabilityName })
@@ -373,7 +373,7 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
       <div className="inspector-footer-actions">
         <button
           type="button"
-          className="btn btn-accent inspector-draft-btn"
+          className="btn inspector-draft-btn uxcp-draft-btn"
           data-testid="btn-render-draft"
           title={draftTitle}
           disabled={draftBlocked}
@@ -383,14 +383,14 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
           }}
         >
           <StudioIcon name="bolt" size={13} style={{ marginRight: 4 }} />
-          {t('inspBtnRenderDraft')}
+          {t('uxcpRenderDraft')}
         </button>
 
         {onRefineShot && (
           <div className="inspector-refine-split">
             <button
               type="button"
-              className="btn btn-purple inspector-refine-main"
+              className="btn inspector-refine-main"
               data-testid="btn-refine-shot"
               title={refineTitle}
               disabled={refineBlocked}
@@ -401,7 +401,7 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
             </button>
             <button
               type="button"
-              className="btn btn-purple inspector-refine-caret"
+              className="btn inspector-refine-caret uxcp-refine-caret"
               data-testid="btn-refine-menu"
               title={t('inspBtnRefineMenuTitle')}
               disabled={Boolean(busy || disabledReason)}

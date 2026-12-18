@@ -5,7 +5,7 @@ import http from 'http'
 import { randomUUID } from 'crypto'
 import { MCP_SSOT_TOOLS, MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
 import { isClaudeAppDisconnected } from './agentConnect'
-import { ensureNativeAddonAsync, getLoadedNativeAddon } from './nativeBridge'
+import { ensureNativeAddonAsync, getLoadedNativeAddon, markNativeProjectTouched } from './nativeBridge'
 
 const MCP_EDIT_ONLY_GROUPS = 'edit,media,export,system'
 const MCP_EDIT_ONLY_TOOL_COUNT = MCP_SSOT_TOOLS.filter((t) => t.group !== 'studio').length
@@ -768,6 +768,7 @@ export class DesktopMcpServer {
     }
 
     const result = addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
+    if (result.liveProjectMutated) markNativeProjectTouched()
 
     if (method === 'tools/call') {
       if (sessionId && this.clients.has(sessionId)) {

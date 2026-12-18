@@ -94,8 +94,8 @@ const api = {
     ipcRenderer.invoke('media:waveform', filePath, peaksPerSec, reversed),
   setWindowFullscreen: (flag: boolean) => ipcRenderer.invoke('window:set-fullscreen', flag),
   isWindowFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
-  syncProject: (roomJson: string, title?: string, filePath?: string) =>
-    ipcRenderer.invoke('project:sync', roomJson, title, filePath),
+  syncProject: (roomJson: string, title?: string, filePath?: string, onlyIfPristine?: boolean) =>
+    ipcRenderer.invoke('project:sync', roomJson, title, filePath, onlyIfPristine),
   renderFrame: (timeSec: number, width: number, height: number) =>
     ipcRenderer.invoke('project:render-frame', timeSec, width, height),
   getPreviewTransportStats: () => ipcRenderer.invoke('preview:transport-stats'),

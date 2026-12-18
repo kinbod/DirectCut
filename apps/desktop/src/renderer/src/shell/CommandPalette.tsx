@@ -14,6 +14,7 @@ import { stripMagicHistoryForRollback } from '../../../shared/magicLoopHelpers'
 import { StudioIcon, type StudioIconName } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
+import { kbd } from './kbd'
 import {
   agentColor,
   parseProjectSafe,
@@ -592,7 +593,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       <span className="dc-cmdk-cat">{isRecent ? (zh ? '最近' : 'Recent') : act.category}</span>
                       <span className="dc-cmdk-label">{act.label}</span>
                       {act.hint && <span className="dc-cmdk-hint">{act.hint}</span>}
-                      {act.shortcut && <kbd className="dc-kbd-chip mono">{act.shortcut}</kbd>}
+                      {act.shortcut && <kbd className="dc-kbd-chip mono">{kbd(act.shortcut)}</kbd>}
                     </button>
                   )
                 })

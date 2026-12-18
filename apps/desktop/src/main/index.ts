@@ -61,7 +61,9 @@ import {
   getEngineStatusAsync,
   getNativeAddon,
   getOnnxRuntimeStatusSafe,
+  isNativeProjectPristine,
   listFxPackagesSafe,
+  markNativeProjectTouched,
   reloadFxPackagesSafe,
   runFxPackageFixturesSafe,
   setOnnxExecutionProviderSafe,
@@ -1426,11 +1428,16 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('project:sync', async (_ev, roomJson: string, title?: string, filePath?: string) => {
-    const addon = await ensureNativeAddonAsync()
-    if (!addon) return false
-    return addon.setProjectJson(roomJson, title, filePath)
-  })
+  ipcMain.handle(
+    'project:sync',
+    async (_ev, roomJson: string, title?: string, filePath?: string, onlyIfPristine?: boolean) => {
+      const addon = await ensureNativeAddonAsync()
+      if (!addon) return false
+      if (onlyIfPristine && !isNativeProjectPristine()) return false
+      markNativeProjectTouched()
+      return addon.setProjectJson(roomJson, title, filePath)
+    }
+  )
 
   ipcMain.handle('project:render-frame', async (_ev, timeSec: number, width: number, height: number) => {
     const addon = await ensureNativeAddonAsync()
@@ -2108,6 +2115,7 @@ app.whenReady().then(() => {
         params: { name: toolName, arguments: args }
       })
       const res = addon.mcpDispatch(req, 'DirectCutUI', '')
+      if (res.liveProjectMutated) markNativeProjectTouched()
       const parsed = JSON.parse(res.responseJson) as {
         error?: { message?: string }
         result?: { isError?: boolean; content?: Array<{ type?: string; text?: string }> }
@@ -2860,6 +2868,7 @@ app.whenReady().then(() => {
         params: { name: toolName, arguments: toolArgs || {} }
       })
       const res = addon.mcpDispatch(reqBody, 'DirectCutUI', '')
+      if (res.liveProjectMutated) markNativeProjectTouched()
       const payload = extractMcpToolPayload(res.responseJson)
       let data: Record<string, unknown> | null = null
       try {
@@ -2918,6 +2927,7 @@ app.whenReady().then(() => {
         try {
           // Flush latest renderer project snapshot into C++ before save/restore so the 200ms sync debounce never saves stale state.
           if ((req.action === 'save' || req.action === 'restore') && req.roomJson && addon.setProjectJson) {
+            markNativeProjectTouched()
             addon.setProjectJson(req.roomJson, req.projectTitle || 'Untitled.room', req.projectPath || '')
           }
           const mcpArgs: Record<string, unknown> = { action: req.action, project_key: projectKey }
@@ -2934,6 +2944,7 @@ app.whenReady().then(() => {
             'DirectCutUI',
             ''
           )
+          if (res.liveProjectMutated) markNativeProjectTouched()
           const rawRpc = JSON.parse(res.responseJson) as { error?: { code?: number; message?: string } }
           if (rawRpc.error && rawRpc.error.code !== -32601) {
             return { ok: false, project_key: projectKey, error: rawRpc.error.message || 'manage_versions failed' }

@@ -228,13 +228,13 @@
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .tab-chip.active {
-  background: var(--raised);
-  border-color: var(--control);
-  color: var(--text);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
   font-weight: 600;
 }
 
@@ -280,7 +280,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1.25;
   padding: 2px 6px;
@@ -408,7 +408,7 @@
   background: var(--sheet);
   color: var(--text-dim);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 90ms ease;
 }
@@ -420,9 +420,9 @@
   transform: scale(0.985);
 }
 .take-pill.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
   font-weight: 600;
 }
 
@@ -438,7 +438,7 @@
   justify-content: space-between;
   align-items: center;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .input,
@@ -802,7 +802,7 @@
   border: 1px solid var(--stroke);
   background: var(--sheet);
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   text-align: center;
@@ -813,9 +813,9 @@
   color: var(--text);
 }
 .tier-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 
 .ratio-grid {
@@ -833,7 +833,7 @@
   border: 1px solid var(--stroke);
   background: var(--sheet);
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s;
@@ -843,9 +843,9 @@
   color: var(--text);
 }
 .ratio-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 .ratio-btn.soft {
   border-color: var(--control);
@@ -1071,9 +1071,10 @@
   color: var(--text);
 }
 .video-mode-tab.active {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-text);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 /* Infinite Canvas Studio */
@@ -1153,7 +1154,7 @@
   gap: 6px;
 }
 .canvas-node-badge {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 5px;
@@ -1167,14 +1168,14 @@
   text-overflow: ellipsis;
 }
 .canvas-node-meta {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .canvas-node-dialogue {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: var(--text-dim);
   background: var(--sheet);
   border-radius: 5px;
@@ -1374,7 +1375,6 @@
 /* Amber theme high-contrast accent button text */
 [data-theme='amber'] .btn-accent,
 [data-theme='amber'] .task-switch-btn.active,
-[data-theme='amber'] .video-mode-tab.active,
 [data-theme='amber'] .stage-subtab-btn.active {
   color: var(--on-text);
 }

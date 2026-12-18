@@ -8,6 +8,7 @@ import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import type { Clip, Project, TimelineSequence, Track } from '../types/project'
+import { formatComboDisplay } from '../utils/shortcuts'
 import { CAPTION_ROW_H } from '../utils/timelineLayout'
 import { BladeIcon, SelectIcon, StudioIcon } from './Icons'
 
@@ -206,6 +207,125 @@ export const TimelineTabsBar: React.FC<TimelineTabsBarProps> = React.memo(({
 
 TimelineTabsBar.displayName = 'TimelineTabsBar'
 
+// ---------------------------------------------------------------------------
+// 时间线工具条：本地线性图标（与 Icons.tsx 同一 16×16 / 1.3 描边规范）
+// ---------------------------------------------------------------------------
+const tlIconSvgProps = {
+  viewBox: '0 0 16 16',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.3,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  style: { display: 'inline-block', verticalAlign: '-0.125em', flexShrink: 0 } as React.CSSProperties
+}
+
+const TlSplitIcon: React.FC = () => (
+  <svg width={15} height={15} {...tlIconSvgProps}>
+    <path d="M8 1.8V14.2" />
+    <rect x="1.8" y="5" width="4.4" height="6" rx="1" />
+    <rect x="9.8" y="5" width="4.4" height="6" rx="1" />
+  </svg>
+)
+
+const TlMergeIcon: React.FC = () => (
+  <svg width={15} height={15} {...tlIconSvgProps}>
+    <rect x="1.8" y="5" width="12.4" height="6" rx="1" />
+    <path d="M5.6 8H10.4M8.6 6.4L10.4 8L8.6 9.6" />
+  </svg>
+)
+
+const TlSlipIcon: React.FC = () => (
+  <svg width={15} height={15} {...tlIconSvgProps}>
+    <path d="M3.6 3V13M12.4 3V13" />
+    <path d="M5.6 8H10.4M7 6.4L5.4 8L7 9.6M9 6.4L10.6 8L9 9.6" />
+  </svg>
+)
+
+const TlUndoIcon: React.FC<{ redo?: boolean }> = ({ redo = false }) => (
+  <svg
+    width={15}
+    height={15}
+    {...tlIconSvgProps}
+    style={{ ...tlIconSvgProps.style, transform: redo ? 'scaleX(-1)' : undefined }}
+  >
+    <path d="M5.4 4.2L2.8 6.8L5.4 9.4" />
+    <path d="M2.8 6.8H9.6C11.6 6.8 13.2 8.4 13.2 10.4C13.2 12.4 11.6 13.6 9.6 13.6H7" />
+  </svg>
+)
+
+const TlCheckIcon: React.FC = () => (
+  <svg width={12} height={12} {...tlIconSvgProps} strokeWidth={1.8}>
+    <path d="M3.2 8.4L6.6 11.6L12.8 4.6" />
+  </svg>
+)
+
+interface AnchoredMenuPos {
+  top: number
+  left: number
+  openUp: boolean
+  maxH: number
+}
+
+interface AnchoredMenu {
+  open: boolean
+  pos: AnchoredMenuPos | null
+  btnRef: React.RefObject<HTMLButtonElement | null>
+  menuRef: React.RefObject<HTMLDivElement | null>
+  toggle: () => void
+  close: () => void
+}
+
+/** 锚定在工具条按钮上的 portal 下拉菜单：空间不足时向上弹出，点击外部 / Esc / 窗口缩放关闭。 */
+function useAnchoredMenu(menuW: number, estMenuH: number, align: 'left' | 'right'): AnchoredMenu {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<AnchoredMenuPos | null>(null)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  const toggle = (): void => {
+    if (open) {
+      setOpen(false)
+      return
+    }
+    const btn = btnRef.current
+    if (btn) {
+      const rect = btn.getBoundingClientRect()
+      const vh = window.innerHeight
+      const openUp = vh - rect.bottom < estMenuH && rect.top > vh - rect.bottom
+      const rawLeft = align === 'right' ? rect.right - menuW : rect.left
+      const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rawLeft))
+      const top = openUp ? Math.max(8, rect.top - 6) : Math.min(vh - 16, rect.bottom + 6)
+      const maxH = Math.max(120, openUp ? top - 8 : vh - top - 8)
+      setPos({ top, left, openUp, maxH })
+    }
+    setOpen(true)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onMouseDown = (e: MouseEvent): void => {
+      const target = e.target as Node
+      if (menuRef.current?.contains(target) || btnRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    const onResize = (): void => setOpen(false)
+    window.addEventListener('mousedown', onMouseDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [open])
+
+  return { open, pos, btnRef, menuRef, toggle, close: () => setOpen(false) }
+}
+
 interface TimelineToolbarProps {
   language: AppLanguage
   tool: 'select' | 'blade' | 'slip'
@@ -320,55 +440,15 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   const wb = getWaveBTranslations(language)
   const zh = language === 'zh-CN'
 
-  const hasAiTools = Boolean(
-    onOpenMagicAi || onAutoEdit || onAutoCaptions || onToggleProxy || onOpenHealthCheck
-  )
-  const [aiMenuOpen, setAiMenuOpen] = useState(false)
-  const [aiMenuPos, setAiMenuPos] = useState<{ top: number; left: number; openUp: boolean } | null>(null)
-  const aiBtnRef = useRef<HTMLButtonElement>(null)
-  const aiMenuRef = useRef<HTMLDivElement>(null)
+  // ---------------------------------------------------------------------------
+  // 分组下拉菜单：插入 ▾ / 吸附与联动 ▾ / AI 工具 ▾（portal 弹出，避免被时间线面板裁剪）
+  // ---------------------------------------------------------------------------
+  const insertMenu = useAnchoredMenu(216, 236, 'left')
+  const snapMenu = useAnchoredMenu(236, 420, 'right')
+  const aiMenu = useAnchoredMenu(222, 330, 'right')
 
-  const toggleAiMenu = (): void => {
-    if (aiMenuOpen) {
-      setAiMenuOpen(false)
-      return
-    }
-    const btn = aiBtnRef.current
-    if (btn) {
-      const rect = btn.getBoundingClientRect()
-      const menuW = 212
-      const estMenuH = 216
-      const openUp = window.innerHeight - rect.bottom < estMenuH && rect.top > estMenuH
-      const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, rect.right - menuW))
-      const top = openUp ? Math.max(8, rect.top - 6) : Math.min(window.innerHeight - 16, rect.bottom + 6)
-      setAiMenuPos({ top, left, openUp })
-    }
-    setAiMenuOpen(true)
-  }
-
-  useEffect(() => {
-    if (!aiMenuOpen) return
-    const onMouseDown = (e: MouseEvent): void => {
-      const target = e.target as Node
-      if (aiMenuRef.current?.contains(target) || aiBtnRef.current?.contains(target)) return
-      setAiMenuOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setAiMenuOpen(false)
-    }
-    const onResize = (): void => setAiMenuOpen(false)
-    window.addEventListener('mousedown', onMouseDown)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown)
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('resize', onResize)
-    }
-  }, [aiMenuOpen])
-
-  const runAiMenuAction = (fn?: () => void): void => {
-    setAiMenuOpen(false)
+  const runMenuAction = (close: () => void, fn?: () => void): void => {
+    close()
     fn?.()
   }
 
@@ -377,104 +457,178 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
   const rangeOut = outPoint ?? totalDuration
   const rangeDur = Math.max(0, rangeOut - rangeIn)
 
-  return (
-    <div className="timeline-toolbar">
-      <div className="tool-group">
-        <button className={`tool-btn ${tool === 'select' ? 'active' : ''}`} onClick={() => onSelectTool('select')} title={`${ex.scSelectBlade} (V)`}>
-          <SelectIcon />
-        </button>
-        <button className={`tool-btn ${tool === 'blade' ? 'active' : ''}`} onClick={() => onSelectTool('blade')} title={`${ex.scSelectBlade} (C)`}>
-          <BladeIcon />
-        </button>
-        <button
-          className={`tool-btn mono ${tool === 'slip' ? 'active' : ''}`}
-          data-testid="tool-slip"
-          onClick={() => onSelectTool('slip')}
-          title={language === 'zh-CN' ? '滑移编辑工具 (Y) — 固定入出位置滑动源素材区间' : 'Slip Tool (Y) — Slide source window keeping timeline bounds fixed'}
-        >
-          ⇄ Slip
-        </button>
-        <button className="tool-btn" onClick={onSplit} title={`${ex.scSplit} (B)`}>
-          {tr.split}
-        </button>
-        {onMergeClips && (
-          <button
-            className="tool-btn"
-            data-testid="btn-merge-clips"
-            disabled={!canMergeClips}
-            onClick={onMergeClips}
-            title={wb.mergeClipsTitle}
+  const stripPlus = (s: string): string => s.replace(/^\+\s*/, '')
+  const toolSelectLabel = zh ? '选择工具' : 'Select Tool'
+  const toolBladeLabel = zh ? '刀片工具' : 'Blade Tool'
+  const toolSlipLabel = zh ? '滑移编辑工具 (Y) — 固定入出位置滑动源素材区间' : 'Slip Tool (Y) — Slide source window keeping timeline bounds fixed'
+
+  const renderMenu = (
+    menu: AnchoredMenu,
+    testId: string,
+    width: number,
+    head: React.ReactNode,
+    body: React.ReactNode
+  ): React.ReactNode =>
+    menu.open && menu.pos
+      ? createPortal(
+          <div
+            ref={menu.menuRef}
+            role="menu"
+            data-testid={testId}
+            className={`timeline-ai-popover dc-tl-menu${menu.pos.openUp ? ' is-up' : ''}`}
+            style={{
+              top: menu.pos.top,
+              left: menu.pos.left,
+              width,
+              maxHeight: menu.pos.maxH
+            }}
           >
-            {wb.mergeClipsBtn}
+            <div className="timeline-ai-popover-head">{head}</div>
+            {body}
+          </div>,
+          document.body
+        )
+      : null
+
+  const renderCheckItem = (opts: {
+    testId: string
+    on: boolean
+    label: string
+    title?: string
+    kbd?: string
+    onToggle?: () => void
+  }): React.ReactNode =>
+    opts.onToggle ? (
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={opts.on}
+        data-testid={opts.testId}
+        className={`timeline-ai-menu-item dc-tl-menu-item dc-tl-menu-check${opts.on ? ' active' : ''}`}
+        onClick={opts.onToggle}
+        title={opts.title || opts.label}
+      >
+        <span className="dc-tl-check" aria-hidden="true">
+          {opts.on && <TlCheckIcon />}
+        </span>
+        <span className="timeline-ai-menu-label">{opts.label}</span>
+        {opts.kbd && <span className="timeline-ai-menu-kbd mono">{opts.kbd}</span>}
+      </button>
+    ) : null
+
+  return (
+    <div className="timeline-toolbar dc-tl-toolbar" data-testid="timeline-toolbar">
+      <div className="tool-group dc-tl-group">
+        <div className="dc-tl-seg" role="group" aria-label={zh ? '编辑工具' : 'Edit Tools'}>
+          <button
+            type="button"
+            data-testid="tl-tool-select"
+            aria-pressed={tool === 'select'}
+            aria-label={toolSelectLabel}
+            className={`tool-btn dc-tl-icon-btn ${tool === 'select' ? 'active' : ''}`}
+            onClick={() => onSelectTool('select')}
+            title={`${toolSelectLabel} (V)`}
+          >
+            <SelectIcon size={15} />
           </button>
-        )}
-        <button
-          className="tool-btn"
-          disabled={!hasSelection}
-          onClick={onDelete}
-          title={`${ex.scDeleteRipple} (Del / Shift+Del)`}
-        >
-          {tr.deleteBtn}
-        </button>
-        <button className="tool-btn" onClick={onUndo} title={`${tr.undo} (Ctrl+Z)`}>{tr.undo}</button>
-        <button className="tool-btn" onClick={onRedo} title={`${tr.redo} (Ctrl+Shift+Z)`}>{tr.redo}</button>
+          <button
+            type="button"
+            data-testid="tl-tool-blade"
+            aria-pressed={tool === 'blade'}
+            aria-label={toolBladeLabel}
+            className={`tool-btn dc-tl-icon-btn ${tool === 'blade' ? 'active' : ''}`}
+            onClick={() => onSelectTool('blade')}
+            title={`${toolBladeLabel} (C)`}
+          >
+            <BladeIcon size={15} />
+          </button>
+          <button
+            type="button"
+            data-testid="tool-slip"
+            aria-pressed={tool === 'slip'}
+            aria-label="Slip"
+            className={`tool-btn dc-tl-icon-btn ${tool === 'slip' ? 'active' : ''}`}
+            onClick={() => onSelectTool('slip')}
+            title={toolSlipLabel}
+          >
+            <TlSlipIcon />
+          </button>
+        </div>
 
         <span className="tool-sep" />
 
         <button
-          className="tool-btn"
-          data-magic-anchor="add-title"
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-directcut-generator', 'text')
-            e.dataTransfer.effectAllowed = 'copy'
-          }}
-          onClick={onAddTitle}
-          title={language === 'zh-CN' ? `${tr.addTitle}（点击添加或直接拖至时间轴）` : `${tr.addTitle} (Click or drag to timeline)`}
+          type="button"
+          data-testid="tl-btn-split"
+          aria-label={tr.split}
+          className="tool-btn dc-tl-icon-btn"
+          onClick={onSplit}
+          title={`${ex.scSplit} (B)`}
         >
-          {tr.addTitle}
+          <TlSplitIcon />
         </button>
-        <button
-          className="tool-btn"
-          data-magic-anchor="add-solid"
-          draggable
-          onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-directcut-generator', 'solid')
-            e.dataTransfer.effectAllowed = 'copy'
-          }}
-          onClick={onAddSolid}
-          title={language === 'zh-CN' ? `${tr.addSolid}（点击添加或直接拖至时间轴）` : `${tr.addSolid} (Click or drag to timeline)`}
-        >
-          {tr.addSolid}
-        </button>
-        <button className="tool-btn mono" onClick={() => onAddTrack('video')} title="+ V">
-          + V
-        </button>
-        <button className="tool-btn mono" onClick={() => onAddTrack('audio')} title="+ A">
-          + A
-        </button>
-        <button className="tool-btn" onClick={onCloseGaps} title={tr.closeGaps}>
-          {tr.closeGaps}
-        </button>
-        <button
-          className="tool-btn"
-          disabled={silenceCutBusy}
-          onClick={onCutSilences}
-          title={tr.ctxCutSilences}
-        >
-          {silenceCutBusy ? tr.cutting : tr.cutSilences}
-        </button>
-        {onToggleVoiceover && (
+        {onMergeClips && (
           <button
             type="button"
-            data-testid="btn-toggle-voiceover"
-            className={`tool-btn ${voiceoverOpen ? 'active' : ''}`}
-            onClick={onToggleVoiceover}
-            title={language === 'zh-CN' ? '录制麦克风旁白并自动落轨' : 'Record Microphone Voiceover'}
+            className="tool-btn dc-tl-icon-btn"
+            data-testid="btn-merge-clips"
+            aria-label={wb.mergeClipsBtn}
+            disabled={!canMergeClips}
+            onClick={onMergeClips}
+            title={wb.mergeClipsTitle}
           >
-            {language === 'zh-CN' ? '🎙️ 旁白录音' : '🎙️ Voiceover'}
+            <TlMergeIcon />
           </button>
         )}
+        <button
+          type="button"
+          data-testid="tl-btn-delete"
+          aria-label={tr.deleteBtn}
+          className="tool-btn dc-tl-icon-btn"
+          disabled={!hasSelection}
+          onClick={onDelete}
+          title={`${ex.scDeleteRipple} (Del / Shift+Del)`}
+        >
+          <StudioIcon name="trash" size={14} />
+        </button>
+        <button
+          type="button"
+          data-testid="tl-btn-undo"
+          aria-label={tr.undo}
+          className="tool-btn dc-tl-icon-btn"
+          onClick={onUndo}
+          title={`${tr.undo} (${formatComboDisplay('Mod+Z')})`}
+        >
+          <TlUndoIcon />
+        </button>
+        <button
+          type="button"
+          data-testid="tl-btn-redo"
+          aria-label={tr.redo}
+          className="tool-btn dc-tl-icon-btn"
+          onClick={onRedo}
+          title={`${tr.redo} (${formatComboDisplay('Mod+Shift+Z')})`}
+        >
+          <TlUndoIcon redo />
+        </button>
+
+        <span className="tool-sep" />
+
+        <button
+          ref={insertMenu.btnRef}
+          type="button"
+          data-testid="tl-btn-insert"
+          data-magic-anchor="add-title"
+          aria-haspopup="menu"
+          aria-expanded={insertMenu.open}
+          className={`tool-btn dc-tl-menu-btn${insertMenu.open ? ' is-open' : ''}`}
+          onClick={insertMenu.toggle}
+          title={zh ? '插入：标题 / 色块 / 视频轨 / 音频轨 / 旁白录音' : 'Insert: Title / Solid / Video Track / Audio Track / Voiceover'}
+        >
+          <StudioIcon name="plus" size={13} />
+          <span>{zh ? '插入' : 'Insert'}</span>
+          <span className="timeline-ai-caret" aria-hidden="true">▾</span>
+        </button>
 
         {hasRange && (
           <div className="range-readout mono" title="In / Out Range">
@@ -506,12 +660,11 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
         )}
       </div>
 
-      <div className="tool-group">
+      <div className="tool-group dc-tl-group">
         <div className="timeline-zoom-group" title={`${ex.scZoomFit} (Ctrl+Wheel / Z)`}>
           <button
             type="button"
-            className="tool-btn mono"
-            style={{ padding: '0 6px' }}
+            className="tool-btn mono dc-tl-icon-btn"
             onClick={() => onPpsChange(Math.max(12, Math.round(timelinePps / 1.35)))}
             title="Zoom Out"
           >
@@ -528,8 +681,7 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
           />
           <button
             type="button"
-            className="tool-btn mono"
-            style={{ padding: '0 6px' }}
+            className="tool-btn mono dc-tl-icon-btn"
             onClick={() => onPpsChange(Math.min(600, Math.round(timelinePps * 1.35)))}
             title="Zoom In"
           >
@@ -544,122 +696,242 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
             {tr.fit}
           </button>
         </div>
+
         <span className="tool-sep" />
-        <button className={`tool-btn ${skimOn ? 'active' : ''}`} onClick={onToggleSkim} title={`${wb.scSkim} (K)`}>
-          {wb.skimToggle}
+
+        <button
+          ref={snapMenu.btnRef}
+          type="button"
+          data-testid="tl-btn-snap-menu"
+          aria-haspopup="menu"
+          aria-expanded={snapMenu.open}
+          className={`tool-btn dc-tl-menu-btn${snapMenu.open ? ' is-open' : ''}`}
+          onClick={snapMenu.toggle}
+          title={zh ? '吸附与联动：擦洗音 / 胶片条 / 吸附 / 帧对齐 / 粘连 / 磁吸 / 联动 / 带叠层' : 'Snapping & Linking options'}
+        >
+          <StudioIcon name="link" size={13} />
+          <span>{zh ? '吸附与联动' : 'Snap & Link'}</span>
+          <span className="timeline-ai-caret" aria-hidden="true">▾</span>
         </button>
-        {onToggleSafeZones && (
-          <button
-            className={`tool-btn ${showSafeZones ? 'active' : ''}`}
-            data-testid="toggle-safe-zones"
-            onClick={onToggleSafeZones}
-            title={language === 'zh-CN' ? '显示/隐藏 18×32 人脸避让安全区绿框' : 'Toggle 18×32 Face-Safe Zone Overlay'}
-          >
-            {language === 'zh-CN' ? '安全区' : 'Safe'}
-          </button>
-        )}
-        {onToggleAudioScrub && (
-          <button
-            className={`tool-btn ${audioScrubOn ? 'active' : ''}`}
-            onClick={onToggleAudioScrub}
-            title={language === 'zh-CN' ? '音频擦洗发声 (Shift+S)' : 'Audio Scrubbing (Shift+S)'}
-          >
-            {language === 'zh-CN' ? '擦洗音' : 'Scrub ♪'}
-          </button>
-        )}
-        <button className={`tool-btn ${stripMode ? 'active' : ''}`} onClick={onToggleStrip}>{tr.strip}</button>
-        <button className={`tool-btn ${snapOn ? 'active' : ''}`} onClick={onToggleSnap} title={`${tr.snap} (S)`}>{tr.snap}</button>
-        {onToggleFrameQuantize && (
-          <button
-            className={`tool-btn ${frameQuantizeOn ? 'active' : ''}`}
-            data-testid="toggle-frame-quantize"
-            onClick={onToggleFrameQuantize}
-            title={wb.frameSnapTitle}
-          >
-            {wb.frameSnapToggle}
-          </button>
-        )}
-        <button className={`tool-btn ${stickyOn ? 'active' : ''}`} onClick={onToggleSticky} title={`${tr.sticky} (R)`}>{tr.sticky}</button>
-        {onToggleMagneticTimeline && (
-          <button
-            className={`tool-btn ${magneticTimelineOn ? 'active' : ''}`}
-            data-testid="toggle-magnetic-timeline"
-            onClick={onToggleMagneticTimeline}
-            title={wb.magneticTitle}
-          >
-            {wb.magneticToggle}
-          </button>
-        )}
-        {onToggleLinkage && (
-          <button
-            className={`tool-btn ${linkageOn ? 'active' : ''}`}
-            data-testid="toggle-linkage"
-            onClick={onToggleLinkage}
-            title={wb.linkageTitle}
-          >
-            {wb.linkageToggle}
-          </button>
-        )}
-        {onToggleCarryOverlays && (
-          <button
-            className={`tool-btn ${carryOverlays ? 'active' : ''}`}
-            onClick={onToggleCarryOverlays}
-            title={
-              language === 'zh-CN'
-                ? '携带叠层：移动或磁性裁边主轨片段时同步携带上方标题/贴片叠加层'
-                : 'Carry Overlays: move or magnetic-trim upper-track titles/B-roll together with main clips'
-            }
-          >
-            {language === 'zh-CN' ? '带叠层' : 'Carry'}
-          </button>
-        )}
-        {hasAiTools && (
-          <>
-            <span className="tool-sep" />
-            <button
-              ref={aiBtnRef}
-              type="button"
-              data-testid="btn-timeline-ai-tools"
-              aria-haspopup="menu"
-              aria-expanded={aiMenuOpen}
-              className={`tool-btn timeline-ai-tools-btn${aiMenuOpen || proxyEnabled ? ' active' : ''}`}
-              onClick={toggleAiMenu}
-              title={zh ? 'AI 工具箱：Magic AI 导演、一键混剪、自动字幕、4K 代理与工程体检' : 'AI Tools: Magic AI, Auto Edit, Auto Captions, 4K Proxy & Health Audit'}
-            >
-              <StudioIcon name="spark" size={12} />
-              <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
-              <span className="timeline-ai-caret" aria-hidden="true">▾</span>
-            </button>
-          </>
-        )}
+
+        <span className="tool-sep" />
+
+        <button
+          ref={aiMenu.btnRef}
+          type="button"
+          data-testid="btn-timeline-ai-tools"
+          aria-haspopup="menu"
+          aria-expanded={aiMenu.open}
+          className={`tool-btn timeline-ai-tools-btn${aiMenu.open || proxyEnabled ? ' active' : ''}`}
+          onClick={aiMenu.toggle}
+          title={zh ? 'AI 工具箱：Magic AI 导演、一键混剪、自动字幕、4K 代理、工程体检与去黑场 / 去静音' : 'AI Tools: Magic AI, Auto Edit, Auto Captions, 4K Proxy, Health Audit & Cleanup'}
+        >
+          <StudioIcon name="spark" size={12} />
+          <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
+          <span className="timeline-ai-caret" aria-hidden="true">▾</span>
+        </button>
       </div>
 
-      {aiMenuOpen && aiMenuPos && createPortal(
-        <div
-          ref={aiMenuRef}
-          role="menu"
-          data-testid="timeline-ai-tools-menu"
-          className={`timeline-ai-popover${aiMenuPos.openUp ? ' is-up' : ''}`}
-          style={{
-            top: aiMenuPos.top,
-            left: aiMenuPos.left
-          }}
-        >
-          <div className="timeline-ai-popover-head">
-            <StudioIcon name="spark" size={11} style={{ color: 'var(--accent)' }} />
-            <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
-          </div>
+      {renderMenu(
+        insertMenu,
+        'tl-insert-menu',
+        216,
+        <>
+          <StudioIcon name="plus" size={11} />
+          <span>{zh ? '插入' : 'Insert'}</span>
+        </>,
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="tl-insert-title"
+            className="timeline-ai-menu-item dc-tl-menu-item"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('application/x-directcut-generator', 'text')
+              e.dataTransfer.effectAllowed = 'copy'
+            }}
+            onDragEnd={insertMenu.close}
+            onClick={() => runMenuAction(insertMenu.close, onAddTitle)}
+            title={zh ? `${tr.addTitle}（点击添加或直接拖至时间轴）` : `${tr.addTitle} (Click or drag to timeline)`}
+          >
+            <StudioIcon name="doc" size={13} />
+            <span className="timeline-ai-menu-label">{stripPlus(tr.addTitle)}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="tl-insert-solid"
+            data-magic-anchor="add-solid"
+            className="timeline-ai-menu-item dc-tl-menu-item"
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('application/x-directcut-generator', 'solid')
+              e.dataTransfer.effectAllowed = 'copy'
+            }}
+            onDragEnd={insertMenu.close}
+            onClick={() => runMenuAction(insertMenu.close, onAddSolid)}
+            title={zh ? `${tr.addSolid}（点击添加或直接拖至时间轴）` : `${tr.addSolid} (Click or drag to timeline)`}
+          >
+            <StudioIcon name="palette" size={13} />
+            <span className="timeline-ai-menu-label">{stripPlus(tr.addSolid)}</span>
+          </button>
+          <span className="dc-tl-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="tl-insert-video-track"
+            className="timeline-ai-menu-item dc-tl-menu-item"
+            onClick={() => runMenuAction(insertMenu.close, () => onAddTrack('video'))}
+            title="+ V"
+          >
+            <StudioIcon name="video" size={13} />
+            <span className="timeline-ai-menu-label">{zh ? '添加视频轨' : 'Add Video Track'}</span>
+            <span className="timeline-ai-menu-kbd mono">+V</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="tl-insert-audio-track"
+            className="timeline-ai-menu-item dc-tl-menu-item"
+            onClick={() => runMenuAction(insertMenu.close, () => onAddTrack('audio'))}
+            title="+ A"
+          >
+            <StudioIcon name="music" size={13} />
+            <span className="timeline-ai-menu-label">{zh ? '添加音频轨' : 'Add Audio Track'}</span>
+            <span className="timeline-ai-menu-kbd mono">+A</span>
+          </button>
+          {onToggleVoiceover && (
+            <>
+              <span className="dc-tl-menu-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={voiceoverOpen}
+                data-testid="btn-toggle-voiceover"
+                className={`timeline-ai-menu-item dc-tl-menu-item dc-tl-menu-check${voiceoverOpen ? ' active' : ''}`}
+                onClick={() => runMenuAction(insertMenu.close, onToggleVoiceover)}
+                title={zh ? '录制麦克风旁白并自动落轨' : 'Record Microphone Voiceover'}
+              >
+                <StudioIcon name="mic" size={13} />
+                <span className="timeline-ai-menu-label">{zh ? '旁白录音' : 'Voiceover'}</span>
+                <span className="dc-tl-check" aria-hidden="true">
+                  {voiceoverOpen && <TlCheckIcon />}
+                </span>
+              </button>
+            </>
+          )}
+        </>
+      )}
+
+      {renderMenu(
+        snapMenu,
+        'tl-snap-menu',
+        236,
+        <>
+          <StudioIcon name="link" size={11} />
+          <span>{zh ? '吸附与联动' : 'Snap & Link'}</span>
+        </>,
+        <>
+          {renderCheckItem({
+            testId: 'tl-toggle-audio-scrub',
+            on: audioScrubOn,
+            label: zh ? '擦洗音' : 'Audio Scrub',
+            title: zh ? '音频擦洗发声 (Shift+S)' : 'Audio Scrubbing (Shift+S)',
+            kbd: 'Shift+S',
+            onToggle: onToggleAudioScrub
+          })}
+          {renderCheckItem({
+            testId: 'tl-toggle-strip',
+            on: stripMode,
+            label: tr.strip,
+            onToggle: onToggleStrip
+          })}
+          {renderCheckItem({
+            testId: 'tl-toggle-snap',
+            on: snapOn,
+            label: tr.snap,
+            title: `${tr.snap} (S)`,
+            kbd: 'S',
+            onToggle: onToggleSnap
+          })}
+          {renderCheckItem({
+            testId: 'toggle-frame-quantize',
+            on: frameQuantizeOn,
+            label: wb.frameSnapToggle,
+            title: wb.frameSnapTitle,
+            onToggle: onToggleFrameQuantize
+          })}
+          {renderCheckItem({
+            testId: 'tl-toggle-sticky',
+            on: stickyOn,
+            label: tr.sticky,
+            title: `${tr.sticky} (R)`,
+            kbd: 'R',
+            onToggle: onToggleSticky
+          })}
+          {renderCheckItem({
+            testId: 'toggle-magnetic-timeline',
+            on: magneticTimelineOn,
+            label: wb.magneticToggle,
+            title: wb.magneticTitle,
+            onToggle: onToggleMagneticTimeline
+          })}
+          {renderCheckItem({
+            testId: 'toggle-linkage',
+            on: linkageOn,
+            label: wb.linkageToggle,
+            title: wb.linkageTitle,
+            onToggle: onToggleLinkage
+          })}
+          {renderCheckItem({
+            testId: 'tl-toggle-carry-overlays',
+            on: carryOverlays,
+            label: zh ? '带叠层' : 'Carry Overlays',
+            title: zh
+              ? '携带叠层：移动或磁性裁边主轨片段时同步携带上方标题/贴片叠加层'
+              : 'Carry Overlays: move or magnetic-trim upper-track titles/B-roll together with main clips',
+            onToggle: onToggleCarryOverlays
+          })}
+          <span className="dc-tl-menu-sep" role="separator" />
+          {renderCheckItem({
+            testId: 'tl-toggle-skim',
+            on: skimOn,
+            label: wb.skimToggle,
+            title: `${wb.scSkim} (K)`,
+            kbd: 'K',
+            onToggle: onToggleSkim
+          })}
+          {renderCheckItem({
+            testId: 'toggle-safe-zones',
+            on: showSafeZones,
+            label: zh ? '安全区' : 'Safe Zones',
+            title: zh ? '显示/隐藏 18×32 人脸避让安全区绿框' : 'Toggle 18×32 Face-Safe Zone Overlay',
+            onToggle: onToggleSafeZones
+          })}
+        </>
+      )}
+
+      {renderMenu(
+        aiMenu,
+        'timeline-ai-tools-menu',
+        222,
+        <>
+          <StudioIcon name="spark" size={11} style={{ color: 'var(--accent)' }} />
+          <span>{zh ? 'AI 工具' : 'AI Tools'}</span>
+        </>,
+        <>
           {onOpenMagicAi && (
             <button
               type="button"
               role="menuitem"
               data-testid="ai-tool-magic"
               className="timeline-ai-menu-item"
-              onClick={() => runAiMenuAction(onOpenMagicAi)}
+              onClick={() => runMenuAction(aiMenu.close, onOpenMagicAi)}
             >
               <StudioIcon name="spark" size={13} style={{ color: 'var(--accent)' }} />
               <span className="timeline-ai-menu-label">{zh ? 'Magic AI 导演' : 'Magic AI Director'}</span>
-              <span className="timeline-ai-menu-kbd mono">Ctrl+K</span>
+              <span className="timeline-ai-menu-kbd mono">{formatComboDisplay('Mod+K')}</span>
             </button>
           )}
           {onAutoEdit && (
@@ -668,7 +940,7 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
               role="menuitem"
               data-testid="ai-tool-auto-edit"
               className="timeline-ai-menu-item"
-              onClick={() => runAiMenuAction(onAutoEdit)}
+              onClick={() => runMenuAction(aiMenu.close, onAutoEdit)}
             >
               <StudioIcon name="bolt" size={13} style={{ color: 'var(--amber)' }} />
               <span className="timeline-ai-menu-label">{zh ? '一键混剪' : 'One-Click Auto Edit'}</span>
@@ -680,7 +952,7 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
               role="menuitem"
               data-testid="ai-tool-auto-captions"
               className="timeline-ai-menu-item"
-              onClick={() => runAiMenuAction(onAutoCaptions)}
+              onClick={() => runMenuAction(aiMenu.close, onAutoCaptions)}
             >
               <StudioIcon name="message" size={13} style={{ color: 'var(--green)' }} />
               <span className="timeline-ai-menu-label">{zh ? '自动字幕' : 'Auto Captions'}</span>
@@ -693,7 +965,7 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
               aria-checked={proxyEnabled}
               data-testid="ai-tool-proxy"
               className={`timeline-ai-menu-item${proxyEnabled ? ' is-active' : ''}`}
-              onClick={() => runAiMenuAction(onToggleProxy)}
+              onClick={() => runMenuAction(aiMenu.close, onToggleProxy)}
             >
               <StudioIcon name="layers" size={13} style={{ color: proxyEnabled ? 'var(--green)' : 'var(--text-dim)' }} />
               <span className="timeline-ai-menu-label">{zh ? '4K 代理开关' : '4K Proxy Mode'}</span>
@@ -708,14 +980,38 @@ export const TimelineToolbar: React.FC<TimelineToolbarProps> = React.memo(({
               role="menuitem"
               data-testid="ai-tool-health"
               className="timeline-ai-menu-item"
-              onClick={() => runAiMenuAction(onOpenHealthCheck)}
+              onClick={() => runMenuAction(aiMenu.close, onOpenHealthCheck)}
             >
               <StudioIcon name="shield" size={13} style={{ color: 'var(--purple)' }} />
               <span className="timeline-ai-menu-label">{zh ? '工程体检' : 'Project Health Audit'}</span>
             </button>
           )}
-        </div>,
-        document.body
+          <span className="dc-tl-menu-sep" role="separator" />
+          <div className="dc-tl-menu-subhead">{zh ? '清理' : 'Cleanup'}</div>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ai-tool-close-gaps"
+            className="timeline-ai-menu-item"
+            onClick={() => runMenuAction(aiMenu.close, onCloseGaps)}
+            title={tr.closeGaps}
+          >
+            <StudioIcon name="broom" size={13} />
+            <span className="timeline-ai-menu-label">{tr.closeGaps}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            data-testid="ai-tool-cut-silences"
+            className="timeline-ai-menu-item"
+            disabled={silenceCutBusy}
+            onClick={() => runMenuAction(aiMenu.close, onCutSilences)}
+            title={tr.ctxCutSilences}
+          >
+            <StudioIcon name="volumeMute" size={13} />
+            <span className="timeline-ai-menu-label">{silenceCutBusy ? tr.cutting : tr.cutSilences}</span>
+          </button>
+        </>
       )}
     </div>
   )

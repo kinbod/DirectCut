@@ -161,7 +161,7 @@ const EN = {
   noClipHint: 'Click any clip on the timeline to grade with the real GPU 32³ 3D LUT shader, adjust fades, transitions, or transform.',
 
   settingsTitle: 'Settings',
-  settingsSubtitle: 'Language, appearance, and AI workspace preferences',
+  settingsSubtitle: 'Language, appearance, shortcuts & AI engine',
   settingsLanguageSection: 'INTERFACE LANGUAGE',
   settingsLanguageHint: 'Switch display language immediately across the editor (also controllable via MCP set_ui_state).',
   settingsAppearanceSection: 'APPEARANCE & THEME',
@@ -263,7 +263,7 @@ const ZH_CN: TranslationDict = mergeLang({
   noClipHint: '点击时间轴上的任意片段，即可通过 GPU 32³ 3D LUT 进行实时调色、特效、转场或变换编辑。',
 
   settingsTitle: '偏好设置',
-  settingsSubtitle: '管理界面语言、暗房外观主题与 AI 蜂群工作台偏好',
+  settingsSubtitle: '语言、外观、快捷键与 AI 引擎',
   settingsLanguageSection: '界面语言',
   settingsLanguageHint: '实时切换整个剪辑界面的显示语言（同步支持 MCP set_ui_state 与 Magic AI 语音/指令切换）。',
   settingsAppearanceSection: '外观主题',
@@ -360,7 +360,7 @@ const JA: TranslationDict = mergeLang({
   noClipHint: 'タイムライン上のクリップを選択すると、GPU 32³ 3D LUT カラー調整やエフェクトを編集できます。',
 
   settingsTitle: '環境設定',
-  settingsSubtitle: '表示言語、外観テーマ、AI ワークスペース設定',
+  settingsSubtitle: '言語、外観、ショートカット、AI エンジン',
   settingsLanguageSection: '表示言語',
   settingsLanguageHint: 'エディタ全体の表示言語を即座に切り替えます（MCP からも制御可能）。',
   settingsAppearanceSection: '外観テーマ',
@@ -454,7 +454,7 @@ const FR: TranslationDict = mergeLang({
   noClipHint: 'Sélectionnez un plan sur la timeline pour étalonner avec la LUT 3D GPU 32³, régler les fondus ou effets.',
 
   settingsTitle: 'Paramètres',
-  settingsSubtitle: 'Langue de l’interface, apparence et espace de travail IA',
+  settingsSubtitle: 'Langue, apparence, raccourcis et moteur IA',
   settingsLanguageSection: 'LANGUE DE L’INTERFACE',
   settingsLanguageHint: 'Changez immédiatement la langue affichée dans tout l’éditeur (contrôlable via MCP).',
   settingsAppearanceSection: 'APPARENCE & THÈME',
@@ -546,7 +546,7 @@ const DE: TranslationDict = mergeLang({
   noClipHint: 'Wählen Sie einen Clip auf der Timeline für GPU-32³-LUT-Grading, Effekte oder Übergänge.',
 
   settingsTitle: 'Einstellungen',
-  settingsSubtitle: 'Sprache, Erscheinungsbild und KI-Workspace-Präferenzen',
+  settingsSubtitle: 'Sprache, Darstellung, Tastenkürzel und KI-Engine',
   settingsLanguageSection: 'OBERFLÄCHENSPRACHE',
   settingsLanguageHint: 'Sprache sofort im gesamten Editor umschalten (auch per MCP steuerbar).',
   settingsAppearanceSection: 'DESIGN & FARBSCHEMA',
@@ -643,7 +643,7 @@ const KO: TranslationDict = mergeLang({
   noClipHint: '타임라인에서 클립을 클릭하면 GPU 32³ 3D LUT 색보정, 페이드 및 효과를 편집할 수 있습니다.',
 
   settingsTitle: '환경 설정',
-  settingsSubtitle: '인터페이스 언어, 테마 및 AI 워크스페이스 설정',
+  settingsSubtitle: '언어, 테마, 단축키 및 AI 엔진',
   settingsLanguageSection: '인터페이스 언어',
   settingsLanguageHint: '편집기 전체 표시 언어를 즉시 전환합니다 (MCP set_ui_state 연동).',
   settingsAppearanceSection: '테마 및 외관',

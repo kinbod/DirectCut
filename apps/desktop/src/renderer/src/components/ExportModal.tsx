@@ -33,6 +33,11 @@ type ExportQualityUI = 'high' | 'web'
 
 const HEIGHT_VALUES = [0, 2160, 1440, 1080, 720] as const
 
+/** 「输出格式」只描述容器：去掉括号里与「视频编码」重复的编码 / 位深说明（如 H.264 / HEVC / 10-bit HDR） */
+function containerLabel(label: string): string {
+  return label.replace(/\s*[(（][^()（）]*[)）]\s*$/, '').trim() || label
+}
+
 function computeDimensions(project: Project, shape: ExportShape, heightPreset: number): { w: number; h: number } {
   const baseH = heightPreset > 0 ? heightPreset : project.height
   let w = project.width
@@ -650,29 +655,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         role="region"
         aria-label={ex.exportTitle}
       >
-        <div className="export-embedded-header">
-          <div>
-            <div className="export-embedded-title">
-              <StudioIcon name="rocket" size={16} style={{ color: 'var(--accent)' }} />
-              <span>{ex.exportTitle}</span>
-            </div>
-            <div className="export-embedded-sub mono">
-              {projectName} · {dims.w}×{dims.h} @ {exportFps}fps · {effectiveDuration.toFixed(2)}s
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="export-est-badge mono">
-              {wb.exportEstSize}: {estSize}
-            </span>
-          </div>
-        </div>
-
         <div className="export-embedded-grid">
           {/* Left Column: Presets, Output, Codec, Subtitles/Loudness, Exchange */}
           <div className="export-embedded-left">
             <div className="export-card">
               <div className="export-card-head">
-                <StudioIcon name="compass" size={13} style={{ color: 'var(--accent)' }} />
+                <StudioIcon name="compass" size={13} />
                 <span>{zh ? '平台预设快捷条' : 'Platform Delivery Presets'}</span>
               </div>
               <div className="export-preset-strip" data-testid="export-platform-presets">
@@ -763,10 +751,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     handleFormatChange(e.target.value as ExportFormatUI)
                   }}
                 >
-                  <option value="mp4">{ex.exportFmtMp4}</option>
-                  <option value="mov">{ex.exportFmtMov}</option>
-                  <option value="wav">{ex.exportFmtWav}</option>
-                  <option value="fcpxml">{ex.exportFmtFcpxml}</option>
+                  <option value="mp4">{containerLabel(ex.exportFmtMp4)}</option>
+                  <option value="mov">{containerLabel(ex.exportFmtMov)}</option>
+                  <option value="wav">{containerLabel(ex.exportFmtWav)}</option>
+                  <option value="fcpxml">{containerLabel(ex.exportFmtFcpxml)}</option>
                   <option value="srt">{ex.exportFmtSrt}</option>
                   <option value="vtt">{ex.exportFmtVtt}</option>
                 </select>
@@ -819,7 +807,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         type="button"
                         data-testid="export-preset-4k60"
                         className={`tool-btn${heightIdx === 1 && fpsOverride === 60 ? ' active' : ''}`}
-                        style={{ whiteSpace: 'nowrap', height: 28, fontSize: 10.5 }}
+                        style={{ whiteSpace: 'nowrap', height: 28, fontSize: 12 }}
                         onClick={() => {
                           const nextActive = !(heightIdx === 1 && fpsOverride === 60)
                           if (nextActive) {
@@ -1032,7 +1020,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="export-embedded-right">
             <div className="export-card export-preview-card">
               <div className="export-card-head">
-                <StudioIcon name="eye" size={13} style={{ color: 'var(--accent)' }} />
+                <StudioIcon name="eye" size={13} />
                 <span>{zh ? '实时输出预览与构图裁切' : 'Live Delivery Preview & Framing'}</span>
               </div>
 
@@ -1182,7 +1170,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             {/* Preflight Self-Check Summary + QA + Primary Export CTA */}
             <div className="export-card">
               <div className="export-card-head">
-                <StudioIcon name="shield" size={13} style={{ color: 'var(--green)' }} />
+                <StudioIcon name="shield" size={13} />
                 <span>{zh ? '交付前自检摘要' : 'Pre-Delivery Check Summary'}</span>
               </div>
               <div className="export-preflight-list">
@@ -1266,11 +1254,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <button
                   type="button"
                   data-testid="btn-export-start"
-                  className="pill-btn prominent export-primary-cta"
+                  className="tool-btn export-secondary-cta"
                   onClick={handleExport}
                   disabled={exporting || qaBusy}
                 >
-                  <StudioIcon name="rocket" size={14} />
+                  <StudioIcon name="rocket" size={13} />
                   <span>{exportActionLabel}</span>
                 </button>
               </div>
@@ -1476,10 +1464,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             value={format}
             onChange={(e) => handleFormatChange(e.target.value as ExportFormatUI)}
           >
-            <option value="mp4">{ex.exportFmtMp4}</option>
-            <option value="mov">{ex.exportFmtMov}</option>
-            <option value="wav">{ex.exportFmtWav}</option>
-            <option value="fcpxml">{ex.exportFmtFcpxml}</option>
+            <option value="mp4">{containerLabel(ex.exportFmtMp4)}</option>
+            <option value="mov">{containerLabel(ex.exportFmtMov)}</option>
+            <option value="wav">{containerLabel(ex.exportFmtWav)}</option>
+            <option value="fcpxml">{containerLabel(ex.exportFmtFcpxml)}</option>
             <option value="srt">{ex.exportFmtSrt}</option>
             <option value="vtt">{ex.exportFmtVtt}</option>
           </select>

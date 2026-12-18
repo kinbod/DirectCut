@@ -117,15 +117,20 @@
   z-index: 25;
   padding: 4px;
   border-radius: 8px;
-  border: 1px solid var(--control);
-  background: rgba(17, 19, 23, 0.86);
-  backdrop-filter: blur(6px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--stroke);
+  background: var(--panel);
+  box-shadow: var(--dc-popover-shadow, 0 8px 24px rgba(0, 0, 0, 0.35));
   cursor: pointer;
 }
 
-[data-theme='light'] .canvas-minimap {
-  background: rgba(255, 255, 255, 0.9);
+.canvas-minimap svg {
+  display: block;
+}
+
+.canvas-minimap .uxcp-minimap-viewport {
+  fill: var(--accent);
+  fill-opacity: 0.1;
+  stroke: var(--accent);
 }
 
 .canvas-edge-row {
@@ -242,9 +247,9 @@
 }
 
 .stage3d-light-chip.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 
 .stage3d-light-swatch {
@@ -278,8 +283,9 @@
 }
 
 .stage3d-entity-row.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 
 .stage3d-color-dot {
@@ -658,17 +664,13 @@
   padding: 5px 10px;
   border-radius: 12px;
   border: 1px solid var(--control);
-  background: rgba(17, 19, 23, 0.88);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
   backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-}
-
-[data-theme='light'] .canvas-quick-edit-bar {
-  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--dc-popover-shadow, 0 8px 24px rgba(0, 0, 0, 0.32));
 }
 
 .canvas-quick-edit-label {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-dim);
   margin-right: 2px;
@@ -881,7 +883,7 @@
 
 .inspector-shot-code {
   flex-shrink: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 5px;
@@ -1067,7 +1069,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1084,15 +1086,15 @@
 }
 
 .inspector-tab-btn.active {
-  background: var(--sheet);
-  border-color: var(--control);
-  color: var(--text);
+  background: var(--sel-bg, var(--raised));
+  border-color: var(--sel-border, var(--control));
+  color: var(--sel-fg, var(--text));
   font-weight: 700;
   box-shadow: inset 0 1px 0 var(--top-light), 0 1px 3px rgba(0, 0, 0, 0.14);
 }
 
 .inspector-tab-hint {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--text-faint);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -1139,9 +1141,9 @@
 }
 
 .inspector-tab-content > .field > .field-label {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--text-dim);
   margin-bottom: 2px;
 }
@@ -1247,18 +1249,24 @@
 }
 
 .inspector-spec-card.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
 }
 
 .inspector-spec-card b {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .inspector-spec-card span {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
+}
+
+.inspector-spec-card.active span {
+  color: var(--sel-fg, var(--text));
+  opacity: 0.85;
 }
 
 .inspector-spec-summary-card {
@@ -1541,4 +1549,243 @@
 [data-density='compact'] .export-toggle-item,
 [data-density='compact'] .export-kpi-item {
   padding: 6px 8px;
+}
+
+/* =========================================================================
+ * UX 调整 · 编排 / 制片（uxcp）
+ * - 统一 StageToolbar 槽位内允许下拉菜单溢出显示
+ * - 选中态中性高亮（--sel-*），次要操作中性按钮
+ * - 编排检视器节点卡 / 镜头参数区（替代原浮动编辑框）
+ * ========================================================================= */
+.dc-stage-toolbar.uxcp-stage-toolbar {
+  position: relative;
+  z-index: 32;
+  overflow: visible;
+}
+
+.dc-stage-toolbar.uxcp-stage-toolbar .dc-stage-toolbar-left {
+  overflow: visible;
+}
+
+.uxcp-stage-toolbar .btn,
+.uxcp-stage-toolbar .tool-btn,
+.uxcp-stage-toolbar .canvas-add-dropdown-wrap,
+.uxcp-stage-toolbar .dc-push-menu-wrap {
+  flex-shrink: 0;
+}
+
+.uxcp-toolbar-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.uxcp-toolbar-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uxcp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.uxcp-zoom-readout {
+  flex-shrink: 0;
+  min-width: 36px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn.uxcp-toggle.is-selected,
+.tool-btn.uxcp-toggle.is-selected {
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+  border-color: var(--sel-border, var(--control));
+}
+
+.uxcp-canvas-node-card {
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--stroke);
+  background: var(--sheet);
+}
+
+.uxcp-canvas-node-card-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uxcp-canvas-node-card-meta {
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+
+.uxcp-canvas-shot-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--stroke);
+}
+
+.uxcp-canvas-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.uxcp-canvas-shot-section .inspector-fixed-header.is-compact {
+  border-bottom: 0;
+  background: transparent;
+  padding-bottom: 0;
+}
+
+.uxcp-canvas-shot-section .inspector-fixed-header.is-compact .inspector-mode-segments {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.uxcp-canvas-shot-section .inspector-fixed-footer.is-compact {
+  border-top: 0;
+  background: transparent;
+}
+
+/* 镜头模式分段：最小 12px 字号，选中态中性高亮（不再整块橙色） */
+.inspector-mode-segments .video-mode-tab {
+  font-size: 12px;
+}
+
+/* 检视器底部：草稿渲染为本区域主操作（描边强调，不与标题栏主按钮抢实心橙色），精修为中性次要 */
+.inspector-footer-actions .uxcp-draft-btn {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.inspector-footer-actions .uxcp-draft-btn svg {
+  color: var(--accent);
+}
+
+.inspector-footer-actions .uxcp-refine-caret {
+  border-left: 1px solid var(--stroke);
+}
+
+/* 编排子视图（3D 预演 / 互动分支）统一 StageToolbar 包裹容器与紧凑输入 */
+.uxcp-compose-subview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.uxcp-ist-title-input {
+  width: 148px;
+  min-width: 96px;
+  flex: 0 1 160px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.uxcp-ist-preset-select {
+  width: 156px;
+  min-width: 108px;
+  flex: 0 1 170px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+/* 互动分支卡片/模式选中态改用中性 --sel-* 高亮 */
+.ist-shell .ist-node-card.active,
+.ist-shell .ist-style-btn.active {
+  border-color: var(--sel-border, var(--control));
+  background: var(--sel-bg, var(--raised));
+  color: var(--sel-fg, var(--text));
+}
+
+.ist-shell .ist-node-card.active .ist-node-title,
+.ist-shell .ist-node-card.active .ist-node-sub {
+  color: var(--sel-fg, var(--text));
+}
+
+/* 制片底部故事板空状态（P2 #15：图标 + 一句说明 + 新增镜头按钮，不留空白条） */
+.uxcp-storyboard-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 16px;
+  color: var(--text-dim);
+}
+
+.uxcp-storyboard-empty-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--stroke);
+  background: var(--sheet);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.uxcp-storyboard-empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.uxcp-storyboard-empty-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.uxcp-storyboard-empty-desc {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* 检视器与 3D 预演最小字号基线（≥12px 标签 / ≥11px 徽章） */
+.inspector-spec-summary-grid span,
+.inspector-telemetry-row,
+.stage3d-entity-meta {
+  font-size: 11px;
+}
+
+.inspector-auto-explain,
+.stage3d-light-chip {
+  font-size: 11.5px;
+}
+
+.stage3d-entity-row {
+  font-size: 12px;
+}
+
+.stage3d-entity-row.active .stage3d-entity-meta,
+.inspector-tab-btn.active .inspector-tab-hint {
+  color: var(--sel-fg, var(--text));
+  opacity: 0.85;
 }

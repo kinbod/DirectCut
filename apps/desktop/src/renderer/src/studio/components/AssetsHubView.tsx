@@ -24,6 +24,7 @@ export interface AssetsHubViewProps {
   onOpenUpscaleDrawer?: (target: UpscaleTarget) => void
   onOpenFolder: (filePath: string) => void
   onDeleteAsset: (assetId: string) => Promise<void>
+  onKindTabChange?: (kind: 'all' | AssetKind) => void
 }
 
 export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
@@ -43,7 +44,8 @@ export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
   onBindViggle,
   onOpenUpscaleDrawer,
   onOpenFolder,
-  onDeleteAsset
+  onDeleteAsset,
+  onKindTabChange
 }) => {
   const { lang: activeLang } = useStudioI18n(lang)
 
@@ -69,6 +71,7 @@ export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
       onOpenUpscaleDrawer={onOpenUpscaleDrawer}
       onOpenFolder={onOpenFolder}
       onDeleteAsset={onDeleteAsset}
+      onKindTabChange={onKindTabChange}
     />
   )
 }

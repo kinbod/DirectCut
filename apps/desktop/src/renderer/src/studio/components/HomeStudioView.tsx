@@ -13,6 +13,7 @@ import {
 } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { formatComboDisplay } from '../../utils/shortcuts'
 import { TemplateDetailModal } from './TemplateDetailModal'
 import '../styles/studio-workbenches-a.css'
 
@@ -81,8 +82,6 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   lang,
   project,
   availableTemplates,
-  hwStatus,
-  mcpStatus,
   busy,
   onBlankCanvas,
   onGoto3D,
@@ -115,6 +114,21 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   const [tagFilterId, setTagFilterId] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [detailTemplate, setDetailTemplate] = useState<StudioTemplateInfo | null>(null)
+  const [filterOpen, setFilterOpen] = useState(false)
+
+  useEffect(() => {
+    if (!filterOpen) return
+    const close = () => setFilterOpen(false)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterOpen(false)
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [filterOpen])
 
   const [showSaveCustomForm, setShowSaveCustomForm] = useState(false)
   const [customTplName, setCustomTplName] = useState('')
@@ -254,6 +268,8 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
       )
     })
   }, [templates, categoryFilter, ratioFilter, tagFilterId, featuredTags, searchQuery])
+
+  const activeFilterCount = (ratioFilter !== 'all' ? 1 : 0) + (tagFilterId !== 'all' ? 1 : 0)
 
   const handleOpenSaveCustomForm = () => {
     setCustomTplName(
@@ -443,48 +459,6 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
     <div className="wb-view-shell" data-testid="view-home-studio">
       <div className="wb-scroll-body">
         <div className="wb-container">
-          {/* Compact launcher header bar */}
-          <section className="home-hero-bar">
-            <div className="home-hero-bar-left">
-              <span className="wb-pill accent">{t('homeHeroBadge')}</span>
-              <h1 className="home-hero-title">{t('homeHeroTitle')}</h1>
-              <span className="wb-pill">
-                {hwStatus?.gpu?.ok
-                  ? `${hwStatus.gpu.name.replace('NVIDIA ', '')} · ${Math.round(hwStatus.gpu.totalVramMiB / 1024)}G`
-                  : t('homeHwReady')}
-              </span>
-              <span className="wb-pill green">MCP {mcpStatus?.toolCount || 51}</span>
-            </div>
-
-            <div className="home-hero-actions">
-              <input
-                ref={importFileInputRef}
-                type="file"
-                accept=".json,.dstudio-template.json"
-                style={{ display: 'none' }}
-                onChange={(e) => void handleImportTemplateFile(e)}
-              />
-              <button
-                className="btn btn-xs"
-                data-testid="btn-import-template-json"
-                disabled={effectiveBusy}
-                onClick={() => importFileInputRef.current?.click()}
-                title={t('homeImportTplTitle')}
-              >
-                {t('homeImportTplBtn')}
-              </button>
-              <button
-                className="btn btn-xs btn-accent"
-                data-testid="btn-save-custom-template"
-                disabled={effectiveBusy}
-                onClick={handleOpenSaveCustomForm}
-                title={t('homeSaveCustomTplTitle')}
-              >
-                <StudioIcon name="plus" size={12} /> {t('homeSaveCustomTplBtn')}
-              </button>
-            </div>
-          </section>
-
           {showSaveCustomForm && (
             <form className="home-save-tpl-box" onSubmit={(e) => void handleSaveCustomTemplate(e)} data-testid="form-save-custom-template">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -531,7 +505,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="submit" className="btn btn-accent" data-testid="btn-confirm-save-custom-template" disabled={effectiveBusy}>
+                <button type="submit" className="btn uxsa-btn-strong" data-testid="btn-confirm-save-custom-template" disabled={effectiveBusy}>
                   {t('homeConfirmSaveTpl')}
                 </button>
               </div>
@@ -552,10 +526,13 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 <span className="wb-pill accent">
                   <StudioIcon name="play" size={11} /> {t('homeContinueBadge')}
                 </span>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{t('homeShortcut4')}</span>
+                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{formatComboDisplay('Mod+4')}</span>
               </div>
               <div style={{ fontSize: 16, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
-                {project?.name || latestSavedProject?.name || 'Untitled DirectCut'}
+                {(() => {
+                  const rawName = project?.name || latestSavedProject?.name || 'Untitled DirectCut'
+                  return rawName === 'Untitled DirectStudio' ? 'Untitled DirectCut' : rawName
+                })()}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-dim)' }}>
                 <span>{t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })}</span>
@@ -573,7 +550,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
               >
                 <span className="home-quick-icon"><StudioIcon name="graph" size={18} /></span>
                 <span className="home-quick-title">{t('homeQuickBlank')}</span>
-                <span className="home-quick-sub">{t('homeQuickBlankSub')}</span>
+                <span className="home-quick-sub">{t('uxsaQuickBlankSub')}</span>
               </button>
 
               <button
@@ -617,52 +594,39 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                 data-testid="btn-home-open-project"
                 disabled={effectiveBusy}
                 onClick={() => void onOpenProjectFile()}
-                title={t('homeQuickOpenTitle')}
+                title={t('uxsaQuickOpenTitle')}
               >
                 <span className="home-quick-icon"><StudioIcon name="folder" size={18} /></span>
                 <span className="home-quick-title">{t('homeQuickOpen')}</span>
-                <span className="home-quick-sub">{t('homeQuickOpenSub')}</span>
+                <span className="home-quick-sub">{t('uxsaQuickOpenSub')}</span>
               </button>
             </div>
           </section>
 
           <section data-testid="home-recent-section">
-            <div className="wb-section-head" style={{ marginBottom: 6 }}>
-              <div>
-                <span className="wb-section-title" style={{ fontSize: 13.5 }}>
-                  <StudioIcon name="clock" size={13} /> {t('homeRecentTitle')}
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: 5 }}>
-                <button className="btn btn-xs" onClick={() => scrollRecent(-300)} disabled={recentProjects.length === 0}>←</button>
-                <button className="btn btn-xs" onClick={() => scrollRecent(300)} disabled={recentProjects.length === 0}>→</button>
-                <button className="btn btn-xs" onClick={() => void loadTemplatesAndRecent()} disabled={loadingRecent}>
-                  {loadingRecent ? t('homeRefreshing') : t('commonRefresh')}
-                </button>
-              </div>
-            </div>
-
             {recentProjects.length === 0 ? (
-              <div
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 8,
-                  border: '1px dashed var(--control)',
-                  background: 'var(--panel)',
-                  color: 'var(--text-faint)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  fontSize: 11.5
-                }}
-              >
-                <span>{t('homeRecentEmpty')}</span>
-                <button className="btn btn-xs" onClick={() => void onOpenProjectFile()} disabled={effectiveBusy}>
-                  {t('homeOpenProjectFile')}
-                </button>
+              <div className="uxsa-recent-empty" data-testid="home-recent-empty">
+                <StudioIcon name="clock" size={13} />
+                <b>{t('homeRecentTitle')}</b>
+                <span className="uxsa-recent-empty-sep">·</span>
+                <span>{loadingRecent ? t('homeRefreshing') : t('homeRecentEmpty')}</span>
               </div>
             ) : (
+              <>
+              <div className="wb-section-head" style={{ marginBottom: 6 }}>
+                <div>
+                  <span className="wb-section-title" style={{ fontSize: 13.5 }}>
+                    <StudioIcon name="clock" size={13} /> {t('homeRecentTitle')}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <button className="btn btn-xs" onClick={() => scrollRecent(-300)}>←</button>
+                  <button className="btn btn-xs" onClick={() => scrollRecent(300)}>→</button>
+                  <button className="btn btn-xs" onClick={() => void loadTemplatesAndRecent()} disabled={loadingRecent}>
+                    {loadingRecent ? t('homeRefreshing') : t('commonRefresh')}
+                  </button>
+                </div>
+              </div>
               <div className="home-recent-track-wrap">
                 <div className="home-recent-row" ref={recentRowRef}>
                   {recentProjects.map((entry) => (
@@ -681,7 +645,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
                         <button
-                          className="btn btn-xs btn-accent"
+                          className="btn btn-xs"
                           disabled={effectiveBusy || !entry.projectPath}
                           onClick={() => entry.projectPath && void onOpenRecentProject(entry.projectPath)}
                         >
@@ -692,6 +656,7 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                   ))}
                 </div>
               </div>
+              </>
             )}
           </section>
 
@@ -703,9 +668,36 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                   <StudioIcon name="clapper" size={13} /> {t('homeTemplateWallTitle', { count: filteredTemplates.length })}
                 </span>
               </div>
+              <div className="uxsa-section-actions">
+                <input
+                  ref={importFileInputRef}
+                  type="file"
+                  accept=".json,.dstudio-template.json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => void handleImportTemplateFile(e)}
+                />
+                <button
+                  className="btn btn-xs"
+                  data-testid="btn-import-template-json"
+                  disabled={effectiveBusy}
+                  onClick={() => importFileInputRef.current?.click()}
+                  title={t('homeImportTplTitle')}
+                >
+                  {t('homeImportTplBtn')}
+                </button>
+                <button
+                  className="btn btn-xs"
+                  data-testid="btn-save-custom-template"
+                  disabled={effectiveBusy}
+                  onClick={handleOpenSaveCustomForm}
+                  title={t('homeSaveCustomTplTitle')}
+                >
+                  <StudioIcon name="plus" size={12} /> {t('homeSaveCustomTplBtn')}
+                </button>
+              </div>
             </div>
 
-            <div className="home-filter-bar">
+            <div className="home-filter-bar uxsa-filter-row">
               <div className="home-filter-tabs">
                 {CATEGORY_TABS.map((cat) => (
                   <button
@@ -714,55 +706,93 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                     className={`tab-chip ${categoryFilter === cat.key ? 'active' : ''}`}
                     onClick={() => setCategoryFilter(cat.key)}
                   >
-                    {t(cat.labelKey)} ({categoryCounts[cat.key]})
+                    {t(cat.labelKey)}
+                    {categoryCounts[cat.key] > 0 ? ` (${categoryCounts[cat.key]})` : ''}
                   </button>
                 ))}
               </div>
 
               <div className="home-filter-controls">
-                <select
-                  className="select"
-                  style={{ width: 112 }}
-                  data-testid="home-tpl-ratio-select"
-                  value={ratioFilter}
-                  onChange={(e) => setRatioFilter(e.target.value)}
-                >
-                  {RATIO_FILTERS.map((r) => (
-                    <option key={r} value={r}>{r === 'all' ? t('homeRatioAll') : r}</option>
-                  ))}
-                </select>
                 <input
                   className="input"
-                  style={{ width: 220 }}
+                  style={{ width: 200 }}
                   data-testid="home-template-search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t('homeSearchPlaceholder')}
                 />
-              </div>
-            </div>
-
-            <div className="home-tag-filter-row" data-testid="home-tpl-tag-filters">
-              <span style={{ fontSize: 11, color: 'var(--text-faint)', fontWeight: 600 }}>{t('homeTagFilterLabel')}</span>
-              <button
-                type="button"
-                data-testid="home-tpl-tag-all"
-                className={`tab-chip ${tagFilterId === 'all' ? 'active' : ''}`}
-                onClick={() => setTagFilterId('all')}
-              >
-                {t('homeTagAll')}
-              </button>
-              {featuredTags.map((tag) => (
-                <button
-                  key={tag.id}
-                  type="button"
-                  data-testid={`home-tpl-tag-${tag.label}`}
-                  className={`tab-chip ${tagFilterId === tag.id ? 'active' : ''}`}
-                  onClick={() => setTagFilterId((cur) => (cur === tag.id ? 'all' : tag.id))}
+                <div
+                  className="uxsa-filter-wrap"
+                  data-testid="home-tpl-tag-filters"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  #{tag.label}
-                </button>
-              ))}
+                  <button
+                    type="button"
+                    className={`btn btn-xs uxsa-filter-trigger ${activeFilterCount > 0 ? 'is-active' : ''}`}
+                    data-testid="home-tpl-filter-trigger"
+                    aria-expanded={filterOpen}
+                    onClick={() => setFilterOpen((v) => !v)}
+                  >
+                    <StudioIcon name="sliders" size={12} />
+                    <span>
+                      {activeFilterCount > 0
+                        ? t('uxsaFilterBtnActive', { count: activeFilterCount })
+                        : t('uxsaFilterBtn')}
+                    </span>
+                    <span aria-hidden="true">▾</span>
+                  </button>
+                  {filterOpen && (
+                    <div className="uxsa-pop" data-testid="home-tpl-filter-pop">
+                      <div className="uxsa-pop-label">{t('uxsaFilterRatio')}</div>
+                      <select
+                        className="select"
+                        data-testid="home-tpl-ratio-select"
+                        value={ratioFilter}
+                        onChange={(e) => setRatioFilter(e.target.value)}
+                      >
+                        {RATIO_FILTERS.map((r) => (
+                          <option key={r} value={r}>{r === 'all' ? t('homeRatioAll') : r}</option>
+                        ))}
+                      </select>
+                      <div className="uxsa-pop-label">{t('uxsaFilterTags')}</div>
+                      <div className="uxsa-pop-chips">
+                        <button
+                          type="button"
+                          data-testid="home-tpl-tag-all"
+                          className={`tab-chip ${tagFilterId === 'all' ? 'active' : ''}`}
+                          onClick={() => setTagFilterId('all')}
+                        >
+                          {t('homeTagAll')}
+                        </button>
+                        {featuredTags.map((tag) => (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            data-testid={`home-tpl-tag-${tag.label}`}
+                            className={`tab-chip ${tagFilterId === tag.id ? 'active' : ''}`}
+                            onClick={() => setTagFilterId((cur) => (cur === tag.id ? 'all' : tag.id))}
+                          >
+                            #{tag.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="uxsa-pop-foot">
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          disabled={activeFilterCount === 0}
+                          onClick={() => {
+                            setRatioFilter('all')
+                            setTagFilterId('all')
+                          }}
+                        >
+                          {t('uxsaFilterReset')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {filteredTemplates.length === 0 ? (
@@ -775,58 +805,29 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                   const gradient = tpl.posterGradient || 'linear-gradient(135deg, #1b2838 0%, #3a4f6d 55%, #ff4a1c 100%)'
                   const accent = tpl.posterAccent || '#ff4a1c'
                   const custom = isCustomTemplate(tpl)
-                  const wf = tpl.workflowHighlights && tpl.workflowHighlights.length > 0
-                    ? tpl.workflowHighlights
-                    : [
-                        t('homeFallbackWfShots', { count: tpl.shotCount }),
-                        t('homeFallbackWfRes', { res: tpl.resolution })
-                      ]
 
                   return (
                     <article
                       key={tpl.id}
-                      className="tpl-card"
+                      className="tpl-card uxsa-tpl-card"
                       data-testid={`btn-open-template-detail-${tpl.id}`}
                       onClick={() => setDetailTemplate(tpl)}
+                      title={t('uxsaTplCardTitle', { name: tpl.name })}
                     >
                       <div className="tpl-poster" style={{ background: gradient }}>
                         <div className="tpl-poster-top">
                           <span className="tpl-poster-badge" style={{ borderColor: accent }}>
                             {custom ? t('homeBadgeCustom') : tpl.badge || t('homeBadgeFeatured')}
                           </span>
-                          <span className="tpl-poster-badge">
-                            {tpl.aspectRatio} · {tpl.resolution}
-                          </span>
                         </div>
-                        <div className="tpl-poster-mark">{tpl.posterTag || tpl.name}</div>
-                        <div className="tpl-poster-bottom">
-                          <span className="tpl-poster-badge">{t('homeShotsCount', { count: tpl.shotCount })}</span>
-                          <span className="tpl-poster-badge">{tpl.estTimeHint || t('homeDefaultEstTime')}</span>
-                        </div>
+                        <div className="tpl-poster-mark">{custom ? tpl.name : tpl.posterTag || tpl.name}</div>
                       </div>
 
                       <div className="tpl-card-body">
-                        <div className="tpl-card-title">{tpl.name}</div>
-                        <div className="tpl-card-desc">{tpl.description}</div>
-
-                        <div className="tpl-workflow-strip">
-                          {wf.slice(0, 3).map((step, i) => (
-                            <React.Fragment key={i}>
-                              <span className="tpl-wf-step">{step}</span>
-                              {i < Math.min(wf.length, 3) - 1 && <span className="tpl-wf-arrow">→</span>}
-                            </React.Fragment>
-                          ))}
-                        </div>
-
-                        <div className="tpl-card-footer">
-                          <div className="tpl-tag-row">
-                            {tpl.tags.slice(0, 3).map((tag) => (
-                              <span key={tag} className="tpl-tag">{tag}</span>
-                            ))}
-                          </div>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-                            {t('homeDetailRemix')}
-                          </span>
+                        <div className="tpl-card-desc uxsa-one-line">{tpl.description}</div>
+                        <div className="uxsa-tpl-meta">
+                          <span className="uxsa-meta-badge">{tpl.aspectRatio}</span>
+                          <span className="uxsa-meta-badge">{t('homeShotsCount', { count: tpl.shotCount })}</span>
                         </div>
                       </div>
                     </article>

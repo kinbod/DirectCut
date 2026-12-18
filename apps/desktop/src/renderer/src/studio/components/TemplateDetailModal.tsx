@@ -174,6 +174,14 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 {template.description}
               </div>
 
+              {template.tags.length > 0 && (
+                <div className="tpl-tag-row" data-testid="template-detail-tags" aria-label={t('uxsaTplModalTags')}>
+                  {template.tags.map((tag) => (
+                    <span key={tag} className="tpl-tag">#{tag}</span>
+                  ))}
+                </div>
+              )}
+
               <div className="field" style={{ marginBottom: 4 }}>
                 <label className="field-label">{t('tplModalFieldProjectName')}</label>
                 <input
@@ -249,7 +257,7 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
               className={`tab-chip ${detailTab === 'premise' ? 'active' : ''}`}
               onClick={() => setDetailTab('premise')}
             >
-              {t('tplModalTabPremise')}
+              {t('uxsaTplModalTabPremise')}
             </button>
           </div>
 
@@ -270,11 +278,6 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 {t('tplModalPremiseHeading')}
               </div>
               <div>{template.samplePremise || template.description}</div>
-              <div className="tpl-tag-row" style={{ marginTop: 10 }}>
-                {template.tags.map((tag) => (
-                  <span key={tag} className="tpl-tag">#{tag}</span>
-                ))}
-              </div>
             </div>
           )}
 
@@ -294,7 +297,7 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                     <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
                       {rel.name}
                     </div>
-                    <div style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>
                       {t('tplModalRelatedMeta', { ratio: rel.aspectRatio, res: rel.resolution, count: rel.shotCount })}
                     </div>
                   </button>

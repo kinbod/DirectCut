@@ -3,7 +3,9 @@
 
 import React, { Suspense } from 'react'
 import { StudioIcon } from '../components/Icons'
+import '../components/deliverUx.css'
 import type { AppLanguage } from '../i18n'
+import { StageToolbar } from '../shell/StageToolbar'
 import type { ShellSubModeId } from '../shell/stages'
 import type { StudioSubtitleCue } from '../studio/studioTypes'
 import { projectDuration, type Project } from '../types/project'
@@ -68,24 +70,56 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   onNotify
 }) => {
   const zh = language === 'zh-CN'
+  const totalDur = projectDuration(project)
+
+  // 交付阶段统一二级栏：左侧唯一一行工程信息，右侧阶段次要操作（主操作「开始导出」在标题栏）
+  const toolbar = (
+    <StageToolbar
+      testId="deliver-stage-toolbar"
+      left={
+        <div className="dlv-toolbar-info" title={projectTitle}>
+          <StudioIcon name="film" size={13} />
+          <span className="dlv-toolbar-name">{projectTitle}</span>
+          <span className="dlv-toolbar-meta mono">
+            {project.width}×{project.height} · {project.fps}fps · {totalDur.toFixed(1)}s
+          </span>
+        </div>
+      }
+      right={
+        <>
+          <button type="button" className="tool-btn" onClick={() => onNavigateSubMode('mode-edit-timeline')}>
+            <StudioIcon name="scissors" size={12} />
+            <span>{zh ? '返回剪辑' : 'Back to Edit'}</span>
+          </button>
+          <button type="button" className="tool-btn" data-testid="deliver-btn-health-check" onClick={onOpenHealthCheck}>
+            <StudioIcon name="shield" size={12} />
+            <span>{zh ? '工程体检' : 'Health Check'}</span>
+          </button>
+        </>
+      }
+    />
+  )
 
   if (subMode === 'mode-versions') {
     return (
       <div className="dc-stage-page" data-testid="stage-view-versions">
-        <Suspense fallback={null}>
-          <VersionHistoryModal
-            open
-            embedded
-            language={language}
-            project={project}
-            projectPath={projectPath}
-            projectTitle={projectTitle}
-            onRestoreRoomJson={(roomJson, label) => {
-              onRestoreRoomJson(roomJson, label)
-            }}
-            onToast={(msg) => onNotify(msg, false)}
-          />
-        </Suspense>
+        {toolbar}
+        <div className="dc-deliver-embed-body">
+          <Suspense fallback={null}>
+            <VersionHistoryModal
+              open
+              embedded
+              language={language}
+              project={project}
+              projectPath={projectPath}
+              projectTitle={projectTitle}
+              onRestoreRoomJson={(roomJson, label) => {
+                onRestoreRoomJson(roomJson, label)
+              }}
+              onToast={(msg) => onNotify(msg, false)}
+            />
+          </Suspense>
+        </div>
       </div>
     )
   }
@@ -93,6 +127,7 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   if (subMode === 'mode-localization' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-localization">
+        {toolbar}
         <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
           <LazyExportShareView
             lang={language}
@@ -116,6 +151,7 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   if (subMode === 'mode-share' && !editOnlyMode) {
     return (
       <div className="dc-stage-page" data-testid="stage-view-share">
+        {toolbar}
         <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
           <LazyExportShareView
             lang={language}
@@ -137,38 +173,9 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   }
 
   // Default: mode-export — Dual-column Embedded Export Delivery Workbench (U4.1)
-  const totalDur = projectDuration(project)
-
   return (
     <div className="dc-stage-page" data-testid="stage-view-export">
-      <div className="dc-stage-toolbar">
-        <div className="dc-stage-toolbar-group">
-          <StudioIcon name="rocket" size={14} />
-          <strong style={{ fontSize: 12.5 }}>{zh ? '成片交付工作台' : 'Final Delivery Workbench'}</strong>
-          <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-            {projectTitle} · {project.width}×{project.height} · {project.fps}fps · {totalDur.toFixed(1)}s
-          </span>
-        </div>
-        <div className="dc-stage-toolbar-group">
-          <button
-            type="button"
-            className="tool-btn"
-            onClick={() => onNavigateSubMode('mode-edit-timeline')}
-          >
-            <StudioIcon name="scissors" size={12} />
-            <span>{zh ? '返回剪辑' : 'Back to Edit'}</span>
-          </button>
-          <button
-            type="button"
-            className="pill-btn"
-            data-testid="deliver-btn-health-check"
-            onClick={onOpenHealthCheck}
-          >
-            <StudioIcon name="shield" size={12} />
-            <span>{zh ? '工程体检' : 'Project Health Check'}</span>
-          </button>
-        </div>
-      </div>
+      {toolbar}
 
       {project.clips.length === 0 && (
         <div className="dc-empty-state-banner" data-testid="deliver-empty-timeline-card">
@@ -190,7 +197,7 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
           <div className="dc-empty-state-banner-actions">
             <button
               type="button"
-              className="pill-btn prominent"
+              className="tool-btn"
               onClick={() => onNavigateSubMode('mode-edit-timeline')}
             >
               <StudioIcon name="scissors" size={12} />

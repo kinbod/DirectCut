@@ -6,6 +6,7 @@ import '../studio/styles/index.css'
 import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { StudioI18nProvider } from '../i18nStudio'
+import { StageToolbar } from '../shell/StageToolbar'
 import type { ShellSubModeId } from '../shell/stages'
 import { AssetSidebar } from '../studio/components/AssetSidebar'
 import { DirectorPresetDrawer } from '../studio/components/DirectorPresetDrawer'
@@ -194,44 +195,44 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
         </div>
       )}
 
-      {/* Compact Produce Action Strip */}
-      <div className="dc-edit-quickbar">
-        <div className="dc-edit-quickbar-left">
-          <button
-            type="button"
-            className={`tool-btn ${showPresetStrip ? 'active' : ''}`}
-            data-testid="produce-toggle-presets"
-            onClick={() => setShowPresetStrip((v) => !v)}
-          >
-            <StudioIcon name="sliders" size={12} />
-            <span>{zh ? '导演预设抽屉' : 'Director Presets'}</span>
-          </button>
-          <button type="button" className="tool-btn" onClick={() => void studio.handleAddShot()}>
-            <StudioIcon name="plus" size={12} />
-            <span>{zh ? '新建镜头' : 'Add Shot'}</span>
-          </button>
-          <button
-            type="button"
-            className="tool-btn"
-            data-testid="produce-btn-health-check"
-            onClick={onOpenHealthCheck}
-          >
-            <StudioIcon name="shield" size={12} />
-            <span>{zh ? '工程体检' : 'Health Check'}</span>
-          </button>
-        </div>
-
-        <div className="dc-edit-quickbar-right">
+      {/* Unified Produce StageToolbar (P1 #9 / #7 / #8) */}
+      <StageToolbar
+        testId="produce-stage-toolbar"
+        className="uxcp-stage-toolbar"
+        left={
+          <>
+            <button
+              type="button"
+              className={`tool-btn uxcp-toggle ${showPresetStrip ? 'is-selected' : ''}`}
+              data-testid="produce-toggle-presets"
+              onClick={() => setShowPresetStrip((v) => !v)}
+            >
+              <StudioIcon name="sliders" size={12} />
+              <span>{zh ? '导演预设抽屉' : 'Director Presets'}</span>
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              data-testid="produce-btn-health-check"
+              onClick={onOpenHealthCheck}
+              title={zh ? '发射前 5 维巡检与工程体检' : 'Preflight 5D audit & project health check'}
+            >
+              <StudioIcon name="shield" size={12} />
+              <span>{zh ? '工程体检' : 'Health Check'}</span>
+            </button>
+          </>
+        }
+        right={
           <div ref={pushMenuRef} className="dc-push-menu-wrap">
             <button
               type="button"
-              className={`pill-btn prominent ${pushMenuOpen ? 'active' : ''}`}
+              className={`tool-btn uxcp-toggle ${pushMenuOpen ? 'is-selected' : ''}`}
               data-testid="btn-push-to-timeline"
               disabled={pushBusy}
               aria-haspopup="menu"
               aria-expanded={pushMenuOpen}
               onClick={() => setPushMenuOpen((v) => !v)}
-              title={zh ? '将分镜活跃 Take 推送至剪辑时间线（保留镜头/Take 血缘与标记）' : 'Push storyboard takes to editing timeline'}
+              title={zh ? '将分镜活跃渲染版本推送至剪辑时间线（保留镜头/版本血缘与标记）' : 'Push storyboard takes to editing timeline'}
             >
               <StudioIcon name="scissors" size={12} />
               <span>{zh ? '上时间线 ▾' : 'To Timeline ▾'}</span>
@@ -320,8 +321,8 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
               </div>
             )}
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {showPresetStrip && (
         <div style={{ padding: '6px 10px', borderBottom: '1px solid var(--stroke)', background: 'var(--panel)' }}>
@@ -382,7 +383,7 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
                   void studio.runAction(
                     'bake_refmod',
                     { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name },
-                    zh ? `RefMod 烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`
+                    zh ? `参考模型烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`
                   )
                 }
                 onBindShot={(a, role) => void studio.handleBindShot(a, role)}
@@ -504,7 +505,7 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
                 onPickAndBindImage={studio.handlePickAndBindImage}
                 onPickMotionVideo={studio.handlePickMotionVideo}
                 onRenderDraft={(shotId) =>
-                  void studio.runAction('render_shot_draft', { shotId, async: true }, zh ? '已提交 Draft 渲染队列' : 'Queued Draft render', false)
+                  void studio.runAction('render_shot_draft', { shotId, async: true }, zh ? '已提交草稿渲染队列' : 'Queued Draft render', false)
                 }
                 onRefineShot={(shotId, tier: QualityTier) =>
                   void studio.runAction('refine_shot', { shotId, tier, async: true }, zh ? `已提交 ${tier} 精修队列` : `Queued ${tier} refine`, false)

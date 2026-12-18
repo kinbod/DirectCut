@@ -1,14 +1,15 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { Suspense, useMemo, useState } from 'react'
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import '../studio/styles/index.css'
-import { StudioIcon } from '../components/Icons'
+import { StudioIcon, type StudioIconName } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
+import { StageToolbar } from '../shell/StageToolbar'
 import { AssetsHubView } from '../studio/components/AssetsHubView'
-import type { StudioStateSnapshot, UpscalerEngineId } from '../studio/studioTypes'
+import type { AssetKind, StudioStateSnapshot, UpscalerEngineId } from '../studio/studioTypes'
 import type { MediaAsset } from '../types/project'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
 
@@ -38,6 +39,91 @@ export interface AssetsStageProps {
 
 type AssetSourceFilter = 'reference' | 'edit-media'
 
+interface ImportMenuItem {
+  key: string
+  label: string
+  icon: StudioIconName
+  testId?: string
+  title?: string
+  onSelect: () => void
+}
+
+/** 「导入 ▾」下拉：二级栏整体 overflow:hidden，弹层按触发按钮位置以 fixed 定位避免被裁切 */
+const ImportMenu: React.FC<{ label: string; items: ImportMenuItem[]; disabled?: boolean }> = ({ label, items, disabled }) => {
+  const btnRef = useRef<HTMLButtonElement | null>(null)
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null)
+
+  useEffect(() => {
+    if (!pos) return
+    const close = () => setPos(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPos(null)
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [pos])
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className="tool-btn"
+        data-testid="assets-import-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={Boolean(pos)}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (pos) {
+            setPos(null)
+            return
+          }
+          const r = btnRef.current?.getBoundingClientRect()
+          if (r) setPos({ top: Math.round(r.bottom + 4), right: Math.max(8, Math.round(window.innerWidth - r.right)) })
+        }}
+      >
+        <StudioIcon name="plus" size={12} />
+        <span>{label}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {pos && (
+        <div
+          className="uxsa-menu"
+          role="menu"
+          data-testid="assets-import-menu"
+          style={{ top: pos.top, right: pos.right }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {items.map((it) => (
+            <button
+              key={it.key}
+              type="button"
+              role="menuitem"
+              className="uxsa-menu-item"
+              data-testid={it.testId}
+              title={it.title}
+              onClick={() => {
+                setPos(null)
+                it.onSelect()
+              }}
+            >
+              <StudioIcon name={it.icon} size={13} />
+              <span>{it.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 export const AssetsStage: React.FC<AssetsStageProps> = ({
   language,
   subMode,
@@ -54,6 +140,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
   const zh = language === 'zh-CN'
   const [sourceTab, setSourceTab] = useState<AssetSourceFilter>('reference')
   const [mediaQuery, setMediaQuery] = useState('')
+  const [refKind, setRefKind] = useState<'all' | AssetKind>('all')
 
   const filteredEditMedia = useMemo(() => {
     const q = mediaQuery.trim().toLowerCase()
@@ -109,6 +196,14 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
     return (
       <StudioI18nProvider lang={language}>
         <div className="dc-stage-page" data-testid="stage-view-image">
+          <StageToolbar
+            testId="assets-stage-toolbar"
+            left={
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {zh ? 'AI 生图与编辑：生成或修改参考图，完成后自动入库' : 'AI image & edit: generate or edit reference images, saved to the library automatically'}
+              </span>
+            }
+          />
           {renderTelaGate()}
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyImageStudioView
@@ -165,7 +260,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           }}
           onOpenUpscaleDrawer={(target) => studio.setUpscaleDrawerTarget(target)}
           onBakeRefMod={async (a) => {
-            await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `RefMod 烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`)
+            await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `参考模型烘焙完成: ${a.name}` : `Baked reference model: ${a.name}`)
           }}
           onBindAsFirstFrame={async (a) => {
             await studio.handleBindShot(a, 'first_frame')
@@ -198,6 +293,14 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
     return (
       <StudioI18nProvider lang={language}>
         <div className="dc-stage-page" data-testid="stage-view-upscale">
+          <StageToolbar
+            testId="assets-stage-toolbar"
+            left={
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {zh ? '超分放大：图片 / 视频提升分辨率，结果可一键入库或新建镜头' : 'Upscale: increase image / video resolution, then import or create a shot'}
+              </span>
+            }
+          />
           {renderTelaGate()}
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyUpscaleStudioView
@@ -247,13 +350,59 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
   }
 
   // Default: mode-assets (Unified Reference Assets + DirectCut Editing Media Library)
+  const importItems: ImportMenuItem[] =
+    sourceTab === 'reference'
+      ? [
+          {
+            key: 'local',
+            label: zh ? '本地素材…' : 'Local file…',
+            icon: 'folder',
+            testId: 'btn-assets-import',
+            onSelect: () => void studio.handleImportAsset(refKind === 'all' ? 'character' : refKind)
+          },
+          {
+            key: 'glb',
+            label: zh ? '.glb 3D 模型…' : '.glb 3D model…',
+            icon: 'brick',
+            testId: 'btn-assets-import-glb',
+            title: zh
+              ? '导入本地 .glb/.gltf 模型到道具库（也可在 3D 导演台生成）'
+              : 'Import a local .glb/.gltf model into the prop library (or generate one in the 3D Director)',
+            onSelect: () => void studio.handleImportAsset('prop')
+          },
+          {
+            key: 'ai',
+            label: zh ? 'AI 生图' : 'AI image',
+            icon: 'palette',
+            testId: 'btn-assets-goto-image',
+            onSelect: () => onNavigateSubMode('mode-image')
+          }
+        ]
+      : [
+          {
+            key: 'media',
+            label: zh ? '视频 / 音频 / 图片…' : 'Video / audio / image…',
+            icon: 'film',
+            testId: 'btn-assets-import-edit-media',
+            onSelect: onOpenImportEditMedia
+          },
+          {
+            key: 'ai',
+            label: zh ? 'AI 生图' : 'AI image',
+            icon: 'palette',
+            onSelect: () => onNavigateSubMode('mode-image')
+          }
+        ]
+
+  const refCount = studio.assets.length
+  const mediaCount = editMediaAssets.length
+
   return (
     <StudioI18nProvider lang={language}>
       <div className="dc-stage-page" data-testid="stage-view-assets">
-      {renderTelaGate()}
-
-      <div className="dc-stage-toolbar">
-        <div className="dc-stage-toolbar-group">
+      <StageToolbar
+        testId="assets-stage-toolbar"
+        left={
           <div className="dc-seg-group" role="tablist">
             <button
               type="button"
@@ -264,7 +413,10 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
               onClick={() => setSourceTab('reference')}
             >
               <StudioIcon name="user" size={12} />
-              <span>{zh ? `参考资产 (${studio.assets.length})` : `Reference Assets (${studio.assets.length})`}</span>
+              <span>
+                {zh ? '参考资产' : 'Reference Assets'}
+                {refCount > 0 ? ` (${refCount})` : ''}
+              </span>
             </button>
             <button
               type="button"
@@ -275,30 +427,30 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
               onClick={() => setSourceTab('edit-media')}
             >
               <StudioIcon name="film" size={12} />
-              <span>{zh ? `剪辑媒体 (${editMediaAssets.length})` : `Editing Media (${editMediaAssets.length})`}</span>
+              <span>
+                {zh ? '剪辑媒体' : 'Editing Media'}
+                {mediaCount > 0 ? ` (${mediaCount})` : ''}
+              </span>
             </button>
           </div>
-        </div>
-
-        <div className="dc-stage-toolbar-group">
-          {sourceTab === 'edit-media' && (
-            <>
+        }
+        right={
+          <>
+            {sourceTab === 'edit-media' && mediaCount > 0 && (
               <input
                 type="text"
                 className="inspector-input"
-                style={{ width: 190, height: 24, fontSize: 11 }}
+                style={{ width: 190, height: 24, fontSize: 12 }}
                 placeholder={zh ? '筛选剪辑媒体…' : 'Filter editing media…'}
                 value={mediaQuery}
                 onChange={(e) => setMediaQuery(e.target.value)}
               />
-              <button type="button" className="pill-btn" onClick={onOpenImportEditMedia}>
-                <StudioIcon name="plus" size={12} />
-                <span>{zh ? '导入剪辑媒体' : 'Import Media'}</span>
-              </button>
-            </>
-          )}
-        </div>
-      </div>
+            )}
+            <ImportMenu label={zh ? '导入' : 'Import'} items={importItems} disabled={studio.busy} />
+          </>
+        }
+      />
+      {renderTelaGate()}
 
       {sourceTab === 'reference' ? (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -315,7 +467,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
             onGotoDirector3D={() => onNavigateSubMode('mode-director3d')}
             onInspectKitty={(a) => studio.handleInspectKitty({ assetId: a.id, title: a.name })}
             onBakeRefMod={async (a) => {
-              await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `RefMod 烘焙完成: ${a.name}` : `Baked RefMod: ${a.name}`)
+              await studio.runAction('bake_refmod', { refAssetId: a.id, name: `rm_${a.name}`, description: a.prompt || a.name }, zh ? `参考模型烘焙完成: ${a.name}` : `Baked reference model: ${a.name}`)
             }}
             onBindShot={studio.handleBindShot}
             onBindViggle={studio.handleBindViggle}
@@ -324,6 +476,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
             onDeleteAsset={async (id) => {
               await studio.runAction('delete_asset', { assetId: id }, zh ? '已移除资产' : 'Asset removed')
             }}
+            onKindTabChange={setRefKind}
           />
         </div>
       ) : (
@@ -343,13 +496,9 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
                     : 'Import local video, audio, or image files to add them to your timeline or reference library.'}
                 </div>
                 <div className="dc-empty-state-actions">
-                  <button type="button" className="pill-btn prominent" onClick={onOpenImportEditMedia}>
+                  <button type="button" className="pill-btn uxsa-btn-strong" data-testid="assets-edit-media-empty-import" onClick={onOpenImportEditMedia}>
                     <StudioIcon name="folder" size={12} />
                     <span>{zh ? '导入视频 / 音频 / 图片' : 'Import Video / Audio / Image'}</span>
-                  </button>
-                  <button type="button" className="tool-btn" onClick={() => onNavigateSubMode('mode-image')}>
-                    <StudioIcon name="palette" size={12} />
-                    <span>{zh ? '前往 AI 生图' : 'Open Image Studio'}</span>
                   </button>
                 </div>
               </div>
@@ -382,12 +531,12 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
                       <span className="dc-ellipsis" style={{ fontWeight: 600, fontSize: 12 }} title={asset.path}>
                         {asset.name}
                       </span>
-                      <span className="mono" style={{ fontSize: 10, color: 'var(--text-dim)', flexShrink: 0 }}>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)', flexShrink: 0 }}>
                         {asset.kind.toUpperCase()}
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
                         {asset.width && asset.height ? `${asset.width}×${asset.height} · ` : ''}
                         {asset.duration.toFixed(1)}s
                       </span>

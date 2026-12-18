@@ -1430,378 +1430,283 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
 
           {renderInlineLicenseConfirm('install_version')}
 
-          {/* 已安装版本列表 */}
-          <div className="settings-section" style={{ gap: 8 }}>
-            <div className="section-label" style={{ margin: 0 }}>
-              {isZh
-                ? `已安装版本 (${status?.installedVersions.length ?? 0})`
-                : `Installed Versions (${status?.installedVersions.length ?? 0})`}
-            </div>
+          {/* Tela 版本：「已安装版本」与「可安装发行版」合并为单一列表（#18） */}
+          {(() => {
+            const installedList = status?.installedVersions ?? []
+            const activeId = status?.activeVersion?.id ?? null
+            const mergedIds = new Set(
+              versions.map((v) => v.installedEntry?.id).filter((id): id is string => Boolean(id))
+            )
+            const rows: Array<{ key: string; release: TelaVersionListItem | null; entry: TelaVersionEntry | null }> = [
+              ...versions.map((ver) => ({ key: `rel:${ver.version}`, release: ver, entry: ver.installedEntry ?? null })),
+              ...installedList
+                .filter((entry) => !mergedIds.has(entry.id))
+                .map((entry) => ({ key: `inst:${entry.id}`, release: null, entry }))
+            ]
+            const badgeStyle = (tone: 'green' | 'neutral' | 'accent' | 'amber'): React.CSSProperties => ({
+              fontSize: 11,
+              padding: '1px 7px',
+              borderRadius: 999,
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              ...(tone === 'green'
+                ? { background: 'var(--green-soft, var(--accent-soft))', color: 'var(--green)' }
+                : tone === 'accent'
+                  ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                  : tone === 'amber'
+                    ? { background: 'var(--raised)', border: '1px solid var(--amber)', color: 'var(--amber)' }
+                    : { background: 'var(--raised)', border: '1px solid var(--stroke)', color: 'var(--text-dim)' })
+            })
+            const metaStyle: React.CSSProperties = {
+              fontSize: 11,
+              padding: '1px 6px',
+              borderRadius: 4,
+              background: 'var(--raised)',
+              border: '1px solid var(--stroke)',
+              color: 'var(--text-dim)'
+            }
 
-            {!status || status.installedVersions.length === 0 ? (
-              <div className="settings-hint">
-                {isZh
-                  ? '尚未安装或接管任何 Tela 版本。您可以从下方可安装列表一键安装，或点击右上角「接管已有 tela.exe」。'
-                  : 'No Tela versions installed or adopted yet. Install from the list below or adopt an existing local tela.exe.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                {status.installedVersions.map((entry) => {
-                  const isActive = status.activeVersion?.id === entry.id
-                  const confirmingUninstall = uninstallConfirmId === entry.id
-                  const busy =
-                    versionBusyKey === `activate:${entry.id}` ||
-                    versionBusyKey === `uninstall:${entry.id}`
-                  return (
-                    <div
-                      key={entry.id}
+            return (
+              <div className="settings-section" style={{ gap: 9 }} data-testid="tela-version-list">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="section-label" style={{ margin: 0 }}>
+                    {isZh ? `Tela 版本 (${rows.length})` : `Tela Versions (${rows.length})`}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--text-dim)' }}>
+                      <span>CUDA</span>
+                      <select
+                        className="inspector-select mono"
+                        value={cudaVariant}
+                        onChange={(e) => setCudaVariant(e.target.value as TelaCudaVariant)}
+                      >
+                        <option value="auto">auto</option>
+                        <option value="cu128">cu128</option>
+                        <option value="cu134">cu134</option>
+                      </select>
+                    </label>
+                    <label
                       style={{
-                        padding: '9px 11px',
-                        borderRadius: 8,
-                        background: 'var(--field)',
-                        border: `1px solid ${isActive ? 'var(--green)' : 'var(--stroke)'}`,
                         display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: 12,
+                        color: 'var(--text-dim)',
+                        cursor: 'pointer'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                            v{entry.version}
-                          </span>
-                          {isActive && (
-                            <span
-                              style={{
-                                fontSize: 10,
-                                padding: '1px 7px',
-                                borderRadius: 999,
-                                background: 'var(--green-soft, var(--accent-soft))',
-                                color: 'var(--green)',
-                                fontWeight: 600
-                              }}
-                            >
-                              {isZh ? '当前激活' : 'Active'}
-                            </span>
-                          )}
-                          <span
-                            className="mono"
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 6px',
-                              borderRadius: 4,
-                              background: 'var(--raised)',
-                              border: '1px solid var(--stroke)',
-                              color: 'var(--text-dim)'
-                            }}
-                          >
-                            {entry.source === 'managed'
-                              ? isZh
-                                ? '官方托管 (managed)'
-                                : 'managed'
-                              : isZh
-                                ? '外部接管 (adopted)'
-                                : 'adopted'}
-                          </span>
-                          <span
-                            className="mono"
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 6px',
-                              borderRadius: 4,
-                              background: 'var(--raised)',
-                              border: '1px solid var(--stroke)',
-                              color: 'var(--text-dim)'
-                            }}
-                          >
-                            {entry.cudaVariant}
-                          </span>
-                          {entry.hasW4a4 && (
-                            <span
-                              className="mono"
-                              style={{
-                                fontSize: 10,
-                                padding: '1px 6px',
-                                borderRadius: 4,
-                                background: 'var(--accent-soft)',
-                                color: 'var(--accent)'
-                              }}
-                            >
-                              W4A4
-                            </span>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          {!isActive && (
-                            <button
-                              type="button"
-                              className="pill-btn active"
-                              disabled={busy}
-                              onClick={() => void handleActivateVersion(entry.id)}
-                            >
-                              {isZh ? '切换为当前' : 'Set Active'}
-                            </button>
-                          )}
-                          {!confirmingUninstall ? (
-                            <button
-                              type="button"
-                              className="pill-btn danger"
-                              disabled={busy}
-                              onClick={() => setUninstallConfirmId(entry.id)}
-                            >
-                              <StudioIcon name="trash" size={11} />
-                              <span>{isZh ? '卸载' : 'Uninstall'}</span>
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="pill-btn danger"
-                                disabled={busy}
-                                onClick={() => void handleUninstallVersion(entry)}
-                              >
-                                {isZh ? '确认卸载' : 'Confirm'}
-                              </button>
-                              <button
-                                type="button"
-                                className="tool-btn"
-                                disabled={busy}
-                                onClick={() => setUninstallConfirmId(null)}
-                                style={{ height: 24, padding: '0 8px' }}
-                              >
-                                {isZh ? '取消' : 'Cancel'}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="mono settings-hint" style={{ wordBreak: 'break-all' }}>
-                        {entry.exePath}
-                      </div>
-                      {confirmingUninstall && (
-                        <div className="settings-hint" style={{ color: 'var(--amber)' }}>
-                          {entry.source === 'managed'
-                            ? isZh
-                              ? '将永久删除该托管版本安装目录中的文件。'
-                              : 'This will remove the managed installation directory from disk.'
-                            : isZh
-                              ? '仅从 DirectCut 移除接管记录，不会删除您磁盘上的原 tela.exe 文件。'
-                              : 'Only removes the adopted record; original files on disk remain untouched.'}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 可安装版本列表 */}
-          <div className="settings-section" style={{ gap: 9 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <div className="section-label" style={{ margin: 0 }}>
-                {isZh ? '可安装发行版 (GitHub Releases)' : 'Available Releases (GitHub Releases)'}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'var(--text-dim)' }}>
-                  <span>CUDA</span>
-                  <select
-                    className="inspector-select mono"
-                    value={cudaVariant}
-                    onChange={(e) => setCudaVariant(e.target.value as TelaCudaVariant)}
-                  >
-                    <option value="auto">auto</option>
-                    <option value="cu128">cu128</option>
-                    <option value="cu134">cu134</option>
-                  </select>
-                </label>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    fontSize: 11,
-                    color: 'var(--text-dim)',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={includeW4a4}
-                    onChange={(e) => setIncludeW4a4(e.target.checked)}
-                    style={{ accentColor: 'var(--accent)' }}
-                  />
-                  <span>{isZh ? '包含 W4A4 DLL' : 'Include W4A4 DLL'}</span>
-                </label>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              {versions.map((ver) => {
-                const effectiveCuda: 'cu128' | 'cu134' = cudaVariant === 'cu134' ? 'cu134' : 'cu128'
-                const asset = ver.assets[effectiveCuda] || ver.assets.cu128 || ver.assets.cu134
-                const approxTotal =
-                  (asset?.approxBytes || 0) + (includeW4a4 ? asset?.w4a4ApproxBytes || 0 : 0)
-                const installing = versionBusyKey === `install:${ver.version}`
-
-                return (
-                  <div
-                    key={ver.version}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 8,
-                      background: 'var(--field)',
-                      border: `1px solid ${ver.recommended ? 'var(--accent)' : 'var(--stroke)'}`,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 5
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
-                          {ver.tag || `v${ver.version}`}
-                        </span>
-                        {ver.recommended && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              background: 'var(--accent-soft)',
-                              color: 'var(--accent)',
-                              fontWeight: 600
-                            }}
-                          >
-                            {isZh ? '推荐' : 'Recommended'}
-                          </span>
-                        )}
-                        {ver.active && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              background: 'var(--green-soft, var(--accent-soft))',
-                              color: 'var(--green)',
-                              fontWeight: 600
-                            }}
-                          >
-                            {isZh ? '当前激活' : 'Active'}
-                          </span>
-                        )}
-                        {ver.installed && !ver.active && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              background: 'var(--raised)',
-                              border: '1px solid var(--stroke)',
-                              color: 'var(--text-dim)'
-                            }}
-                          >
-                            {isZh ? '已安装' : 'Installed'}
-                          </span>
-                        )}
-                        {!ver.meetsMinVersion && (
-                          <span
-                            style={{
-                              fontSize: 10,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              background: 'var(--raised)',
-                              border: '1px solid var(--amber)',
-                              color: 'var(--amber)'
-                            }}
-                          >
-                            {isZh ? '低于最低支持版本' : 'Below Min Supported'}
-                          </span>
-                        )}
-                        {ver.publishedAt && (
-                          <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
-                            {formatDateShort(ver.publishedAt)}
-                          </span>
-                        )}
-                        {approxTotal > 0 && (
-                          <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
-                            ~{formatBytesHuman(approxTotal)}
-                          </span>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {ver.releaseUrl && (
-                          <a
-                            href={ver.releaseUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="tool-btn"
-                            style={{
-                              height: 24,
-                              padding: '0 8px',
-                              textDecoration: 'none',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4
-                            }}
-                          >
-                            <span>Release</span>
-                            <StudioIcon name="external" size={11} />
-                          </a>
-                        )}
-                        {ver.installed && !ver.active && ver.installedEntry ? (
-                          <button
-                            type="button"
-                            className="pill-btn active"
-                            onClick={() => void handleActivateVersion(ver.installedEntry!.id)}
-                          >
-                            {isZh ? '设为当前' : 'Activate'}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className={`pill-btn ${ver.recommended && !ver.installed ? 'prominent' : ''}`}
-                            disabled={installing}
-                            onClick={() =>
-                              void handleInstallVersion({
-                                version: ver.version,
-                                cudaVariant,
-                                includeW4a4,
-                                activate: true
-                              })
-                            }
-                          >
-                            <StudioIcon name="rocket" size={11} />
-                            <span>
-                              {installing
-                                ? isZh
-                                  ? '安装中...'
-                                  : 'Installing...'
-                                : ver.installed
-                                  ? isZh
-                                    ? '重新安装'
-                                    : 'Reinstall'
-                                  : isZh
-                                    ? '安装'
-                                    : 'Install'}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="settings-hint">
-                      {isZh ? ver.releaseNotesZh : ver.releaseNotesEn}
-                    </div>
+                      <input
+                        type="checkbox"
+                        checked={includeW4a4}
+                        onChange={(e) => setIncludeW4a4(e.target.checked)}
+                        style={{ accentColor: 'var(--accent)' }}
+                      />
+                      <span>{isZh ? '包含 W4A4 DLL' : 'Include W4A4 DLL'}</span>
+                    </label>
                   </div>
-                )
-              })}
-            </div>
-          </div>
+                </div>
+
+                {rows.length === 0 ? (
+                  <div className="settings-hint">
+                    {isZh
+                      ? '暂无可用版本。点击右上角「联网刷新清单」获取发行版，或「接管已有 tela.exe」。'
+                      : 'No versions yet. Click "Refresh Catalog Online" above, or adopt an existing local tela.exe.'}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    {rows.map(({ key, release, entry }) => {
+                      const installed = Boolean(entry) || Boolean(release?.installed)
+                      const isActive = entry ? entry.id === activeId : Boolean(release?.active)
+                      const versionLabel = release ? release.tag || `v${release.version}` : `v${entry?.version ?? ''}`
+                      const effectiveCuda: 'cu128' | 'cu134' = cudaVariant === 'cu134' ? 'cu134' : 'cu128'
+                      const asset = release
+                        ? release.assets[effectiveCuda] || release.assets.cu128 || release.assets.cu134
+                        : undefined
+                      const approxTotal =
+                        (asset?.approxBytes || 0) + (includeW4a4 ? asset?.w4a4ApproxBytes || 0 : 0)
+                      const installing = release ? versionBusyKey === `install:${release.version}` : false
+                      const confirmingUninstall = Boolean(entry) && uninstallConfirmId === entry?.id
+                      const busy =
+                        installing ||
+                        (entry
+                          ? versionBusyKey === `activate:${entry.id}` || versionBusyKey === `uninstall:${entry.id}`
+                          : false)
+
+                      return (
+                        <div
+                          key={key}
+                          data-testid={`tela-version-row-${release?.version ?? entry?.id ?? key}`}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            background: 'var(--field)',
+                            border: `1px solid ${isActive ? 'var(--green)' : 'var(--stroke)'}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                                {versionLabel}
+                              </span>
+                              {isActive && <span style={badgeStyle('green')}>{isZh ? '当前' : 'Active'}</span>}
+                              {installed && !isActive && (
+                                <span style={badgeStyle('neutral')}>{isZh ? '已安装' : 'Installed'}</span>
+                              )}
+                              {release?.recommended && <span style={badgeStyle('accent')}>{isZh ? '推荐' : 'Recommended'}</span>}
+                              {release && !release.meetsMinVersion && (
+                                <span style={badgeStyle('amber')}>{isZh ? '低于最低版本' : 'Below Minimum'}</span>
+                              )}
+                              {entry && (
+                                <span className="mono" style={metaStyle}>
+                                  {entry.source === 'managed'
+                                    ? isZh
+                                      ? '托管安装'
+                                      : 'managed'
+                                    : isZh
+                                      ? '外部接管'
+                                      : 'adopted'}
+                                </span>
+                              )}
+                              {entry && <span className="mono" style={metaStyle}>{entry.cudaVariant}</span>}
+                              {entry?.hasW4a4 && <span className="mono" style={metaStyle}>W4A4</span>}
+                              {release?.publishedAt && (
+                                <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                                  {formatDateShort(release.publishedAt)}
+                                </span>
+                              )}
+                              {approxTotal > 0 && (
+                                <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                                  ~{formatBytesHuman(approxTotal)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {release?.releaseUrl && (
+                                <a
+                                  href={release.releaseUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="tool-btn"
+                                  style={{
+                                    height: 24,
+                                    padding: '0 8px',
+                                    textDecoration: 'none',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4
+                                  }}
+                                >
+                                  <span>Release</span>
+                                  <StudioIcon name="external" size={11} />
+                                </a>
+                              )}
+                              {installed && !isActive && entry && (
+                                <button
+                                  type="button"
+                                  className="pill-btn"
+                                  disabled={busy}
+                                  onClick={() => void handleActivateVersion(entry.id)}
+                                >
+                                  {isZh ? '设为当前' : 'Set Active'}
+                                </button>
+                              )}
+                              {release && (
+                                <button
+                                  type="button"
+                                  className={`pill-btn ${release.recommended && !installed ? 'prominent' : ''}`}
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleInstallVersion({
+                                      version: release.version,
+                                      cudaVariant,
+                                      includeW4a4,
+                                      activate: true
+                                    })
+                                  }
+                                >
+                                  <StudioIcon name="rocket" size={11} />
+                                  <span>
+                                    {installing
+                                      ? isZh
+                                        ? '安装中...'
+                                        : 'Installing...'
+                                      : installed
+                                        ? isZh
+                                          ? '重新安装'
+                                          : 'Reinstall'
+                                        : isZh
+                                          ? '安装'
+                                          : 'Install'}
+                                  </span>
+                                </button>
+                              )}
+                              {entry &&
+                                (!confirmingUninstall ? (
+                                  <button
+                                    type="button"
+                                    className="pill-btn danger"
+                                    disabled={busy}
+                                    onClick={() => setUninstallConfirmId(entry.id)}
+                                  >
+                                    <StudioIcon name="trash" size={11} />
+                                    <span>{isZh ? '卸载' : 'Uninstall'}</span>
+                                  </button>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="pill-btn danger"
+                                      disabled={busy}
+                                      onClick={() => void handleUninstallVersion(entry)}
+                                    >
+                                      {isZh ? '确认卸载' : 'Confirm'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="tool-btn"
+                                      disabled={busy}
+                                      onClick={() => setUninstallConfirmId(null)}
+                                      style={{ height: 24, padding: '0 8px' }}
+                                    >
+                                      {isZh ? '取消' : 'Cancel'}
+                                    </button>
+                                  </>
+                                ))}
+                            </div>
+                          </div>
+
+                          {entry && (
+                            <div className="mono settings-hint" style={{ wordBreak: 'break-all' }}>
+                              {entry.exePath}
+                            </div>
+                          )}
+                          {entry && confirmingUninstall && (
+                            <div className="settings-hint" style={{ color: 'var(--amber)' }}>
+                              {entry.source === 'managed'
+                                ? isZh
+                                  ? '将永久删除该托管版本安装目录中的文件。'
+                                  : 'This will remove the managed installation directory from disk.'
+                                : isZh
+                                  ? '仅从 DirectCut 移除接管记录，不会删除您磁盘上的原 tela.exe 文件。'
+                                  : 'Only removes the adopted record; original files on disk remain untouched.'}
+                            </div>
+                          )}
+                          {release && (isZh ? release.releaseNotesZh : release.releaseNotesEn) && (
+                            <div className="settings-hint">{isZh ? release.releaseNotesZh : release.releaseNotesEn}</div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
         </>
       )}
 

@@ -9,6 +9,8 @@ import { TimelineCanvas } from '../components/TimelineCanvas'
 import { RowScaleBar, ZoomScrollBar } from '../components/TimelineScrollBars'
 import { TimelineTabsBar, TimelineToolbar, TrackHeaders } from '../components/TimelineToolbarAndHeaders'
 import { VoiceoverBar } from '../components/VoiceoverBar'
+import '../components/editUx.css'
+import { StageToolbar } from '../shell/StageToolbar'
 import type { MulticamModal as MulticamModalType } from '../components/MulticamModal'
 import type { TranscriptEditorPanel as TranscriptEditorPanelType } from '../components/TranscriptEditorPanel'
 import type { VisualGalleryModal as VisualGalleryModalType } from '../components/VisualGalleryModal'
@@ -87,11 +89,34 @@ export const EditStage: React.FC<EditStageProps> = ({
   const isScriptView = visible && activeSubMode === 'mode-edit-script'
   const isGalleryView = visible && activeSubMode === 'mode-edit-gallery'
 
+  const activeSeq =
+    timelineTabsProps.timelines.find((s) => s.id === timelineTabsProps.activeTimelineId) ??
+    timelineTabsProps.timelines[0]
+  const seqName = activeSeq?.name || 'Timeline'
+  const seqW = previewStageProps.projectWidth || activeSeq?.width || 1920
+  const seqH = previewStageProps.projectHeight || activeSeq?.height || 1080
+  const seqFps = previewStageProps.projectFps || activeSeq?.fps || 30
+  const seqFpsLabel = Number.isInteger(seqFps) ? String(seqFps) : seqFps.toFixed(2)
+
   return (
     <div
       className={`dc-edit-host${!visible ? ' is-hidden' : ''}`}
       data-testid="stage-view-edit"
     >
+      <StageToolbar
+        testId="edit-stage-toolbar"
+        left={
+          <div className="dc-edit-seq-meta mono" data-testid="edit-seq-meta" title={seqName}>
+            <span className="dc-edit-seq-name">{seqName}</span>
+            <span className="dc-edit-seq-dot" aria-hidden="true">·</span>
+            <span>{`${seqW}×${seqH}`}</span>
+            <span className="dc-edit-seq-dot" aria-hidden="true">·</span>
+            <span>{`${seqFpsLabel} fps`}</span>
+            <span className="dc-edit-seq-dot" aria-hidden="true">·</span>
+            <span>{previewStageProps.totalDurationFormatted}</span>
+          </div>
+        }
+      />
       {/* Core 4-pane NLE workspace stays mounted while in Edit stage to preserve WebGL2 context */}
       <div className={`dc-edit-timeline-workbench${!isTimelineView ? ' is-hidden' : ''}`}>
         <div className={`workspace-top${magicEditingLock ? ' magic-editing-lock' : ''}`}>

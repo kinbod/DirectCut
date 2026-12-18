@@ -621,7 +621,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                         </option>
                       ))}
                     </select>
-                    <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                       {t('imgSourceSize', { width: editSourceAsset.width, height: editSourceAsset.height })}
                     </div>
                   </div>
@@ -671,7 +671,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                       {t('imgInpaintIdeogramWarn')}
                       <button
                         type="button"
-                        className="btn btn-xs btn-accent"
+                        className="btn btn-xs"
                         style={{ marginLeft: 6 }}
                         onClick={() => applyModelSelection('h3_image')}
                       >
@@ -710,7 +710,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                       {t('imgMaskClear')}
                     </button>
                   </div>
-                  <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                     {hasMaskStrokes ? `✓ ${t('imgMaskDrawnHint')}` : t('imgMaskEmptyHint')}
                   </div>
                 </div>
@@ -1001,7 +1001,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
             </div>
 
             {resolutionTier === '2k' && (modelId === 'fasth3_omniref_still' || modelId === 'h3_fl2va_still' || modelId === 'h3_ref2va_still') && (
-              <div style={{ fontSize: 10.5, color: 'var(--amber)', lineHeight: 1.4 }}>
+              <div style={{ fontSize: 11, color: 'var(--amber)', lineHeight: 1.4 }}>
                 <StudioIcon name="bulb" size={12} style={{ marginRight: 4 }} />
                 {t('img2kVideoStillTip')}
               </div>
@@ -1126,7 +1126,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                           <button
                             key={a.id}
                             type="button"
-                            className={`btn btn-xs ${selected ? 'btn-accent' : ''}`}
+                            className={`btn btn-xs ${selected ? 'uxsa-selected' : ''}`}
                             onClick={() => toggleRefAsset(a.id)}
                             title={a.name}
                           >
@@ -1155,9 +1155,9 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                   })
                 }
               />
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={t('uxsaInlinePreviewTitle')}>
                 <StudioIcon name="eye" size={12} />
-                Inline Kitty Preview
+                {t('uxsaInlinePreview')}
               </span>
             </label>
             <select
@@ -1187,7 +1187,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
           )}
           <button
             type="button"
-            className="btn btn-accent"
+            className="btn uxsa-btn-strong"
             data-testid="btn-image-studio-generate"
             style={{ width: '100%', padding: '8px 12px', fontSize: 13 }}
             title={
@@ -1277,7 +1277,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
             <div className="dc-empty-state-actions">
               <button
                 type="button"
-                className="btn btn-xs btn-accent"
+                className="btn btn-xs uxsa-btn-strong"
                 onClick={() => promptTextareaRef.current?.focus()}
               >
                 <StudioIcon name="spark" size={12} />
@@ -1359,7 +1359,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                     {t('imgActionSetFirstFrame')}
                   </button>
                   <button
-                    className="btn btn-xs btn-purple"
+                    className="btn btn-xs"
                     disabled={busy || generating}
                     onClick={() => void onCreateShotFromImage(previewAsset)}
                   >

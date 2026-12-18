@@ -47,6 +47,8 @@ export interface AssetBrowserProps {
   onEditImageAsset?: (asset: StudioAsset) => void
   onReuseImagePrompt?: (asset: StudioAsset) => void
   onDeleteAsset: (assetId: string) => Promise<void> | void
+  /** 全尺寸变体：分类页签切换时回传，供外层「导入 ▾」按当前分类入库 */
+  onKindTabChange?: (kind: 'all' | AssetKind) => void
 }
 
 const WAVE_BARS = [16, 28, 22, 36, 18, 32, 26, 40, 20, 34, 24, 30, 14]
@@ -101,7 +103,8 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
   onOpenFolder,
   onEditImageAsset,
   onReuseImagePrompt,
-  onDeleteAsset
+  onDeleteAsset,
+  onKindTabChange
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
 
@@ -111,7 +114,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
       { key: 'character', label: t('assetsTabCharacter'), shortLabel: t('assetsTabCharacterShort') },
       { key: 'prop', label: t('assetsTabProp'), shortLabel: t('assetsTabPropShort') },
       { key: 'scene', label: t('assetsTabScene'), shortLabel: t('assetsTabSceneShort') },
-      { key: 'refmod', label: t('assetsTabRefmod'), shortLabel: t('assetsTabRefmod') },
+      { key: 'refmod', label: t('uxsaTabRefmod'), shortLabel: t('uxsaTabRefmod') },
       { key: 'audio', label: t('assetsTabAudio'), shortLabel: t('assetsTabAudioShort') }
     ],
     [activeLang]
@@ -122,7 +125,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
       character: t('assetsKindCharacter'),
       prop: t('assetsKindProp'),
       scene: t('assetsKindScene'),
-      refmod: t('assetsTabRefmod'),
+      refmod: t('uxsaTabRefmod'),
       audio: t('assetsKindAudio')
     }),
     [activeLang]
@@ -134,6 +137,11 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
   const [query, setQuery] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [openMenuId, setOpenMenuId] = useState<string>('')
+
+  const selectKindTab = (kind: 'all' | AssetKind) => {
+    setKindTab(kind)
+    onKindTabChange?.(kind)
+  }
 
   useEffect(() => {
     if (!openMenuId) return
@@ -221,17 +229,17 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
       )
     }
     if (asset.kind === 'refmod' && !url) {
-      return <span style={{ color: 'var(--purple)', fontWeight: 700, fontSize: compactThumb ? 10 : 12 }}>RefMod</span>
+      return <span style={{ color: 'var(--purple)', fontWeight: 700, fontSize: compactThumb ? 11 : 12 }} title={t('uxsaRefmodTitle')}>{t('uxsaTabRefmod')}</span>
     }
     if (isGlbAsset(asset)) {
       return compactThumb ? (
-        <span style={{ color: '#38bdf8', fontWeight: 700, fontSize: 10 }}>GLB</span>
+        <span style={{ color: '#38bdf8', fontWeight: 700, fontSize: 11 }}>GLB</span>
       ) : (
         <div style={{ textAlign: 'center', color: '#38bdf8', padding: 8 }}>
           <div>
             <StudioIcon name="brick" size={20} />
           </div>
-          <div style={{ fontSize: 10, fontWeight: 700, marginTop: 2 }}>3D .GLB</div>
+          <div style={{ fontSize: 11, fontWeight: 700, marginTop: 2 }}>3D .GLB</div>
         </div>
       )
     }
@@ -315,6 +323,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
               type="button"
               className="ab-menu-item"
               disabled={busy}
+              title={t('assetsActionViggleSwapTitle')}
               onClick={() => {
                 setOpenMenuId('')
                 void (onBindViggle ? onBindViggle(a, 'viggle_swap') : onBindShot?.(a, 'motion'))
@@ -322,13 +331,14 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             >
               <span style={MENU_LABEL_STYLE}>
                 <StudioIcon name="mask" size={13} />
-                {t('assetsMenuViggleSwap')}
+                {t('uxsaViggleSwap')}
               </span>
             </button>
             <button
               type="button"
               className="ab-menu-item"
               disabled={busy}
+              title={t('assetsActionViggleEditTitle')}
               onClick={() => {
                 setOpenMenuId('')
                 void (onBindViggle ? onBindViggle(a, 'viggle_edit') : onBindShot?.(a, 'motion'))
@@ -336,7 +346,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             >
               <span style={MENU_LABEL_STYLE}>
                 <StudioIcon name="spark" size={13} />
-                {t('assetsMenuViggleEdit')}
+                {t('uxsaViggleEdit')}
               </span>
             </button>
           </>
@@ -399,6 +409,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             type="button"
             className="ab-menu-item"
             disabled={busy}
+            title={t('uxsaRefmodTitle')}
             onClick={() => {
               setOpenMenuId('')
               void onBakeRefMod?.(a)
@@ -406,7 +417,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           >
             <span style={MENU_LABEL_STYLE}>
               <StudioIcon name="puzzle" size={13} />
-              {t('assetsMenuBakeRefmod')}
+              {t('uxsaMenuBakeRefmod')}
             </span>
           </button>
         )}
@@ -431,6 +442,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             type="button"
             className="ab-menu-item"
             disabled={busy}
+            title={t('uxsaInspectTitle')}
             onClick={() => {
               setOpenMenuId('')
               void onInspectKitty(a)
@@ -438,7 +450,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           >
             <span style={MENU_LABEL_STYLE}>
               <StudioIcon name="eye" size={13} />
-              {t('assetsMenuKittyInspect')}
+              {t('uxsaInspect')}
             </span>
           </button>
         )}
@@ -524,7 +536,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           <div className="ab-card-title-row">
             <div className="asset-name" title={a.name}>{a.name}</div>
           </div>
-          <div style={{ fontSize: 10, color: 'var(--text-faint)', display: 'flex', justifyContent: 'space-between', gap: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--text-faint)', display: 'flex', justifyContent: 'space-between', gap: 4 }}>
             <span>
               {mTag
                 ? `${mTag}${tTag && tTag !== 't2i' ? ` · ${tTag}` : ''}`
@@ -533,7 +545,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                   : a.duration > 0
                     ? `${a.duration.toFixed(1)}s`
                     : a.kind === 'refmod'
-                      ? 'RefMod'
+                      ? t('uxsaTabRefmod')
                       : t('assetsLocalAsset')}
             </span>
             {a.refmodPath && <span style={{ color: 'var(--purple)' }}>{t('assetsBaked')}</span>}
@@ -565,7 +577,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           <div className="ab-compact-actions">
             {headerExtraActions}
             {onOpenGenModal && (
-              <button className="btn btn-xs btn-accent" data-testid="btn-open-gen" onClick={onOpenGenModal} disabled={busy}>
+              <button className="btn btn-xs" data-testid="btn-open-gen" onClick={onOpenGenModal} disabled={busy}>
                 {t('assetsBtnAiCreate')}
               </button>
             )}
@@ -598,7 +610,8 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                 key={tab.key}
                 data-testid={`${resolvedTabPrefix}-${tab.key}`}
                 className={`tab-chip ${kindTab === tab.key ? 'active' : ''}`}
-                onClick={() => setKindTab(tab.key)}
+                title={tab.key === 'refmod' ? t('uxsaRefmodTitle') : tab.label}
+                onClick={() => selectKindTab(tab.key)}
               >
                 {tab.shortLabel}
               </button>
@@ -641,7 +654,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                   {(onOpenGenModal || onGotoImageStudio) && (
                     <button
                       type="button"
-                      className="btn btn-xs btn-accent"
+                      className="btn btn-xs uxsa-btn-strong"
                       disabled={busy}
                       onClick={() => (onOpenGenModal ? onOpenGenModal() : onGotoImageStudio?.())}
                     >
@@ -663,58 +676,55 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
   }
 
   /* ==================== FULL VARIANT (AssetsHubView) ==================== */
+  const withCount = (label: string, count: number) => (count > 0 ? `${label} (${count})` : label)
+
   return (
     <div className="wb-view-shell" data-testid={regionTestId || 'view-assets-hub'}>
-      <div className="hub-layout">
+      <div className={`hub-layout ${selectedAsset ? '' : 'uxsa-no-detail'}`}>
         <section className="hub-main-pane">
-          <div className="hub-toolbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span className="panel-title" style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <StudioIcon name="folderStack" size={14} />
-                {t('assetsHubTitle', { count: baseAssets.length })}
-              </span>
-              <div className="tab-row" style={{ borderBottom: 'none', padding: 0 }}>
-                {assetTabs.map((tab) => (
-                  <button
-                    key={tab.key}
-                    data-testid={`assets-hub-tab-${tab.key}`}
-                    className={`tab-chip ${kindTab === tab.key ? 'active' : ''}`}
-                    onClick={() => setKindTab(tab.key)}
-                  >
-                    {tab.label} ({counts[tab.key]})
-                  </button>
-                ))}
+          <div className="hub-toolbar uxsa-hub-toolbar">
+            <div className="tab-row uxsa-hub-tabs" style={{ borderBottom: 'none', padding: 0 }}>
+              {assetTabs.map((tab) => (
                 <button
-                  data-testid="assets-hub-filter-3d"
-                  className={`tab-chip ${only3dCaptures ? 'active' : ''}`}
-                  onClick={() => setOnly3dCaptures((v) => !v)}
-                  title={t('assetsFilter3dCapturesTitle')}
+                  key={tab.key}
+                  data-testid={`assets-hub-tab-${tab.key}`}
+                  className={`tab-chip ${kindTab === tab.key ? 'active' : ''}`}
+                  title={tab.key === 'refmod' ? t('uxsaRefmodTitle') : undefined}
+                  onClick={() => selectKindTab(tab.key)}
                 >
-                  <StudioIcon name="video" size={12} style={{ marginRight: 4 }} />
-                  {t('assetsFilter3dCaptures', { count: counts.stage3d })}
+                  {withCount(tab.label, counts[tab.key])}
                 </button>
-                <button
-                  data-testid="assets-hub-filter-glb"
-                  className={`tab-chip ${onlyGlbModels ? 'active' : ''}`}
-                  onClick={() => setOnlyGlbModels((v) => !v)}
-                  title={t('assetsFilterGlbTitle')}
-                >
-                  <StudioIcon name="brick" size={12} style={{ marginRight: 4 }} />
-                  {t('assetsFilterGlb', { count: counts.glb })}
-                </button>
-              </div>
+              ))}
+              <button
+                data-testid="assets-hub-filter-3d"
+                className={`tab-chip ${only3dCaptures ? 'active' : ''}`}
+                onClick={() => setOnly3dCaptures((v) => !v)}
+                title={t('assetsFilter3dCapturesTitle')}
+              >
+                <StudioIcon name="video" size={12} style={{ marginRight: 4 }} />
+                {withCount(t('uxsaFilter3d'), counts.stage3d)}
+              </button>
+              <button
+                data-testid="assets-hub-filter-glb"
+                className={`tab-chip ${onlyGlbModels ? 'active' : ''}`}
+                onClick={() => setOnlyGlbModels((v) => !v)}
+                title={t('assetsFilterGlbTitle')}
+              >
+                <StudioIcon name="brick" size={12} style={{ marginRight: 4 }} />
+                {withCount(t('uxsaFilterGlb'), counts.glb)}
+              </button>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <input
                 className="input"
-                style={{ width: 210 }}
+                style={{ width: 200 }}
                 data-testid={searchTestId || 'assets-hub-search'}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('assetsHubSearchPlaceholder')}
               />
-              <div className="mode-switch" role="group" aria-label={t('assetsViewSwitchAria')}>
+              <div className="mode-switch uxsa-mode-switch" role="group" aria-label={t('assetsViewSwitchAria')}>
                 <button
                   type="button"
                   data-testid="btn-assets-view-grid"
@@ -732,38 +742,6 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                   {t('assetsViewList')}
                 </button>
               </div>
-              {onImportAsset && (
-                <>
-                  <button
-                    className="btn btn-xs"
-                    data-testid="btn-assets-import"
-                    disabled={busy}
-                    onClick={() => void onImportAsset(kindTab === 'all' ? 'character' : kindTab)}
-                  >
-                    {t('assetsBtnImportLocal')}
-                  </button>
-                  <button
-                    className="btn btn-xs"
-                    data-testid="btn-assets-import-glb"
-                    disabled={busy}
-                    onClick={() => void onImportAsset('prop')}
-                    title={t('assetsBtnImportGlbTitle')}
-                  >
-                    {t('assetsBtnImportGlb')}
-                  </button>
-                </>
-              )}
-              {onGotoImageStudio && (
-                <button
-                  className="btn btn-xs btn-accent"
-                  data-testid="btn-assets-goto-image"
-                  disabled={busy}
-                  onClick={onGotoImageStudio}
-                >
-                  <StudioIcon name="palette" size={12} style={{ marginRight: 4 }} />
-                  {t('assetsBtnGotoImage')}
-                </button>
-              )}
             </div>
           </div>
 
@@ -775,30 +753,30 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                     <StudioIcon name="folderStack" size={20} />
                   </div>
                   <div className="dc-empty-state-title">{t('assetsEmptyHubTitle')}</div>
-                  <div className="dc-empty-state-desc">{t('assetsEmptyHubHint')}</div>
+                  <div className="dc-empty-state-desc">{t('uxsaEmptyHubHint')}</div>
                   <div className="dc-empty-state-actions">
-                    {onImportAsset && (
+                    {onImportAsset ? (
                       <button
                         type="button"
-                        className="btn btn-xs"
+                        className="btn btn-xs uxsa-btn-strong"
+                        data-testid="assets-hub-empty-import"
                         disabled={busy}
-                        onClick={() => onImportAsset('character')}
+                        onClick={() => onImportAsset(kindTab === 'all' ? 'character' : kindTab)}
                       >
                         <StudioIcon name="folder" size={12} />
                         <span>{t('assetsBtnImportLocal')}</span>
                       </button>
-                    )}
-                    {onGotoImageStudio && (
+                    ) : onGotoImageStudio ? (
                       <button
                         type="button"
-                        className="btn btn-xs btn-accent"
+                        className="btn btn-xs uxsa-btn-strong"
                         disabled={busy}
                         onClick={onGotoImageStudio}
                       >
                         <StudioIcon name="palette" size={12} />
                         <span>{t('assetsBtnGotoImage')}</span>
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -874,21 +852,23 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                                 <button
                                   className="btn btn-xs"
                                   disabled={busy}
+                                  title={t('assetsActionViggleSwapTitle')}
                                   onClick={() => void (onBindViggle ? onBindViggle(a, 'viggle_swap') : onBindShot?.(a, 'motion'))}
                                 >
-                                  Swap
+                                  {t('uxsaQuickSwap')}
                                 </button>
                                 <button
                                   className="btn btn-xs"
                                   disabled={busy}
+                                  title={t('assetsActionViggleEditTitle')}
                                   onClick={() => void (onBindViggle ? onBindViggle(a, 'viggle_edit') : onBindShot?.(a, 'motion'))}
                                 >
-                                  Edit
+                                  {t('uxsaQuickEdit')}
                                 </button>
                               </>
                             )}
                             {onInspectKitty && (
-                              <button className="btn btn-xs" disabled={busy} onClick={() => void onInspectKitty(a)}>Kitty</button>
+                              <button className="btn btn-xs" disabled={busy} title={t('uxsaInspectTitle')} onClick={() => void onInspectKitty(a)}>{t('uxsaInspect')}</button>
                             )}
                             <button className="btn btn-xs" disabled={busy} onClick={() => void onDeleteAsset(a.id)}>
                               {t('assetsQuickDelete')}
@@ -904,7 +884,8 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           </div>
         </section>
 
-        {/* Right persistent inspector pane */}
+        {/* Right inspector pane: auto-collapses when nothing is selectable */}
+        {selectedAsset && (
         <aside className="hub-detail-pane" data-testid="assets-hub-detail">
           <div className="panel-header">
             <span className="panel-title">{t('assetsDetailTitle')}</span>
@@ -912,11 +893,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
           </div>
 
           <div className="panel-body">
-            {!selectedAsset ? (
-              <div style={{ color: 'var(--text-faint)', textAlign: 'center', marginTop: 48, lineHeight: 1.7 }}>
-                {t('assetsDetailEmpty')}
-              </div>
-            ) : (
+            {(
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="hub-detail-preview">
                   {(() => {
@@ -939,7 +916,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                         <div style={{ textAlign: 'center', color: 'var(--purple)', padding: 16 }}>
                           <div style={{ fontSize: 16, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <StudioIcon name="puzzle" size={16} />
-                            {t('assetsRefmodConceptTitle')}
+                            {t('uxsaTabRefmod')}
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
                             {selectedAsset.refmodPath || selectedAsset.filePath}
@@ -984,7 +961,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <b style={{ fontSize: 14, wordBreak: 'break-word' }}>{selectedAsset.name}</b>
-                    <span className="wb-pill accent">{kindLabels[selectedAsset.kind]}</span>
+                    <span className="wb-pill">{kindLabels[selectedAsset.kind]}</span>
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <span>ID: {selectedAsset.id}</span>
@@ -1018,7 +995,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
 
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-dim)', marginBottom: 4 }}>{t('assetsSectionLocalPath')}</div>
-                  <div className="code-block" style={{ fontSize: 10.5 }}>{selectedAsset.filePath || t('assetsNoDiskPath')}</div>
+                  <div className="code-block" style={{ fontSize: 11 }}>{selectedAsset.filePath || t('assetsNoDiskPath')}</div>
                 </div>
 
                 <div>
@@ -1030,23 +1007,25 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                       <button
                         className="btn btn-xs"
                         data-testid="btn-hub-kitty"
+                        title={t('uxsaInspectTitle')}
                         disabled={busy || selectedAsset.kind === 'audio' || selectedAsset.kind === 'refmod' || isGlbAsset(selectedAsset)}
                         onClick={() => void onInspectKitty(selectedAsset)}
                       >
                         <StudioIcon name="eye" size={12} style={{ marginRight: 4 }} />
-                        {t('assetsActionKittyInspect')}
+                        {t('uxsaInspect')}
                       </button>
                     )}
 
                     {onBakeRefMod && (
                       <button
-                        className="btn btn-xs btn-purple"
+                        className="btn btn-xs"
                         data-testid="btn-hub-bake-refmod"
+                        title={t('uxsaRefmodTitle')}
                         disabled={busy || isGlbAsset(selectedAsset) || !(selectedAsset.kind === 'character' || selectedAsset.kind === 'prop' || selectedAsset.kind === 'scene')}
                         onClick={() => void onBakeRefMod(selectedAsset)}
                       >
                         <StudioIcon name="puzzle" size={12} style={{ marginRight: 4 }} />
-                        {t('assetsMenuBakeRefmod')}
+                        {t('uxsaMenuBakeRefmod')}
                       </button>
                     )}
 
@@ -1065,7 +1044,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                     {onBindShot && (
                       <>
                         <button
-                          className="btn btn-xs btn-accent"
+                          className="btn btn-xs"
                           data-testid="btn-hub-bind-first"
                           disabled={busy || !hasSelectedShot || selectedAsset.kind === 'audio' || selectedAsset.kind === 'refmod' || isVideoPath(selectedAsset.filePath) || isGlbAsset(selectedAsset)}
                           onClick={() => void onBindShot(selectedAsset, 'first_frame')}
@@ -1109,24 +1088,24 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
                     {isVideoPath(selectedAsset.filePath) && (onBindViggle || onBindShot) && (
                       <>
                         <button
-                          className="btn btn-xs btn-purple"
+                          className="btn btn-xs"
                           data-testid="btn-hub-viggle-swap"
                           disabled={busy || !hasSelectedShot}
                           onClick={() => void (onBindViggle ? onBindViggle(selectedAsset, 'viggle_swap') : onBindShot?.(selectedAsset, 'motion'))}
                           title={t('assetsActionViggleSwapTitle')}
                         >
                           <StudioIcon name="mask" size={12} style={{ marginRight: 4 }} />
-                          {t('assetsActionViggleSwap')}
+                          {t('uxsaViggleSwap')}
                         </button>
                         <button
-                          className="btn btn-xs btn-accent"
+                          className="btn btn-xs"
                           data-testid="btn-hub-viggle-edit"
                           disabled={busy || !hasSelectedShot}
                           onClick={() => void (onBindViggle ? onBindViggle(selectedAsset, 'viggle_edit') : onBindShot?.(selectedAsset, 'motion'))}
                           title={t('assetsActionViggleEditTitle')}
                         >
                           <StudioIcon name="spark" size={12} style={{ marginRight: 4 }} />
-                          {t('assetsActionViggleEdit')}
+                          {t('uxsaViggleEdit')}
                         </button>
                       </>
                     )}
@@ -1158,6 +1137,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             )}
           </div>
         </aside>
+        )}
       </div>
     </div>
   )

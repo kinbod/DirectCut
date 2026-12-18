@@ -15,7 +15,7 @@ import { MCP_SSOT_TOOL_COUNT } from '../../shared/mcpGeneratedCatalog'
 import type { StudioMcpStatus, StudioToolCallResult } from '../../shared/telaIpcTypes'
 import { locateCliBinary } from '../agentConnect'
 import type { DesktopMcpToolDelegate, McpServerStatus } from '../mcpServer'
-import { ensureNativeAddonAsync } from '../nativeBridge'
+import { ensureNativeAddonAsync, markNativeProjectTouched } from '../nativeBridge'
 
 const DEFAULT_UNIFIED_MCP_PORT = 47920
 const DEFAULT_UNIFIED_MCP_URL = `http://127.0.0.1:${DEFAULT_UNIFIED_MCP_PORT}/mcp`
@@ -160,6 +160,7 @@ export async function callStudioTool<T = Record<string, unknown>>(
       params: { name: cleanName, arguments: safeArgs }
     })
     const res = addon.mcpDispatch(reqBody, 'DirectCut-UI', '')
+    if (res.liveProjectMutated) markNativeProjectTouched()
 
     // 3. 将原生引擎的时间线/工程变更同步给主窗口（与 mcpServer.ts 保持一致）
     if (res.liveProjectMutated && res.updatedRoomJson) {

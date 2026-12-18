@@ -429,12 +429,12 @@ export const InspectorCaptions: React.FC<InspectorCaptionsProps> = ({
         <button
           type="button"
           data-testid="btn-one-click-captions"
-          className="pill-btn prominent"
-          style={{ flex: 1, height: 24, fontSize: 10.5, justifyContent: 'center' }}
+          className="pill-btn"
+          style={{ flex: 1, height: 26, fontSize: 12, justifyContent: 'center' }}
           disabled={asrBusy}
           onClick={() => void handleOneClickStyledCaptions()}
         >
-          {asrBusy ? ex.capTranscribing : (zh ? '✨ 一键自动字幕' : '✨ One-Click Captions')}
+          {asrBusy ? ex.capTranscribing : (zh ? '一键自动字幕' : 'One-Click Captions')}
         </button>
       </div>
 

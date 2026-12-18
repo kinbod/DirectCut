@@ -18,6 +18,7 @@ import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../..
 import { StudioIcon, type StudioIconName } from '../../components/Icons'
 import { ShotInspectorHeader } from './inspector/ShotInspectorHeader'
 import { ShotRenderFooter } from './inspector/ShotRenderFooter'
+import { StageToolbar } from '../../shell/StageToolbar'
 import '../styles/studio-workbenches-b.css'
 
 interface CanvasStudioViewProps {
@@ -132,7 +133,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const { lang: activeLang, t } = useStudioI18n(lang)
   const [nodes, setNodes] = useState<StudioCanvasNode[]>([])
   const [selectedNodeId, setSelectedNodeId] = useState('')
-  const [dockDismissed, setDockDismissed] = useState(false)
   const [selectedEdgeId, setSelectedEdgeId] = useState('')
   const [pan, setPan] = useState({ x: 24, y: 24 })
   const [zoom, setZoom] = useState(0.92)
@@ -153,6 +153,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   } | null>(null)
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const labelInputRef = useRef<HTMLInputElement | null>(null)
+  const autoFitKeyRef = useRef('')
   const dragRef = useRef<{
     type: 'node' | 'pan'
     nodeId?: string
@@ -199,7 +201,10 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
 
   useEffect(() => {
     if (!selectedNode) return
-    setEditLabel(selectedNode.label || '')
+    const isDefaultExportLabel =
+      selectedNode.id === 'node_export_master' &&
+      (!selectedNode.label || /ffmpeg|DirectCut\s*\.room/i.test(selectedNode.label))
+    setEditLabel(isDefaultExportLabel ? t('uxcpCanvasExportMasterLabel') : selectedNode.label || '')
     const linkedShot = selectedNode.refId ? shotMap.get(selectedNode.refId) : undefined
     const p =
       linkedShot?.prompt ||
@@ -213,7 +218,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       setVoText(dlg)
       setVoSpeaker(spk)
     }
-  }, [selectedNode, shotMap])
+  }, [selectedNode, shotMap, t])
 
   const resolveNodeThumbnail = useCallback(
     (node: StudioCanvasNode): { mediaPath: string; mediaType: 'image' | 'video' | 'model3d' | 'other' } => {
@@ -254,7 +259,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     [assetMap, shotMap]
   )
 
-  const handleFitView = useCallback(() => {
+  const handleFitView = useCallback((maxZoom = 1.25) => {
     const vp = viewportRef.current
     if (!vp || nodes.length === 0) {
       setPan({ x: 24, y: 24 })
@@ -276,15 +281,39 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     const bw = Math.max(200, maxX - minX)
     const bh = Math.max(150, maxY - minY)
     const pad = 48
-    const nextZoom = Math.max(0.45, Math.min(1.25, Math.min((vw - pad * 2) / bw, (vh - pad * 2) / bh)))
-    const cx = minX + bw * 0.5
-    const cy = minY + bh * 0.5
+    const nextZoom = Math.max(0.45, Math.min(maxZoom, Math.min((vw - pad * 2) / bw, (vh - pad * 2) / bh)))
+    const cx = (minX + maxX) * 0.5
+    const cy = (minY + maxY) * 0.5
     setZoom(Number(nextZoom.toFixed(2)))
     setPan({
       x: Math.round(vw * 0.5 - cx * nextZoom),
       y: Math.round(vh * 0.5 - cy * nextZoom)
     })
   }, [nodes])
+
+  // Default view: center & fit whenever a brand-new node set appears (first load, template remix, empty -> first node)
+  useEffect(() => {
+    if (nodes.length === 0) {
+      autoFitKeyRef.current = ''
+      return
+    }
+    const ids = nodes.map((n) => n.id)
+    const prevIds = autoFitKeyRef.current ? autoFitKeyRef.current.split('|') : []
+    const overlap = prevIds.some((id) => ids.includes(id))
+    autoFitKeyRef.current = ids.join('|')
+    if (overlap) return
+    const raf = window.requestAnimationFrame(() => handleFitView(1))
+    return () => window.cancelAnimationFrame(raf)
+  }, [nodes, handleFitView])
+
+  const focusInspectorLabel = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const el = labelInputRef.current
+      if (!el) return
+      el.focus()
+      el.select()
+    })
+  }, [])
 
   const handleQuickAddNode = useCallback(
     async (
@@ -331,7 +360,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       )
       if (ok) {
         setSelectedNodeId(nodeId)
-        setDockDismissed(false)
       }
     },
     [graph?.revision, nodes.length, onMutateGraph, pan.x, pan.y, t, zoom]
@@ -354,7 +382,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       const target = list[idx]
       setQuickFocusCursor((prev) => ({ ...prev, [groupKey]: idx + 1 }))
       setSelectedNodeId(target.id)
-      setDockDismissed(false)
       const vp = viewportRef.current
       const vw = vp?.clientWidth || 800
       const vh = vp?.clientHeight || 540
@@ -524,144 +551,173 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     return edges.filter((e) => e.fromNodeId === selectedNode.id || e.toNodeId === selectedNode.id)
   }, [edges, selectedNode])
 
+  const linkedShot = useMemo(
+    () => (selectedNode?.refId ? shotMap.get(selectedNode.refId) : undefined),
+    [selectedNode, shotMap]
+  )
+
+  const resolveNodeDisplayLabel = (node: StudioCanvasNode): { label: string; tip: string } => {
+    if (node.id === 'node_export_master') {
+      const isDefaultTech = !node.label || /ffmpeg|DirectCut\s*\.room/i.test(node.label)
+      return {
+        label: isDefaultTech ? t('uxcpCanvasExportMasterLabel') : node.label,
+        tip: t('uxcpCanvasExportMasterTip')
+      }
+    }
+    if (node.id === 'node_subtitle_track') {
+      const label = t('canvasSubtitleTrackLabel', { count: String(node.data?.cueCount ?? subtitles.length) })
+      return { label, tip: label }
+    }
+    return { label: node.label, tip: node.label }
+  }
+
   return (
     <div className="canvas-studio-shell" data-testid="view-canvas-studio">
-      <div className="canvas-toolbar">
-        <div className="canvas-toolbar-left">
-          <span className="status-pill" data-testid="canvas-revision-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <StudioIcon name="graph" size={13} />
-            {t('canvasBadgeStats', { rev: graph?.revision ?? 1, nodes: nodes.length, edges: edges.length })}
-          </span>
-
-          <div className="canvas-add-dropdown-wrap">
-            <button
-              className={`btn btn-xs ${addMenuOpen ? 'btn-accent' : ''}`}
-              data-testid="btn-canvas-add-node"
-              disabled={busy}
-              onClick={() => setAddMenuOpen((v) => !v)}
+      <StageToolbar
+        testId="compose-stage-toolbar"
+        className="uxcp-stage-toolbar"
+        left={
+          <>
+            <span
+              className="status-pill uxcp-toolbar-badge"
+              data-testid="canvas-revision-badge"
+              title={t('canvasBadgeStats', { rev: graph?.revision ?? 1, nodes: nodes.length, edges: edges.length })}
             >
-              + {t('canvasBtnAddNode')} ▾
-            </button>
-            {addMenuOpen && (
-              <div className="canvas-add-menu" data-testid="canvas-add-node-menu">
-                {QUICK_ADD_KINDS.map((k) => (
-                  <button
-                    key={k.kind}
-                    className="canvas-add-menu-item"
-                    data-testid={`btn-add-node-${k.kind}`}
-                    onClick={() => void handleQuickAddNode(k)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    <StudioIcon name={k.icon} size={13} />
-                    <span>{t(k.labelKey)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button
-            className="btn btn-xs"
-            data-testid="btn-canvas-autolayout"
-            disabled={busy}
-            onClick={() => void onRefreshGraph(true)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="refresh" size={12} />
-            {t('canvasBtnAutoLayout')}
-          </button>
-          <button
-            className="btn btn-xs"
-            data-testid="btn-canvas-fit"
-            disabled={busy}
-            onClick={handleFitView}
-            title={t('canvasBtnFitTitle')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="fit" size={12} />
-            {t('canvasBtnFit')}
-          </button>
-          <button
-            className="btn btn-xs"
-            disabled={busy}
-            onClick={() => setZoom((z) => Math.max(0.45, Math.min(1.6, Number((z - 0.1).toFixed(2)))))}
-          >
-            -
-          </button>
-          <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{Math.round(zoom * 100)}%</span>
-          <button
-            className="btn btn-xs"
-            disabled={busy}
-            onClick={() => setZoom((z) => Math.max(0.45, Math.min(1.6, Number((z + 0.1).toFixed(2)))))}
-          >
-            +
-          </button>
-        </div>
-
-        <div className="canvas-toolbar-right">
-          {connectSourceId && (
-            <span className="status-pill active-pill" data-testid="canvas-connect-banner" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <StudioIcon name="link" size={12} />
-              {t('canvasConnectHint')} ·{' '}
-              <select
-                className="select"
-                style={{ width: 'auto', padding: '1px 4px', fontSize: 10 }}
-                value={connectPort}
-                onChange={(e) => setConnectPort(e.target.value)}
-              >
-                <option value="auto">{t('canvasPortAuto')}</option>
-                {EDGE_PORT_OPTIONS.map((p) => (
-                  <option key={p.value} value={p.value}>{t(p.labelKey)}</option>
-                ))}
-              </select>
-              <button className="btn btn-xs" onClick={() => setConnectSourceId('')}>{t('canvasBtnCancel')}</button>
+              <StudioIcon name="graph" size={13} />
+              <span className="uxcp-toolbar-badge-text">
+                {t('uxcpCanvasBadgeStats', { rev: graph?.revision ?? 1, nodes: nodes.length, edges: edges.length })}
+              </span>
             </span>
-          )}
-          {selectedEdge && (
+
+            <div className="canvas-add-dropdown-wrap">
+              <button
+                className={`btn btn-xs uxcp-toggle ${addMenuOpen ? 'is-selected' : ''}`}
+                data-testid="btn-canvas-add-node"
+                disabled={busy}
+                aria-expanded={addMenuOpen}
+                onClick={() => setAddMenuOpen((v) => !v)}
+              >
+                + {t('canvasBtnAddNode')} ▾
+              </button>
+              {addMenuOpen && (
+                <div className="canvas-add-menu" data-testid="canvas-add-node-menu">
+                  {QUICK_ADD_KINDS.map((k) => (
+                    <button
+                      key={k.kind}
+                      className="canvas-add-menu-item"
+                      data-testid={`btn-add-node-${k.kind}`}
+                      onClick={() => void handleQuickAddNode(k)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <StudioIcon name={k.icon} size={13} />
+                      <span>{t(k.labelKey)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-canvas-autolayout"
+              disabled={busy}
+              onClick={() => void onRefreshGraph(false)}
+              title={t('uxcpCanvasBtnSyncTitle')}
+            >
+              <StudioIcon name="refresh" size={12} />
+              {t('uxcpCanvasBtnSync')}
+            </button>
+            <button
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-canvas-fit"
+              disabled={busy}
+              onClick={() => handleFitView()}
+              title={t('canvasBtnFitTitle')}
+            >
+              <StudioIcon name="fit" size={12} />
+              {t('canvasBtnFit')}
+            </button>
             <button
               className="btn btn-xs"
-              style={{ borderColor: 'var(--red)', color: 'var(--red)', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-              data-testid="btn-canvas-delete-edge"
               disabled={busy}
-              onClick={() => void handleDeleteSelectedEdge()}
+              onClick={() => setZoom((z) => Math.max(0.45, Math.min(1.6, Number((z - 0.1).toFixed(2)))))}
             >
-              <StudioIcon name="scissors" size={12} />
-              {t('canvasBtnDeleteEdge', { port: selectedEdge.port })}
+              -
             </button>
-          )}
-          <button
-            className="btn btn-xs"
-            data-testid="btn-canvas-save-template"
-            disabled={busy}
-            onClick={() => void onSaveTemplate?.()}
-            title={t('canvasBtnSaveTemplateTitle')}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="save" size={12} />
-            {t('canvasBtnSaveTemplate')}
-          </button>
-          <button
-            className="btn btn-xs"
-            data-testid="btn-canvas-auto-subtitles"
-            disabled={busy}
-            onClick={() => void onAutoSubtitles()}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="message" size={12} />
-            {t('canvasBtnAutoSubtitles', { count: subtitles.length })}
-          </button>
-          <button
-            className="btn btn-xs btn-accent"
-            data-testid="btn-canvas-export-subtitled"
-            disabled={busy}
-            onClick={() => void onExportSubtitledCut()}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <StudioIcon name="clapper" size={12} />
-            {t('canvasBtnExportSubtitled')}
-          </button>
-        </div>
-      </div>
+            <span className="uxcp-zoom-readout">{Math.round(zoom * 100)}%</span>
+            <button
+              className="btn btn-xs"
+              disabled={busy}
+              onClick={() => setZoom((z) => Math.max(0.45, Math.min(1.6, Number((z + 0.1).toFixed(2)))))}
+            >
+              +
+            </button>
+          </>
+        }
+        right={
+          <>
+            {connectSourceId && (
+              <span className="status-pill active-pill uxcp-icon-btn" data-testid="canvas-connect-banner">
+                <StudioIcon name="link" size={12} />
+                {t('canvasConnectHint')} ·{' '}
+                <select
+                  className="select"
+                  style={{ width: 'auto', padding: '1px 4px', fontSize: 12 }}
+                  value={connectPort}
+                  onChange={(e) => setConnectPort(e.target.value)}
+                >
+                  <option value="auto">{t('canvasPortAuto')}</option>
+                  {EDGE_PORT_OPTIONS.map((p) => (
+                    <option key={p.value} value={p.value}>{t(p.labelKey)}</option>
+                  ))}
+                </select>
+                <button className="btn btn-xs" onClick={() => setConnectSourceId('')}>{t('canvasBtnCancel')}</button>
+              </span>
+            )}
+            {selectedEdge && (
+              <button
+                className="btn btn-xs uxcp-icon-btn"
+                style={{ borderColor: 'var(--red)', color: 'var(--red)' }}
+                data-testid="btn-canvas-delete-edge"
+                disabled={busy}
+                onClick={() => void handleDeleteSelectedEdge()}
+              >
+                <StudioIcon name="scissors" size={12} />
+                {t('canvasBtnDeleteEdge', { port: selectedEdge.port })}
+              </button>
+            )}
+            <button
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-canvas-save-template"
+              disabled={busy}
+              onClick={() => void onSaveTemplate?.()}
+              title={t('canvasBtnSaveTemplateTitle')}
+            >
+              <StudioIcon name="save" size={12} />
+              {t('canvasBtnSaveTemplate')}
+            </button>
+            <button
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-canvas-auto-subtitles"
+              disabled={busy}
+              onClick={() => void onAutoSubtitles()}
+            >
+              <StudioIcon name="message" size={12} />
+              {t('canvasBtnAutoSubtitles', { count: subtitles.length })}
+            </button>
+            <button
+              className="btn btn-xs uxcp-icon-btn"
+              data-testid="btn-canvas-export-subtitled"
+              disabled={busy}
+              onClick={() => void onExportSubtitledCut()}
+              title={t('uxcpCanvasExportSubtitledTitle')}
+            >
+              <StudioIcon name="clapper" size={12} />
+              {t('canvasBtnExportSubtitled')}
+            </button>
+          </>
+        }
+      />
 
       <div className="canvas-body-split">
         <div
@@ -778,7 +834,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                       return
                     }
                     setSelectedNodeId(node.id)
-                    setDockDismissed(false)
                     setSelectedEdgeId('')
                     dragRef.current = {
                       type: 'node',
@@ -790,8 +845,10 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                       moved: false
                     }
                   }}
-                  onDoubleClick={() => {
-                    if (isShot && node.refId) onOpenShot(node.refId)
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    setSelectedNodeId(node.id)
+                    focusInspectorLabel()
                   }}
                 >
                   {/* Input Port */}
@@ -861,13 +918,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                   )}
 
                   {(() => {
-                    const displayLabel =
-                      node.id === 'node_export_master'
-                        ? t('canvasExportMasterLabel')
-                        : node.id === 'node_subtitle_track'
-                          ? t('canvasSubtitleTrackLabel', { count: String(node.data?.cueCount ?? subtitles.length) })
-                          : node.label
-                    return <div className="canvas-node-title" title={displayLabel}>{displayLabel}</div>
+                    const display = resolveNodeDisplayLabel(node)
+                    return <div className="canvas-node-title" title={display.tip}>{display.label}</div>
                   })()}
                   {isShot && (
                     <div className="canvas-node-meta">
@@ -918,92 +970,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             </button>
           </div>
 
-          {/* NodeParamDock (Reuses ShotInspectorHeader + ShotRenderFooter for shot nodes) */}
-          {selectedNode && !dockDismissed && (() => {
-            const vpH = viewportRef.current?.clientHeight || 560
-            const vpW = viewportRef.current?.clientWidth || 820
-            const linkedShot = selectedNode.refId ? shotMap.get(selectedNode.refId) : undefined
-            const dockW = linkedShot ? 344 : 292
-            const dockEstH = linkedShot ? 204 : 118
-            const nodeLeft = pan.x + selectedNode.x * zoom
-            const nodeTop = pan.y + selectedNode.y * zoom
-            const nodeBottom = nodeTop + (selectedNode.height || 132) * zoom
-            const flipAbove = nodeBottom + dockEstH + 12 > vpH && nodeTop > dockEstH + 16
-            const dockLeft = Math.max(14, Math.min(vpW - dockW - 14, nodeLeft))
-            const dockTop = flipAbove
-              ? Math.max(46, nodeTop - dockEstH - 8)
-              : Math.min(vpH - dockEstH - 12, nodeBottom + 8)
-
-            return (
-              <div
-                className={`canvas-node-param-dock ${linkedShot ? 'is-shot-dock' : ''}`}
-                data-testid="canvas-node-param-dock"
-                style={{ left: dockLeft, top: dockTop, width: dockW }}
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                {linkedShot ? (
-                  <>
-                    <ShotInspectorHeader
-                      compact
-                      shot={linkedShot}
-                      hwStatus={hwStatus}
-                      busy={busy}
-                      lang={activeLang}
-                      onPatchShot={async (shotId, patch) => {
-                        await onPatchShot?.(shotId, patch)
-                      }}
-                      onOpenShot={onOpenShot}
-                      onCloseDock={() => setDockDismissed(true)}
-                    />
-                    <ShotRenderFooter
-                      compact
-                      shot={linkedShot}
-                      busy={busy}
-                      lang={activeLang}
-                      onRenderDraft={(shotId) => onRenderShotDraft?.(shotId)}
-                      onRefineShot={onRefineShot}
-                      onPatchShot={onPatchShot}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <div className="canvas-dock-head">
-                      <b>{selectedNode.label}</b>
-                      <button type="button" className="btn btn-xs" onClick={() => setDockDismissed(true)}>×</button>
-                    </div>
-                    <div className="canvas-dock-body">
-                      <input
-                        className="input"
-                        value={editLabel}
-                        placeholder={t('canvasNodeLabelPlaceholder')}
-                        onChange={(e) => setEditLabel(e.target.value)}
-                      />
-                      <div className="canvas-dock-row">
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-accent"
-                          disabled={busy}
-                          onClick={() => void handleSaveNodeInspect()}
-                        >
-                          {t('canvasBtnSaveChanges')}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                          onClick={() => setConnectSourceId(selectedNode.id)}
-                        >
-                          <StudioIcon name="link" size={12} />
-                          {t('canvasBtnConnect')}
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            )
-          })()}
-
           {nodes.length === 0 && (
             <div
               style={{
@@ -1027,11 +993,11 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                   <StudioIcon name="graph" size={20} />
                 </div>
                 <div className="dc-empty-state-title">{t('canvasBtnAddNode')}</div>
-                <div className="dc-empty-state-desc">{t('canvasEmptySelection')}</div>
+                <div className="dc-empty-state-desc">{t('uxcpCanvasEmptyDesc')}</div>
                 <div className="dc-empty-state-actions">
                   <button
                     type="button"
-                    className="btn btn-xs btn-accent"
+                    className="btn btn-xs"
                     disabled={busy}
                     onClick={() => {
                       const shotSpec = QUICK_ADD_KINDS.find((k) => k.kind === 'shot') || QUICK_ADD_KINDS[0]
@@ -1045,10 +1011,11 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     type="button"
                     className="btn btn-xs"
                     disabled={busy}
-                    onClick={() => void onRefreshGraph(true)}
+                    onClick={() => void onRefreshGraph(false)}
+                    title={t('uxcpCanvasBtnSyncTitle')}
                   >
-                    <StudioIcon name="fit" size={12} />
-                    <span>{t('canvasBtnAutoLayout')}</span>
+                    <StudioIcon name="refresh" size={12} />
+                    <span>{t('uxcpCanvasBtnSync')}</span>
                   </button>
                 </div>
               </div>
@@ -1157,8 +1124,9 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     width={nw}
                     height={nh}
                     rx={1.5}
-                    fill={selectedNode?.id === n.id ? '#ffffff' : meta.border}
-                    fillOpacity={selectedNode?.id === n.id ? 0.95 : 0.72}
+                    fill={meta.border}
+                    fillOpacity={selectedNode?.id === n.id ? 1 : 0.7}
+                    style={selectedNode?.id === n.id ? { stroke: 'var(--accent)', strokeWidth: 1.5 } : undefined}
                   />
                 )
               })}
@@ -1171,13 +1139,12 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                 const vHeight = (vh / zoom) * minimapData.scale
                 return (
                   <rect
+                    className="uxcp-minimap-viewport"
                     x={vx}
                     y={vy}
                     width={vWidth}
                     height={vHeight}
-                    fill="rgba(255, 255, 255, 0.06)"
-                    stroke="rgba(255, 255, 255, 0.55)"
-                    strokeWidth={1}
+                    strokeWidth={1.25}
                   />
                 )
               })()}
@@ -1187,23 +1154,30 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
 
         <aside className="canvas-side-panel">
           <div className="panel-header">
-            <span className="panel-title">{t('canvasSidePanelTitle')}</span>
+            <span className="panel-title" title={t('canvasSidePanelTitle')}>{t('uxcpCanvasSidePanelTitle')}</span>
           </div>
           <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {selectedNode ? (
               <>
-                <div style={{ padding: 8, borderRadius: 7, border: '1px solid var(--stroke)', background: 'var(--sheet)' }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>{selectedNode.label}</div>
-                  <div style={{ fontSize: 10.5, color: 'var(--text-faint)', marginBottom: 8 }}>
+                <div className="uxcp-canvas-node-card" data-testid="canvas-node-param-dock">
+                  <div className="uxcp-canvas-node-card-title" title={resolveNodeDisplayLabel(selectedNode).tip}>
+                    {resolveNodeDisplayLabel(selectedNode).label}
+                  </div>
+                  <div className="uxcp-canvas-node-card-meta">
                     ID: <code>{selectedNode.id}</code> · {t('canvasMetaType')}: {selectedNode.kind} · ({Math.round(selectedNode.x)}, {Math.round(selectedNode.y)})
                   </div>
                   <div className="field">
                     <label className="field-label">{t('canvasFieldNodeLabel')}</label>
                     <input
+                      ref={labelInputRef}
                       className="input"
                       data-testid="canvas-inspector-label"
                       value={editLabel}
+                      placeholder={t('canvasNodeLabelPlaceholder')}
                       onChange={(e) => setEditLabel(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleSaveNodeInspect()
+                      }}
                     />
                   </div>
                   <div className="field">
@@ -1219,7 +1193,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
-                      className="btn btn-xs btn-accent"
+                      className="btn btn-xs"
                       data-testid="btn-canvas-save-node"
                       disabled={busy}
                       onClick={() => void handleSaveNodeInspect()}
@@ -1245,6 +1219,34 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {linkedShot && (
+                  <div className="uxcp-canvas-shot-section">
+                    <div className="uxcp-canvas-section-title">
+                      <StudioIcon name="clapper" size={12} />
+                      {t('uxcpCanvasShotSection')}
+                    </div>
+                    <ShotInspectorHeader
+                      compact
+                      shot={linkedShot}
+                      hwStatus={hwStatus}
+                      busy={busy}
+                      lang={activeLang}
+                      onPatchShot={async (shotId, patch) => {
+                        await onPatchShot?.(shotId, patch)
+                      }}
+                    />
+                    <ShotRenderFooter
+                      compact
+                      shot={linkedShot}
+                      busy={busy}
+                      lang={activeLang}
+                      onRenderDraft={(shotId) => onRenderShotDraft?.(shotId)}
+                      onRefineShot={onRefineShot}
+                      onPatchShot={onPatchShot}
+                    />
+                  </div>
+                )}
 
                 {relatedEdges.length > 0 && (
                   <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
@@ -1312,7 +1314,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                         />
                       </div>
                       <button
-                        className="btn btn-accent"
+                        className="btn"
                         style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
                         disabled={busy || !voText.trim()}
                         onClick={() => void onSynthesizeAndLipSync(selectedNode.refId, voText, voSpeaker)}
@@ -1325,7 +1327,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                 )}
               </>
             ) : (
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('canvasEmptySelection')}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{t('uxcpCanvasEmptySelection')}</div>
             )}
 
             <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>

@@ -20,6 +20,7 @@ import {
   type ShortcutActionId,
   type ShortcutGroupId
 } from '../utils/shortcuts'
+import { kbd } from '../shell/kbd'
 
 interface ShortcutsModalProps {
   language: AppLanguage
@@ -203,7 +204,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
                   <div key={item.id} className="shortcut-row">
                     <span className="shortcut-desc">{zh ? item.labelZh : item.labelEn}</span>
                     <span className="shortcut-kbd-btn mono" style={{ cursor: 'default' }}>
-                      {item.combo}
+                      {kbd(item.combo)}
                     </span>
                   </div>
                 ))}
@@ -214,14 +215,14 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
           {filteredProduce.length > 0 && (
             <div className="shortcuts-group">
               <div className="section-label" style={{ marginBottom: 8 }}>
-                {zh ? '制片阶段作用域（Ctrl+4）' : 'Produce Stage Scope'}
+                {zh ? `制片阶段作用域（${kbd('Ctrl+4')}）` : 'Produce Stage Scope'}
               </div>
               <div className="shortcuts-list">
                 {filteredProduce.map((item) => (
                   <div key={item.id} className="shortcut-row">
                     <span className="shortcut-desc">{zh ? item.labelZh : item.labelEn}</span>
                     <span className="shortcut-kbd-btn mono" style={{ cursor: 'default' }}>
-                      {item.combo}
+                      {kbd(item.combo)}
                     </span>
                   </div>
                 ))}

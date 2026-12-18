@@ -87,17 +87,17 @@ export const STANDALONE_VIDEO_ENGINES: Array<{ id: VideoEngineId; label: string;
 export function describeAutoEngine(
   shot: StudioShot,
   lang?: UILanguage
-): { summary: string; isOverride: boolean }
+): { summary: string; isOverride: boolean; label: string }
 export function describeAutoEngine(
   shot: StudioShot,
   hwStatus?: TelaHardwareStatus | null,
   lang?: UILanguage
-): { summary: string; isOverride: boolean }
+): { summary: string; isOverride: boolean; label: string }
 export function describeAutoEngine(
   shot: StudioShot,
   hwStatusOrLang?: TelaHardwareStatus | null | UILanguage,
   lang?: UILanguage
-): { summary: string; isOverride: boolean } {
+): { summary: string; isOverride: boolean; label: string } {
   let hwStatus: TelaHardwareStatus | null | undefined
   let resolvedLang: UILanguage | undefined = lang
   if (typeof hwStatusOrLang === 'string') {
@@ -109,20 +109,24 @@ export function describeAutoEngine(
   if (shot.mode === 'viggle_swap') {
     return {
       summary: tStudio(resolvedLang, 'inspAutoViggleSwap', { quant: shot.viggleQuant || 'nvfp4' }),
+      label: tStudio(resolvedLang, 'uxcpAutoViggleSwap'),
       isOverride: false
     }
   }
   if (shot.mode === 'viggle_edit') {
     return {
       summary: tStudio(resolvedLang, 'inspAutoViggleEdit', { quant: shot.viggleQuant || 'nvfp4' }),
+      label: tStudio(resolvedLang, 'uxcpAutoViggleEdit'),
       isOverride: false
     }
   }
   if (shot.mode === 'image') {
-    return { summary: tStudio(resolvedLang, 'inspAutoImage'), isOverride: false }
+    const s = tStudio(resolvedLang, 'inspAutoImage')
+    return { summary: s, label: s, isOverride: false }
   }
   if (shot.mode === 'upscale_only') {
-    return { summary: tStudio(resolvedLang, 'inspAutoUpscaleOnly'), isOverride: false }
+    const s = tStudio(resolvedLang, 'inspAutoUpscaleOnly')
+    return { summary: s, label: s, isOverride: false }
   }
 
   const eng = shot.videoEngine || 'auto'
@@ -132,14 +136,17 @@ export function describeAutoEngine(
       : shot.twoStageUpscaler === 'relayvsr_x2'
         ? ' + RelayVSR 2×'
         : ''
+  const friendlySuffix = upscalerSuffix ? tStudio(resolvedLang, 'uxcpAutoUpscaleSuffix') : ''
 
   if (eng !== 'auto' && eng !== 'viggle_swap' && eng !== 'viggle_edit') {
     const matched = getStandaloneVideoEngines(resolvedLang).find((item) => item.id === eng)
+    const s = tStudio(resolvedLang, 'inspAutoOverride', {
+      engine: matched?.shortLabel || eng,
+      suffix: upscalerSuffix
+    })
     return {
-      summary: tStudio(resolvedLang, 'inspAutoOverride', {
-        engine: matched?.shortLabel || eng,
-        suffix: upscalerSuffix
-      }),
+      summary: s,
+      label: s,
       isOverride: true
     }
   }
@@ -148,6 +155,7 @@ export function describeAutoEngine(
   if (shot.frames > 107) {
     return {
       summary: tStudio(resolvedLang, 'inspAutoSlowStable', { res: resTag, suffix: upscalerSuffix }),
+      label: tStudio(resolvedLang, 'uxcpAutoSlowStable', { res: resTag }) + friendlySuffix,
       isOverride: false
     }
   }
@@ -158,12 +166,14 @@ export function describeAutoEngine(
         res: resTag,
         suffix: upscalerSuffix
       }),
+      label: tStudio(resolvedLang, 'uxcpAutoFast', { res: resTag }) + friendlySuffix,
       isOverride: false
     }
   }
   if (shot.mode === 'ref2va') {
     return {
       summary: tStudio(resolvedLang, 'inspAutoOmniRef', { res: resTag, suffix: upscalerSuffix }),
+      label: tStudio(resolvedLang, 'uxcpAutoOmniRef', { res: resTag }) + friendlySuffix,
       isOverride: false
     }
   }
@@ -173,6 +183,7 @@ export function describeAutoEngine(
       res: resTag,
       suffix: upscalerSuffix
     }),
+    label: tStudio(resolvedLang, 'uxcpAutoStd', { res: resTag }) + friendlySuffix,
     isOverride: false
   }
 }
@@ -282,7 +293,7 @@ export const ShotInspectorHeader: React.FC<ShotInspectorHeaderProps> = ({
           <div className="inspector-more-wrap">
             <button
               type="button"
-              className={`btn btn-xs ${moreOpen ? 'btn-accent' : ''}`}
+              className={`btn btn-xs uxcp-toggle ${moreOpen ? 'is-selected' : ''}`}
               data-testid="btn-shot-mode-more"
               onClick={() => setMoreOpen((v) => !v)}
               title={t('inspBtnMoreTitle')}
@@ -363,7 +374,7 @@ export const ShotInspectorHeader: React.FC<ShotInspectorHeaderProps> = ({
           type="button"
           className={`inspector-auto-engine-pill ${autoEngine.isOverride ? 'is-override' : ''}`}
           data-testid="badge-auto-engine"
-          title={t('inspAutoEngineTitle')}
+          title={`${autoEngine.summary}\n${t('inspAutoEngineTitle')}`}
           onClick={() => {
             if (onJumpToEngineTab) {
               onJumpToEngineTab()
@@ -374,7 +385,7 @@ export const ShotInspectorHeader: React.FC<ShotInspectorHeaderProps> = ({
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <StudioIcon name="gear" size={12} />
-            {autoEngine.summary}
+            {autoEngine.label}
           </span>
           <span className="inspector-auto-engine-action">
             {onJumpToEngineTab
@@ -391,7 +402,7 @@ export const ShotInspectorHeader: React.FC<ShotInspectorHeaderProps> = ({
             style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
           >
             <StudioIcon name="bolt" size={11} />
-            spectral
+            {t('uxcpSpectralChip')}
           </span>
         )}
       </div>

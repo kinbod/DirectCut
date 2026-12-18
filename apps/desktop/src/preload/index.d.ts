@@ -940,7 +940,7 @@ export interface DirectCutBridge {
   extractWaveform: (filePath: string, peaksPerSec?: number, reversed?: boolean) => Promise<WaveformResult>
   setWindowFullscreen?: (flag: boolean) => Promise<boolean>
   isWindowFullscreen?: () => Promise<boolean>
-  syncProject: (roomJson: string, title?: string, filePath?: string) => Promise<boolean>
+  syncProject: (roomJson: string, title?: string, filePath?: string, onlyIfPristine?: boolean) => Promise<boolean>
   renderFrame: (timeSec: number, width: number, height: number) => Promise<RenderedFrame | null>
   getPreviewTransportStats?: () => Promise<PreviewTransportStats | null>
   reportPreviewBackend?: (backend: 'webgl2-pbo' | 'webgl2' | '2d') => Promise<boolean>

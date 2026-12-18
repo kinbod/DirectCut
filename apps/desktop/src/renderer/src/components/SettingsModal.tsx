@@ -40,6 +40,9 @@ import {
   type ShortcutActionId,
   type ShortcutGroupId
 } from '../utils/shortcuts'
+import { saveShowPerfInfo, useShowPerfInfo } from '../utils/uiPrefs'
+
+const cmdKLabel = formatComboDisplay('Mod+K')
 
 export type ThemePreference = 'dark' | 'grey' | 'amber' | 'light' | 'system'
 export type SettingsTabId = 'general' | 'tela' | 'shortcuts' | 'ai' | 'models' | 'updates'
@@ -223,6 +226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [whisperModel, setWhisperModel] = useState('')
   const [proxyBusy, setProxyBusy] = useState(false)
   const [proxyStatusMsg, setProxyStatusMsg] = useState('')
+  const showPerfInfo = useShowPerfInfo()
 
   // Shortcuts tab state
   const [scQuery, setScQuery] = useState('')
@@ -771,7 +775,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="settings-header">
           <div>
             <div style={{ fontSize: 15, fontWeight: 600 }}>{tr.settingsTitle}</div>
-            <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>{tr.settingsSubtitle}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 2 }}>{tr.settingsSubtitle}</div>
           </div>
           <button type="button" className="tool-btn" onClick={onClose} title={`${tr.close} (Esc)`}>
             ✕
@@ -961,7 +965,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 500 }}>{zh ? '隐藏顶栏 Magic AI 入口' : 'Hide Magic AI buttons'}</div>
                     <div className="settings-hint" style={{ marginTop: 2 }}>
-                      {zh ? '隐藏顶部 Magic AI 与自动剪辑按钮，保持纯净手动剪辑台（Ctrl+K 仍可用）' : 'Hide Magic AI & Auto-Edit from titlebar for a minimal manual workspace'}
+                      {zh ? `隐藏顶部 Magic AI 与自动剪辑按钮，保持纯净手动剪辑台（${cmdKLabel} 仍可用）` : 'Hide Magic AI & Auto-Edit from titlebar for a minimal manual workspace'}
                     </div>
                   </div>
                   <button
@@ -970,6 +974,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => onToggleHideMagic?.(!hideMagic)}
                   >
                     {hideMagic ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="settings-toggle-row" style={{ marginTop: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>
+                      {zh ? '显示性能信息（渲染耗时 / 端口）' : 'Show performance info (render time / port)'}
+                    </div>
+                    <div className="settings-hint" style={{ marginTop: 2 }}>
+                      {zh
+                        ? '在预览区与底部状态栏显示渲染后端、单帧耗时与 MCP 端口号，便于排障；默认隐藏'
+                        : 'Show preview backend, per-frame render time and MCP port in the viewer and status bar. Hidden by default.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-show-perf-toggle"
+                    aria-pressed={showPerfInfo}
+                    className={`pill-btn ${showPerfInfo ? 'active' : ''}`}
+                    onClick={() => saveShowPerfInfo(!showPerfInfo)}
+                  >
+                    {showPerfInfo ? 'ON' : 'OFF'}
                   </button>
                 </div>
 
@@ -1182,11 +1208,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeTab === 'ai' && (
             <>
               <div className="settings-section" data-testid="settings-magic-ai-section">
-                <div className="section-label">{zh ? 'Magic AI 编排器通道（⌘K › >）' : 'Magic AI Orchestrator (⌘K › >)'}</div>
+                <div className="section-label">{zh ? `Magic AI 编排器通道（${cmdKLabel} › >）` : `Magic AI Orchestrator (${cmdKLabel} › >)`}</div>
                 <div className="settings-hint">
                   {zh
-                    ? '统一通过 Ctrl+K 输入 ">" 唤起 Magic AI；在此配置模型通道、API 端点与 Draft 审阅策略'
-                    : 'Trigger Magic AI via Ctrl+K with ">" prefix; configure provider, API endpoint & Draft review here'}
+                    ? `统一通过 ${cmdKLabel} 输入 ">" 唤起 Magic AI；在此配置模型通道、API 端点与 Draft 审阅策略`
+                    : `Trigger Magic AI via ${cmdKLabel} with ">" prefix; configure provider, API endpoint & Draft review here`}
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, color: 'var(--text-dim)' }}>

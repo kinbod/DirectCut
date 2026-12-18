@@ -22,7 +22,7 @@ import {
 } from '../shared/magicLoopHelpers'
 import { writeFileAtomic } from '../shared/agentConfigHelpers'
 import { resolveCliExecutable } from './agentConnect'
-import { getNativeAddon, type NativeMcpDispatchResult } from './nativeBridge'
+import { getNativeAddon, markNativeProjectTouched, type NativeMcpDispatchResult } from './nativeBridge'
 import {
   normalizeSwarmEvent,
   resolveAgentColor,
@@ -564,6 +564,7 @@ function callNativeMcpTool(
     params: { name: tool, arguments: args }
   })
   const res = addon.mcpDispatch(reqBody, 'Magic AI', draftToken)
+  if (res.liveProjectMutated) markNativeProjectTouched()
   const swarmEvent = applyNativeSideEffects(res, cb, fallbackZone, fallbackLabel)
   return { ...extractMcpToolText(res.responseJson), swarmEvent }
 }
