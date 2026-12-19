@@ -1,8 +1,8 @@
 > **언어 / Languages**: [English](../en/INDEX.md) · [简体中文](../../INDEX.md) · [日本語](../ja/INDEX.md) · **한국어**
 
-# DirectCut 문서 총괄 색인 (`v2.0.0` · 6단계 통합 AI 제작 + 4K60 NLE 단일 앱 · 135/135 SSOT MCP · 외부 Tela 관리)
+# DirectCut 문서 총괄 색인 (`v2.0.0` · 6단계 + 캔버스 `v2.5` + 4K60 NLE · 135/135 SSOT MCP · Tela `v0.5.25`)
 
-> **브랜드 및 호환성 안내**: **`DirectCut v2.0.0`**은 AI 제작(**DirectStudio**)과 4K60 비선형 편집을 하나의 데스크톱 앱(`@directcut/desktop`, 단일 네이티브 애드온 `directcut_core.node`, 통합 `:47920` 포트 135도구 / 5그룹 / 9 Resources / 14 호환 별칭)으로 통합하고 외부 **Tela `v0.5.24+`** 엔진 및 모델 관리(**Tela 바이너리 및 모델 가중치 미포함**)를 내장했습니다. **`.room` / `.dcut` / `.dstudio` 3종 포맷 모두 100% 양방향 무손실 호환**을 유지합니다. 작성자: **方知微 (Fang Zhiwei) (@superfang119)** · 저장소: `https://github.com/superfang-119/DirectCut`
+> **브랜드 및 호환성 안내**: **`DirectCut v2.0.0`**은 AI 제작(**DirectStudio**), 차세대 스트리밍 캔버스 **`v2.5`**, 4K60 비선형 편집을 단일 앱(`@directcut/desktop`, `:47920` 135도구 / 5그룹 / 9 Resources / 14 호환 별칭 / `?compact=1` -54.0%)으로 통합하고 외부 **Tela `v0.5.25+`** 엔진 관리(비번들)를 내장했습니다. **통합 단일 파일 `.dcut` v2 컨테이너** 및 **`.room` / `.dstudio` 100% 양방향 무손실 호환**을 유지합니다. 작성자: **方知微 (Fang Zhiwei) (@superfang119)** · 저장소: `https://github.com/superfang-119/DirectCut`
 
 ---
 
@@ -18,6 +18,10 @@
 - **06 · 듀얼 리뷰 시각 2차 검수 루프 실전 가이드**: [guides/06-dual-review-visual-qa-guide.md](guides/06-dual-review-visual-qa-guide.md)
 
 ### 아키텍처 · 벤치마크 · 검증 보고서
+- **v2.0.0 캔버스 `v2.5` 업그레이드 총괄 (중국어 원문)**: [31-DirectCut-v2.0.0-对标OpenTV创作画布全量升级总结.md](../../总结/31-DirectCut-v2.0.0-对标OpenTV创作画布全量升级总结.md)
+- **v2.0.0 차세대 캔버스 `v2.5` 아키텍처 설계 (중국어 원문)**: [17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md](../../模块设计/17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md)
+- **v2.0.0 Tela `v0.5.25` & 풀스택 최적화 총괄 (중국어 원문)**: [30-DirectCut-v2.0.0-Tela全量模型接入与全栈性能优化总结.md](../../总结/30-DirectCut-v2.0.0-Tela全量模型接入与全栈性能优化总结.md)
+- **v2.0.0 UI 정밀화·종결 검수 보고서 (중국어 원문)**: [41-DirectCut-v2.0.0-UI精修与功能闭环终验报告.md](../../测试/41-DirectCut-v2.0.0-UI精修与功能闭环终验报告.md)
 - **v2.0.0 단일 앱 통합 풀스택 검수 & 콜드 스타트 비교 보고서 (중국어 원문)**: [40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md](../../测试/40-DirectCut-v2.0.0-单应用大合并全栈验收与冷启动对比报告.md)
 - **v2.0.0 DirectStudio 단일 앱 통합 엔지니어링 총괄 (중국어 원문)**: [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](../../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)
 - **01 · 4단계 심층 엔지니어링 최적화 총괄 보고서**: [reports/01-four-phase-engineering-summary.md](reports/01-four-phase-engineering-summary.md)
@@ -41,15 +45,15 @@
 
 ## 2. 6대 엔지니어링 문서 분류 (`v2.0.0` 최신 품질 게이트)
 
-> **검증된 `v2.0.0` 풀스택 품질 게이트**: `codegen` **135/135** · `i18n` **0/0** · `testid` **0 충돌** · `selftest` **329/329 + 49/49** · `test:unit` **99/99** · `mcp:check` **135/5/9/14** · `test:mcp:full` **111/111 (`called=135/135 missing=none`)** · `test:ui` **35/35 (`0 errors`)** · `release:dry-run` **`v2.0.0` (`forbidden=0`)**
+> **검증된 `v2.0.0` 풀스택 품질 게이트**: `codegen` **135/135** · `i18n` **0/0** · `testid` **0 충돌** · `selftest` **334/334 + 52/52** · `test:unit` **101/101** · `mcp:check` **135/5/9/14** · `test:mcp` **111/111 (`called=135/135 missing=none`)** · `test:ui` **38/38 (`0 errors`)** · `release:dry-run` **`v2.0.0` (`forbidden=0`)**
 
-> **역사 아카이브 언어 안내**: 상세 설계서 및 마일스톤 원본([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))은 총 117편 모두 간체 중국어 원본으로 보관됩니다.
+> **역사 아카이브 언어 안내**: 상세 설계서 및 마일스톤 원본([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))은 **총 125편** 모두 간체 중국어 원본으로 보관됩니다.
 
 | 분류 | 담당 영역 | 색인 진입점 | 현재 상태 |
 |---|---|---|---|
 | **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut`/`.dstudio` 호환 규약, MCP 규약, 93파일 대조, DirectStudio 규격 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15편** (`v2.0.0` 전체 완료) |
-| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (완료 · Stage 0–5 전체 마감) |
-| **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, Wave 2–7 DirectML/SSOT, DirectStudio 설계 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **17편** 아카이브 완료 |
-| **테스트 (`测试`)** | 셀프테스트, 벤치마크, Wave 4–7, Stage 0 기준, DirectStudio E2E, `40` `v2.0.0` 종합 검증 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **40편** — `v2.0.0` 전 게이트 통과 |
-| **요약 (`总结`)** | Phase 0부터 `25` `v2.0.0` 단일 앱 통합 엔지니어링 총괄까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **25편** 아카이브 완료 |
+| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (완료 · `v2.0.0` 정식 출시 완료) |
+| **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, Wave 2–7 DirectML/SSOT, DirectStudio, `17` 캔버스 `v2.5` | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **18편** 아카이브 완료 |
+| **테스트 (`测试`)** | 셀프테스트, 벤치마크, Wave 4–7, Stage 0, DirectStudio E2E, `40` 통합 & `41` UI 정밀화 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **41편** — `v2.0.0` 전 게이트 통과 |
+| **요약 (`总结`)** | Phase 0부터 `.dcut` v2 / UI 리팩터링 / Tela `v0.5.25` / 캔버스 `v2.5`(`31`)까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **31편** 아카이브 완료 |
 | **교육 (`培训`)** | Windows 빌드, 사례집, 3 OS CI, MCP 연동, 인물 누끼, 듀얼 리뷰 | [docs/培训/INDEX.md](../../培训/INDEX.md) | **6편** 완비 (`01`–`06` · 4개 언어 제공) |

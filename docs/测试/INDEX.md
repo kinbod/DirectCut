@@ -1,7 +1,7 @@
 # 测试文档索引（`DirectCut v2.0.0`）
 
 ## 已完成
-- [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 已扩展至 **329/329** + Studio 底层 **49/49**）
+- [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 已扩展至 **334/334** + Studio 底层 **52/52**）
 - [02-56工具MCP多智能体全功能自动化测试报告.md](02-56工具MCP多智能体全功能自动化测试报告.md) — 早期 3 智能体全量 HTTP MCP 实战验收（`v2.0.0` 已扩展至 **135/135 SSOT 统一工具**全覆盖，详见 `40` 号报告）
 - [03-色卡与多格式回归报告.md](03-色卡与多格式回归报告.md) — `--format-check`（`Film print` 6 色卡+256 灰阶 `max_abs_err=1/255` + H.264/HEVC 16:9 & 9:16 往返 + 10-bit HLG/PQ 6 色块双 PASS）
 - [04-4K60实时合成与倒放基准数据.md](04-4K60实时合成与倒放基准数据.md) — `--bench` 实机基准基线（Wave 7 最新见 [31-DirectCut-Wave7全栈8大门禁与真权重DirectML实测验收报告.md](31-DirectCut-Wave7全栈8大门禁与真权重DirectML实测验收报告.md)）
@@ -44,4 +44,4 @@
 - [41-DirectCut-v2.0.0-UI精修与功能闭环终验报告.md](41-DirectCut-v2.0.0-UI精修与功能闭环终验报告.md) — **`DirectCut v2.0.0` UI 精修与功能闭环终验报告**：18 项 UI 调整与冷启动预览双根因修复（`fade8b3`）+ Tela 3 项隐患修复（`lora=` bare filename、下载瞬断自动退避重试、`ghfast.top` 移除并回退 `gh-proxy`）+ 底层默认工程名统一 + `ui-e2e-selftest` 小屏视口兜底；全量门禁全绿（`codegen 135/135`、`unit 100/100`、`selftest 329/329`、`studio:selftest 49/49`、`test:mcp:full 111/111`、`test:ui 37/37`、`release:dry-run v2.0.0 [scanned=248, forbidden=0]`）
 
 ## 未完成
-- `DirectCut v2.0.0` 单应用大合并阶段 0–5、全量 18 项 UI 精修与 3 项 Tela 缺陷闭环已全部完成归档；仅余待用户指令执行的发布/外部动作（合入 `main`、`pnpm dist:win` 安装包复测、推送远端及清理全局 `mcp_config.json` 旧 `directstudio` 条目）。
+- `DirectCut v2.0.0` 全栈双轨门禁已通过并正式合入 `main` 发布 GitHub Release（最新基线：`selftest 334/334`、`studio:selftest 52/52`、`unit 101/101`、`test:mcp 111/111 [135/135]`、`test:ui 38/38 [0 errors]`）；后续 `v2.1+` 回归测试报告将按序登记。

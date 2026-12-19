@@ -6,7 +6,7 @@ description: DirectCut v2.0.0 统一单应用 Headless BYOA 总控导演技能 �
 # DirectCut `v2.0.0` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 135 Tools / `studio` 34 Tools + 9 Resources + 14 Aliases）
 
 原独立 `DirectStudio` 已于 **`v2.0.0`** 深度合并进 **`DirectCut`** 单应用（6 阶段工作台：`Ctrl+1–6` 开始 / 资产 / 编排 / 制片 / 剪辑 / 交付）。所有本地编程 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）**统一接入唯一 `directcut` 服务**：
-- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all`（全量 135 工具）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
+- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all&compact=1`（全量 135 工具，`?compact=1` 瘦身 **54.0%**）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
 - **Headless Stdio**：`directcut-cli.exe --mcp --groups=all`（旧 `directstudio-cli` 已退役）；
 - **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **135** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
 
@@ -14,14 +14,15 @@ description: DirectCut v2.0.0 统一单应用 Headless BYOA 总控导演技能 �
 
 1. **先读状态、规范资源与 Tela 引擎就绪态**：
    - 开工前读取 `directcut://skills/director`、`directcut://project/current/canvas`、`directcut://project/current/state` 与 `directcut://tools/groups`（v2.x 同时保留 7 项 `directstudio://` 只读兼容），确认当前画布版本 `revision`、GPU 显存规划及已有资产/分镜。
-   - 调用 `manage_engine({action: "status", run_doctor: true})` 检查外挂 **Tela `v0.5.24+`** 引擎与模型库状态：DirectCut 安装包零捆绑 Tela 与权重，未配置 Tela 时调用依赖 Tela 的渲染工具会返回 `ENGINE_NOT_CONFIGURED`；若需经 `manage_engine` 安装/下载超过 **5 GB**（默认阈值）或涉及未确认第三方许可（`BUSL-1.1` / HF 模型许可），引擎会拦截返回 `PENDING_USER_CONFIRMATION` 并由桌面端弹出确认框，智能体绝不绕过用户许可确认。
+   - 调用 `manage_engine({action: "status", run_doctor: true})` 检查外挂 **Tela `v0.5.25+`**（兼容 `v0.5.24`）引擎与模型库状态：DirectCut 安装包零捆绑 Tela 与权重，未配置 Tela 时调用依赖 Tela 的渲染工具会返回 `ENGINE_NOT_CONFIGURED`；若需经 `manage_engine` 安装/下载超过 **5 GB**（默认阈值）或涉及未确认第三方许可（`BUSL-1.1` / HF 模型许可），引擎会拦截返回 `PENDING_USER_CONFIRMATION` 并由桌面端弹出确认框，智能体绝不绕过用户许可确认。
 2. **一镜三卡前置 + CFG=1.0 正向词门禁**：
    - 角色/道具/场景均使用干净 3 卡参考图（`generate_asset_image` 或 `import_asset`）。
    - MiniMax H3 使用 `CFG=1.0`，**严禁**写入负向词（`no music` / `no subtitle` / `without blur`），改用正向现场收音和清晰光学词汇。
    - 时长自动对齐 H3 `17k + 5` 帧网格（2s=56f, 3s=73f, 5s=124f, 8s=192f）。
-3. **无限画布 DAG 并发与乐观锁**：
+3. **无限画布 `v2.5` DAG 并发、原子 Undo/Redo 与多子画布页签**：
    - 通过 `get_canvas_graph` 获取 `{revision, nodes, edges}`；
-   - 更新节点位置或建立连线时传入 `expectedRevision` 到 `mutate_canvas_graph`，触发冲突时重新拉取画布再合并；
+   - 更新节点位置或建立连线时传入 `expectedRevision` 到 `mutate_canvas_graph`，断线自动反向解绑分镜槽位，上游重渲/切 Take 自动触发下游 BFS `stale` 传播；
+   - 支持 **`historyAction: "undo" | "redo"`**（画布级原子撤销重做，被动同步不清空 Redo 栈）与 **`assignCanvasPage`**（轻量多子画布页签持久化），以及 `alignNodes`、`branchAb`、`fanoutStage3dCameras`；
    - 资产节点连接到分镜节点（`port: 'first_frame' | 'last_frame' | 'audio' | 'ref'`）会自动双向同步到故事板分镜绑定。
 4. **多模态读帧质检闭环（GPT-6.3 Astra / VLM 读帧）**：
    - 生成静帧或视频后，调用 `look_at_media({shot_id | asset_id, include_image: true})`（v2.x 兼容旧名 `inspect_asset_frame`）或 `view_contact_sheet({source: "shot" | "continuity_strip", include_image: true})`（旧名 `get_shot_contact_sheet`）获取图像内容块，直接检查人物一致性、构图与光影；发现问题用 `update_shot` 微调提示词后仅重跑改动分镜（`reuseUnchanged: true`）。
