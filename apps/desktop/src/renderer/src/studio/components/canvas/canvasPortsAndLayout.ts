@@ -2,11 +2,13 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import type { StudioIconName } from '../../../components/Icons'
-import type { StudioAsset, StudioCanvasEdge, StudioCanvasNode } from '../../studioTypes'
+import type { StudioAsset, StudioCanvasEdge, StudioCanvasNode, StudioShot } from '../../studioTypes'
 
 export type PortChannel = 'text' | 'image' | 'video' | 'audio'
 export type CanvasToolMode = 'select' | 'pan'
 export type CanvasAlignMode = 'left' | 'top' | 'center-y' | 'distribute-x'
+export type CanvasInputMode = 'auto' | 'mouse' | 'trackpad'
+export type CanvasRunScope = 'active_branch' | 'stale_only' | 'all'
 
 export interface QuickSpawnItem {
   id: string
@@ -748,4 +750,300 @@ export function collectUpstreamMentions(
   }
 
   return candidates
+}
+
+// ============================================================================
+// Canvas v2.5: Engine-Mode Compatibility, Style Presets, Branch & Run Review
+// ============================================================================
+
+export const ENGINE_CAPABILITY_MAP: Record<string, string[]> = {
+  auto: ['t2va', 'i2va', 'fl2va', 'ref2va', 'motion2va', 'image'],
+  h3_fl2va: ['t2va', 'i2va', 'fl2va', 'ref2va'],
+  fasth3_omniref: ['t2va', 'i2va', 'fl2va', 'ref2va', 'motion2va'],
+  pi_h3_1_5_4step: ['t2va', 'i2va', 'fl2va', 'ref2va', 'motion2va'],
+  anyflow2_ref2va: ['ref2va', 'i2va'],
+  anyflow2_t2va: ['t2va'],
+  pika_h3_flex: ['t2va', 'i2va', 'fl2va', 'ref2va'],
+  lightx2v_turbo: ['ref2va', 'i2va'],
+  codec_opsd_ref2va: ['ref2va', 'i2va'],
+  viggle_swap: ['motion2va', 'ref2va']
+}
+
+export function isEngineCompatibleWithMode(engine: string | undefined, mode: string | undefined): boolean {
+  const eng = (engine || 'auto').toLowerCase()
+  const m = (mode || 't2va').toLowerCase()
+  if (eng === 'auto' || m === 'image') return true
+  const supported = ENGINE_CAPABILITY_MAP[eng]
+  if (!supported) return true
+  return supported.includes(m)
+}
+
+export function getCompatibleEnginesForMode(mode: string | undefined, allEngines: string[]): string[] {
+  return allEngines.filter((eng) => isEngineCompatibleWithMode(eng, mode))
+}
+
+export interface DirectorStylePreset {
+  id: string
+  category: 'camera' | 'lighting' | 'look'
+  labelKey: string
+  snippet: string
+}
+
+export const DIRECTOR_STYLE_PRESETS: DirectorStylePreset[] = [
+  {
+    id: 'cam_wide_establishing',
+    category: 'camera',
+    labelKey: 'canvasPresetCamWide',
+    snippet: '24mm wide establishing shot with gentle slow dolly-in, crisp spatial depth'
+  },
+  {
+    id: 'cam_medium_ots',
+    category: 'camera',
+    labelKey: 'canvasPresetCamOts',
+    snippet: '50mm natural over-the-shoulder medium framing, steady cinema tripod motion'
+  },
+  {
+    id: 'cam_closeup_portrait',
+    category: 'camera',
+    labelKey: 'canvasPresetCamCloseup',
+    snippet: '85mm portrait close-up with shallow creamy bokeh and subtle breathing micro-motion'
+  },
+  {
+    id: 'light_bright_morning',
+    category: 'lighting',
+    labelKey: 'canvasPresetLightMorning',
+    snippet: 'cheerful sunlit morning daylight, soft diffused bounce fill, airy natural shadows'
+  },
+  {
+    id: 'light_golden_hour',
+    category: 'lighting',
+    labelKey: 'canvasPresetLightGolden',
+    snippet: 'warm golden hour sunlight through open window, gentle rim separation, clean skin tones'
+  },
+  {
+    id: 'light_soft_studio',
+    category: 'lighting',
+    labelKey: 'canvasPresetLightStudio',
+    snippet: 'balanced softbox studio key light, 2:1 gentle contrast ratio, matte velvet skin finish'
+  },
+  {
+    id: 'look_35mm_clean',
+    category: 'look',
+    labelKey: 'canvasPresetLook35mm',
+    snippet: 'clean 35mm cinema optics, soft highlight roll-off, natural true-to-life color palette'
+  },
+  {
+    id: 'look_morandi_fresh',
+    category: 'look',
+    labelKey: 'canvasPresetLookMorandi',
+    snippet: 'fresh low-saturation Morandi film palette, crisp textures, restrained highlight bloom'
+  },
+  {
+    id: 'look_doc_handheld',
+    category: 'look',
+    labelKey: 'canvasPresetLookDoc',
+    snippet: 'authentic documentary aesthetic, organic subtle handheld stability, clear focus pull'
+  }
+]
+
+export function hasPromptStyleSnippet(prompt: string, snippet: string): boolean {
+  return (prompt || '').toLowerCase().includes(snippet.toLowerCase())
+}
+
+export function togglePromptStyleSnippet(prompt: string, snippet: string): string {
+  const cur = (prompt || '').trim()
+  const idx = cur.toLowerCase().indexOf(snippet.toLowerCase())
+  if (idx >= 0) {
+    const before = cur.slice(0, idx).replace(/[\s,;.]+$/, '')
+    const after = cur.slice(idx + snippet.length).replace(/^[\s,;.]+/, '')
+    if (!before) return after
+    if (!after) return before
+    return `${before}, ${after}`
+  }
+  if (!cur) return snippet
+  return `${cur.replace(/[\s,;.]+$/, '')}, ${snippet}`
+}
+
+export function analyzeCanvasBranches(
+  nodes: StudioCanvasNode[],
+  edges: StudioCanvasEdge[]
+): { mainShotNodeIds: Set<string>; altBranchNodeIds: Set<string> } {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]))
+  const altBranchNodeIds = new Set<string>()
+  const mainShotNodeIds = new Set<string>()
+
+  // Reverse adjacency to see which nodes feed into node_export_master
+  const revAdj = new Map<string, string[]>()
+  for (const e of edges) {
+    const list = revAdj.get(e.toNodeId) || []
+    list.push(e.fromNodeId)
+    revAdj.set(e.toNodeId, list)
+  }
+
+  const reachableToExport = new Set<string>()
+  if (nodeMap.has('node_export_master')) {
+    const q: string[] = ['node_export_master']
+    reachableToExport.add('node_export_master')
+    while (q.length > 0) {
+      const cur = q.shift()!
+      const parents = revAdj.get(cur) || []
+      for (const p of parents) {
+        if (!reachableToExport.has(p)) {
+          reachableToExport.add(p)
+          q.push(p)
+        }
+      }
+    }
+  }
+
+  for (const n of nodes) {
+    if (n.kind !== 'shot') continue
+    const explicitAlt =
+      Boolean(n.data?.isAltBranch) ||
+      n.data?.branch === 'B' ||
+      /\[B\]\s*$/.test(n.label || '')
+    if (explicitAlt) {
+      altBranchNodeIds.add(n.id)
+    } else if (reachableToExport.size === 0 || reachableToExport.has(n.id)) {
+      mainShotNodeIds.add(n.id)
+    } else {
+      altBranchNodeIds.add(n.id)
+    }
+  }
+
+  // Fallback: if all shot nodes got tagged alt, treat them as main so run works
+  if (mainShotNodeIds.size === 0 && altBranchNodeIds.size > 0) {
+    for (const id of altBranchNodeIds) {
+      const n = nodeMap.get(id)
+      if (n && !n.data?.isAltBranch && n.data?.branch !== 'B') {
+        mainShotNodeIds.add(id)
+        altBranchNodeIds.delete(id)
+      }
+    }
+  }
+
+  return { mainShotNodeIds, altBranchNodeIds }
+}
+
+export type CanvasRunBlockReason =
+  | 'missing_first_frame'
+  | 'missing_refs'
+  | 'missing_motion'
+  | 'empty_prompt'
+  | 'incompatible_engine'
+
+export interface CanvasRunFixOption {
+  id: string
+  labelKey: string
+  patch: Record<string, unknown>
+}
+
+export interface CanvasRunReviewRow {
+  nodeId: string
+  shotId: string
+  label: string
+  mode: string
+  videoEngine: string
+  state: 'reuse' | 'run' | 'blocked'
+  isStale: boolean
+  hasTake: boolean
+  blockReason?: CanvasRunBlockReason
+  fixes: CanvasRunFixOption[]
+}
+
+export function evaluateCanvasRunPlan(
+  nodes: StudioCanvasNode[],
+  edges: StudioCanvasEdge[],
+  shots: StudioShot[],
+  targetNodeIds?: Set<string>
+): CanvasRunReviewRow[] {
+  const shotMap = new Map(shots.map((s) => [s.id, s]))
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]))
+  const orderedShotIds = topologicalSortShotIds(nodes, edges, targetNodeIds)
+  const incomingByNode = new Map<string, StudioCanvasEdge[]>()
+  for (const e of edges) {
+    const list = incomingByNode.get(e.toNodeId) || []
+    list.push(e)
+    incomingByNode.set(e.toNodeId, list)
+  }
+
+  const rows: CanvasRunReviewRow[] = []
+  for (const sid of orderedShotIds) {
+    const shot = shotMap.get(sid)
+    const node = nodes.find((n) => n.kind === 'shot' && n.refId === sid)
+    if (!shot || !node) continue
+    const incoming = incomingByNode.get(node.id) || []
+    const hasVisualIn = incoming.some((e) => {
+      const src = nodeMap.get(e.fromNodeId)
+      return e.port === 'first_frame' || e.port === 'ref' || src?.kind === 'character' || src?.kind === 'scene' || src?.kind === 'prop' || src?.kind === 'stage3d'
+    })
+    const hasMotionIn = incoming.some((e) => e.port === 'motion')
+
+    const mode = (shot.mode || 't2va').toLowerCase()
+    const engine = (shot.videoEngine || 'auto').toLowerCase()
+    const hasTake = Boolean((shot.takes && shot.takes.length > 0) || node.data?.hasTake)
+    const isStale = Boolean(node.data?.stale)
+
+    let blockReason: CanvasRunBlockReason | undefined
+    const fixes: CanvasRunFixOption[] = []
+
+    if (!isEngineCompatibleWithMode(engine, mode)) {
+      blockReason = 'incompatible_engine'
+      fixes.push({
+        id: 'fix_engine_auto',
+        labelKey: 'canvasReviewFixEngineAuto',
+        patch: { videoEngine: 'auto' }
+      })
+    } else if ((mode === 'i2va' || mode === 'fl2va') && !shot.firstFrameAssetId && !hasVisualIn) {
+      blockReason = 'missing_first_frame'
+      fixes.push({
+        id: 'fix_mode_t2va',
+        labelKey: 'canvasReviewFixModeT2va',
+        patch: { mode: 't2va' }
+      })
+    } else if (mode === 'ref2va' && (!shot.refs || shot.refs.length === 0) && !hasVisualIn) {
+      blockReason = 'missing_refs'
+      fixes.push({
+        id: 'fix_mode_t2va',
+        labelKey: 'canvasReviewFixModeT2va',
+        patch: { mode: 't2va' }
+      })
+    } else if (mode === 'motion2va' && !shot.motionVideoAssetId && !shot.motionVideoPath && !hasMotionIn) {
+      blockReason = 'missing_motion'
+      fixes.push({
+        id: 'fix_mode_t2va',
+        labelKey: 'canvasReviewFixModeT2va',
+        patch: { mode: 't2va' }
+      })
+    } else if (!(shot.prompt || '').trim()) {
+      blockReason = 'empty_prompt'
+      fixes.push({
+        id: 'fix_default_prompt',
+        labelKey: 'canvasReviewFixDefaultPrompt',
+        patch: {
+          prompt: 'Warm sunlit natural daylight cinematic medium shot with crisp focus and smooth steady motion.'
+        }
+      })
+    }
+
+    const state: 'reuse' | 'run' | 'blocked' = blockReason
+      ? 'blocked'
+      : hasTake && !isStale
+        ? 'reuse'
+        : 'run'
+
+    rows.push({
+      nodeId: node.id,
+      shotId: shot.id,
+      label: node.label || shot.title || shot.code || shot.id,
+      mode,
+      videoEngine: engine,
+      state,
+      isStale,
+      hasTake,
+      blockReason,
+      fixes
+    })
+  }
+  return rows
 }

@@ -45,6 +45,13 @@ export interface CanvasRichNodeCardProps {
   onDeleteNode: (node: StudioCanvasNode) => void
   onFanoutStage3d?: () => void
   onPushToTimeline?: (mode: 'all' | 'outdated') => void
+  onSwitchActiveTake?: (shotId: string, takeId: string) => void
+  onExtractFrameToNextShot?: (
+    node: StudioCanvasNode,
+    dataUrl: string,
+    timeSec: number,
+    videoPath: string
+  ) => void
 }
 
 const ACCENT_OUTLINE_BTN_STYLE: React.CSSProperties = {
@@ -110,7 +117,9 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
     onDuplicateNode,
     onDeleteNode,
     onFanoutStage3d,
-    onPushToTimeline
+    onPushToTimeline,
+    onSwitchActiveTake,
+    onExtractFrameToNextShot
   }) => {
     const videoRef = useRef<HTMLVideoElement | null>(null)
     const [playing, setPlaying] = useState(false)
@@ -200,6 +209,34 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
         videoRef.current.currentTime = nextTime
       }
     }, [])
+
+    const handleExtractFrame = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation()
+      if (!onExtractFrameToNextShot || !thumbMediaPath) return
+      const el = videoRef.current
+      let dataUrl = ''
+      if (el && el.videoWidth > 0 && el.videoHeight > 0) {
+        try {
+          const canvas = document.createElement('canvas')
+          canvas.width = el.videoWidth
+          canvas.height = el.videoHeight
+          const ctx = canvas.getContext('2d')
+          if (ctx) {
+            ctx.drawImage(el, 0, 0, canvas.width, canvas.height)
+            dataUrl = canvas.toDataURL('image/png')
+          }
+        } catch {
+          dataUrl = ''
+        }
+      }
+      onExtractFrameToNextShot(node, dataUrl, videoTime, thumbMediaPath)
+    }, [node, onExtractFrameToNextShot, thumbMediaPath, videoTime])
+
+    const takes = isShot && shot?.takes ? shot.takes : []
+    const activeTakeIdx = takes.length > 0
+      ? Math.max(0, takes.findIndex((tk) => tk.id === shot?.activeTakeId))
+      : 0
+    const isAltBranch = Boolean(node.data?.isAltBranch || node.data?.branch === 'B' || /\[B\]\s*$/.test(node.label || ''))
 
     const borderColor = isRunning
       ? 'var(--accent)'
@@ -373,6 +410,11 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
                 {getLabel(labels, 'statusStale', 'Stale')}
               </span>
             )}
+            {isAltBranch && (
+              <span className="dc-canvas-badge dc-canvas-badge-branch" data-testid={`canvas-branch-badge-${node.id}`}>
+                {getLabel(labels, 'altBranchBadge', 'A/B')}
+              </span>
+            )}
             {isShot && !isRunning && !isQueued && !isStale && (
               <span
                 className="dc-canvas-status-text"
@@ -421,11 +463,48 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
               muted={muted}
               playsInline
               preload="metadata"
+              crossOrigin="anonymous"
               className="canvas-node-thumb"
               onLoadedMetadata={(e) => setVideoDuration(e.currentTarget.duration || 0)}
               onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime || 0)}
               onEnded={() => setPlaying(false)}
             />
+            {takes.length >= 2 && shot && onSwitchActiveTake && (
+              <div
+                className="dc-canvas-take-switcher"
+                data-testid={`canvas-take-switcher-${node.id}`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="dc-canvas-take-btn"
+                  data-testid={`btn-canvas-take-prev-${node.id}`}
+                  title={getLabel(labels, 'takePrev', 'Previous take')}
+                  onClick={() => {
+                    const nextIdx = (activeTakeIdx - 1 + takes.length) % takes.length
+                    onSwitchActiveTake(shot.id, takes[nextIdx].id)
+                  }}
+                >
+                  ‹
+                </button>
+                <span className="dc-canvas-take-label">
+                  {activeTakeIdx + 1}/{takes.length}
+                </span>
+                <button
+                  type="button"
+                  className="dc-canvas-take-btn"
+                  data-testid={`btn-canvas-take-next-${node.id}`}
+                  title={getLabel(labels, 'takeNext', 'Next take')}
+                  onClick={() => {
+                    const nextIdx = (activeTakeIdx + 1) % takes.length
+                    onSwitchActiveTake(shot.id, takes[nextIdx].id)
+                  }}
+                >
+                  ›
+                </button>
+              </div>
+            )}
             <div
               className="dc-canvas-video-hud"
               onMouseDown={(e) => e.stopPropagation()}
@@ -468,6 +547,17 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
               >
                 <StudioIcon name={muted ? 'volumeMute' : 'volume'} size={11} />
               </button>
+              {onExtractFrameToNextShot && (
+                <button
+                  type="button"
+                  className="dc-canvas-hud-btn"
+                  data-testid={`btn-canvas-extract-frame-${node.id}`}
+                  title={getLabel(labels, 'extractFrame', 'Extract frame to next shot')}
+                  onClick={handleExtractFrame}
+                >
+                  <StudioIcon name="camera" size={11} />
+                </button>
+              )}
             </div>
           </div>
         )}

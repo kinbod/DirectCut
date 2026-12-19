@@ -1812,6 +1812,73 @@ int run_selftest_cmd() {
                  " fanout=" + std::to_string(fan_links_ok) +
                  " layout=" + std::to_string(ok_layout_dims) +
                  " remove=" + std::to_string(ok_remove));
+
+        // 41h. Canvas v2.5: atomic undo/redo + passive autoSync preserves redo + set_active_take stale + assignCanvasPage
+        const auto pre_move_g = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const double s1_x0 = find_node_j(pre_move_g, s1_nid).value("x", 0.0);
+        parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"updateNodes", nlohmann::json::array({{{"id", s1_nid}, {"x", s1_x0 + 123.0}}})}
+        }));
+        const auto undone_g = parse_ok(ceng.call_tool("mutate_canvas_graph", {{"historyAction", "undo"}}));
+        const bool ok_undo_pos =
+            std::abs(find_node_j(undone_g, s1_nid).value("x", 0.0) - s1_x0) < 0.01 &&
+            undone_g.value("canRedo", false);
+        // Passive read-only get_canvas_graph(autoSync=true) MUST NOT wipe redo stack
+        const auto synced_after_undo = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const bool ok_sync_keeps_redo = synced_after_undo.value("canRedo", false);
+        const auto redone_g = parse_ok(ceng.call_tool("mutate_canvas_graph", {{"historyAction", "redo"}}));
+        const bool ok_redo_pos = std::abs(find_node_j(redone_g, s1_nid).value("x", 0.0) - (s1_x0 + 123.0)) < 0.01;
+
+        // Add takes to s1 (2 takes) & s2 (1 take), clear s2 stale, connect s1 -> s2, switch s1 active take -> s2 becomes stale again
+        const auto t1a = parse_ok(ceng.call_tool("manage_takes", {
+            {"action", "add"},
+            {"shotId", s1_id},
+            {"take", {{"outputPath", (tmp_dir / "s1_take_a.mp4").string()}, {"tier", "draft"}, {"durationSec", 3.0}}}
+        }));
+        const auto t1b = parse_ok(ceng.call_tool("manage_takes", {
+            {"action", "add"},
+            {"shotId", s1_id},
+            {"take", {{"outputPath", (tmp_dir / "s1_take_b.mp4").string()}, {"tier", "draft"}, {"durationSec", 3.0}}}
+        }));
+        parse_ok(ceng.call_tool("manage_takes", {
+            {"action", "add"},
+            {"shotId", s2_id},
+            {"take", {{"outputPath", (tmp_dir / "s2_take_a.mp4").string()}, {"tier", "draft"}, {"durationSec", 3.0}}}
+        }));
+        parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"connectEdges", nlohmann::json::array({{{"fromNodeId", s1_nid}, {"toNodeId", s2_nid}, {"port", "flow"}}})},
+            {"clearStaleNodeIds", nlohmann::json::array({s2_nid})}
+        }));
+        parse_ok(ceng.call_tool("manage_takes", {
+            {"action", "set_active"},
+            {"shotId", s1_id},
+            {"takeId", t1a.value("takeId", "")}
+        }));
+        const auto after_switch_g = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const auto s1_after_sw = find_node_j(after_switch_g, s1_nid);
+        const auto s2_after_sw = find_node_j(after_switch_g, s2_nid);
+        const bool ok_take_switch_stale =
+            !t1b.value("takeId", "").empty() &&
+            !s1_after_sw.value("data", nlohmann::json::object()).value("stale", true) &&
+            s2_after_sw.value("data", nlohmann::json::object()).value("stale", false);
+
+        // assignCanvasPage persists through sync_canvas_from_project(false)
+        parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"assignCanvasPage", {{"nodeIds", nlohmann::json::array({s1_nid})}, {"pageId", "page_scene_a"}, {"pageTitle", "Scene A"}}}
+        }));
+        const auto pg_g = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const auto s1_pg_data = find_node_j(pg_g, s1_nid).value("data", nlohmann::json::object());
+        const bool ok_page_persist =
+            s1_pg_data.value("canvasPageId", "") == "page_scene_a" &&
+            s1_pg_data.value("canvasPageTitle", "") == "Scene A";
+
+        tr.check("canvas_v2_5.undo_redo_take_switch_and_pages",
+                 ok_undo_pos && ok_sync_keeps_redo && ok_redo_pos && ok_take_switch_stale && ok_page_persist,
+                 "undo=" + std::to_string(ok_undo_pos) +
+                 " keepsRedo=" + std::to_string(ok_sync_keeps_redo) +
+                 " redo=" + std::to_string(ok_redo_pos) +
+                 " takeStale=" + std::to_string(ok_take_switch_stale) +
+                 " page=" + std::to_string(ok_page_persist));
     }
 
     fs::remove_all(tmp_dir, ec);

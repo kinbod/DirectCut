@@ -161,6 +161,16 @@ export const PromptMentionInput: React.FC<PromptMentionInputProps> = ({
     })
   }, [value.length])
 
+  const handleRemoveMentionToken = useCallback(
+    (label: string) => {
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const re = new RegExp(`@\\[${escaped}\\]\\s?`, 'g')
+      const next = value.replace(re, '').replace(/\s{2,}/g, ' ').trimStart()
+      onChange(next)
+    },
+    [onChange, value]
+  )
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -168,6 +178,28 @@ export const PromptMentionInput: React.FC<PromptMentionInputProps> = ({
         setMenuOpen(false)
         onRunShortcut?.()
         return
+      }
+      // Atomic Backspace deletion for @[label] mention tokens
+      if (e.key === 'Backspace' && !menuOpen) {
+        const el = e.currentTarget
+        const start = el.selectionStart ?? 0
+        const end = el.selectionEnd ?? 0
+        if (start === end && start > 0) {
+          const before = value.slice(0, start)
+          const match = before.match(/@\[[^\]]+\]\s?$/)
+          if (match) {
+            e.preventDefault()
+            const newStart = start - match[0].length
+            const next = `${value.slice(0, newStart)}${value.slice(end)}`
+            onChange(next)
+            window.requestAnimationFrame(() => {
+              if (!textareaRef.current) return
+              textareaRef.current.focus()
+              textareaRef.current.setSelectionRange(newStart, newStart)
+            })
+            return
+          }
+        }
       }
       if (!menuOpen) return
       if (e.key === 'ArrowDown') {
@@ -192,7 +224,7 @@ export const PromptMentionInput: React.FC<PromptMentionInputProps> = ({
         setTriggerRange(null)
       }
     },
-    [activeIndex, insertMention, menuOpen, onRunShortcut, pickerItems]
+    [activeIndex, insertMention, menuOpen, onChange, onRunShortcut, pickerItems, value]
   )
 
   const upstreamItems = pickerItems.filter((it) => it.group === 'upstream')
@@ -202,23 +234,38 @@ export const PromptMentionInput: React.FC<PromptMentionInputProps> = ({
     <div className="dc-canvas-mention-wrap">
       {upstreamMentions.length > 0 && (
         <div className="dc-canvas-dock-ref-strip">
-          {upstreamMentions.map((m) => (
-            <button
-              key={`${m.nodeId}_${m.token}`}
-              type="button"
-              className="dc-canvas-ref-chip"
-              title={`${t('canvasDockLocateRef')}: ${m.label}`}
-              onClick={() => onLocateNode(m.nodeId)}
-            >
-              {m.thumbPath && isImagePath(m.thumbPath) && (
-                <img src={buildMediaUrl(m.thumbPath)} alt={m.label} loading="lazy" />
-              )}
-              {typeof m.slotIndex === 'number' && (
-                <span className="dc-canvas-ref-chip-slot">{`<Picture_${m.slotIndex}>`}</span>
-              )}
-              <span className="dc-canvas-ref-chip-label">{m.label}</span>
-            </button>
-          ))}
+          {upstreamMentions.map((m) => {
+            const hasToken = value.includes(`@[${m.label}]`)
+            return (
+              <div key={`${m.nodeId}_${m.token}`} className="dc-canvas-ref-chip-wrap">
+                <button
+                  type="button"
+                  className={`dc-canvas-ref-chip ${hasToken ? 'is-referenced' : ''}`}
+                  title={`${t('canvasDockLocateRef')}: ${m.label}`}
+                  onClick={() => onLocateNode(m.nodeId)}
+                >
+                  {m.thumbPath && isImagePath(m.thumbPath) && (
+                    <img src={buildMediaUrl(m.thumbPath)} alt={m.label} loading="lazy" />
+                  )}
+                  {typeof m.slotIndex === 'number' && (
+                    <span className="dc-canvas-ref-chip-slot">{`<Picture_${m.slotIndex}>`}</span>
+                  )}
+                  <span className="dc-canvas-ref-chip-label">{m.label}</span>
+                </button>
+                {hasToken && (
+                  <button
+                    type="button"
+                    className="dc-canvas-ref-chip-remove"
+                    data-testid={`btn-canvas-mention-remove-${m.nodeId}`}
+                    title={t('canvasMentionRemove')}
+                    onClick={() => handleRemoveMentionToken(m.label)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            )
+          })}
         </div>
       )}
 

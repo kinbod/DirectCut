@@ -19,7 +19,15 @@
 - **原位参数坞与 `@` 引用**：`PromptMentionInput.tsx`（缩略图芯片定位源节点、`@` 触发资产候选并自动建边绑定）、`NodeParamDock.tsx`（选中节点正下方自适应翻转悬浮胶囊坞、450ms 防抖自动保存、`Ctrl+Enter` 直跑）。
 - **总装与时间线直通**：`CanvasStudioView.tsx` 与 `ComposeStage.tsx`（光标中心缩放、触控板双指平移、`V/H/Space/Ctrl+D/Ctrl+A/Del/F/Esc`、框选多选、OS 文件/资产库直拖上画布、一键 `studio_shots_to_timeline` 推轨与增量更新过期镜头）。
 
-## 4. 验证覆盖
-- C++ 自测：`canvas_v2.bidirectional_stale_align_branch_fanout`（`pnpm studio:selftest`）
-- HTTP MCP E2E：`CANVAS_V2.bidirectional_mutate_stale_align_branch_and_3d_fanout`（`pnpm test:mcp`）
-- CDP 真机 UI E2E：`M15_opentv_canvas_v2_dock_quickconnect_and_bars` + 既有 `M08`/`M09`/`M12`/`M14`/`UI.11`（`pnpm test:ui`）
+## 4. v2.5 单点微交互全面反超（6 项补齐）
+- **卡面多版本 Take 快速轮播 & 视频定格帧续写下一镜**：`CanvasRichNodeCard` 内建 `‹ m/n ›` Take 翻页胶囊（`set_active_take` 联动下游 BFS `stale` 传播）与 `A/B` 分支徽章；视频 HUD 新增一键离屏抽帧 → 保存 PNG → 导入资产 → 在右侧创建 `i2va` 续写分镜并连 `first_frame` / `flow` 边。
+- **运行前预检弹窗与分支作用域**：新建 `CanvasRunReviewModal`（`Reuse / Run / Blocked` 分类、行内修复下拉、一键自动纠偏全部、强制重跑勾选），底栏运行钮旁附 `Active branch / Stale only / All shots` 分支作用域菜单。
+- **画布级原子 Undo/Redo 闭环**：SSOT `#123 mutate_canvas_graph` 扩展 `historyAction: undo | redo` 并返回 `canUndo/canRedo/undoDepth/redoDepth`；修复被动 `sync_canvas_from_project(false)` 清空 Redo 栈的隐患；底栏与全局快捷键无缝衔接。
+- **引擎-模式联动与导演风格预设**：`NodeParamDock` 根据 `ENGINE_CAPABILITY_MAP` 禁用不兼容引擎并在切换模式时自动回退至 `auto`；新增 `+ 风格` 弹窗（3 大分类 9 项清透院线光学预设，幂等增删）。
+- **`@` 原子退格与芯片双向联动**：`PromptMentionInput` 支持 `Backspace` 整颗删除 `@[名称]` 标记，并在顶栏已引用芯片上提供 `×` 移除按钮。
+- **轻量多子画布页签 & 输入手势显式切换**：视口左上角悬浮 `CanvasPagesBar`（`assignCanvasPage` 经 `make_or_preserve` 无损持久化），底栏新增 `Auto / Mouse / Pad` 手势模式切换按钮。
+
+## 5. 验证覆盖
+- C++ 自测：`canvas_v2.bidirectional_stale_align_branch_fanout` + `canvas_v2_5.undo_redo_take_switch_and_pages`（`pnpm studio:selftest 52/52`）
+- HTTP MCP E2E：`CANVAS_V2.bidirectional_mutate_stale_align_branch_and_3d_fanout` 含 `v25(undo, keepsRedo, redo, page)`（`pnpm test:mcp 111/111`）
+- CDP 真机 UI E2E：`M15_opentv_canvas_v2_dock_quickconnect_and_bars` 含 `pages` / `inputMode` / `undoRedo` / `presets` / `reviewModal` + 既有 `M08`/`M09`/`M12`/`M14`/`UI.11`（`pnpm test:ui 38/38`）

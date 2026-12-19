@@ -184,7 +184,11 @@ export function useStudioWorkspace({
       setCanvasGraph({
         revision: r.data.revision,
         nodes: r.data.nodes || [],
-        edges: r.data.edges || []
+        edges: r.data.edges || [],
+        canUndo: r.data.canUndo,
+        canRedo: r.data.canRedo,
+        undoDepth: r.data.undoDepth,
+        redoDepth: r.data.redoDepth
       })
     }
   }, [editOnlyMode])

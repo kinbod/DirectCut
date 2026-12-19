@@ -34,3 +34,23 @@
 - **UI E2E 修复闭环**：修复了英文模式下 `node_export_master` 卡片泄露中文默认标题的 `M08` 缺陷、`CanvasFloatingBars` 缺少 `aria-pressed` 导致 `M15` 断言失败的问题，以及测试脚本中 `QuickConnectMenu` 事件冒泡路径；并修正了 `M07`（先开面板 + 4 个 4K60 队列 + 40ms 轮询）与 `M13`（归零后轮询双端同步播放）的偶发竞态。
 - **合规自查**：源码与文档零新增硬编码本机盘符绝对路径，零非本地商业云服务名称，未捆绑任何 Tela 二进制或模型权重。
 - **设计参考**：详见 [17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md](../模块设计/17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md)。
+
+## 5. v2.5 单点微交互全面反超增补（6 项补齐）
+针对与 OpenTV 源码级对比识别出的 6 项单点体验差距，已完成全量闭环升级：
+1. **卡面 `< Take m/n >` 快速轮播 + 视频定格帧续写**：切换 Take 自动触发下游 `stale` 传播；视频 HUD 支持一键抽帧保存 PNG 并衍生右侧 `i2va` 续写镜头。
+2. **运行前预检弹窗 `CanvasRunReviewModal` + 分支作用域**：支持 `Reuse / Run / Blocked` 分类评估、一键自动纠偏全部阻塞项、强制重跑及 `Active branch / Stale only / All shots` 作用域菜单。
+3. **画布级原子 `Undo/Redo` 闭环**：SSOT `#123 mutate_canvas_graph` 新增 `historyAction`；修复被动 `autoSync` 清空 Redo 栈隐患；底栏与全局 `Ctrl+Z/Y` 同步联动。
+4. **`NodeParamDock` 引擎-模式能力联动与 `+ 风格` 预设弹窗**：动态禁用不兼容引擎并自动回退 `auto`；内置 3 类 9 项清透院线光学预设（幂等增删）。
+5. **`PromptMentionInput` 原子退格与芯片 `×` 移除**：`Backspace` 一键整颗删除 `@[名称]`，芯片 `×` 同步从正文剥离。
+6. **轻量多子画布页签 `CanvasPagesBar` 与输入手势切换**：`assignCanvasPage` 经 C++ `make_or_preserve` 持久化，底栏提供 `Auto / Mouse / Pad` 显式切换。
+
+### v2.5 最新双轨门禁实测结果
+- `node scripts/codegen-mcp-schema.mjs --check --strict-cpp`：**PASS**（`135/135`, `sha256=4bbab8631945`, `ssot_full_driven=true`）
+- `node scripts/check-studio-i18n.mjs`：**PASS**（`41 files, 0 hardcoded Chinese, 0 functional emojis`）
+- `node scripts/check-testid-conflicts.mjs`：**PASS**（`139 files, 678 unique, 0 conflicts`）
+- `pnpm mcp:check`：**PASS**（`135 tools, 5 groups, 9 resources, 14 aliases`）
+- `pnpm studio:selftest`：**PASS**（`52/52`，含 `canvas_v2_5.undo_redo_take_switch_and_pages`）
+- `pnpm selftest`：**PASS**（`334/334`）
+- `pnpm test:unit && pnpm typecheck && pnpm build`：**PASS**（`101/101`, `0 errors`, `built in 1.70s`）
+- `pnpm test:mcp`：**PASS**（`111 passed, 0 failed`, `called=135/135 missing=none`，`CANVAS_V2 v25(undo=true,keepsRedo=true,redo=true,page=true)`）
+- `pnpm test:ui`（单独执行）：**PASS**（**`38 passed, 0 failed (284.28s)`**，`M15` 新增 `pages=true/true inputMode=自动->鼠标 undoRedo=true presets=true reviewModal=true` 全绿，`M08 enLeaks=0`、`M09 invisible=0`、`M12` 六阶段零溢出、`M14` 全部不变量 PASS、`UI.11 exceptions=0 / consoleErrors=0`）

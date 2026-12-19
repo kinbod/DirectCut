@@ -13,9 +13,15 @@ import {
   type VideoEngineId,
   type VideoResolutionTier
 } from '../../studioTypes'
-import { useStudioI18n, type UILanguage } from '../../../i18nStudio'
+import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../../i18nStudio'
 import { StudioIcon } from '../../../components/Icons'
-import type { MentionCandidate } from './canvasPortsAndLayout'
+import {
+  DIRECTOR_STYLE_PRESETS,
+  hasPromptStyleSnippet,
+  isEngineCompatibleWithMode,
+  togglePromptStyleSnippet,
+  type MentionCandidate
+} from './canvasPortsAndLayout'
 import { PromptMentionInput } from './PromptMentionInput'
 
 export interface NodeParamDockProps {
@@ -103,6 +109,8 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
   const [label, setLabel] = useState(node.label || '')
   const [prompt, setPrompt] = useState('')
   const [refPickerOpen, setRefPickerOpen] = useState(false)
+  const [presetPickerOpen, setPresetPickerOpen] = useState(false)
+  const [presetCategory, setPresetCategory] = useState<'camera' | 'lighting' | 'look'>('camera')
 
   const dirtyRef = useRef(false)
   const debounceRef = useRef<number | null>(null)
@@ -122,6 +130,7 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
     latestFieldsRef.current = { label: nextLabel, prompt: nextPrompt }
     dirtyRef.current = false
     setRefPickerOpen(false)
+    setPresetPickerOpen(false)
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current)
       debounceRef.current = null
@@ -251,16 +260,77 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
         )}
 
         {(node.kind === 'shot' || node.kind === 'script') && (
-          <div className="dc-canvas-dock-ref-picker-wrap">
-            <button
-              type="button"
-              className="btn btn-xs"
-              data-testid="btn-canvas-dock-add-ref"
-              disabled={busy}
-              onClick={() => setRefPickerOpen((v) => !v)}
-            >
-              {t('canvasDockAddRef')}
-            </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <div className="dc-canvas-dock-ref-picker-wrap">
+              <button
+                type="button"
+                className="btn btn-xs"
+                data-testid="btn-canvas-dock-presets"
+                disabled={busy}
+                title={t('canvasDockPresetsTitle')}
+                onClick={() => {
+                  setRefPickerOpen(false)
+                  setPresetPickerOpen((v) => !v)
+                }}
+              >
+                {t('canvasDockPresetsBtn')}
+              </button>
+              {presetPickerOpen && (
+                <div className="dc-canvas-dock-presets-popover" data-testid="canvas-dock-presets-popover">
+                  <div className="dc-canvas-preset-tabs">
+                    {(['camera', 'lighting', 'look'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`dc-canvas-preset-tab ${presetCategory === cat ? 'is-active' : ''}`}
+                        onClick={() => setPresetCategory(cat)}
+                      >
+                        {cat === 'camera'
+                          ? t('canvasPresetCatCamera')
+                          : cat === 'lighting'
+                            ? t('canvasPresetCatLighting')
+                            : t('canvasPresetCatLook')}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="dc-canvas-preset-grid">
+                    {DIRECTOR_STYLE_PRESETS.filter((p) => p.category === presetCategory).map((preset) => {
+                      const active = hasPromptStyleSnippet(prompt, preset.snippet)
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`dc-canvas-preset-pill ${active ? 'is-active' : ''}`}
+                          data-testid={`btn-canvas-preset-${preset.id}`}
+                          onClick={() => {
+                            const next = togglePromptStyleSnippet(prompt, preset.snippet)
+                            setPrompt(next)
+                            scheduleSave(label, next)
+                          }}
+                        >
+                          {active && <StudioIcon name="check" size={11} />}
+                          <span>{t(preset.labelKey as StudioTranslationKey)}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="dc-canvas-dock-ref-picker-wrap">
+              <button
+                type="button"
+                className="btn btn-xs"
+                data-testid="btn-canvas-dock-add-ref"
+                disabled={busy}
+                onClick={() => {
+                  setPresetPickerOpen(false)
+                  setRefPickerOpen((v) => !v)
+                }}
+              >
+                {t('canvasDockAddRef')}
+              </button>
             {refPickerOpen && (
               <div className="dc-canvas-dock-ref-popover">
                 {bindableAssets.length === 0 ? (
@@ -292,6 +362,7 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
                 )}
               </div>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -322,10 +393,17 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
             <div className="dc-canvas-dock-pills">
               <select
                 className="dc-canvas-dock-select"
+                data-testid="select-canvas-dock-mode"
                 title={t('canvasDockModeLabel')}
                 value={shot.mode}
                 onChange={(e) => {
-                  if (node.refId) void onPatchShot?.(node.refId, { mode: e.target.value })
+                  const nextMode = e.target.value
+                  if (!node.refId) return
+                  const patch: Record<string, unknown> = { mode: nextMode }
+                  if (!isEngineCompatibleWithMode(shot.videoEngine, nextMode)) {
+                    patch.videoEngine = 'auto'
+                  }
+                  void onPatchShot?.(node.refId, patch)
                 }}
               >
                 {SHOT_MODES.map((m) => (
@@ -335,6 +413,7 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
 
               <select
                 className="dc-canvas-dock-select"
+                data-testid="select-canvas-dock-engine"
                 title={t('canvasDockEngineLabel')}
                 value={shot.videoEngine || 'auto'}
                 onChange={(e) => {
@@ -342,7 +421,9 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
                 }}
               >
                 {ENGINE_OPTIONS.map((eng) => (
-                  <option key={eng} value={eng}>{eng}</option>
+                  <option key={eng} value={eng} disabled={!isEngineCompatibleWithMode(eng, shot.mode)}>
+                    {eng}
+                  </option>
                 ))}
               </select>
 

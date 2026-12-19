@@ -21,17 +21,21 @@ import { ShotInspectorHeader } from './inspector/ShotInspectorHeader'
 import { ShotRenderFooter } from './inspector/ShotRenderFooter'
 import { StageToolbar } from '../../shell/StageToolbar'
 import {
+  analyzeCanvasBranches,
   canCanvasNodesConnect,
   collectUpstreamMentions,
   computeDropGridPositions,
   computeQuickSpawnWorldPos,
+  evaluateCanvasRunPlan,
   getQuickSpawnCatalog,
   inferBestPort,
   NODE_KIND_COLORS,
   PORT_SEMANTIC_COLORS,
   resolveMediaCardLayout,
-  topologicalSortShotIds,
   type CanvasAlignMode,
+  type CanvasInputMode,
+  type CanvasRunReviewRow,
+  type CanvasRunScope,
   type CanvasToolMode,
   type QuickSpawnItem
 } from './canvas/canvasPortsAndLayout'
@@ -42,10 +46,13 @@ import {
   CanvasBottomBar,
   CanvasContextMenu,
   CanvasMediaLightbox,
+  CanvasPagesBar,
   MultiSelectBar,
-  type CanvasContextMenuItem
+  type CanvasContextMenuItem,
+  type CanvasPageTab
 } from './canvas/CanvasFloatingBars'
 import { NodeParamDock } from './canvas/NodeParamDock'
+import { CanvasRunReviewModal, type CanvasRunReviewConfirmPayload } from './canvas/CanvasRunReviewModal'
 import '../styles/studio-workbenches-b.css'
 
 interface CanvasStudioViewProps {
@@ -74,6 +81,13 @@ interface CanvasStudioViewProps {
   onAlignNodes?: (nodeIds: string[], mode: CanvasAlignMode) => Promise<void>
   onRunShotsBatch?: (shotIds: string[]) => Promise<void>
   onImportDroppedFile?: (filePath: string, kindHint?: string) => Promise<string | null>
+  onSwitchActiveTake?: (shotId: string, takeId: string) => Promise<void>
+  onExtractFrameToNextShot?: (
+    node: StudioCanvasNode,
+    dataUrl: string,
+    timeSec: number,
+    videoPath: string
+  ) => Promise<void>
   lang?: UILanguage
 }
 
@@ -141,6 +155,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   onAlignNodes,
   onRunShotsBatch,
   onImportDroppedFile,
+  onSwitchActiveTake,
+  onExtractFrameToNextShot,
   lang
 }) => {
   const { lang: activeLang, isZh, t } = useStudioI18n(lang)
@@ -150,6 +166,18 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const [pan, setPan] = useState({ x: 24, y: 24 })
   const [zoom, setZoom] = useState(0.92)
   const [toolMode, setToolMode] = useState<CanvasToolMode>('select')
+  const [inputMode, setInputMode] = useState<CanvasInputMode>(() => {
+    try {
+      const saved = window.localStorage.getItem('directcut.canvas.inputMode')
+      if (saved === 'mouse' || saved === 'trackpad' || saved === 'auto') return saved
+    } catch {
+      // ignore storage errors
+    }
+    return 'auto'
+  })
+  const [activePageId, setActivePageId] = useState<string>('all')
+  const [localPages, setLocalPages] = useState<CanvasPageTab[]>([])
+  const [runReviewRows, setRunReviewRows] = useState<CanvasRunReviewRow[] | null>(null)
   const [spacePanning, setSpacePanning] = useState(false)
   const [isPanningDrag, setIsPanningDrag] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -260,6 +288,81 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const assetMap = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
   const shotMap = useMemo(() => new Map(shots.map((s) => [s.id, s])), [shots])
   const selectedIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds])
+
+  const canvasPages = useMemo<CanvasPageTab[]>(() => {
+    const byId = new Map<string, CanvasPageTab>()
+    for (const lp of localPages) byId.set(lp.id, { ...lp, count: 0 })
+    for (const n of nodes) {
+      const pid = typeof n.data?.canvasPageId === 'string' ? n.data.canvasPageId.trim() : ''
+      if (!pid || pid === 'all') continue
+      const ptitle = typeof n.data?.canvasPageTitle === 'string' && n.data.canvasPageTitle.trim()
+        ? n.data.canvasPageTitle.trim()
+        : pid
+      const cur = byId.get(pid)
+      if (cur) cur.count = (cur.count || 0) + 1
+      else byId.set(pid, { id: pid, title: ptitle, count: 1 })
+    }
+    return Array.from(byId.values())
+  }, [localPages, nodes])
+
+  const visibleNodes = useMemo(() => {
+    if (activePageId === 'all') return nodes
+    return nodes.filter((n) => n.data?.canvasPageId === activePageId)
+  }, [activePageId, nodes])
+
+  const visibleNodeIdSet = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes])
+
+  const visibleEdges = useMemo(() => {
+    if (activePageId === 'all') return edges
+    return edges.filter((e) => visibleNodeIdSet.has(e.fromNodeId) && visibleNodeIdSet.has(e.toNodeId))
+  }, [activePageId, edges, visibleNodeIdSet])
+
+  const handleCycleInputMode = useCallback(() => {
+    setInputMode((prev) => {
+      const next: CanvasInputMode = prev === 'auto' ? 'mouse' : prev === 'mouse' ? 'trackpad' : 'auto'
+      try {
+        window.localStorage.setItem('directcut.canvas.inputMode', next)
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }, [])
+
+  const handleUndo = useCallback(async () => {
+    await onMutateGraph({ historyAction: 'undo' }, undefined, true)
+  }, [onMutateGraph])
+
+  const handleRedo = useCallback(async () => {
+    await onMutateGraph({ historyAction: 'redo' }, undefined, true)
+  }, [onMutateGraph])
+
+  const handleAddCanvasPage = useCallback(() => {
+    const nextIdx = canvasPages.length + 1
+    const pageId = `page_${Date.now().toString(36)}`
+    const title = t('canvasPagesDefaultName', { n: nextIdx })
+    setLocalPages((prev) => [...prev, { id: pageId, title, count: 0 }])
+    setActivePageId(pageId)
+    if (selectedNodeIds.length > 0) {
+      void onMutateGraph(
+        { assignCanvasPage: { nodeIds: selectedNodeIds, pageId, pageTitle: title } },
+        graph?.revision,
+        true
+      )
+    }
+  }, [canvasPages.length, graph?.revision, onMutateGraph, selectedNodeIds, t])
+
+  const handleAssignNodesToPage = useCallback(
+    async (nodeIds: string[], pageId: string, pageTitle?: string) => {
+      if (nodeIds.length === 0) return
+      await onMutateGraph(
+        { assignCanvasPage: { nodeIds, pageId, ...(pageTitle ? { pageTitle } : {}) } },
+        graph?.revision,
+        true
+      )
+    },
+    [graph?.revision, onMutateGraph]
+  )
 
   const primarySelectedNode = useMemo(() => {
     if (selectedNodeIds.length === 1) return nodeMap.get(selectedNodeIds[0]) || null
@@ -514,16 +617,40 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   )
 
   const handleRunWorkflow = useCallback(
-    (filterIds?: Set<string>) => {
-      const shotIds = topologicalSortShotIds(nodes, edges, filterIds)
-      if (shotIds.length === 0) return
+    (scopeOrIds?: CanvasRunScope | Set<string>) => {
+      let targetIds: Set<string> | undefined
+      if (scopeOrIds instanceof Set) {
+        targetIds = scopeOrIds
+      } else if (scopeOrIds === 'stale_only') {
+        const staleSet = new Set<string>()
+        for (const n of nodes) {
+          if (n.kind === 'shot' && Boolean(n.data?.stale)) staleSet.add(n.id)
+        }
+        targetIds = staleSet
+      } else if (scopeOrIds === 'active_branch' || scopeOrIds === undefined) {
+        const { mainShotNodeIds } = analyzeCanvasBranches(nodes, edges)
+        if (mainShotNodeIds.size > 0) targetIds = mainShotNodeIds
+      }
+      const rows = evaluateCanvasRunPlan(nodes, edges, shots, targetIds)
+      setRunReviewRows(rows)
+    },
+    [edges, nodes, shots]
+  )
+
+  const handleConfirmRunReview = useCallback(
+    async (payload: CanvasRunReviewConfirmPayload) => {
+      setRunReviewRows(null)
+      for (const p of payload.patches) {
+        await onPatchShot?.(p.shotId, p.patch)
+      }
+      if (payload.shotIdsToRun.length === 0) return
       if (onRunShotsBatch) {
-        void onRunShotsBatch(shotIds)
+        void onRunShotsBatch(payload.shotIdsToRun)
       } else if (onRenderShotDraft) {
-        for (const sid of shotIds) onRenderShotDraft(sid)
+        for (const sid of payload.shotIdsToRun) onRenderShotDraft(sid)
       }
     },
-    [edges, nodes, onRenderShotDraft, onRunShotsBatch]
+    [onPatchShot, onRenderShotDraft, onRunShotsBatch]
   )
 
   // Global keyboard shortcuts
@@ -1025,14 +1152,18 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const handleWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
       e.preventDefault()
-      // Pinch zoom (ctrlKey/metaKey) or discrete mouse wheel zooms centered on cursor
       const isDiscreteWheel = e.deltaMode !== 0 || (Math.abs(e.deltaX) === 0 && Math.abs(e.deltaY) >= 80)
-      if (e.ctrlKey || e.metaKey || isDiscreteWheel) {
+      const shouldZoom =
+        inputMode === 'mouse'
+          ? !e.shiftKey
+          : inputMode === 'trackpad'
+            ? e.ctrlKey || e.metaKey
+            : e.ctrlKey || e.metaKey || isDiscreteWheel
+      if (shouldZoom) {
         const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
         handleZoomAt(zoomLiveRef.current * factor, e.clientX, e.clientY)
         return
       }
-      // Trackpad two-finger pan
       const nextX = Math.round(panLiveRef.current.x - e.deltaX)
       const nextY = Math.round(panLiveRef.current.y - e.deltaY)
       panLiveRef.current = { x: nextX, y: nextY }
@@ -1041,7 +1172,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       }
       setPan({ x: nextX, y: nextY })
     },
-    [handleZoomAt]
+    [handleZoomAt, inputMode]
   )
 
   const handleNodeMouseDown = useCallback(
@@ -1261,7 +1392,11 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       timelineReadyLabel: t('canvasTimelineReadyPrefix'),
       timelineOutdatedLabel: t('canvasTimelineOutdatedPrefix'),
       timelinePushBtn: t('canvasNodeExportPush'),
-      timelineSyncOutdatedBtn: t('canvasNodeExportSyncOutdated')
+      timelineSyncOutdatedBtn: t('canvasNodeExportSyncOutdated'),
+      takePrev: t('canvasTakePrev'),
+      takeNext: t('canvasTakeNext'),
+      extractFrame: t('canvasExtractFrame'),
+      altBranchBadge: t('canvasAltBranchBadge')
     }),
     [t]
   )
@@ -1270,6 +1405,16 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     () => ({
       toolSelect: t('canvasBottomSelect'),
       toolPan: t('canvasBottomPan'),
+      undo: t('canvasUndo'),
+      redo: t('canvasRedo'),
+      inputModeAuto: t('canvasInputModeAuto'),
+      inputModeMouse: t('canvasInputModeMouse'),
+      inputModeTrackpad: t('canvasInputModeTrackpad'),
+      inputModeTitle: t('canvasInputModeTitle'),
+      runScopeTitle: t('canvasRunScopeTitle'),
+      runScopeActive: t('canvasRunScopeActive'),
+      runScopeStale: t('canvasRunScopeStale'),
+      runScopeAll: t('canvasRunScopeAll'),
       zoomOut: t('canvasBottomZoomOut'),
       zoomIn: t('canvasBottomZoomIn'),
       resetZoom: '100%',
@@ -1362,6 +1507,21 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
           shortcut: 'Ctrl+D',
           onSelect: () => void handleDuplicateIds([node.id])
         },
+        ...(activePageId !== 'all'
+          ? [
+              {
+                id: 'remove_page',
+                label: t('canvasPagesRemoveFromPage'),
+                icon: 'layers' as StudioIconName,
+                onSelect: () => void handleAssignNodesToPage([node.id], 'all')
+              }
+            ]
+          : canvasPages.slice(0, 3).map((pg) => ({
+              id: `move_page_${pg.id}`,
+              label: `${t('canvasPagesAssignBtn')}: ${pg.title}`,
+              icon: 'layers' as StudioIconName,
+              onSelect: () => void handleAssignNodesToPage([node.id], pg.id, pg.title)
+            }))),
         ...(node.id !== 'node_export_master'
           ? [
               {
@@ -1409,7 +1569,10 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       }
     ]
   }, [
+    activePageId,
+    canvasPages,
     contextMenu,
+    handleAssignNodesToPage,
     handleBranchIds,
     handleDeleteNodes,
     handleDuplicateIds,
@@ -1663,7 +1826,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
           >
             <SemanticEdgesLayer
-              edges={edges}
+              edges={visibleEdges}
               nodeMap={nodeMap}
               selectedEdgeId={selectedEdgeId}
               runningShotIds={runningShotIds}
@@ -1679,7 +1842,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
               onDisconnectEdge={(id) => void handleDeleteEdge(id)}
             />
 
-            {nodes.map((node) => {
+            {visibleNodes.map((node) => {
               const shot = node.refId ? shotMap.get(node.refId) : undefined
               const asset = node.refId ? assetMap.get(node.refId) : undefined
               const thumb = resolveNodeThumbnail(node)
@@ -1750,6 +1913,17 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     onPushToTimeline={
                       onPushToTimeline
                         ? (mode) => void onPushToTimeline(mode === 'outdated' ? 'replace_outdated' : 'all')
+                        : undefined
+                    }
+                    onSwitchActiveTake={
+                      onSwitchActiveTake
+                        ? (sid, tid) => void onSwitchActiveTake(sid, tid)
+                        : undefined
+                    }
+                    onExtractFrameToNextShot={
+                      onExtractFrameToNextShot
+                        ? (srcNode, dataUrl, timeSec, videoPath) =>
+                            void onExtractFrameToNextShot(srcNode, dataUrl, timeSec, videoPath)
                         : undefined
                     }
                   />
@@ -1830,21 +2004,37 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             onClear={() => setSelectedNodeIds([])}
           />
 
+          {/* Lightweight Sub-Canvas Pages Bar (top-left floating inside viewport) */}
+          <CanvasPagesBar
+            pages={canvasPages}
+            activePageId={activePageId}
+            allLabel={t('canvasPagesAll')}
+            addLabel={t('canvasPagesAdd')}
+            onSelectPage={setActivePageId}
+            onAddPage={handleAddCanvasPage}
+          />
+
           {/* Floating Bottom Control Bar */}
           <CanvasBottomBar
             toolMode={toolMode}
+            inputMode={inputMode}
             zoom={zoom}
             minimapVisible={minimapVisible}
+            canUndo={Boolean(graph?.canUndo)}
+            canRedo={Boolean(graph?.canRedo)}
             busy={busy}
             isRunningWorkflow={runningShotIds.size > 0 || queuedShotIds.size > 0}
             labels={floatingBarLabels}
             onChangeToolMode={setToolMode}
+            onCycleInputMode={handleCycleInputMode}
+            onUndo={() => void handleUndo()}
+            onRedo={() => void handleRedo()}
             onZoomStep={(delta) => handleZoomAt(zoom + delta)}
             onResetZoom={() => handleZoomAt(1)}
             onFitView={() => handleFitView()}
             onAutoLayout={() => void onRefreshGraph(true)}
             onToggleMinimap={() => setMinimapVisible((v) => !v)}
-            onRunWorkflow={() => handleRunWorkflow()}
+            onRunWorkflow={(scope) => handleRunWorkflow(scope)}
           />
 
           {/* Empty state */}
@@ -2295,6 +2485,15 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
           mediaType={lightbox.mediaType}
           labels={floatingBarLabels}
           onClose={() => setLightbox(null)}
+        />
+      )}
+
+      {runReviewRows && (
+        <CanvasRunReviewModal
+          rows={runReviewRows}
+          lang={activeLang}
+          onCancel={() => setRunReviewRows(null)}
+          onConfirm={(payload) => void handleConfirmRunReview(payload)}
         />
       )}
     </div>

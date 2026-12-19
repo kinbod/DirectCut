@@ -15,7 +15,7 @@ export const MCP_SSOT_VERSION = '2.0.0' as const
 export const MCP_SSOT_TOOL_COUNT = 135 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = 'f6fab6c1562c2ce72f48727e5d5d39f90a001e04fff61fbc7ee0b2b3a3b241b3' as const
+export const MCP_SSOT_SHA256 = '4bbab86319455365bca62b00fea589fa623b94c35a9e31915efd2b627f09e496' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -1551,7 +1551,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Mutates infinite canvas nodes/edges with expectedRevision optimistic locking and bidirectional asset->shot reference sync.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['expectedRevision', 'addNodes', 'updateNodes', 'deleteNodeIds', 'removeNodeIds', 'connectEdges', 'addEdges', 'disconnectEdgeIds', 'removeEdgeIds', 'createLinkedEntities', 'syncProjectEntities', 'alignNodes', 'duplicateNodeIds', 'branchAb', 'markStaleFromNodeIds', 'clearStaleNodeIds', 'fanoutStage3dCameras', 'autoLayout']
+    paramNames: ['expectedRevision', 'addNodes', 'updateNodes', 'deleteNodeIds', 'removeNodeIds', 'connectEdges', 'addEdges', 'disconnectEdgeIds', 'removeEdgeIds', 'createLinkedEntities', 'syncProjectEntities', 'alignNodes', 'duplicateNodeIds', 'branchAb', 'markStaleFromNodeIds', 'clearStaleNodeIds', 'fanoutStage3dCameras', 'historyAction', 'assignCanvasPage', 'autoLayout']
   },
   {
     index: 124,

@@ -721,6 +721,26 @@ export const PanelRightIcon: React.FC<IconProps> = ({ size = 14, className, styl
   </svg>
 )
 
+export const UndoIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M5.6 3.5L2.4 6.7L5.6 9.9" />
+    <path d="M2.8 6.7H9.6C11.8 6.7 13.4 8.2 13.4 10.2C13.4 11.7 12.6 12.8 11.2 13.4" />
+  </svg>
+)
+
+export const RedoIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M10.4 3.5L13.6 6.7L10.4 9.9" />
+    <path d="M13.2 6.7H6.4C4.2 6.7 2.6 8.2 2.6 10.2C2.6 11.7 3.4 12.8 4.8 13.4" />
+  </svg>
+)
+
+export const CheckIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M3 8.4L6.3 11.7L13 4.6" />
+  </svg>
+)
+
 export type StudioIconName =
   | 'home'
   | 'book'
@@ -818,6 +838,9 @@ export type StudioIconName =
   | 'at'
   | 'expand'
   | 'panelRight'
+  | 'undo'
+  | 'redo'
+  | 'check'
 
 const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   home: HomeIcon,
@@ -915,7 +938,10 @@ const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   copy: CopyIcon,
   at: AtIcon,
   expand: ExpandIcon,
-  panelRight: PanelRightIcon
+  panelRight: PanelRightIcon,
+  undo: UndoIcon,
+  redo: RedoIcon,
+  check: CheckIcon
 }
 
 export const StudioIcon: React.FC<IconProps & { name: StudioIconName }> = ({ name, size = 13, className, style }) => {

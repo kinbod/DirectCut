@@ -7536,6 +7536,32 @@
             "type": "boolean",
             "description": "Fan out stage3d.cameras into linked shots connected from node_stage3d_main."
           },
+          "historyAction": {
+            "type": "string",
+            "enum": [
+              "undo",
+              "redo"
+            ],
+            "description": "Execute atomic Studio/Canvas undo or redo and return the restored graph."
+          },
+          "assignCanvasPage": {
+            "type": "object",
+            "description": "Assign nodes to a sub-canvas page {nodeIds, pageId, pageTitle?}.",
+            "properties": {
+              "nodeIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pageId": {
+                "type": "string"
+              },
+              "pageTitle": {
+                "type": "string"
+              }
+            }
+          },
           "autoLayout": {
             "type": "boolean",
             "description": "Re-layout nodes cleanly after mutations."

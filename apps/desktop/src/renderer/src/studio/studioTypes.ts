@@ -245,6 +245,10 @@ export interface StudioCanvasGraph {
   revision: number
   nodes: StudioCanvasNode[]
   edges: StudioCanvasEdge[]
+  canUndo?: boolean
+  canRedo?: boolean
+  undoDepth?: number
+  redoDepth?: number
 }
 
 export interface StudioSubtitleCue {

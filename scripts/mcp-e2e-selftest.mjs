@@ -6973,7 +6973,30 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const cV2Fanout = await callTool('mutate_canvas_graph', { fanoutStage3dCameras: true })
       const hasStage3dNode = (cV2Fanout.parsed?.nodes || []).some((n) => n.kind === 'stage3d')
       const fanoutShotsBeforeCleanup = (cV2Fanout.parsed?.nodes || []).filter((n) => n.kind === 'shot').length
+
+      // Canvas v2.5: atomic historyAction undo/redo + assignCanvasPage persistence + canUndo/canRedo metadata
+      const cV2UndoTestCreate = await callTool('mutate_canvas_graph', {
+        createLinkedEntities: false,
+        addNodes: [{ id: 'tmp_v25_page_node', kind: 'script', label: 'V25 Page Script', x: 180, y: 180 }]
+      })
+      const cV25HasUndoFlag = Boolean(cV2UndoTestCreate.parsed?.canUndo)
+      const cV25Undone = await callTool('mutate_canvas_graph', { historyAction: 'undo' })
+      const cV25NodeRemovedByUndo = !(cV25Undone.parsed?.nodes || []).some((n) => n.id === 'tmp_v25_page_node')
+      const cV25CanRedo = Boolean(cV25Undone.parsed?.canRedo)
+      // Passive read-only autoSync MUST keep redo stack intact
+      const cV25SyncAfterUndo = await callTool('get_canvas_graph', { autoSync: true })
+      const cV25KeepsRedo = Boolean(cV25SyncAfterUndo.parsed?.canRedo)
+      const cV25Redone = await callTool('mutate_canvas_graph', { historyAction: 'redo' })
+      const cV25NodeRestoredByRedo = (cV25Redone.parsed?.nodes || []).some((n) => n.id === 'tmp_v25_page_node')
+      await callTool('mutate_canvas_graph', {
+        assignCanvasPage: { nodeIds: ['tmp_v25_page_node'], pageId: 'page_e2e_a', pageTitle: 'Scene E2E' }
+      })
+      const cV25PageSync = await callTool('get_canvas_graph', { autoSync: true })
+      const cV25PageNode = (cV25PageSync.parsed?.nodes || []).find((n) => n.id === 'tmp_v25_page_node')
+      const cV25PageOk = cV25PageNode?.data?.canvasPageId === 'page_e2e_a' && cV25PageNode?.data?.canvasPageTitle === 'Scene E2E'
+
       const v2CleanupNodeIds = [
+        'tmp_v25_page_node',
         ...(v2SpawnShotNode ? [v2SpawnShotNode.id] : []),
         ...(v2BranchNode ? [v2BranchNode.id] : []),
         ...(cV2Fanout.parsed?.createdNodeIds || []).filter((id) => String(id).startsWith('node_shot_'))
@@ -6994,8 +7017,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           !edgeResurrected &&
           !cV2Fanout.isError &&
           hasStage3dNode &&
-          fanoutShotsBeforeCleanup >= 3,
-        `shotId=${v2ShotId} branchB=${Boolean(v2BranchNode)} resurrected=${edgeResurrected} s3d=${hasStage3dNode} shotsAfterFanout=${fanoutShotsBeforeCleanup}`
+          fanoutShotsBeforeCleanup >= 3 &&
+          cV25HasUndoFlag &&
+          cV25NodeRemovedByUndo &&
+          cV25CanRedo &&
+          cV25KeepsRedo &&
+          cV25NodeRestoredByRedo &&
+          cV25PageOk,
+        `shotId=${v2ShotId} branchB=${Boolean(v2BranchNode)} resurrected=${edgeResurrected} s3d=${hasStage3dNode} shotsAfterFanout=${fanoutShotsBeforeCleanup} v25(undo=${cV25NodeRemovedByUndo},keepsRedo=${cV25KeepsRedo},redo=${cV25NodeRestoredByRedo},page=${cV25PageOk})`
       )
       const lintOk = await callTool('lint_h3_prompt', { scope: 'project', tier: 'draft' })
       const batchDry = await callTool('batch_render_shots', { dryRun: true, tier: 'draft' })

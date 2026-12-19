@@ -4657,10 +4657,84 @@ async function runUiSuite(cdp) {
     }
   }
 
+  // Canvas v2.5 micro-interaction checks: pages bar, input mode toggle, undo/redo buttons, style presets, pre-run review modal
+  const m15PagesBarOk = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-pages-bar"]'))`)
+  let m15PageAdded = false
+  if (m15PagesBarOk) {
+    await clickSelector('[data-testid="btn-canvas-add-page"]')
+    await sleep(140)
+    m15PageAdded = await evalJson(`document.querySelectorAll('[data-testid^="btn-canvas-page-"]').length >= 2`)
+    await clickSelector('[data-testid="btn-canvas-page-all"]')
+    await sleep(140)
+  }
+
+  const m15InputModeBefore = await evalJson(`(document.querySelector('[data-testid="btn-canvas-input-mode"]')?.textContent || '').trim()`)
+  await clickSelector('[data-testid="btn-canvas-input-mode"]')
+  await sleep(100)
+  const m15InputModeAfter = await evalJson(`(document.querySelector('[data-testid="btn-canvas-input-mode"]')?.textContent || '').trim()`)
+  const m15InputModeCycled = Boolean(m15InputModeBefore && m15InputModeAfter && m15InputModeBefore !== m15InputModeAfter)
+  // Cycle back to Auto
+  await clickSelector('[data-testid="btn-canvas-input-mode"]')
+  await sleep(60)
+  await clickSelector('[data-testid="btn-canvas-input-mode"]')
+  await sleep(60)
+
+  const m15UndoRedoBtns = await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-undo"]') && document.querySelector('[data-testid="btn-canvas-redo"]'))`)
+
+  // Re-select first node to test style preset popover
+  let m15PresetsOk = false
+  if (m15InitialNode) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
+    await sleep(180)
+    const hasPresetsBtn = await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-dock-presets"]'))`)
+    if (hasPresetsBtn) {
+      await clickSelector('[data-testid="btn-canvas-dock-presets"]')
+      await sleep(140)
+      const popOpen = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-dock-presets-popover"]'))`)
+      if (popOpen) {
+        await clickSelector('[data-testid="btn-canvas-preset-cam_wide_establishing"]')
+        await sleep(120)
+        const promptVal = await evalJson(`document.querySelector('[data-testid="canvas-dock-prompt"]')?.value || ''`)
+        m15PresetsOk = promptVal.toLowerCase().includes('24mm')
+        // Toggle back off cleanly
+        await clickSelector('[data-testid="btn-canvas-preset-cam_wide_establishing"]')
+        await sleep(80)
+        await clickSelector('[data-testid="btn-canvas-dock-presets"]')
+      }
+    }
+  }
+
+  // Open Run Review Modal & close via Escape
+  await clickSelector('[data-testid="btn-canvas-run-workflow"]')
+  await sleep(200)
+  const m15ReviewModalOpen = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-run-review-modal"]'))`)
+  if (m15ReviewModalOpen) {
+    const hasAutofix = await evalJson(`Boolean(document.querySelector('[data-testid="btn-run-review-autofix-all"]'))`)
+    if (hasAutofix) {
+      await clickSelector('[data-testid="btn-run-review-autofix-all"]')
+      await sleep(120)
+    }
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await sleep(120)
+  }
+
   assertCheck(
     'M15_opentv_canvas_v2_dock_quickconnect_and_bars',
-    Boolean(m15BottomBarOk && m15SelectActive && m15DockVisible && m15DockInViewport && m15MentionOpened && m15QuickConnectOpened),
-    `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened} quickConnect=${m15QuickConnectOpened}`
+    Boolean(
+      m15BottomBarOk &&
+        m15SelectActive &&
+        m15DockVisible &&
+        m15DockInViewport &&
+        m15MentionOpened &&
+        m15QuickConnectOpened &&
+        m15PagesBarOk &&
+        m15PageAdded &&
+        m15InputModeCycled &&
+        m15UndoRedoBtns &&
+        m15ReviewModalOpen
+    ),
+    `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened} quickConnect=${m15QuickConnectOpened} pages=${m15PagesBarOk}/${m15PageAdded} inputMode=${m15InputModeBefore}->${m15InputModeAfter} undoRedo=${m15UndoRedoBtns} presets=${m15PresetsOk} reviewModal=${m15ReviewModalOpen}`
   )
 
   // =========================================================================

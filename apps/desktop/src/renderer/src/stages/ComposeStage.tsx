@@ -168,7 +168,15 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             false
           )
           if (res) {
-            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            studio.setCanvasGraph({
+              revision: res.revision,
+              nodes: res.nodes || [],
+              edges: res.edges || [],
+              canUndo: res.canUndo,
+              canRedo: res.canRedo,
+              undoDepth: res.undoDepth,
+              redoDepth: res.redoDepth
+            })
             return true
           }
           return false
@@ -274,7 +282,15 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             false
           )
           if (res) {
-            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            studio.setCanvasGraph({
+              revision: res.revision,
+              nodes: res.nodes || [],
+              edges: res.edges || [],
+              canUndo: res.canUndo,
+              canRedo: res.canRedo,
+              undoDepth: res.undoDepth,
+              redoDepth: res.redoDepth
+            })
           }
         }}
         onBranchAb={async (nodeIds) => {
@@ -285,7 +301,15 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             false
           )
           if (res) {
-            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            studio.setCanvasGraph({
+              revision: res.revision,
+              nodes: res.nodes || [],
+              edges: res.edges || [],
+              canUndo: res.canUndo,
+              canRedo: res.canRedo,
+              undoDepth: res.undoDepth,
+              redoDepth: res.redoDepth
+            })
             await studio.refreshState()
           }
         }}
@@ -297,7 +321,15 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             false
           )
           if (res) {
-            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            studio.setCanvasGraph({
+              revision: res.revision,
+              nodes: res.nodes || [],
+              edges: res.edges || [],
+              canUndo: res.canUndo,
+              canRedo: res.canRedo,
+              undoDepth: res.undoDepth,
+              redoDepth: res.redoDepth
+            })
             await studio.refreshState()
           }
         }}
@@ -309,7 +341,15 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             false
           )
           if (res) {
-            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            studio.setCanvasGraph({
+              revision: res.revision,
+              nodes: res.nodes || [],
+              edges: res.edges || [],
+              canUndo: res.canUndo,
+              canRedo: res.canRedo,
+              undoDepth: res.undoDepth,
+              redoDepth: res.redoDepth
+            })
           }
         }}
         onRunShotsBatch={async (shotIds) => {
@@ -342,6 +382,94 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             return asset.id
           }
           return null
+        }}
+        onSwitchActiveTake={async (shotId, takeId) => {
+          const res = await studio.runAction(
+            'manage_takes',
+            { action: 'set_active', shotId, takeId },
+            zh ? '已切换当前镜头版本' : 'Switched active take',
+            false
+          )
+          if (res) {
+            await studio.refreshCanvasGraph(false)
+          }
+        }}
+        onExtractFrameToNextShot={async (srcNode, dataUrl, timeSec) => {
+          if (!dataUrl) {
+            onNotify(zh ? '视频帧尚未加载完成，请先播放或拖帧后再试' : 'Video frame not ready yet; play or scrub first', true)
+            return
+          }
+          const saved = await window.directStudio?.saveDataUrlImage?.(
+            dataUrl,
+            `frame_${srcNode.id}_${Math.round(timeSec * 100)}`
+          )
+          if (!saved?.ok || !saved.filePath) {
+            onNotify(zh ? '保存定格帧失败' : 'Failed to save extracted frame', true)
+            return
+          }
+          const asset = await studio.runAction<{ id: string }>(
+            'import_asset',
+            {
+              filePath: saved.filePath,
+              kind: 'scene',
+              name: `${srcNode.label} @ ${timeSec.toFixed(1)}s`
+            },
+            undefined,
+            false
+          )
+          if (!asset?.id) return
+          const frameNodeId = `node_asset_${asset.id}`
+          const nextShotTmpId = `node_shot_ext_${Date.now().toString(36)}`
+          const nextX = Math.round(srcNode.x + (srcNode.width || 300) + 96)
+          const nextY = Math.round(srcNode.y)
+          const mutRes = await studio.runAction<StudioCanvasGraph>(
+            'mutate_canvas_graph',
+            {
+              createLinkedEntities: true,
+              addNodes: [
+                {
+                  id: nextShotTmpId,
+                  kind: 'shot',
+                  refId: '',
+                  label: zh ? `${srcNode.label} · 续写` : `${srcNode.label} · Cont.`,
+                  x: nextX,
+                  y: nextY,
+                  data: {
+                    mode: 'i2va',
+                    prompt: `Continue smoothly from the previous frame at ${timeSec.toFixed(1)}s with natural cinema motion.`
+                  }
+                }
+              ],
+              connectEdges: [
+                {
+                  id: `edge_ext_ff_${Date.now().toString(36)}`,
+                  fromNodeId: frameNodeId,
+                  toNodeId: nextShotTmpId,
+                  port: 'first_frame'
+                },
+                {
+                  id: `edge_ext_flow_${Date.now().toString(36)}`,
+                  fromNodeId: srcNode.id,
+                  toNodeId: nextShotTmpId,
+                  port: 'flow'
+                }
+              ]
+            },
+            zh ? `已定格 ${timeSec.toFixed(1)}s 帧并创建续写分镜` : `Extracted ${timeSec.toFixed(1)}s frame into next shot`,
+            false
+          )
+          if (mutRes) {
+            studio.setCanvasGraph({
+              revision: mutRes.revision,
+              nodes: mutRes.nodes || [],
+              edges: mutRes.edges || [],
+              canUndo: mutRes.canUndo,
+              canRedo: mutRes.canRedo,
+              undoDepth: mutRes.undoDepth,
+              redoDepth: mutRes.redoDepth
+            })
+            await studio.refreshState()
+          }
         }}
           />
         </Suspense>

@@ -215,6 +215,10 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
         cg["shotCount"] = p.shots.size();
         cg["assetCount"] = p.assets.size();
         cg["subtitleCount"] = p.subtitles.size();
+        cg["canUndo"] = model_.can_undo();
+        cg["canRedo"] = model_.can_redo();
+        cg["undoDepth"] = model_.undo_depth();
+        cg["redoDepth"] = model_.redo_depth();
         return tool_ok(std::move(cg));
     }
 
@@ -233,6 +237,10 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
         nlohmann::json cg = to_json(p.canvas);
         cg["ok"] = true;
         cg["shotCount"] = p.shots.size();
+        cg["canUndo"] = model_.can_undo();
+        cg["canRedo"] = model_.can_redo();
+        cg["undoDepth"] = model_.undo_depth();
+        cg["redoDepth"] = model_.redo_depth();
         if (!meta.created_node_ids.empty()) cg["createdNodeIds"] = meta.created_node_ids;
         if (!meta.remapped_node_ids.empty()) cg["remappedNodeIds"] = meta.remapped_node_ids;
         if (!meta.created_shot_ids.empty()) cg["createdShotIds"] = meta.created_shot_ids;

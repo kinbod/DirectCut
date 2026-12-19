@@ -3724,14 +3724,22 @@ export function App(): React.ReactElement {
     onOpenProject: () => void handleOpenRoom(),
     onUndo: () => {
       if (activeStage === 'produce' || activeStage === 'compose' || activeStage === 'assets') {
-        void studio.runAction('history', { action: 'undo' }, language === 'zh-CN' ? '已撤销' : 'Undo', false)
+        void studio
+          .runAction('history', { action: 'undo', scope: 'studio' }, language === 'zh-CN' ? '已撤销' : 'Undo', false)
+          .then(() => {
+            if (activeStage === 'compose') void studio.refreshCanvasGraph(false)
+          })
       } else {
         doUndo()
       }
     },
     onRedo: () => {
       if (activeStage === 'produce' || activeStage === 'compose' || activeStage === 'assets') {
-        void studio.runAction('history', { action: 'redo' }, language === 'zh-CN' ? '已重做' : 'Redo', false)
+        void studio
+          .runAction('history', { action: 'redo', scope: 'studio' }, language === 'zh-CN' ? '已重做' : 'Redo', false)
+          .then(() => {
+            if (activeStage === 'compose') void studio.refreshCanvasGraph(false)
+          })
       } else {
         doRedo()
       }

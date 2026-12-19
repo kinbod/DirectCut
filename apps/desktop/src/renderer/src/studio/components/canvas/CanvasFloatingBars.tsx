@@ -1,10 +1,10 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useEffect, useMemo, useRef } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { StudioIcon, type StudioIconName } from '../../../components/Icons'
 import { buildMediaUrl } from '../../studioTypes'
-import type { CanvasAlignMode, CanvasToolMode } from './canvasPortsAndLayout'
+import type { CanvasAlignMode, CanvasInputMode, CanvasRunScope, CanvasToolMode } from './canvasPortsAndLayout'
 
 const ACCENT_OUTLINE_BTN_STYLE: React.CSSProperties = {
   background:
@@ -23,28 +23,40 @@ function lbl(labels: Record<string, string> | undefined, key: string, fallback: 
 
 export interface CanvasBottomBarProps {
   toolMode: CanvasToolMode
+  inputMode?: CanvasInputMode
   zoom: number
   minimapVisible: boolean
+  canUndo?: boolean
+  canRedo?: boolean
   busy: boolean
   isRunningWorkflow?: boolean
   labels?: Record<string, string>
   onChangeToolMode: (mode: CanvasToolMode) => void
+  onCycleInputMode?: () => void
+  onUndo?: () => void
+  onRedo?: () => void
   onZoomStep: (delta: number) => void
   onResetZoom?: () => void
   onFitView: () => void
   onAutoLayout: () => void
   onToggleMinimap: () => void
-  onRunWorkflow: () => void
+  onRunWorkflow: (scope?: CanvasRunScope) => void
 }
 
 export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
   toolMode,
+  inputMode = 'auto',
   zoom,
   minimapVisible,
+  canUndo = false,
+  canRedo = false,
   busy,
   isRunningWorkflow = false,
   labels,
   onChangeToolMode,
+  onCycleInputMode,
+  onUndo,
+  onRedo,
   onZoomStep,
   onResetZoom,
   onFitView,
@@ -52,6 +64,25 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
   onToggleMinimap,
   onRunWorkflow
 }) => {
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const scopeRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!scopeOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (scopeRef.current && !scopeRef.current.contains(e.target as Node)) setScopeOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [scopeOpen])
+
+  const inputModeLabel =
+    inputMode === 'mouse'
+      ? lbl(labels, 'inputModeMouse', 'Mouse')
+      : inputMode === 'trackpad'
+        ? lbl(labels, 'inputModeTrackpad', 'Pad')
+        : lbl(labels, 'inputModeAuto', 'Auto')
+
   return (
     <div
       className="dc-canvas-bottom-bar"
@@ -78,6 +109,31 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
           onClick={() => onChangeToolMode('pan')}
         >
           <StudioIcon name="hand" size={13} />
+        </button>
+      </div>
+
+      <div className="dc-canvas-bar-sep" />
+
+      <div className="dc-canvas-bar-group">
+        <button
+          type="button"
+          className="dc-canvas-bar-btn"
+          data-testid="btn-canvas-undo"
+          title={lbl(labels, 'undo', 'Undo (Ctrl+Z)')}
+          disabled={busy || !canUndo}
+          onClick={() => onUndo?.()}
+        >
+          <StudioIcon name="undo" size={13} />
+        </button>
+        <button
+          type="button"
+          className="dc-canvas-bar-btn"
+          data-testid="btn-canvas-redo"
+          title={lbl(labels, 'redo', 'Redo (Ctrl+Y)')}
+          disabled={busy || !canRedo}
+          onClick={() => onRedo?.()}
+        >
+          <StudioIcon name="redo" size={13} />
         </button>
       </div>
 
@@ -141,24 +197,147 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
         >
           <StudioIcon name="grid" size={13} />
         </button>
+        {onCycleInputMode && (
+          <button
+            type="button"
+            className="dc-canvas-bar-mode-pill"
+            data-testid="btn-canvas-input-mode"
+            title={lbl(labels, 'inputModeTitle', 'Input gesture mode')}
+            onClick={onCycleInputMode}
+          >
+            {inputModeLabel}
+          </button>
+        )}
       </div>
 
       <div className="dc-canvas-bar-sep" />
 
+      <div className="dc-canvas-run-split" ref={scopeRef}>
+        <button
+          type="button"
+          className="btn btn-xs dc-canvas-run-workflow-btn"
+          data-testid="btn-canvas-run-workflow"
+          style={ACCENT_OUTLINE_BTN_STYLE}
+          disabled={busy}
+          onClick={() => onRunWorkflow('active_branch')}
+        >
+          <StudioIcon name={isRunningWorkflow ? 'hourglass' : 'play'} size={12} />
+          <span>
+            {isRunningWorkflow
+              ? lbl(labels, 'runningWorkflow', 'Running...')
+              : lbl(labels, 'runWorkflow', 'Run Workflow')}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="dc-canvas-bar-btn dc-canvas-run-scope-btn"
+          data-testid="btn-canvas-run-scope"
+          title={lbl(labels, 'runScopeTitle', 'Run scope')}
+          disabled={busy}
+          onClick={() => setScopeOpen((v) => !v)}
+        >
+          ▾
+        </button>
+        {scopeOpen && (
+          <div className="dc-canvas-scope-menu" data-testid="canvas-run-scope-menu">
+            <button
+              type="button"
+              className="dc-canvas-scope-item"
+              onClick={() => {
+                setScopeOpen(false)
+                onRunWorkflow('active_branch')
+              }}
+            >
+              {lbl(labels, 'runScopeActive', 'Active branch')}
+            </button>
+            <button
+              type="button"
+              className="dc-canvas-scope-item"
+              onClick={() => {
+                setScopeOpen(false)
+                onRunWorkflow('stale_only')
+              }}
+            >
+              {lbl(labels, 'runScopeStale', 'Stale only')}
+            </button>
+            <button
+              type="button"
+              className="dc-canvas-scope-item"
+              onClick={() => {
+                setScopeOpen(false)
+                onRunWorkflow('all')
+              }}
+            >
+              {lbl(labels, 'runScopeAll', 'All shots')}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ============================================================================
+// CanvasPagesBar (Lightweight Sub-Canvas View Tabs)
+// ============================================================================
+
+export interface CanvasPageTab {
+  id: string
+  title: string
+  count?: number
+}
+
+export interface CanvasPagesBarProps {
+  pages: CanvasPageTab[]
+  activePageId: string
+  allLabel: string
+  addLabel: string
+  onSelectPage: (pageId: string) => void
+  onAddPage: () => void
+}
+
+export const CanvasPagesBar: React.FC<CanvasPagesBarProps> = ({
+  pages,
+  activePageId,
+  allLabel,
+  addLabel,
+  onSelectPage,
+  onAddPage
+}) => {
+  return (
+    <div
+      className="dc-canvas-pages-bar"
+      data-testid="canvas-pages-bar"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
       <button
         type="button"
-        className="btn btn-xs dc-canvas-run-workflow-btn"
-        data-testid="btn-canvas-run-workflow"
-        style={ACCENT_OUTLINE_BTN_STYLE}
-        disabled={busy}
-        onClick={onRunWorkflow}
+        className={`dc-canvas-page-tab ${activePageId === 'all' ? 'is-active' : ''}`}
+        data-testid="btn-canvas-page-all"
+        onClick={() => onSelectPage('all')}
       >
-        <StudioIcon name={isRunningWorkflow ? 'hourglass' : 'play'} size={12} />
-        <span>
-          {isRunningWorkflow
-            ? lbl(labels, 'runningWorkflow', 'Running...')
-            : lbl(labels, 'runWorkflow', 'Run Workflow')}
-        </span>
+        {allLabel}
+      </button>
+      {pages.map((pg) => (
+        <button
+          key={pg.id}
+          type="button"
+          className={`dc-canvas-page-tab ${activePageId === pg.id ? 'is-active' : ''}`}
+          data-testid={`btn-canvas-page-${pg.id}`}
+          onClick={() => onSelectPage(pg.id)}
+        >
+          <span>{pg.title}</span>
+          {typeof pg.count === 'number' && <span className="dc-canvas-page-count">{pg.count}</span>}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="dc-canvas-page-add"
+        data-testid="btn-canvas-add-page"
+        title={addLabel}
+        onClick={onAddPage}
+      >
+        +
       </button>
     </div>
   )

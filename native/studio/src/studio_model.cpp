@@ -452,6 +452,24 @@ bool StudioModel::set_active_take(const std::string& shot_id, const std::string&
     if (s->active_take_id == take_id) return true;
     push_undo_snapshot();
     s->active_take_id = take_id;
+    const ShotTake* active_tk = s->resolved_take();
+    const std::string take_path = active_tk ? active_tk->output_path : std::string();
+    std::vector<std::string> source_nids;
+    for (auto& n : project_.canvas.nodes) {
+        if (n.ref_id == shot_id || n.id == "node_shot_" + shot_id) {
+            if (!n.data.is_object()) n.data = nlohmann::json::object();
+            n.data["stale"] = false;
+            if (n.data.contains("staleReason")) n.data.erase("staleReason");
+            n.data["takePath"] = take_path;
+            n.data["hasTake"] = (active_tk != nullptr);
+            n.data["takeCount"] = s->takes.size();
+            source_nids.push_back(n.id);
+        }
+    }
+    if (!source_nids.empty()) {
+        propagate_stale_downstream(project_.canvas, source_nids, &project_, "upstream_take_switched");
+        project_.canvas.revision = std::max<int64_t>(1, project_.canvas.revision) + 1;
+    }
     return true;
 }
 
@@ -571,14 +589,14 @@ StudioCanvasGraph build_synced_canvas_graph(const StudioProject& proj, bool forc
         auto it = prev_by_id.find(id);
         if (it != prev_by_id.end()) {
             if (it->second.data.is_object()) {
-                if (!node.data.contains("stale") && it->second.data.contains("stale")) {
-                    node.data["stale"] = it->second.data["stale"];
-                } else if (node.data.contains("stale") && it->second.data.contains("stale") &&
-                           it->second.data["stale"].is_boolean()) {
-                    node.data["stale"] = it->second.data["stale"];
+                for (auto dit = it->second.data.begin(); dit != it->second.data.end(); ++dit) {
+                    if (!node.data.contains(dit.key())) {
+                        node.data[dit.key()] = dit.value();
+                    }
                 }
-                if (!node.data.contains("staleReason") && it->second.data.contains("staleReason")) {
-                    node.data["staleReason"] = it->second.data["staleReason"];
+                if (node.data.contains("stale") && it->second.data.contains("stale") &&
+                    it->second.data["stale"].is_boolean()) {
+                    node.data["stale"] = it->second.data["stale"];
                 }
             }
             if (!force_layout) {
@@ -833,7 +851,9 @@ void StudioModel::sync_canvas_from_project(bool force_layout) {
     if (synced == project_.canvas) {
         return;
     }
-    push_undo_snapshot();
+    if (force_layout) {
+        push_undo_snapshot();
+    }
     project_.canvas = std::move(synced);
 }
 
@@ -844,6 +864,27 @@ bool StudioModel::mutate_canvas(
     CanvasMutateMeta* meta_out) {
     if (!ops.is_object()) {
         if (err_out) *err_out = "mutate_canvas expects an object payload";
+        return false;
+    }
+    if (ops.contains("historyAction") && ops.at("historyAction").is_string()) {
+        const std::string h_act = ops.at("historyAction").get<std::string>();
+        if (h_act == "undo") {
+            if (!this->undo()) {
+                if (err_out) *err_out = "Nothing to undo";
+                return false;
+            }
+            project_.canvas = build_synced_canvas_graph(project_, false);
+            return true;
+        }
+        if (h_act == "redo") {
+            if (!this->redo()) {
+                if (err_out) *err_out = "Nothing to redo";
+                return false;
+            }
+            project_.canvas = build_synced_canvas_graph(project_, false);
+            return true;
+        }
+        if (err_out) *err_out = "Invalid historyAction: " + h_act;
         return false;
     }
     const int64_t current_rev = std::max<int64_t>(1, project_.canvas.revision);
@@ -1215,7 +1256,11 @@ bool StudioModel::mutate_canvas(
                     dup.data["takePath"] = tk ? tk->output_path : "";
                     dup.data["stale"] = false;
                     if (dup.data.contains("staleReason")) dup.data.erase("staleReason");
-                    if (branch_ab) dup.data["branch"] = "B";
+                    if (branch_ab) {
+                        dup.data["branch"] = "B";
+                        dup.data["isAltBranch"] = true;
+                        dup.data["branchOf"] = orig->id;
+                    }
 
                     for (const auto& e : project_.canvas.edges) {
                         if (e.to_node_id == orig->id && e.port != "flow") {
@@ -1305,6 +1350,29 @@ bool StudioModel::mutate_canvas(
             if (x.is_string()) ids.push_back(resolve_id(x.get<std::string>()));
         }
         clear_stale_nodes(project_.canvas, ids);
+    }
+
+    if (ops.contains("assignCanvasPage") && ops.at("assignCanvasPage").is_object()) {
+        const auto& pg = ops.at("assignCanvasPage");
+        const std::string page_id = pg.value("pageId", "");
+        const std::string page_title = pg.value("pageTitle", "");
+        if (pg.contains("nodeIds") && pg.at("nodeIds").is_array()) {
+            std::set<std::string> target_ids;
+            for (const auto& x : pg.at("nodeIds")) {
+                if (x.is_string()) target_ids.insert(resolve_id(x.get<std::string>()));
+            }
+            for (auto& n : project_.canvas.nodes) {
+                if (!target_ids.count(n.id)) continue;
+                if (!n.data.is_object()) n.data = nlohmann::json::object();
+                if (page_id.empty() || page_id == "all") {
+                    if (n.data.contains("canvasPageId")) n.data.erase("canvasPageId");
+                    if (n.data.contains("canvasPageTitle")) n.data.erase("canvasPageTitle");
+                } else {
+                    n.data["canvasPageId"] = page_id;
+                    if (!page_title.empty()) n.data["canvasPageTitle"] = page_title;
+                }
+            }
+        }
     }
 
     if (ops.value("fanoutStage3dCameras", false)) {
