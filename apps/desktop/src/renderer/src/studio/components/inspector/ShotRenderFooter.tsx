@@ -44,7 +44,14 @@ const CAPABILITY_NAME_KEYS: Record<string, StudioTranslationKey> = {
   seedvr2_7b: 'capNameSeed7b',
   seedvr2_7b_sharp: 'capNameSeed7bSharp',
   h3_latent_upscaler: 'capNameLatentUp',
-  fun_controlnet: 'capNameControlNet'
+  fun_controlnet: 'capNameControlNet',
+  taomate_refvsr: 'capNameTaomateRefvsr',
+  anyflow2_ref2va: 'capNameAnyflow2Ref',
+  anyflow2_t2va: 'capNameAnyflow2T2v',
+  pika_h3_flex: 'capNamePikaFlex',
+  lightx2v_turbo: 'capNameLightx2v',
+  singularity_v1_3: 'capNameSingularity',
+  codec_opsd_ref2va: 'capNameCodecOpsd'
 }
 
 const CAPABILITY_DEFAULT_PACK: Record<string, string> = {
@@ -61,7 +68,14 @@ const CAPABILITY_DEFAULT_PACK: Record<string, string> = {
   seedvr2_7b: 'seedvr2_7b',
   seedvr2_7b_sharp: 'seedvr2_7b_sharp',
   h3_latent_upscaler: 'h3_latent_upscaler',
-  fun_controlnet: 'fun_controlnet'
+  fun_controlnet: 'fun_controlnet',
+  taomate_refvsr: 'taomate_refvsr',
+  anyflow2_ref2va: 'anyflow2_ref2va',
+  anyflow2_t2va: 'anyflow2_t2va',
+  pika_h3_flex: 'pika_h3_flex',
+  lightx2v_turbo: 'lightx2v_turbo',
+  singularity_v1_3: 'singularity_v1_3',
+  codec_opsd_ref2va: 'codec_opsd_ref2va'
 }
 
 const H3_COMMON_FILE_RE = /(qwen3vl_32b|video_vae|audio_vae)/i
@@ -149,6 +163,15 @@ export function resolveShotRenderCapabilities(
     primaryMissing = check('h3_fl2va')
   } else if (engine === 'h3_full_30step') {
     primaryMissing = check(shot.mode === 'ref2va' ? 'h3_ref2va' : 'h3_fl2va')
+  } else if (
+    engine === 'anyflow2_ref2va' ||
+    engine === 'anyflow2_t2va' ||
+    engine === 'pika_h3_flex' ||
+    engine === 'lightx2v_turbo' ||
+    engine === 'singularity_v1_3' ||
+    engine === 'codec_opsd_ref2va'
+  ) {
+    primaryMissing = check(engine)
   } else {
     // Auto routing by shot.mode
     if (shot.mode === 'ref2va') {
@@ -174,6 +197,12 @@ export function resolveShotRenderCapabilities(
       twoStageMissing = check('seedvr2_7b')
     } else if (shot.twoStageUpscaler === 'relayvsr_x2') {
       twoStageMissing = check('relayvsr_x2')
+    } else if (shot.twoStageUpscaler === 'relayvsr_x4') {
+      twoStageMissing = check('relayvsr_x4')
+    } else if (shot.twoStageUpscaler === 'taomate_refvsr') {
+      twoStageMissing = check('taomate_refvsr')
+    } else if (shot.twoStageUpscaler === 'h3_latent_upscaler') {
+      twoStageMissing = check('h3_latent_upscaler')
     }
   }
 

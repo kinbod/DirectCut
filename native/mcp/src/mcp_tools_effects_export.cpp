@@ -100,7 +100,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
     // ---- 10. get_frame ----
     if (name == "get_frame") {
         if (p.clips.empty()) throw ToolError("The timeline is empty.");
-        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
         const double aspect = static_cast<double>(std::max(1, p.width)) / static_cast<double>(std::max(1, p.height));
         uint32_t out_w = 640;
         uint32_t out_h = 360;
@@ -1648,7 +1648,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
 
     // ---- 51. get_histogram ----
     if (name == "get_histogram") {
-        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
         const double aspect = static_cast<double>(std::max(1, p.width)) / static_cast<double>(std::max(1, p.height));
         uint32_t out_w = 320;
         uint32_t out_h = 180;
@@ -1743,7 +1743,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
 
     // ---- 59. get_scopes ----
     if (name == "get_scopes") {
-        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
         const std::string mode = to_lower(trim_str(args.value("mode", "all")));
         if (mode != "all" && mode != "histogram" && mode != "waveform" && mode != "parade") {
             throw ToolError("mode is all, histogram, waveform or parade.");

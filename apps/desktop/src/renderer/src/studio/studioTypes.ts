@@ -23,11 +23,23 @@ export type VideoEngineId =
   | 'pi_h3_1_5_4step'
   | 'pi_h3_1_5_2step'
   | 'h3_full_30step'
+  | 'anyflow2_ref2va'
+  | 'anyflow2_t2va'
+  | 'pika_h3_flex'
+  | 'lightx2v_turbo'
+  | 'singularity_v1_3'
+  | 'codec_opsd_ref2va'
   | 'viggle_swap'
   | 'viggle_edit'
-export type TwoStageUpscalerId = 'none' | 'seedvr2_7b_lab_1080p' | 'relayvsr_x2'
-export type ViggleQuantMode = 'nvfp4' | 'nvfp4a8'
-export type SpectralMode = 'off' | 'on' | 'fixed'
+export type TwoStageUpscalerId =
+  | 'none'
+  | 'seedvr2_7b_lab_1080p'
+  | 'relayvsr_x2'
+  | 'relayvsr_x4'
+  | 'taomate_refvsr'
+  | 'h3_latent_upscaler'
+export type ViggleQuantMode = 'auto' | 'nvfp4' | 'nvfp4a8' | 'int8' | 'int4' | 'w4a8'
+export type SpectralMode = 'off' | 'on' | 'fixed' | 'speed'
 export type WorkspaceMode =
   | 'home'
   | 'canvas'
@@ -45,13 +57,14 @@ export type UpscalerEngineId =
   | 'seedvr2_3b'
   | 'seedvr2_7b'
   | 'seedvr2_7b_sharp'
+  | 'taomate_refvsr'
 export type UpscalerColorFix = 'lab' | 'wavelet' | 'adain' | 'off'
 export type UpscalerQuant = 'int8' | 'bf16'
 
 export interface UpscalerModelDescriptor {
   id: UpscalerEngineId
   label: string
-  family: 'relayvsr' | 'seedvr2'
+  family: 'relayvsr' | 'seedvr2' | 'taomate'
   defaultScale: number
   supportsCustomScale: boolean
   supportsQuantSwitch: boolean
@@ -74,7 +87,7 @@ export type ImageModelId =
   | 'h3_fl2va_still'
   | 'h3_ref2va_still'
   | 'custom'
-export type ImageResolutionTier = '720p' | '1k' | '1.5k' | '2k' | 'custom'
+export type ImageResolutionTier = '720p' | '1k' | '1.5k' | '2k' | '4k' | '16mp' | 'custom'
 export type ImageAspectRatio = '1:1' | '16:9' | '9:16' | '3:4' | '4:3' | '2:3' | '3:2' | '21:9'
 export type VideoResolutionTier = '480p' | '544p' | '768p' | '1080p' | 'custom'
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9'
@@ -193,6 +206,11 @@ export interface StudioShot {
   viggleMegapixels?: number
   spectralMode?: SpectralMode
   spectralSchedule?: string
+  stepCache?: 'off' | 'liteca' | 'tea'
+  windowBlend?: 'off' | 'average' | 'pin' | 'warmup'
+  refTokensMode?: 'auto' | 'full' | 'codec'
+  facefix?: boolean
+  diffDiffusion?: boolean
   refs: ShotRefBinding[]
   dials: string[]
   loraPath?: string
@@ -1137,6 +1155,13 @@ export interface TelaHardwareStatus {
     viggleSwapPath?: string
     viggleEditPath?: string
     blackwellNvfp4Ready?: boolean
+    anyflow2Ref2va?: boolean
+    anyflow2T2va?: boolean
+    pikaH3Flex?: boolean
+    lightx2vTurbo?: boolean
+    singularityV13?: boolean
+    codecOpsdRef2va?: boolean
+    taomateRefvsr?: boolean
   }
   discoveredCheckpoints?: DiscoveredModelInfo[]
   discoveredLoras?: DiscoveredModelInfo[]
@@ -1241,7 +1266,9 @@ export function getImageResolutionTiers(
     { id: '720p', label: '720p', hint: tStudio(lang, 'imageRes720Hint') },
     { id: '1k', label: '1K', hint: tStudio(lang, 'imageRes1kHint') },
     { id: '1.5k', label: '1.5K', hint: tStudio(lang, 'imageRes15kHint') },
-    { id: '2k', label: '2K', hint: tStudio(lang, 'imageRes2kHint') }
+    { id: '2k', label: '2K', hint: tStudio(lang, 'imageRes2kHint') },
+    { id: '4k', label: '4K', hint: tStudio(lang, 'imageRes4kHint') },
+    { id: '16mp', label: '16MP', hint: tStudio(lang, 'imageRes16mpHint') }
   ]
 }
 
@@ -1259,14 +1286,14 @@ export const IMAGE_ASPECT_RATIOS: Array<{ id: ImageAspectRatio; label: string; r
 ]
 
 const IMAGE_PRESET_MATRIX: Record<ImageAspectRatio, Record<Exclude<ImageResolutionTier, 'custom'>, [number, number]>> = {
-  '1:1': { '720p': [768, 768], '1k': [1024, 1024], '1.5k': [1344, 1344], '2k': [1536, 1536] },
-  '16:9': { '720p': [1024, 576], '1k': [1344, 768], '1.5k': [1792, 1024], '2k': [2048, 1152] },
-  '9:16': { '720p': [576, 1024], '1k': [768, 1344], '1.5k': [1024, 1792], '2k': [1152, 2048] },
-  '3:4': { '720p': [672, 896], '1k': [896, 1184], '1.5k': [1152, 1536], '2k': [1344, 1792] },
-  '4:3': { '720p': [896, 672], '1k': [1184, 896], '1.5k': [1536, 1152], '2k': [1792, 1344] },
-  '2:3': { '720p': [640, 960], '1k': [832, 1248], '1.5k': [1088, 1632], '2k': [1248, 1888] },
-  '3:2': { '720p': [960, 640], '1k': [1248, 832], '1.5k': [1632, 1088], '2k': [1888, 1248] },
-  '21:9': { '720p': [1152, 512], '1k': [1536, 672], '1.5k': [2048, 896], '2k': [2304, 992] }
+  '1:1': { '720p': [768, 768], '1k': [1024, 1024], '1.5k': [1344, 1344], '2k': [1536, 1536], '4k': [2880, 2880], '16mp': [4096, 4096] },
+  '16:9': { '720p': [1024, 576], '1k': [1344, 768], '1.5k': [1792, 1024], '2k': [2048, 1152], '4k': [3840, 2176], '16mp': [5376, 3040] },
+  '9:16': { '720p': [576, 1024], '1k': [768, 1344], '1.5k': [1024, 1792], '2k': [1152, 2048], '4k': [2176, 3840], '16mp': [3040, 5376] },
+  '3:4': { '720p': [672, 896], '1k': [896, 1184], '1.5k': [1152, 1536], '2k': [1344, 1792], '4k': [2496, 3328], '16mp': [3456, 4608] },
+  '4:3': { '720p': [896, 672], '1k': [1184, 896], '1.5k': [1536, 1152], '2k': [1792, 1344], '4k': [3328, 2496], '16mp': [4608, 3456] },
+  '2:3': { '720p': [640, 960], '1k': [832, 1248], '1.5k': [1088, 1632], '2k': [1248, 1888], '4k': [2368, 3552], '16mp': [3264, 4896] },
+  '3:2': { '720p': [960, 640], '1k': [1248, 832], '1.5k': [1632, 1088], '2k': [1888, 1248], '4k': [3552, 2368], '16mp': [4896, 3264] },
+  '21:9': { '720p': [1152, 512], '1k': [1536, 672], '1.5k': [2048, 896], '2k': [2304, 992], '4k': [4096, 1760], '16mp': [6144, 2624] }
 }
 
 /** Resolves 32px-aligned (width, height) for the selected resolution tier and aspect ratio. */
@@ -1426,6 +1453,21 @@ export function getFallbackUpscalerModels(lang?: UILanguage): UpscalerModelDescr
       detectedQuant: 'INT8',
       description: tStudio(lang, 'upsSeed7bSharpDesc'),
       recommendedFor: tStudio(lang, 'upsSeed7bSharpRec'),
+      checkpointPath: '',
+      available: false
+    },
+    {
+      id: 'taomate_refvsr',
+      label: 'TaoMate-RefVSR',
+      family: 'taomate',
+      defaultScale: 2,
+      supportsCustomScale: true,
+      supportsQuantSwitch: true,
+      supportsColorFix: false,
+      supportsInterval: false,
+      detectedQuant: 'INT8',
+      description: tStudio(lang, 'upsTaomateDesc'),
+      recommendedFor: tStudio(lang, 'upsTaomateRec'),
       checkpointPath: '',
       available: false
     }

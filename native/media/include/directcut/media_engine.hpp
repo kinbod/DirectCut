@@ -258,6 +258,9 @@ public:
     /// Current GOP reverse-cache bytes held by this stream (diagnostic / selftest).
     size_t cached_bytes() const;
 
+    /// Total av_seek_frame invocations performed on this stream (diagnostic / playback regression guard).
+    size_t seek_count() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -311,6 +314,10 @@ public:
 
     DualPreloadDecoder(const DualPreloadDecoder&) = delete;
     DualPreloadDecoder& operator=(const DualPreloadDecoder&) = delete;
+
+    /// Optionally attaches the live playback DecoderPool so imminent cut preloads (<1.4s)
+    /// warm the stream handle in-place for zero-stall frame-2 continuation after hard cuts.
+    void attach_warm_pool(DecoderPool* pool);
 
     /// Schedules background pre-decoding for the nearest upcoming cut point(s) after `playhead_sec`.
     void schedule_next_cut(const Project& project, double playhead_sec, uint32_t max_edge = 1280);

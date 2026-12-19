@@ -163,20 +163,19 @@ bool McpEngine::import_studio_project_json(const std::string& studio_json, const
 }
 
 bool McpEngine::set_playhead(double sec, bool playing) {
-    std::lock_guard<std::mutex> lk(mu_);
-    playhead_ = std::max(0.0, sec);
-    playing_ = playing;
+    // Lock-free atomic update so 60Hz audioControl('poll')/seek on Electron main thread
+    // NEVER blocks on `mu_` while long MCP/Studio/Export/Render tools are running.
+    playhead_.store(std::max(0.0, sec), std::memory_order_release);
+    playing_.store(playing, std::memory_order_release);
     return true;
 }
 
 double McpEngine::playhead() const {
-    std::lock_guard<std::mutex> lk(mu_);
-    return playhead_;
+    return playhead_.load(std::memory_order_acquire);
 }
 
 bool McpEngine::is_playing() const {
-    std::lock_guard<std::mutex> lk(mu_);
-    return playing_;
+    return playing_.load(std::memory_order_acquire);
 }
 
 std::string McpEngine::project_title() const {
@@ -191,14 +190,15 @@ std::string McpEngine::project_file_path() const {
 
 void McpEngine::set_ui_state_from_host(const nlohmann::json& state) {
     if (!state.is_object()) return;
-    std::lock_guard<std::mutex> lk(mu_);
+    // Dedicated leaf mutex `ui_state_mu_` keeps host UI sync sub-millisecond and immune to `mu_` stalls.
+    std::lock_guard<std::mutex> ulk(ui_state_mu_);
     for (auto it = state.begin(); it != state.end(); ++it) {
         ui_state_[it.key()] = it.value();
     }
 }
 
 nlohmann::json McpEngine::ui_state() const {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::lock_guard<std::mutex> ulk(ui_state_mu_);
     return ui_state_;
 }
 
@@ -1337,7 +1337,7 @@ nlohmann::json McpEngine::execute_tool_locked(
 
     // ---- 1. get_project ----
     if (name == "get_project") {
-        return json_content(project_to_mcp_json_locked(p, draft ? draft->playhead : playhead_));
+        return json_content(project_to_mcp_json_locked(p, draft ? draft->playhead : playhead_load()));
     }
 
     // ---- 28. playback ----
@@ -1351,25 +1351,26 @@ nlohmann::json McpEngine::execute_tool_locked(
             return text_content(oss.str());
         }
         if (action == "play") {
-            playing_ = true;
+            playing_.store(true, std::memory_order_release);
             meta.playback_changed = true;
             meta.playback_action = "play";
-            meta.playback_time = playhead_;
+            meta.playback_time = playhead_load();
         } else if (action == "pause") {
-            playing_ = false;
+            playing_.store(false, std::memory_order_release);
             meta.playback_changed = true;
             meta.playback_action = "pause";
-            meta.playback_time = playhead_;
+            meta.playback_time = playhead_load();
         } else if (action == "seek") {
-            playhead_ = std::max(0.0, req_num(args, "time"));
+            const double nt = std::max(0.0, req_num(args, "time"));
+            playhead_.store(nt, std::memory_order_release);
             meta.playback_changed = true;
             meta.playback_action = "seek";
-            meta.playback_time = playhead_;
+            meta.playback_time = nt;
         } else {
             throw ToolError("action is play, pause or seek.");
         }
         std::ostringstream oss;
-        oss << "Playhead at " << std::fixed << std::setprecision(3) << playhead_ << "s, " << (playing_ ? "playing." : "paused.");
+        oss << "Playhead at " << std::fixed << std::setprecision(3) << playhead_load() << "s, " << (playing_load() ? "playing." : "paused.");
         return text_content(oss.str());
     }
 
@@ -1545,11 +1546,11 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
         active.set_project_direct(std::move(np));
         active.clear_history();
-        playhead_ = 0.0;
-        playing_ = false;
+        playhead_.store(0.0, std::memory_order_release);
+        playing_.store(false, std::memory_order_release);
         project_title_ = title;
         project_file_path_.clear();
-        ui_state_["selected_clip_id"] = nullptr;
+        ui_state_set_key("selected_clip_id", nullptr);
 
         meta.live_project_mutated = true;
         meta.project_meta_changed = true;
@@ -1584,7 +1585,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             }
         }
 
-        nlohmann::json out = project_to_mcp_json_locked(active.project(), playhead_);
+        nlohmann::json out = project_to_mcp_json_locked(active.project(), playhead_load());
         if (mode == "unified") out["mode"] = "unified";
         return json_content(out);
     }
@@ -1629,11 +1630,11 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
         active.set_project_direct(std::move(doc.project));
         active.clear_history();
-        playhead_ = 0.0;
-        playing_ = false;
+        playhead_.store(0.0, std::memory_order_release);
+        playing_.store(false, std::memory_order_release);
         project_file_path_ = path_to_generic_utf8(fp);
         project_title_ = path_to_utf8(fp.filename());
-        ui_state_["selected_clip_id"] = nullptr;
+        ui_state_set_key("selected_clip_id", nullptr);
 
         meta.live_project_mutated = true;
         meta.project_meta_changed = true;
@@ -1644,7 +1645,7 @@ nlohmann::json McpEngine::execute_tool_locked(
         meta.playback_time = 0.0;
         meta.ui_changed = true;
         meta.ui_patch["selected_clip_id"] = nullptr;
-        nlohmann::json out = project_to_mcp_json_locked(active.project(), playhead_);
+        nlohmann::json out = project_to_mcp_json_locked(active.project(), playhead_load());
         out["version"] = doc_version;
         out["has_studio"] = has_studio;
         out["unified"] = has_studio;
@@ -1998,9 +1999,12 @@ nlohmann::json McpEngine::execute_tool_locked(
             throw ToolError("Provide at least one UI field or OS action (clipboard_text, reveal_path, dialog) to update.");
         }
 
-        for (auto it = patch.begin(); it != patch.end(); ++it) {
-            if (it.key() != "toast") ui_state_[it.key()] = it.value();
-            meta.ui_patch[it.key()] = it.value();
+        {
+            std::lock_guard<std::mutex> ulk(ui_state_mu_);
+            for (auto it = patch.begin(); it != patch.end(); ++it) {
+                if (it.key() != "toast") ui_state_[it.key()] = it.value();
+                meta.ui_patch[it.key()] = it.value();
+            }
         }
         if (!studio_ui_patch.empty() && studio_mcp_) {
             (void)studio_mcp_->call_tool("set_studio_ui", studio_ui_patch);
@@ -2008,7 +2012,7 @@ nlohmann::json McpEngine::execute_tool_locked(
         if (patch.contains("magic_engine")) magic_config_["engine_mode"] = patch["magic_engine"];
         if (patch.contains("magic_effort")) magic_config_["effort"] = patch["magic_effort"];
         if (!patch.empty()) meta.ui_changed = true;
-        nlohmann::json resp = {{"applied", patch}, {"ui_state", ui_state_}};
+        nlohmann::json resp = {{"applied", patch}, {"ui_state", ui_state_snapshot()}};
         if (!os_actions.empty()) resp["os_actions"] = std::move(os_actions);
         return json_content(resp);
     }
@@ -2069,8 +2073,8 @@ nlohmann::json McpEngine::execute_tool_locked(
             }},
             {"studio", std::move(studio_summary)},
             {"playback", {
-                {"playhead", round3(draft ? draft->playhead : playhead_)},
-                {"playing", draft ? false : playing_}
+                {"playhead", round3(draft ? draft->playhead : playhead_load())},
+                {"playing", draft ? false : playing_load()}
             }},
             {"history", {
                 {"can_undo", active.can_undo()},
@@ -2079,7 +2083,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 {"redo_steps", active.redo_count()}
             }},
             {"active_drafts", drafts_.size()},
-            {"ui", ui_state_}
+            {"ui", ui_state_snapshot()}
         });
     }
 
@@ -2102,9 +2106,9 @@ nlohmann::json McpEngine::execute_tool_locked(
         const bool stop_on_error = args.value("stop_on_error", true);
 
         const Project rollback_proj = active.project();
-        const double rollback_ph = draft ? draft->playhead : playhead_;
-        const bool rollback_playing = playing_;
-        const nlohmann::json rollback_ui = ui_state_;
+        const double rollback_ph = draft ? draft->playhead : playhead_load();
+        const bool rollback_playing = playing_load();
+        const nlohmann::json rollback_ui = ui_state_snapshot();
         const std::string rollback_title = project_title_;
         const std::string rollback_path = project_file_path_;
         bool studio_tx_active = false;
@@ -2121,8 +2125,8 @@ nlohmann::json McpEngine::execute_tool_locked(
 
         auto do_rollback = [&]() {
             active.set_project_direct(rollback_proj);
-            if (draft) draft->playhead = rollback_ph; else { playhead_ = rollback_ph; playing_ = rollback_playing; }
-            ui_state_ = rollback_ui;
+            if (draft) draft->playhead = rollback_ph; else { playhead_.store(rollback_ph, std::memory_order_release); playing_.store(rollback_playing, std::memory_order_release); }
+            ui_state_replace(rollback_ui);
             project_title_ = rollback_title;
             project_file_path_ = rollback_path;
             if (studio_tx_active && studio_mcp_) {
@@ -2341,11 +2345,12 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
 
         if (action == "get_config") {
+            const auto ui_snap = ui_state_snapshot();
             return json_content({
                 {"action", "get_config"},
                 {"config", magic_config_},
-                {"magic_engine", ui_state_.value("magic_engine", "local")},
-                {"magic_effort", ui_state_.value("magic_effort", "medium")}
+                {"magic_engine", ui_snap.value("magic_engine", "local")},
+                {"magic_effort", ui_snap.value("magic_effort", "medium")}
             });
         }
 
@@ -2356,7 +2361,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 const std::string v = to_lower(trim_str(args["engine_mode"].get<std::string>()));
                 if (v != "local" && v != "cli" && v != "api") throw ToolError("engine_mode is local, cli or api.");
                 magic_config_["engine_mode"] = v;
-                ui_state_["magic_engine"] = v;
+                ui_state_set_key("magic_engine", v);
                 meta.ui_patch["magic_engine"] = v;
                 meta.ui_changed = true;
                 applied["engine_mode"] = v;
@@ -2365,7 +2370,7 @@ nlohmann::json McpEngine::execute_tool_locked(
                 const std::string v = to_lower(trim_str(args["effort"].get<std::string>()));
                 if (v != "low" && v != "medium" && v != "high") throw ToolError("effort is low, medium or high.");
                 magic_config_["effort"] = v;
-                ui_state_["magic_effort"] = v;
+                ui_state_set_key("magic_effort", v);
                 meta.ui_patch["magic_effort"] = v;
                 meta.ui_changed = true;
                 applied["effort"] = v;
@@ -2390,11 +2395,14 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
 
         MagicContext mctx;
-        mctx.playhead = opt_num(args, "playhead").value_or(draft ? draft->playhead : playhead_);
+        mctx.playhead = opt_num(args, "playhead").value_or(draft ? draft->playhead : playhead_load());
         if (args.contains("selected_clip_id") && args["selected_clip_id"].is_string()) {
             mctx.selected_clip_id = trim_str(args["selected_clip_id"].get<std::string>());
-        } else if (ui_state_.contains("selected_clip_id") && ui_state_["selected_clip_id"].is_string()) {
-            mctx.selected_clip_id = ui_state_["selected_clip_id"].get<std::string>();
+        } else {
+            const auto ui_snap = ui_state_snapshot();
+            if (ui_snap.contains("selected_clip_id") && ui_snap["selected_clip_id"].is_string()) {
+                mctx.selected_clip_id = ui_snap["selected_clip_id"].get<std::string>();
+            }
         }
         mctx.effort = (args.contains("effort") && args["effort"].is_string())
             ? to_lower(trim_str(args["effort"].get<std::string>()))
@@ -2463,8 +2471,8 @@ nlohmann::json McpEngine::execute_tool_locked(
             }
 
             const EditorModel rollback_model = active;
-            const double rollback_ph = draft ? draft->playhead : playhead_;
-            const nlohmann::json rollback_ui = ui_state_;
+            const double rollback_ph = draft ? draft->playhead : playhead_load();
+            const nlohmann::json rollback_ui = ui_state_snapshot();
             const nlohmann::json rollback_magic_cfg = magic_config_;
             struct ExecGuard {
                 bool& flag;
@@ -2480,8 +2488,8 @@ nlohmann::json McpEngine::execute_tool_locked(
                     step_results.push_back({{"step_index", idx}, {"tool", st.tool}, {"ok", true}});
                 } catch (const std::exception& ex) {
                     active = rollback_model;
-                    if (draft) draft->playhead = rollback_ph; else playhead_ = rollback_ph;
-                    ui_state_ = rollback_ui;
+                    if (draft) draft->playhead = rollback_ph; else playhead_.store(rollback_ph, std::memory_order_release);
+                    ui_state_replace(rollback_ui);
                     magic_config_ = rollback_magic_cfg;
                     meta.live_project_mutated = false;
                     meta.ui_changed = false;

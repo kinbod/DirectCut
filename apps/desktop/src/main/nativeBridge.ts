@@ -249,6 +249,7 @@ interface CoreAddonModule {
   ) => Promise<{ waveformRms: Float32Array; waveformRate: number }>
   analyzeMediaAsync?: (filePath: string, kind: string) => Promise<string>
   setProjectJson: (roomJson: string, title?: string, filePath?: string) => boolean
+  setProjectJsonAsync?: (roomJson: string, title?: string, filePath?: string) => Promise<boolean>
   renderFrame: (timeSec: number, width: number, height: number) => NativeRenderedFrame
   renderFrameAsync?: (timeSec: number, width: number, height: number) => Promise<NativeRenderedFrame>
   renderFrameRawRgbaAsync?: (timeSec: number, width: number, height: number) => Promise<NativeRenderedFrame>
@@ -285,6 +286,7 @@ interface CoreAddonModule {
   cancelExport?: (jobId: string) => boolean
   exportFcpxml: (roomJson: string, title: string, outputPath: string) => NativeFcpxmlResult
   computeFrameHistogram64: (timeSec: number) => Float32Array
+  computeFrameHistogram64Async?: (timeSec: number) => Promise<Float32Array>
   getBuiltInLooks: () => string[]
   mcpDispatch: (reqJson: string, clientName?: string, draftToken?: string) => NativeMcpDispatchResult
   mcpDispatchAsync?: (reqJson: string, clientName?: string, draftToken?: string) => Promise<NativeMcpDispatchResult>
@@ -312,6 +314,7 @@ interface CoreAddonModule {
   removeSilences?: (optsJson: string) => unknown
   removeSilencesAsync?: (optsJson: string) => Promise<unknown>
   computeVideoScopes?: (timeSec: number) => unknown
+  computeVideoScopesAsync?: (timeSec: number) => Promise<unknown>
   importCaptionsFile?: (roomJson: string, filePath: string, replace?: boolean) => unknown
   exportCaptionsFile?: (roomJson: string, filePath: string, format?: string) => unknown
   runProjectHealthCheck?: (roomJson: string, optsJson?: string) => unknown
@@ -1344,7 +1347,9 @@ export async function trackInteractiveMattePointsSafe(
           }
         }
       })
-      const res = addon.mcpDispatch(req, 'DirectCutUI', '')
+      const res = addon.mcpDispatchAsync
+        ? await addon.mcpDispatchAsync(req, 'DirectCutUI', '')
+        : addon.mcpDispatch(req, 'DirectCutUI', '')
       if (res.liveProjectMutated) markNativeProjectTouched()
       const extracted = extractMcpToolPayload(res.responseJson)
       const payload = parseJsonOrObject(extracted.text)

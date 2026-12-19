@@ -141,7 +141,8 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
 
   const activeModel = models.find((m) => m.id === form.engine) || models[0]
   const isSeedvr2 = activeModel.family === 'seedvr2'
-  const effectiveScale = isSeedvr2 ? form.scale : activeModel.defaultScale
+  const isRelay = activeModel.family === 'relayvsr'
+  const effectiveScale = activeModel.supportsCustomScale ? form.scale : activeModel.defaultScale
 
   const resolvedMissingCap: MissingCapabilityInfo | null = useMemo(() => {
     if (missingCapabilityInfo) return missingCapabilityInfo
@@ -226,8 +227,8 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
         scale: effectiveScale,
         quant: form.quant,
         colorFix: isSeedvr2 ? form.colorFix : undefined,
-        interval: !isSeedvr2 ? form.interval : undefined,
-        detail: form.detail >= 0 ? form.detail : undefined,
+        interval: isRelay ? form.interval : undefined,
+        detail: isRelay && form.detail >= 0 ? form.detail : undefined,
         batch: isSeedvr2 && form.batch > 0 ? form.batch : undefined,
         overlap: isSeedvr2 && form.overlap > 0 ? form.overlap : undefined,
         tile: form.tile > 0 ? form.tile : undefined,
@@ -276,7 +277,7 @@ export const UpscaleStudioView: React.FC<UpscaleStudioViewProps> = ({
             <StudioIcon name="zoom" size={13} />
             {t('upsStudioTitle')}
           </span>
-          <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>RelayVSR &amp; SeedVR2</span>
+          <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>{t('upsSubtitleAll')}</span>
         </div>
 
         <div className="panel-body">

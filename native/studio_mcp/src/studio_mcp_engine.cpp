@@ -657,6 +657,21 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
         if (args.contains("spectralSchedule") && args.at("spectralSchedule").is_string()) {
             s.spectral_schedule = args.at("spectralSchedule").get<std::string>();
         }
+        if (args.contains("stepCache") && args.at("stepCache").is_string()) {
+            s.step_cache = args.at("stepCache").get<std::string>();
+        }
+        if (args.contains("windowBlend") && args.at("windowBlend").is_string()) {
+            s.window_blend = args.at("windowBlend").get<std::string>();
+        }
+        if (args.contains("refTokensMode") && args.at("refTokensMode").is_string()) {
+            s.ref_tokens_mode = args.at("refTokensMode").get<std::string>();
+        }
+        if (args.contains("facefix") && args.at("facefix").is_boolean()) {
+            s.facefix = args.at("facefix").get<bool>();
+        }
+        if (args.contains("diffDiffusion") && args.at("diffDiffusion").is_boolean()) {
+            s.diff_diffusion = args.at("diffDiffusion").get<bool>();
+        }
         if (args.contains("sceneTag") && args.at("sceneTag").is_string()) {
             s.scene_tag = args.at("sceneTag").get<std::string>();
         }
@@ -681,6 +696,23 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
         const nlohmann::json patch = args.contains("patch") ? args.at("patch") : nlohmann::json::object();
         std::lock_guard<std::mutex> lk(mu_);
         if (!model_.update_shot(id, patch)) return tool_error("Shot not found: " + id);
+        if (auto* ms = model_.project_mut_unsafe().find_shot_mut(id); ms && patch.is_object()) {
+            if (patch.contains("stepCache") && patch.at("stepCache").is_string()) {
+                ms->step_cache = patch.at("stepCache").get<std::string>();
+            }
+            if (patch.contains("windowBlend") && patch.at("windowBlend").is_string()) {
+                ms->window_blend = patch.at("windowBlend").get<std::string>();
+            }
+            if (patch.contains("refTokensMode") && patch.at("refTokensMode").is_string()) {
+                ms->ref_tokens_mode = patch.at("refTokensMode").get<std::string>();
+            }
+            if (patch.contains("facefix") && patch.at("facefix").is_boolean()) {
+                ms->facefix = patch.at("facefix").get<bool>();
+            }
+            if (patch.contains("diffDiffusion") && patch.at("diffDiffusion").is_boolean()) {
+                ms->diff_diffusion = patch.at("diffDiffusion").get<bool>();
+            }
+        }
         return tool_ok({{"ok", true}, {"shot", to_json(*model_.project().find_shot(id))}});
     }
 

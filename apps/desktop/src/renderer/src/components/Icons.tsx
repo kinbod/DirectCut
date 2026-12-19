@@ -645,6 +645,82 @@ export const GridIcon: React.FC<IconProps> = ({ size = 14, className, style }) =
   </svg>
 )
 
+export const CursorIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M3.2 2.2L12.6 7.8L8.4 8.9L6.7 13.2L3.2 2.2Z" />
+    <path d="M8.5 9L12.2 12.7" />
+  </svg>
+)
+
+export const AlignLeftIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M2.6 2.2V13.8" />
+    <rect x="4.8" y="3.5" width="8.6" height="3.2" rx="0.9" />
+    <rect x="4.8" y="9.1" width="5.4" height="3.2" rx="0.9" />
+  </svg>
+)
+
+export const AlignTopIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M2.2 2.6H13.8" />
+    <rect x="3.5" y="4.8" width="3.2" height="8.6" rx="0.9" />
+    <rect x="9.1" y="4.8" width="3.2" height="5.4" rx="0.9" />
+  </svg>
+)
+
+export const AlignCenterYIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M1.8 8H3.4M6.8 8H9.2M12.6 8H14.2" />
+    <rect x="3.5" y="3.2" width="3.2" height="9.6" rx="0.9" />
+    <rect x="9.3" y="4.9" width="3.2" height="6.2" rx="0.9" />
+  </svg>
+)
+
+export const DistributeXIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M2.4 2.4V13.6M13.6 2.4V13.6" />
+    <rect x="5.9" y="4" width="4.2" height="8" rx="0.9" />
+  </svg>
+)
+
+export const GitBranchIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <circle cx="4.4" cy="3.6" r="1.5" />
+    <circle cx="4.4" cy="12.4" r="1.5" />
+    <circle cx="11.6" cy="5.4" r="1.5" />
+    <path d="M4.4 5.1V10.9" />
+    <path d="M11.6 6.9C11.6 9.6 7.8 9.6 4.4 10.9" />
+  </svg>
+)
+
+export const CopyIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <rect x="5.6" y="5.6" width="7.8" height="7.8" rx="1.3" />
+    <path d="M10.4 5.6V3.7C10.4 3 9.9 2.6 9.2 2.6H3.7C3 2.6 2.6 3 2.6 3.7V9.2C2.6 9.9 3 10.4 3.7 10.4H5.6" />
+  </svg>
+)
+
+export const AtIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <circle cx="8" cy="8" r="2.4" />
+    <path d="M10.4 6.2V9.3C10.4 10.1 11 10.6 11.7 10.6C12.7 10.6 13.4 9.6 13.4 8C13.4 4.9 11 2.6 8 2.6C4.9 2.6 2.6 5 2.6 8C2.6 11.1 5 13.4 8 13.4C9.4 13.4 10.6 13 11.5 12.2" />
+  </svg>
+)
+
+export const ExpandIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <path d="M9.6 2.6H13.4V6.4M13.4 2.6L9 7" />
+    <path d="M6.4 13.4H2.6V9.6M2.6 13.4L7 9" />
+  </svg>
+)
+
+export const PanelRightIcon: React.FC<IconProps> = ({ size = 14, className, style }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" className={className} style={inlineStyle(style)} {...common}>
+    <rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.4" />
+    <path d="M9.8 2.8V13.2" />
+  </svg>
+)
+
 export type StudioIconName =
   | 'home'
   | 'book'
@@ -732,6 +808,16 @@ export type StudioIconName =
   | 'volume'
   | 'volumeMute'
   | 'grid'
+  | 'cursor'
+  | 'alignLeft'
+  | 'alignTop'
+  | 'alignCenterY'
+  | 'distributeX'
+  | 'gitBranch'
+  | 'copy'
+  | 'at'
+  | 'expand'
+  | 'panelRight'
 
 const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   home: HomeIcon,
@@ -819,7 +905,17 @@ const STUDIO_ICON_MAP: Record<StudioIconName, React.FC<IconProps>> = {
   stepNext: StepNextIcon,
   volume: VolumeIcon,
   volumeMute: VolumeMuteIcon,
-  grid: GridIcon
+  grid: GridIcon,
+  cursor: CursorIcon,
+  alignLeft: AlignLeftIcon,
+  alignTop: AlignTopIcon,
+  alignCenterY: AlignCenterYIcon,
+  distributeX: DistributeXIcon,
+  gitBranch: GitBranchIcon,
+  copy: CopyIcon,
+  at: AtIcon,
+  expand: ExpandIcon,
+  panelRight: PanelRightIcon
 }
 
 export const StudioIcon: React.FC<IconProps & { name: StudioIconName }> = ({ name, size = 13, className, style }) => {

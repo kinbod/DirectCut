@@ -552,9 +552,9 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             if (draft) {
                 draft->playhead = 0.0;
             } else {
-                playhead_ = 0.0;
-                playing_ = false;
-                ui_state_["selected_clip_id"] = nullptr;
+                playhead_.store(0.0, std::memory_order_release);
+                playing_.store(false, std::memory_order_release);
+                ui_state_set_key("selected_clip_id", nullptr);
                 meta.playback_changed = true;
                 meta.playback_action = "seek";
                 meta.playback_time = 0.0;
@@ -1623,7 +1623,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             if (draft) {
                 draft->playhead = std::clamp(draft->playhead, 0.0, new_dur);
             } else {
-                playhead_ = std::clamp(playhead_, 0.0, new_dur);
+                playhead_.store(std::clamp(playhead_load(), 0.0, new_dur), std::memory_order_release);
             }
             return json_content({
                 {"action", "crop_project"},

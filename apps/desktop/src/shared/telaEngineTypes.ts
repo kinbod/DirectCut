@@ -46,23 +46,60 @@ export type ModelPackCategory =
   | 'preview'
   | 'custom_slot'
 
+/** AI 制片能力标识列表（完整兼容既有 15 项 + Tela v0.5.25 新增 7 项） */
+export const CAPABILITY_IDS = [
+  'h3_fl2va',
+  'h3_ref2va',
+  'fasth3_omniref',
+  'pi_h3_1_5',
+  'viggle_remake',
+  'h3_image',
+  'ideogram_4_6',
+  'relayvsr_x2',
+  'relayvsr_x4',
+  'seedvr2_3b',
+  'seedvr2_7b',
+  'seedvr2_7b_sharp',
+  'taeh3_preview',
+  'h3_latent_upscaler',
+  'fun_controlnet',
+  'anyflow2_ref2va',
+  'anyflow2_t2va',
+  'pika_h3_flex',
+  'lightx2v_turbo',
+  'singularity_v1_3',
+  'codec_opsd_ref2va',
+  'taomate_refvsr'
+] as const
+
 /** AI 制片能力标识 */
-export type CapabilityId =
-  | 'h3_fl2va'
-  | 'h3_ref2va'
-  | 'fasth3_omniref'
-  | 'pi_h3_1_5'
-  | 'viggle_remake'
-  | 'h3_image'
-  | 'ideogram_4_6'
-  | 'relayvsr_x2'
-  | 'relayvsr_x4'
-  | 'seedvr2_3b'
-  | 'seedvr2_7b'
-  | 'seedvr2_7b_sharp'
-  | 'taeh3_preview'
-  | 'h3_latent_upscaler'
-  | 'fun_controlnet'
+export type CapabilityId = (typeof CAPABILITY_IDS)[number]
+
+/** 全部 AI 能力默认关闭/未就绪映射 */
+export const ALL_CAPABILITIES_DISABLED: Record<CapabilityId, boolean> = {
+  h3_fl2va: false,
+  h3_ref2va: false,
+  fasth3_omniref: false,
+  pi_h3_1_5: false,
+  viggle_remake: false,
+  h3_image: false,
+  ideogram_4_6: false,
+  relayvsr_x2: false,
+  relayvsr_x4: false,
+  seedvr2_3b: false,
+  seedvr2_7b: false,
+  seedvr2_7b_sharp: false,
+  taeh3_preview: false,
+  h3_latent_upscaler: false,
+  fun_controlnet: false,
+  anyflow2_ref2va: false,
+  anyflow2_t2va: false,
+  pika_h3_flex: false,
+  lightx2v_turbo: false,
+  singularity_v1_3: false,
+  codec_opsd_ref2va: false,
+  taomate_refvsr: false
+}
 
 /** 下载源模式：官方 / 预设镜像 / 自定义模板 */
 export type DownloadSourceMode = 'official' | 'mirror' | 'custom'
@@ -260,6 +297,10 @@ export interface ModelPackSpec {
   minTelaVersion: string
   gpuRequirement: GpuRequirement
   license: LicenseSpec
+  repoUrl?: string
+  licenseSpdx?: string
+  commercialUse?: boolean
+  requiresUserLicenseAck?: boolean
   defaultVariant: Exclude<ModelQuantVariant, 'auto'>
   localImportOnly?: boolean
   isCustomSlot?: boolean

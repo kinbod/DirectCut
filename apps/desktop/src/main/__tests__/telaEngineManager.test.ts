@@ -185,7 +185,7 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
     assert.ok(raw.catalogVersion.length > 0)
     assert.ok(raw.updatedAt.length > 0)
     assert.equal(raw.minTelaVersion, '0.5.23')
-    assert.equal(raw.recommendedTelaVersion, '0.5.24')
+    assert.equal(raw.recommendedTelaVersion, '0.5.25')
     assert.equal(raw.telaLicense.id, 'BUSL-1.1')
 
     // 校验下载镜像模板
@@ -194,9 +194,15 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
     assert.equal(raw.downloadMirrors.huggingface.official.baseUrl, 'https://huggingface.co')
     assert.ok(raw.downloadMirrors.huggingface.mirrors.some((m) => m.baseUrl === 'https://hf-mirror.com'))
 
-    // 校验 3 个内置稳定版 Tela 元数据
+    // 校验 4 个内置稳定版 Tela 元数据（v0.5.25 置顶推荐，保留 v0.5.24/v0.5.23/v0.5.22）
     const releaseVers = raw.telaReleases.map((r) => r.version)
-    assert.deepEqual(releaseVers, ['0.5.24', '0.5.23', '0.5.22'])
+    assert.deepEqual(releaseVers, ['0.5.25', '0.5.24', '0.5.23', '0.5.22'])
+    assert.equal(raw.telaReleases[0]?.recommended, true)
+    assert.equal(raw.telaReleases[1]?.recommended, false)
+    assert.equal(raw.telaReleases[0]?.assets.cu128?.approxBytes, 607675862)
+    assert.equal(raw.telaReleases[0]?.assets.cu128?.w4a4ApproxBytes, 46635520)
+    assert.equal(raw.telaReleases[0]?.assets.cu134?.approxBytes, 482604509)
+    assert.equal(raw.telaReleases[0]?.assets.cu134?.w4a4ApproxBytes, 37342208)
     for (const rel of raw.telaReleases) {
       assert.equal(rel.license.id, 'BUSL-1.1')
       assert.equal(rel.checksumsAsset, 'SHA256SUMS.txt')
@@ -205,6 +211,7 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.ok(rel.assets.cu134?.filename.includes('cu134'))
       assert.ok(rel.assets.cu134?.w4a4Filename?.includes('tela_w4a4'))
     }
+    assert.equal(compareSemver('v0.5.25', '0.5.24') > 0, true)
     assert.equal(compareSemver('v0.5.24', '0.5.23') > 0, true)
     assert.equal(compareSemver('0.5.22', '0.5.23') < 0, true)
 
@@ -238,6 +245,14 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       'fun_controlnet',
       'taeh3_preview',
       'h3_latent_upscaler',
+      'h3_ostris_image_vae',
+      'anyflow2_h3_loras',
+      'pika_h3_flex_loras',
+      'lightx2v_h3_turbo',
+      'codec_opsd_ref2va',
+      'taomate_refvsr',
+      'viggle_remake_int4',
+      'h3_plato_light_te',
       'custom_community_lora'
     ]) {
       assert.ok(packIds.has(expectedId), `缺少模型包: ${expectedId}`)
@@ -833,12 +848,31 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.equal(res2.recognizedCount, 12)
       assert.deepEqual(mgr.getConfig().extraModelDirs, [resolve(comfyModelsDir)])
 
-      // 此时 14 项能力就绪，仅 h3_latent_upscaler 缺失且给出精确缺文件名
+      // 此时原有 15 项能力中 14 项就绪，仅 h3_latent_upscaler 缺失且给出精确缺文件名；
+      // Tela v0.5.25 新增的 7 项能力因未放置对应权重均处于 missing 状态。
+      const originalCapIds = new Set([
+        'h3_fl2va',
+        'h3_ref2va',
+        'fasth3_omniref',
+        'pi_h3_1_5',
+        'viggle_remake',
+        'h3_image',
+        'ideogram_4_6',
+        'relayvsr_x2',
+        'relayvsr_x4',
+        'seedvr2_3b',
+        'seedvr2_7b',
+        'seedvr2_7b_sharp',
+        'taeh3_preview',
+        'h3_latent_upscaler',
+        'fun_controlnet'
+      ])
       const capsBefore = mgr.computeCapabilities()
+      assert.equal(capsBefore.length, 22)
       const latentBefore = capsBefore.find((c) => c.id === 'h3_latent_upscaler')!
       assert.equal(latentBefore.status, 'missing')
       assert.deepEqual(latentBefore.missingFiles, ['minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors'])
-      const readyCountBefore = capsBefore.filter((c) => c.ready).length
+      const readyCountBefore = capsBefore.filter((c) => originalCapIds.has(c.id) && c.ready).length
       assert.equal(readyCountBefore, 14)
 
       // 校验社区自定义 LoRA 已被归入 custom_community_lora
@@ -859,7 +893,11 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.equal(imported.file?.sha256Verified, true)
 
       const capsAfter = mgr.computeCapabilities()
-      assert.equal(capsAfter.every((c) => c.ready), true, '全部 15 项能力应全部就绪')
+      assert.equal(
+        capsAfter.filter((c) => originalCapIds.has(c.id)).every((c) => c.ready),
+        true,
+        '原有 15 项能力应全部就绪'
+      )
 
       // 触发后台低优先级 SHA-256 校验，核实所有已接管文件完成哈希回填
       const verified = await mgr.verifyRegisteredFilesInBackground()
@@ -1213,10 +1251,10 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
         res.end(
           JSON.stringify([
             {
-              tag_name: 'v0.5.25',
-              published_at: '2026-12-19T00:00:00Z',
-              html_url: 'https://github.com/sfumato-ai/tela/releases/tag/v0.5.25',
-              body: 'v0.5.25 maintenance release',
+              tag_name: 'v0.5.26',
+              published_at: '2026-12-20T00:00:00Z',
+              html_url: 'https://github.com/sfumato-ai/tela/releases/tag/v0.5.26',
+              body: 'v0.5.26 maintenance release',
               draft: false,
               prerelease: false,
               assets: [
@@ -1277,11 +1315,11 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.ok(refreshed.updatedModelFiles >= 1)
 
       const versions = await mgr.listTelaVersions({ refreshRemote: false })
-      assert.equal(versions[0]?.version, '0.5.25')
+      assert.equal(versions[0]?.version, '0.5.26')
       assert.equal(versions[0]?.recommended, true)
 
       const cat = mgr.getCatalog()
-      assert.equal(cat.recommendedTelaVersion, '0.5.25')
+      assert.equal(cat.recommendedTelaVersion, '0.5.26')
       const taehPack = cat.modelPacks.find((p) => p.id === 'taeh3_preview')!
       assert.equal(taehPack.variants.default.files[0]?.sha256, taeh3LfsSha)
       assert.equal(taehPack.variants.default.files[0]?.approxBytes, 10999888)
@@ -1388,6 +1426,86 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.equal(await computeFileSha256(targetPath), expectedSha)
     } finally {
       await server.close()
+      sandbox.cleanup()
+    }
+  })
+
+  it('13) Tela v0.5.25 新增能力映射与 getStatusSnapshot 2500ms TTL 缓存及失效机制', () => {
+    const sandbox = makeTempSandbox('v0525-cache')
+    try {
+      const modelsDir = join(sandbox.dir, 'models')
+      const touch = (relPath: string): void => {
+        const full = join(modelsDir, relPath)
+        mkdirSync(dirname(full), { recursive: true })
+        writeFileSync(full, Buffer.from(`stub-${relPath}`))
+      }
+
+      // 写入公共组件 + 全部 7 个 v0.5.25 新能力所需权重
+      touch('text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors')
+      touch('vae/minimax_h3_video_vae_fp16.safetensors')
+      touch('loras/anyflow2_h3_ref2va_33b_4step_bf16.safetensors')
+      touch('loras/anyflow2_h3_t2va_33b_4step_bf16.safetensors')
+      touch('loras/pika_h3_flex_fl2va_v1_bf16.safetensors')
+      touch('loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors')
+      touch('diffusion_models/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors')
+      touch('diffusion_models/codec_opsd_h3_ref2va_4step_int8.safetensors')
+      touch('latent_upscale_models/taomate_refvsr_upsampler.safetensors')
+
+      let diskSpaceCalls = 0
+      const mgr = new TelaEngineManager({
+        configPath: join(sandbox.dir, 'tela.json'),
+        enginesInstallDir: join(sandbox.dir, 'engines'),
+        catalogPath: CATALOG_PATH,
+        diskSpaceProvider: (targetDir) => {
+          diskSpaceCalls++
+          return { targetDir, availableBytes: 500_000_000_000, totalBytes: 1_000_000_000_000 }
+        }
+      })
+
+      mgr.adoptModelDir(modelsDir, { asPrimary: true, verifySha256InBackground: false })
+
+      const snap1 = mgr.getStatusSnapshot()
+      assert.equal(diskSpaceCalls, 1, '首次快照应查询磁盘空间')
+      for (const capId of [
+        'anyflow2_ref2va',
+        'anyflow2_t2va',
+        'pika_h3_flex',
+        'lightx2v_turbo',
+        'singularity_v1_3',
+        'codec_opsd_ref2va',
+        'taomate_refvsr'
+      ] as const) {
+        assert.equal(snap1.capabilities[capId]?.ready, true, `能力 ${capId} 应就绪`)
+      }
+
+      // 连续调用命中 2500ms TTL 缓存，不再重复调用 diskSpaceProvider
+      const snap2 = mgr.getStatusSnapshot()
+      assert.equal(diskSpaceCalls, 1, 'TTL 内第二次快照必须命中缓存')
+      assert.equal(snap2.capabilities.taomate_refvsr.ready, true)
+
+      // 显式失效缓存后重新计算
+      mgr.invalidateCache()
+      mgr.getStatusSnapshot()
+      assert.equal(diskSpaceCalls, 2, 'invalidateCache 后应重新计算快照')
+
+      // 配置变更（如 acceptLicense / setAgentConfirmThresholdGb）应自动失效缓存
+      mgr.setAgentConfirmThresholdGb(12)
+      const snap3 = mgr.getStatusSnapshot()
+      assert.equal(diskSpaceCalls, 3, '配置变更后应自动失效快照缓存')
+      assert.equal(snap3.agentConfirmThresholdGb, 12)
+
+      // 校验新增包包含 license/repoUrl 元数据，且无绝对盘符硬编码或禁用词
+      const cat = mgr.getCatalog()
+      const anyflowPack = cat.modelPacks.find((p) => p.id === 'anyflow2_h3_loras')
+      assert.equal(anyflowPack?.requiresUserLicenseAck, true)
+      assert.equal(anyflowPack?.repoUrl, 'https://huggingface.co/sfumato-ai/AnyFlow2-H3-safetensors')
+      const ostrisPack = cat.modelPacks.find((p) => p.id === 'h3_ostris_image_vae')
+      assert.equal(ostrisPack?.licenseSpdx, 'Apache-2.0')
+      assert.equal(ostrisPack?.commercialUse, true)
+      assert.equal(cat.modelPacks.find((p) => p.id === 'taomate_refvsr')?.licenseSpdx, 'Apache-2.0')
+      assert.ok(cat.modelPacks.find((p) => p.id === 'viggle_remake_int4'))
+      assert.ok(cat.modelPacks.find((p) => p.id === 'h3_plato_light_te'))
+    } finally {
       sandbox.cleanup()
     }
   })

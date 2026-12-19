@@ -306,7 +306,22 @@ TwoStagePlan plan_two_stage_upscale(const StudioShot& shot, const TelaConfig& cf
         UpscaleOptions uopts;
         uopts.seed = shot.seed;
         plan.stage2_args = build_tela_upscale_args(plan.stage1_out_path, "relayvsr_x2", cfg, final_out_path, uopts);
+    } else if (shot.two_stage_upscaler == "relayvsr_x4") {
+        plan.enabled = true;
+        plan.stage1_out_path = final_out_path + ".stage1.mp4";
+        plan.stage2_label = "relayvsr_x4";
+        UpscaleOptions uopts;
+        uopts.seed = shot.seed;
+        plan.stage2_args = build_tela_upscale_args(plan.stage1_out_path, "relayvsr_x4", cfg, final_out_path, uopts);
+    } else if (shot.two_stage_upscaler == "taomate_refvsr") {
+        plan.enabled = true;
+        plan.stage1_out_path = final_out_path + ".stage1.mp4";
+        plan.stage2_label = "taomate_refvsr";
+        UpscaleOptions uopts;
+        uopts.seed = shot.seed;
+        plan.stage2_args = build_tela_upscale_args(plan.stage1_out_path, "taomate_refvsr", cfg, final_out_path, uopts);
     }
+    // Note: h3_latent_upscaler runs single-pass inside Stage 1 via build_tela_render_args (--latent-upscaler <path>:x2).
     return plan;
 }
 
@@ -499,7 +514,8 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             make_upscaler_json("relayvsr_x4", "RelayVSR 4× (4K)", "6.98s 一步直出 3840×2176 真 4K 高清超分（Flash VAE x4）", "直接从 544p/720p/1K 步进至 4K 母带", false, cfg.relayvsr_x4_checkpoint),
             make_upscaler_json("seedvr2_3b", "SeedVR2 3B", "轻量单步扩散图像/视频细节超分（支持 1.25×–4× 与色彩锁正）", "2D静帧锐化与快速迭代（视频特写优先 7B）", true, cfg.seedvr2_3b_checkpoint),
             make_upscaler_json("seedvr2_7b", "SeedVR2 7B", "旗舰级 7B 真实毛发/毛孔/皮肤纹理重构（支持 lab/wavelet 零偏色锁色）", "人像微距/主角特写/成片精修首选", true, cfg.seedvr2_7b_checkpoint),
-            make_upscaler_json("seedvr2_7b_sharp", "SeedVR2 7B Sharp", "7B 高频锐化增强版（需额外放置完整 7B Sharp 权重文件）", "极限高频细节与商业广告特写", true, cfg.seedvr2_7b_sharp_checkpoint)
+            make_upscaler_json("seedvr2_7b_sharp", "SeedVR2 7B Sharp", "7B 高频锐化增强版（需额外放置完整 7B Sharp 权重文件）", "极限高频细节与商业广告特写", true, cfg.seedvr2_7b_sharp_checkpoint),
+            make_upscaler_json("taomate_refvsr", "TaoMate RefVSR 2×", "参考一致性潜空间 2 步超分放大器（H3 基座 + taomate_refvsr_upsampler）", "长镜头参考一致性超分与 2 步快速放大", false, cfg.taomate_refvsr_checkpoint)
         });
 
         const std::string cn_union = resolve_controlnet_union_path(cfg);
@@ -509,6 +525,15 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         const std::string viggle_edit_path = resolve_viggle_remake_checkpoint_path(true, cfg);
         const bool has_fl2va = is_ckpt_available(cfg.h3_fl2va_checkpoint);
         const bool has_ref2va = is_ckpt_available(cfg.h3_ref2va_checkpoint);
+        const bool has_anyflow2_ref = has_ref2va && !resolve_tela_model_file(cfg, cfg.anyflow2_ref2va_lora, {"loras", "loras/H3", "loras/MiniMax"}, {"anyflow2_h3_ref2va_33b_4step_bf16.safetensors"}).empty();
+        const bool has_anyflow2_t2v = has_fl2va && !resolve_tela_model_file(cfg, cfg.anyflow2_t2va_lora, {"loras", "loras/H3", "loras/MiniMax"}, {"anyflow2_h3_t2va_33b_4step_bf16.safetensors"}).empty();
+        const bool has_pika_flex = (has_fl2va && !resolve_tela_model_file(cfg, cfg.pika_h3_flex_fl2va_lora, {"loras", "loras/H3", "loras/MiniMax"}, {cfg.pika_h3_flex_fl2va_lora}).empty()) ||
+                                   (has_ref2va && !resolve_tela_model_file(cfg, cfg.pika_h3_flex_ref2va_lora, {"loras", "loras/H3", "loras/MiniMax"}, {cfg.pika_h3_flex_ref2va_lora}).empty());
+        const bool has_lightx2v_turbo = (has_ref2va && !resolve_tela_model_file(cfg, cfg.lightx2v_ref2v_turbo_lora, {"loras", "loras/H3", "loras/MiniMax"}, {cfg.lightx2v_ref2v_turbo_lora}).empty()) ||
+                                        (has_fl2va && !resolve_tela_model_file(cfg, cfg.h3_turbo4_lora, {"loras", "loras/H3", "loras/MiniMax"}, {cfg.h3_turbo4_lora}).empty());
+        const bool has_singularity = !resolve_tela_model_file(cfg, cfg.singularity_ref2va_checkpoint, {"diffusion_models", "diffusion_models/H3", "diffusion_models/MiniMax"}, {cfg.singularity_ref2va_checkpoint}).empty();
+        const bool has_codec_opsd = !resolve_tela_model_file(cfg, cfg.codec_opsd_ref2va_checkpoint, {"diffusion_models", "diffusion_models/H3", "diffusion_models/MiniMax"}, {cfg.codec_opsd_ref2va_checkpoint}).empty();
+        const bool has_taomate_refvsr = resolve_upscaler_bundle("taomate_refvsr", cfg).available();
         const bool blackwell_nvfp4 = (hw.sm_arch >= 100) || (!viggle_swap_path.empty() || !viggle_edit_path.empty());
 
         return tool_ok({
@@ -536,6 +561,13 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 {"controlnetUnionPath", cn_union},
                 {"piH3154Step", has_fl2va && !pi4_path.empty()},
                 {"piH3152Step", has_fl2va && !pi2_path.empty()},
+                {"anyflow2Ref2va", has_anyflow2_ref},
+                {"anyflow2T2va", has_anyflow2_t2v},
+                {"pikaH3Flex", has_pika_flex},
+                {"lightx2vTurbo", has_lightx2v_turbo},
+                {"singularityV13", has_singularity},
+                {"codecOpsdRef2va", has_codec_opsd},
+                {"taomateRefvsr", has_taomate_refvsr},
                 {"viggleSwap", !viggle_swap_path.empty()},
                 {"viggleEdit", !viggle_edit_path.empty()},
                 {"piH3154StepPath", pi4_path},
@@ -764,12 +796,14 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         const int fallback_steps = (model_id == "h3_ref2va_still") ? 12 : 8;
         pseudo.steps = args.value("steps", fallback_steps);
         pseudo.seed = args.value("seed", 20261215LL);
+        pseudo.facefix = args.value("facefix", false);
+        pseudo.diff_diffusion = args.value("diffDiffusion", false);
 
         std::string up_tier = args.value("upscaleTier", "");
         if (up_tier.empty()) up_tier = args.value("upscaler", "none");
         pseudo.upscale_after = up_tier;
         QualityTier tier = QualityTier::Draft;
-        if (up_tier == "relayvsr_x2" || up_tier == "relayvsr_x4") tier = QualityTier::BalancedLatentUp;
+        if (up_tier == "relayvsr_x2" || up_tier == "relayvsr_x4" || up_tier == "taomate_refvsr") tier = QualityTier::BalancedLatentUp;
         else if (up_tier.rfind("seedvr2", 0) == 0) tier = QualityTier::Refine7B;
 
         if (!args.value("useSkinLora", true)) {

@@ -6920,6 +6920,83 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         expectedRevision: cRev,
         addNodes: [{ kind: 'script', label: 'E2E Director Script', x: 100, y: 100 }]
       })
+      // Canvas v2: createLinkedEntities, alias addEdges/removeEdgeIds reverse-unbind, stale, align, branchAb, 3D fanout
+      const cV2Create = await callTool('mutate_canvas_graph', {
+        createLinkedEntities: true,
+        addNodes: [
+          {
+            id: 'tmp_v2_shot',
+            kind: 'shot',
+            label: 'CanvasV2 Spawn Shot',
+            x: 700,
+            y: 360,
+            data: { mode: 'ref2va', aspectRatio: '9:16', prompt: 'Sunlit street tracking shot' }
+          }
+        ]
+      })
+      const v2SpawnShotNode = (cV2Create.parsed?.nodes || []).find((n) => n.kind === 'shot' && n.label === 'CanvasV2 Spawn Shot')
+      const v2ShotId = v2SpawnShotNode?.refId || ''
+      const cV2AssetNode = (cV2Create.parsed?.nodes || []).find((n) => n.kind === 'character' || n.kind === 'scene')
+      const cV2Connect = v2SpawnShotNode && cV2AssetNode
+        ? await callTool('mutate_canvas_graph', {
+            addEdges: [{ id: 'edge_v2_alias_ref', fromNodeId: cV2AssetNode.id, toNodeId: v2SpawnShotNode.id, port: 'first_frame' }]
+          })
+        : { isError: false, parsed: {} }
+      const cV2Stale = v2SpawnShotNode
+        ? await callTool('mutate_canvas_graph', {
+            markStaleFromNodeIds: [v2SpawnShotNode.id]
+          })
+        : { isError: false, parsed: {} }
+      const cV2Branch = v2SpawnShotNode
+        ? await callTool('mutate_canvas_graph', {
+            duplicateNodeIds: [v2SpawnShotNode.id],
+            branchAb: true
+          })
+        : { isError: false, parsed: {} }
+      const v2BranchNode = (cV2Branch.parsed?.nodes || []).find((n) => n.kind === 'shot' && String(n.label || '').includes('[B]'))
+      const cV2Align = v2SpawnShotNode && v2BranchNode
+        ? await callTool('mutate_canvas_graph', {
+            alignNodes: { nodeIds: [v2SpawnShotNode.id, v2BranchNode.id], mode: 'distribute-x' }
+          })
+        : { isError: false, parsed: {} }
+      const cV2Disconnect = v2SpawnShotNode && cV2AssetNode
+        ? await callTool('mutate_canvas_graph', {
+            removeEdgeIds: ['edge_v2_alias_ref']
+          })
+        : { isError: false, parsed: {} }
+      const cV2AfterSync = await callTool('get_canvas_graph', { autoSync: true })
+      const edgeResurrected = v2SpawnShotNode && cV2AssetNode
+        ? (cV2AfterSync.parsed?.edges || []).some(
+            (e) => e.fromNodeId === cV2AssetNode.id && e.toNodeId === v2SpawnShotNode.id && e.port === 'first_frame'
+          )
+        : false
+      const cV2Fanout = await callTool('mutate_canvas_graph', { fanoutStage3dCameras: true })
+      const hasStage3dNode = (cV2Fanout.parsed?.nodes || []).some((n) => n.kind === 'stage3d')
+      const fanoutShotsBeforeCleanup = (cV2Fanout.parsed?.nodes || []).filter((n) => n.kind === 'shot').length
+      const v2CleanupNodeIds = [
+        ...(v2SpawnShotNode ? [v2SpawnShotNode.id] : []),
+        ...(v2BranchNode ? [v2BranchNode.id] : []),
+        ...(cV2Fanout.parsed?.createdNodeIds || []).filter((id) => String(id).startsWith('node_shot_'))
+      ]
+      if (v2CleanupNodeIds.length > 0) {
+        await callTool('mutate_canvas_graph', { removeNodeIds: v2CleanupNodeIds, syncProjectEntities: true })
+      }
+      assertCheck(
+        'CANVAS_V2.bidirectional_mutate_stale_align_branch_and_3d_fanout',
+        !cV2Create.isError &&
+          Boolean(v2ShotId) &&
+          !cV2Connect.isError &&
+          !cV2Stale.isError &&
+          !cV2Branch.isError &&
+          Boolean(v2BranchNode) &&
+          !cV2Align.isError &&
+          !cV2Disconnect.isError &&
+          !edgeResurrected &&
+          !cV2Fanout.isError &&
+          hasStage3dNode &&
+          fanoutShotsBeforeCleanup >= 3,
+        `shotId=${v2ShotId} branchB=${Boolean(v2BranchNode)} resurrected=${edgeResurrected} s3d=${hasStage3dNode} shotsAfterFanout=${fanoutShotsBeforeCleanup}`
+      )
       const lintOk = await callTool('lint_h3_prompt', { scope: 'project', tier: 'draft' })
       const batchDry = await callTool('batch_render_shots', { dryRun: true, tier: 'draft' })
       const jobQ = await callTool('get_job_queue', {})
@@ -7084,6 +7161,67 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           !engSetCfg.isError,
         `mode=${engStatus.parsed?.mode} gateStatus=${engDownloadGate.parsed?.status} gb=${engDownloadGate.parsed?.total_download_gb} reasons=${JSON.stringify(engDownloadGate.parsed?.reasons || [])}`
       )
+
+      // 12m-6b: Tela v0.5.25 status merge (no swallowed C++ Studio fields) & new model/feature enums
+      const engStatusDoc = await callTool('manage_engine', { action: 'status', run_doctor: true })
+      const aliasHwStatus = await callTool('get_hardware_and_tela_status', {}, '', { isAlias: true })
+      const hasTaomateUpscaler = (payload) =>
+        Array.isArray(payload?.upscalerModels) &&
+        payload.upscalerModels.some((m) => m?.id === 'taomate_refvsr')
+      const hasNewVideoCaps = (payload) =>
+        payload?.videoCapabilities &&
+        'anyflow2Ref2va' in payload.videoCapabilities &&
+        'pikaH3Flex' in payload.videoCapabilities &&
+        'taomateRefvsr' in payload.videoCapabilities
+      const hasV0525 = Array.isArray(engVersions.parsed?.releases)
+        ? engVersions.parsed.releases.some((r) => String(r?.version || r?.id || '').includes('0.5.25'))
+        : Array.isArray(engVersions.parsed?.versions)
+          ? engVersions.parsed.versions.some((r) => String(r?.version || r?.id || '').includes('0.5.25'))
+          : String(engVersions.parsed?.recommendedTelaVersion || engVersions.parsed?.recommendedVersion || '').includes('0.5.25')
+      const newEnumShotRes = await callTool('add_shot', {
+        title: 'Tela v0.5.25 New Engine E2E',
+        mode: 'ref2va',
+        durationSec: 20,
+        videoEngine: 'anyflow2_ref2va',
+        twoStageUpscaler: 'taomate_refvsr',
+        viggleQuant: 'int4',
+        spectralMode: 'speed',
+        stepCache: 'liteca',
+        windowBlend: 'average',
+        refTokensMode: 'codec',
+        facefix: true,
+        diffDiffusion: true
+      })
+      const newEnumShotId = newEnumShotRes.parsed?.shot?.id || newEnumShotRes.parsed?.shotId || ''
+      const newEnumShot = newEnumShotRes.parsed?.shot
+      assertCheck(
+        'MERGE_P2.tela_v0525_status_and_new_enums',
+        !engStatusDoc.isError &&
+          hasTaomateUpscaler(engStatusDoc.parsed) &&
+          hasNewVideoCaps(engStatusDoc.parsed) &&
+          Array.isArray(engStatusDoc.parsed?.imageModels) &&
+          engStatusDoc.parsed.imageModels.length >= 2 &&
+          !aliasHwStatus.isError &&
+          hasTaomateUpscaler(aliasHwStatus.parsed) &&
+          hasNewVideoCaps(aliasHwStatus.parsed) &&
+          aliasHwStatus.parsed?._deprecation?.renamed_to === 'manage_engine' &&
+          hasV0525 &&
+          !newEnumShotRes.isError &&
+          Boolean(newEnumShotId) &&
+          newEnumShot?.videoEngine === 'anyflow2_ref2va' &&
+          newEnumShot?.twoStageUpscaler === 'taomate_refvsr' &&
+          newEnumShot?.viggleQuant === 'int4' &&
+          newEnumShot?.spectralMode === 'speed' &&
+          newEnumShot?.stepCache === 'liteca' &&
+          newEnumShot?.windowBlend === 'average' &&
+          newEnumShot?.refTokensMode === 'codec' &&
+          newEnumShot?.facefix === true &&
+          newEnumShot?.diffDiffusion === true,
+        `hasV0525=${hasV0525} docUps=${engStatusDoc.parsed?.upscalerModels?.length} aliasUps=${aliasHwStatus.parsed?.upscalerModels?.length} shotEngine=${newEnumShot?.videoEngine} stepCache=${newEnumShot?.stepCache}`
+      )
+      if (newEnumShotId) {
+        await callTool('delete_shots', { shotIds: [newEnumShotId] })
+      }
 
       // 12m-7: All 14/14 A2 compatibility aliases execute and attach standard _deprecation
       const aliasDstudio = join(outDir, 'p2_alias.dstudio')

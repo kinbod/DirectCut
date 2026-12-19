@@ -521,23 +521,25 @@ function applyNativeSideEffects(
   return null
 }
 
-function callNativeMcpTool(
+async function callNativeMcpTool(
   tool: string,
   args: Record<string, unknown>,
   draftToken: string,
   cb: MagicDispatchCallbacks,
   fallbackZone?: string,
   fallbackLabel?: string
-): { ok: boolean; text: string; images: ExtractedMcpImage[]; swarmEvent: SwarmEvent | null } {
+): Promise<{ ok: boolean; text: string; images: ExtractedMcpImage[]; swarmEvent: SwarmEvent | null }> {
   const addon = getNativeAddon()
-  if (!addon?.mcpDispatch) return { ok: false, text: 'Native MCP engine not loaded.', images: [], swarmEvent: null }
+  if (!addon?.mcpDispatch && !addon?.mcpDispatchAsync) return { ok: false, text: 'Native MCP engine not loaded.', images: [], swarmEvent: null }
   const reqBody = JSON.stringify({
     jsonrpc: '2.0',
     id: Date.now(),
     method: 'tools/call',
     params: { name: tool, arguments: args }
   })
-  const res = addon.mcpDispatch(reqBody, 'Magic AI', draftToken)
+  const res = addon.mcpDispatchAsync
+    ? await addon.mcpDispatchAsync(reqBody, 'Magic AI', draftToken)
+    : addon.mcpDispatch(reqBody, 'Magic AI', draftToken)
   if (res.liveProjectMutated) markNativeProjectTouched()
   const swarmEvent = applyNativeSideEffects(res, cb, fallbackZone, fallbackLabel)
   return { ...extractMcpToolPayload(res.responseJson), swarmEvent }
@@ -720,15 +722,14 @@ function buildProfessionalEditorSystemPrompt(workspaceCtx: string, prompt: strin
   return buildPrefixCachedSystemPrompt(workspaceCtx, prompt)
 }
 
-function summarizeWorkspaceForPrompt(playhead: number, selectedClipId: string, resolvedMentions: Record<string, unknown>): string {
+async function summarizeWorkspaceForPrompt(playhead: number, selectedClipId: string, resolvedMentions: Record<string, unknown>): Promise<string> {
   const addon = getNativeAddon()
   let projSummary = '{}'
-  if (addon?.mcpDispatch) {
-    const r = addon.mcpDispatch(
-      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project', arguments: {} } }),
-      'Magic AI',
-      ''
-    )
+  if (addon?.mcpDispatchAsync || addon?.mcpDispatch) {
+    const req = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project', arguments: {} } })
+    const r = addon.mcpDispatchAsync
+      ? await addon.mcpDispatchAsync(req, 'Magic AI', '')
+      : addon.mcpDispatch(req, 'Magic AI', '')
     const ext = extractMcpToolPayload(r.responseJson)
     if (ext.ok) projSummary = ext.text.slice(0, 6000)
   }
@@ -1093,7 +1094,7 @@ export async function runMagicPrompt(
         activity: step.swarmLabel || step.tool,
         progress: { done: i, total: plan.steps.length }
       })
-      const out = callNativeMcpTool(
+      const out = await callNativeMcpTool(
         step.tool,
         step.arguments || {},
         draftToken,
@@ -1237,7 +1238,7 @@ export async function runMagicPrompt(
       activeRunColor = resolveAgentColor(activeRunWorker)
       emitStage({ state: 'thinking', activity: `Thinking with ${localCli.label}...` })
 
-      const workspaceCtx = summarizeWorkspaceForPrompt(playhead, selectedClipId, plan.resolvedMentions || {})
+      const workspaceCtx = await summarizeWorkspaceForPrompt(playhead, selectedClipId, plan.resolvedMentions || {})
       const brief = buildProfessionalEditorSystemPrompt(workspaceCtx, prompt)
       const mcpUrl = draftToken ? `${mcpBase}?draft=${encodeURIComponent(draftToken)}` : mcpBase
       const cliRes = await runLocalCliAgent(localCli, brief, mcpUrl, cfg.model, effort, runAbort, emitStage)
@@ -1369,7 +1370,7 @@ export async function runMagicPrompt(
   const draftToken = canSandbox ? addon.openDraft!() : ''
   if (draftToken) activeRunDraftToken = draftToken
   const stepOutputs: MagicStepOutput[] = []
-  const workspaceCtx = summarizeWorkspaceForPrompt(playhead, selectedClipId, plan.resolvedMentions || {})
+  const workspaceCtx = await summarizeWorkspaceForPrompt(playhead, selectedClipId, plan.resolvedMentions || {})
 
   // Prefix-cache-preserving message layout:
   // [0] Pure static system prompt (byte-identical across runs for maximum KV prefix cache hits)
@@ -1518,7 +1519,7 @@ export async function runMagicPrompt(
         } catch {
           parsedArgs = {}
         }
-        const out = callNativeMcpTool(tc.function.name, parsedArgs, draftToken, cb)
+        const out = await callNativeMcpTool(tc.function.name, parsedArgs, draftToken, cb)
         autoVerify.recordToolCall(tc.function.name, parsedArgs, out.ok)
         stepOutputs.push({
           tool: tc.function.name,

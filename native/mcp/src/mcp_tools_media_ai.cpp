@@ -1033,7 +1033,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
         auto decision = plan_auto_edit(visual_clips, music_track, target_sec);
         if (!decision.has_value()) throw ToolError("Couldn't build an automatic cut from the current library.");
         mutate([&](Project& q) { apply_auto_edit_to_project(q, *decision); });
-        return json_content(project_to_mcp_json_locked(active.project(), playhead_));
+        return json_content(project_to_mcp_json_locked(active.project(), playhead_load()));
     }
 
     // ---- 34. search_media ----

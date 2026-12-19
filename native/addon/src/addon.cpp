@@ -53,6 +53,7 @@ namespace {
 struct EngineState {
     std::mutex mu;
     std::mutex mcp_dispatch_mu;
+    std::mutex set_project_mu;
     directcut::WgpuCompositor gpu;
     directcut::DecoderPool decoders{8};
     directcut::DualPreloadDecoder preloader;
@@ -183,6 +184,8 @@ struct EngineState {
     }
 
     EngineState() : mcp(decoders, gpu) {
+        // Warm imminent cut streams (<1.45s) directly into the live DecoderPool for zero-stall cut switching.
+        preloader.attach_warm_pool(&decoders);
         // Lock-free telemetry bridge for MCP tool #69 `get_telemetry` (never acquires EngineState::mu).
         directcut::McpTelemetryHooks hooks;
         hooks.get_audio_meters = [this]() -> directcut::AudioMeterSnapshot {
@@ -383,6 +386,19 @@ bool is_readonly_mcp_tool(const std::string& name, const nlohmann::json& args) {
     if (name == "studio_shots_to_timeline" && act == "sync_status") return true;
     if (name == "manage_tela_workers" && act == "list") return true;
     return false;
+}
+
+bool is_lockfree_studio_or_readonly_tool(const std::string& name, const nlohmann::json& args) {
+    if (is_readonly_mcp_tool(name, args)) return true;
+    static const std::unordered_set<std::string> kPureStudioNoTimeline = {
+        "generate_asset_image", "upscale_media", "render_shot_draft", "refine_shot",
+        "batch_render_shots", "get_job_queue", "get_studio_state", "wait_for_jobs",
+        "cancel_job", "manage_tela_workers", "get_hardware_and_tela_status",
+        "manage_engine", "update_shot", "add_shot", "delete_shots", "bind_shot_refs",
+        "set_shot_prompt", "get_canvas_graph", "mutate_canvas_graph",
+        "apply_lip_sync", "bake_refmod"
+    };
+    return kPureStudioNoTimeline.count(name) > 0;
 }
 
 void enqueue_timeline_audio_assets_locked(EngineState& st) {
@@ -792,6 +808,52 @@ Napi::Value SetProjectJson(const Napi::CallbackInfo& info) {
         Napi::Error::New(env, ex.what()).ThrowAsJavaScriptException();
         return env.Null();
     }
+}
+
+Napi::Value SetProjectJsonAsync(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        auto d = Napi::Promise::Deferred::New(env);
+        d.Resolve(Napi::Boolean::New(env, false));
+        return d.Promise();
+    }
+    std::string room_json = info[0].As<Napi::String>().Utf8Value();
+    std::string title = (info.Length() >= 2 && info[1].IsString())
+        ? info[1].As<Napi::String>().Utf8Value() : "Untitled";
+    std::string file_path = (info.Length() >= 3 && info[2].IsString())
+        ? info[2].As<Napi::String>().Utf8Value() : "";
+
+    return queue_async_worker<bool>(
+        env,
+        [room_json = std::move(room_json), title = std::move(title), file_path = std::move(file_path)](EngineState& st) -> bool {
+            // Parse & resolve proxies completely off Electron main thread and off `st.mu`.
+            auto doc = directcut::parse_room(room_json);
+            if (doc.project.is_proxy_enabled()) {
+                for (auto& a : doc.project.assets) {
+                    if (a.kind == directcut::MediaKind::Video && (!a.proxy_path.has_value() || a.proxy_path->empty())) {
+                        const std::string resolved = directcut::try_resolve_proxy_path(a.path, true);
+                        if (!resolved.empty()) a.proxy_path = resolved;
+                    }
+                }
+            }
+            // Serialize concurrent async syncs in order without blocking preview/audio threads on JSON parsing.
+            std::lock_guard<std::mutex> sp_lk(st.set_project_mu);
+            directcut::Project proj_for_mcp = doc.project;
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                st.project = std::move(doc.project);
+                st.preloader.clear();
+                st.audio.mixer().set_project(st.project);
+                enqueue_timeline_audio_assets_locked(st);
+            }
+            // Update MCP model outside `st.mu` so preview/render workers never wait on `McpEngine::mu_`.
+            st.mcp.load_project(proj_for_mcp, title, file_path);
+            return true;
+        },
+        [](Napi::Env e, bool&& ok) -> Napi::Value {
+            return Napi::Boolean::New(e, ok);
+        }
+    );
 }
 
 Napi::Value RenderFrame(const Napi::CallbackInfo& info) {
@@ -1771,12 +1833,38 @@ Napi::Value ComputeFrameHistogram64(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     const double time_sec = (info.Length() >= 1 && info[0].IsNumber()) ? info[0].As<Napi::Number>().DoubleValue() : 0.0;
     auto& st = state();
-    std::lock_guard<std::mutex> lk(st.mu);
-    const auto rgba = directcut::render_project_frame(st.project, time_sec, 320, 180, st.decoders, st.gpu);
+    directcut::Project proj_copy;
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        proj_copy = st.project;
+    }
+    const auto rgba = directcut::render_project_frame(proj_copy, time_sec, 320, 180, st.decoders, st.gpu);
     const auto bins = directcut::compute_histogram_64(rgba.data(), 320, 180);
     auto arr = Napi::Float32Array::New(env, 64);
     for (size_t i = 0; i < 64; ++i) arr[i] = bins[i];
     return arr;
+}
+
+Napi::Value ComputeFrameHistogram64Async(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const double time_sec = (info.Length() >= 1 && info[0].IsNumber()) ? info[0].As<Napi::Number>().DoubleValue() : 0.0;
+    return queue_async_worker<std::array<float, 64>>(
+        env,
+        [time_sec](EngineState& st) -> std::array<float, 64> {
+            directcut::Project proj_copy;
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                proj_copy = st.project;
+            }
+            const auto rgba = directcut::render_project_frame(proj_copy, time_sec, 320, 180, st.decoders, st.gpu);
+            return directcut::compute_histogram_64(rgba.data(), 320, 180);
+        },
+        [](Napi::Env e, std::array<float, 64>&& bins) -> Napi::Value {
+            auto arr = Napi::Float32Array::New(e, 64);
+            for (size_t i = 0; i < 64; ++i) arr[i] = bins[i];
+            return arr;
+        }
+    );
 }
 
 Napi::Value GetBuiltInLooks(const Napi::CallbackInfo& info) {
@@ -1826,16 +1914,20 @@ McpDispatchOutput run_mcp_dispatch_core(
         return out;
     }
 
-    // Serialize concurrent MCP requests with dedicated mutex so long GPU/Tela jobs never block `st.mu`
-    // (keeping preview rendering, audio meters, and 30fps native screencast completely responsive).
-    std::lock_guard<std::mutex> mlk(st.mcp_dispatch_mu);
-
     const bool is_tool_call = req.is_object() && req.value("method", "") == "tools/call" &&
         req.contains("params") && req["params"].is_object();
     const std::string tname = is_tool_call ? req["params"].value("name", "") : "";
     const nlohmann::json targs = (is_tool_call && req["params"].contains("arguments") && req["params"]["arguments"].is_object())
         ? req["params"]["arguments"] : nlohmann::json::object();
-    const bool skip_proj_snapshots = is_tool_call && is_readonly_mcp_tool(tname, targs);
+    const bool lockfree_tool = is_tool_call && is_lockfree_studio_or_readonly_tool(tname, targs);
+    const bool skip_proj_snapshots = lockfree_tool;
+
+    // Serialize timeline-mutating MCP requests with dedicated mutex so long GPU/Tela/Studio jobs
+    // never block `st.mu` or concurrent timeline/read-only MCP calls.
+    std::unique_lock<std::mutex> mlk(st.mcp_dispatch_mu, std::defer_lock);
+    if (!lockfree_tool) {
+        mlk.lock();
+    }
 
     std::optional<directcut::Project> before_proj;
     nlohmann::json committed_show_diff;
@@ -2559,12 +2651,19 @@ Napi::Value json_to_napi(Napi::Env env, const nlohmann::json& j) {
     return env.Null();
 }
 
-Napi::Value ComputeVideoScopesNative(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    const double time_sec = (info.Length() >= 1 && info[0].IsNumber()) ? info[0].As<Napi::Number>().DoubleValue() : 0.0;
-    auto& st = state();
-    std::lock_guard<std::mutex> lk(st.mu);
-    const double aspect = static_cast<double>(std::max(1, st.project.width)) / static_cast<double>(std::max(1, st.project.height));
+struct VideoScopesPayload {
+    uint32_t out_w = 320;
+    uint32_t out_h = 180;
+    directcut::VideoScopes sc;
+};
+
+VideoScopesPayload compute_video_scopes_payload(EngineState& st, double time_sec) {
+    directcut::Project proj_copy;
+    {
+        std::lock_guard<std::mutex> lk(st.mu);
+        proj_copy = st.project;
+    }
+    const double aspect = static_cast<double>(std::max(1, proj_copy.width)) / static_cast<double>(std::max(1, proj_copy.height));
     uint32_t out_w = 320, out_h = 180;
     if (aspect >= 1.0) {
         out_w = 320;
@@ -2573,8 +2672,18 @@ Napi::Value ComputeVideoScopesNative(const Napi::CallbackInfo& info) {
         out_h = 320;
         out_w = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(320.0 * aspect)) / 2) * 2);
     }
-    const auto rgba = directcut::render_project_frame(st.project, time_sec, out_w, out_h, st.decoders, st.gpu);
-    const auto sc = directcut::compute_video_scopes(rgba.data(), out_w, out_h);
+    const auto rgba = directcut::render_project_frame(proj_copy, time_sec, out_w, out_h, st.decoders, st.gpu);
+    VideoScopesPayload out;
+    out.out_w = out_w;
+    out.out_h = out_h;
+    out.sc = directcut::compute_video_scopes(rgba.data(), out_w, out_h);
+    return out;
+}
+
+Napi::Value pack_video_scopes_to_js(Napi::Env env, const VideoScopesPayload& payload) {
+    const uint32_t out_w = payload.out_w;
+    const uint32_t out_h = payload.out_h;
+    const auto& sc = payload.sc;
 
     auto make_u8 = [&](const std::vector<uint8_t>& v) {
         auto arr = Napi::Uint8Array::New(env, v.size());
@@ -2645,6 +2754,26 @@ Napi::Value ComputeVideoScopesNative(const Napi::CallbackInfo& info) {
     out.Set("neutralPixelPct", sc.neutral_pixel_pct);
     out.Set("summary", sc.summary);
     return out;
+}
+
+Napi::Value ComputeVideoScopesNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const double time_sec = (info.Length() >= 1 && info[0].IsNumber()) ? info[0].As<Napi::Number>().DoubleValue() : 0.0;
+    return pack_video_scopes_to_js(env, compute_video_scopes_payload(state(), time_sec));
+}
+
+Napi::Value ComputeVideoScopesAsyncNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    const double time_sec = (info.Length() >= 1 && info[0].IsNumber()) ? info[0].As<Napi::Number>().DoubleValue() : 0.0;
+    return queue_async_worker<VideoScopesPayload>(
+        env,
+        [time_sec](EngineState& st) -> VideoScopesPayload {
+            return compute_video_scopes_payload(st, time_sec);
+        },
+        [](Napi::Env e, VideoScopesPayload&& payload) -> Napi::Value {
+            return pack_video_scopes_to_js(e, payload);
+        }
+    );
 }
 
 struct RemoveSilencesOutcome {
@@ -3652,6 +3781,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
         st.decoders.clear();
     });
     exports.Set("setProjectJson", Napi::Function::New(env, SetProjectJson));
+    exports.Set("setProjectJsonAsync", Napi::Function::New(env, SetProjectJsonAsync));
     exports.Set("renderFrame", Napi::Function::New(env, RenderFrame));
     exports.Set("renderFrameAsync", Napi::Function::New(env, RenderFrameAsync));
     exports.Set("renderFrameRawRgbaAsync", Napi::Function::New(env, RenderFrameRawRgbaAsync));
@@ -3672,6 +3802,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("cancelExport", Napi::Function::New(env, CancelExportNative));
     exports.Set("exportFcpxml", Napi::Function::New(env, ExportFcpxmlNative));
     exports.Set("computeFrameHistogram64", Napi::Function::New(env, ComputeFrameHistogram64));
+    exports.Set("computeFrameHistogram64Async", Napi::Function::New(env, ComputeFrameHistogram64Async));
     exports.Set("getBuiltInLooks", Napi::Function::New(env, GetBuiltInLooks));
     exports.Set("mcpDispatch", Napi::Function::New(env, McpDispatch));
     exports.Set("mcpDispatchAsync", Napi::Function::New(env, McpDispatchAsync));
@@ -3697,6 +3828,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("discardDraft", Napi::Function::New(env, DiscardDraftNative));
     exports.Set("describeSwarmEvent", Napi::Function::New(env, DescribeSwarmEventNative));
     exports.Set("computeVideoScopes", Napi::Function::New(env, ComputeVideoScopesNative));
+    exports.Set("computeVideoScopesAsync", Napi::Function::New(env, ComputeVideoScopesAsyncNative));
     exports.Set("removeSilences", Napi::Function::New(env, RemoveSilencesNative));
     exports.Set("removeSilencesAsync", Napi::Function::New(env, RemoveSilencesAsyncNative));
     exports.Set("importCaptionsFile", Napi::Function::New(env, ImportCaptionsFileNative));

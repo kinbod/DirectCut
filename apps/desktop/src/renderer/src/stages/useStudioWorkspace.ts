@@ -99,6 +99,8 @@ export function useStudioWorkspace({
   const [showGenModal, setShowGenModal] = useState(false)
 
   const loadingRef = useRef(false)
+  const pollInFlightRef = useRef(false)
+  const prevDoneCountRef = useRef(0)
   const lastQueueSigRef = useRef('')
   const lastPreviewSigRef = useRef('')
 
@@ -236,15 +238,32 @@ export function useStudioWorkspace({
   useEffect(() => {
     if (editOnlyMode || !studioLoaded || !hasActiveJobs) return
     const id = window.setInterval(() => {
+      if (pollInFlightRef.current) return
+      pollInFlightRef.current = true
       void window.directStudio
         ?.callTool<{ jobs: RenderJob[]; livePreview?: LivePreviewState }>('get_job_queue')
         .then((r) => {
           if (!r?.ok || !r.data) return
           if (r.data.jobs) {
-            const sig = r.data.jobs.map((j) => `${j.jobId}:${j.status}:${j.wallSec}`).join('|')
+            const nextJobs = r.data.jobs
+            const sig = nextJobs.map((j) => `${j.jobId}:${j.status}:${j.wallSec}`).join('|')
+            const doneCount = nextJobs.filter((j) => j.status === 'completed' || j.status === 'failed' || j.status === 'cancelled').length
+            const stillActive = nextJobs.some((j) => j.status === 'running' || j.status === 'queued')
+            const completedMore = doneCount > prevDoneCountRef.current
+            prevDoneCountRef.current = doneCount
             if (sig !== lastQueueSigRef.current) {
               lastQueueSigRef.current = sig
-              setJobs(r.data.jobs)
+              setJobs(nextJobs)
+            }
+            if (completedMore || !stillActive) {
+              void window.directStudio
+                ?.callTool<StudioStateSnapshot>('get_studio_state')
+                .then((stRes) => {
+                  if (stRes?.ok && stRes.data) setStudioState(stRes.data)
+                })
+                .catch(() => {
+                  // ignore transient state refresh errors
+                })
             }
           }
           if (r.data.livePreview) {
@@ -258,6 +277,9 @@ export function useStudioWorkspace({
         })
         .catch(() => {
           // ignore transient polling errors
+        })
+        .finally(() => {
+          pollInFlightRef.current = false
         })
     }, 550)
     return () => window.clearInterval(id)
@@ -281,6 +303,31 @@ export function useStudioWorkspace({
         if (!r.ok) {
           onNotify(r.error || `${tool} failed`, 'error')
           return null
+        }
+        if (tool === 'set_ui_state' || tool === 'set_studio_ui') {
+          if (successMsg) onNotify(successMsg, 'info')
+          return r.data || ({} as T)
+        }
+        const maybeShot =
+          tool === 'update_shot' && r.data && typeof r.data === 'object' && 'shot' in r.data
+            ? (r.data as { shot?: { id?: string } }).shot
+            : undefined
+        if (maybeShot && typeof maybeShot === 'object' && typeof maybeShot.id === 'string') {
+          setStudioState((prev) => {
+            if (!prev?.project?.shots) return prev
+            const nextShots = prev.project.shots.map((s) =>
+              s.id === maybeShot.id ? { ...s, ...(maybeShot as typeof s) } : s
+            )
+            return {
+              ...prev,
+              project: {
+                ...prev.project,
+                shots: nextShots
+              }
+            }
+          })
+          if (successMsg) onNotify(successMsg, 'info')
+          return r.data || ({} as T)
         }
         await refreshState()
         if (successMsg) onNotify(successMsg, 'info')

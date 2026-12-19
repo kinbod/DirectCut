@@ -162,13 +162,18 @@ struct StudioShot {
     double motion_end_pct = 0.65;                 // 0.2..1.0
     std::string motion_audio_mode = "forced";     // forced | generate | none
     bool ref_cache_dna = false;                   // --ref-cache dna for Ref2VA / Motion2VA
-    std::string video_engine = "auto";            // auto | h3_fl2va | fasth3_omniref | pi_h3_1_5_4step | pi_h3_1_5_2step | h3_full_30step | viggle_swap | viggle_edit
-    std::string two_stage_upscaler = "none";      // none | seedvr2_7b_lab_1080p | relayvsr_x2
-    std::string viggle_quant = "nvfp4";           // nvfp4 | nvfp4a8
+    std::string video_engine = "auto";            // auto | h3_fl2va | fasth3_omniref | pi_h3_1_5_4step | pi_h3_1_5_2step | h3_full_30step | anyflow2_ref2va | anyflow2_t2va | pika_h3_flex | lightx2v_turbo | singularity_v1_3 | codec_opsd_ref2va | viggle_swap | viggle_edit
+    std::string two_stage_upscaler = "none";      // none | seedvr2_7b_lab_1080p | relayvsr_x2 | relayvsr_x4 | taomate_refvsr | h3_latent_upscaler
+    std::string viggle_quant = "nvfp4";           // auto | nvfp4 | nvfp4a8 | int8 | int4 | w4a8
     std::string viggle_pins = "12";               // CSV pin frame indices
     double viggle_megapixels = 0.38;              // 0.25 .. 0.65
-    std::string spectral_mode = "off";            // off | on | fixed
+    std::string spectral_mode = "off";            // off | on | speed | fixed
     std::string spectral_schedule = "0.65@0,1.0@2";
+    std::string step_cache = "off";               // off | liteca | tea
+    std::string window_blend = "off";             // off | average | pin | warmup
+    std::string ref_tokens_mode = "auto";         // auto | full | codec
+    bool facefix = false;
+    bool diff_diffusion = false;
     std::vector<ShotRefBinding> refs;
     std::vector<std::string> dials;
     std::vector<ShotTake> takes;
@@ -217,12 +222,22 @@ struct TelaConfig {
     // Dedicated H3 Image & OmniRef still checkpoints
     std::string h3_image_checkpoint = "minimax_h3_image_pruned_int8_convrot.safetensors";
     std::string h3_image_vae = "minimax_h3_image_vae_fp16.safetensors";
+    std::string ostris_h3_image_vae = "ostris_h3_image_vae_fp16.safetensors";
     std::string h3_omniref_checkpoint = "fasth3_omniref_8step_pruned_int8_convrot.safetensors";
     // H3 + LatentUpscaler + Upscalers
     std::string h3_fl2va_checkpoint = "minimax_h3_fl2va_pruned_int8_convrot.safetensors";
     std::string h3_ref2va_checkpoint = "fasth3_omniref_8step_pruned_int8_convrot.safetensors";
     std::string h3_turbo4_lora = "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors";
     std::string h3_turbo8_lora = "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors";
+    std::string anyflow2_ref2va_lora = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors";
+    std::string anyflow2_t2va_lora = "anyflow2_h3_t2va_33b_4step_bf16.safetensors";
+    std::string pika_h3_flex_fl2va_lora = "pika_h3_flex_fl2va_v1_bf16.safetensors";
+    std::string pika_h3_flex_ref2va_lora = "pika_h3_flex_ref2va_v1_bf16.safetensors";
+    std::string lightx2v_ref2v_turbo_lora = "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors";
+    std::string singularity_ref2va_checkpoint = "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors";
+    std::string codec_opsd_ref2va_checkpoint = "codec_opsd_h3_ref2va_4step_int8.safetensors";
+    std::string taomate_refvsr_checkpoint = "taomate_refvsr_upsampler.safetensors";
+    std::string plato_key_path = "";
     std::string latent_upscaler_3d; // 需通过本地导入/模型目录探测启用
     std::string relayvsr_x2_checkpoint = "relayvsr_x2_lightx2v_int8_convrot.safetensors";
     std::string relayvsr_x2_vae = "relayvsr_flash_vae_x2_fp32.safetensors";

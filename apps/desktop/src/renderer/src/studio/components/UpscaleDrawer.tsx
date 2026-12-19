@@ -135,12 +135,14 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
 
   const activeModel = models.find((m) => m.id === form.engine) || models[0]
   const isSeedvr2 = activeModel.family === 'seedvr2'
-  const effectiveScale = isSeedvr2 ? form.scale : activeModel.defaultScale
+  const isRelay = activeModel.family === 'relayvsr'
+  const effectiveScale = activeModel.supportsCustomScale ? form.scale : activeModel.defaultScale
   const estWidth = sourceWidth > 0 ? Math.round(sourceWidth * effectiveScale) : 0
   const estHeight = sourceHeight > 0 ? Math.round(sourceHeight * effectiveScale) : 0
 
   const relayModels = models.filter((m) => m.family === 'relayvsr')
   const seedvrModels = models.filter((m) => m.family === 'seedvr2')
+  const taomateModels = models.filter((m) => m.family === 'taomate')
 
   const patch = (partial: Partial<UpscaleFormState>) => {
     const next = { ...form, ...partial }
@@ -212,6 +214,36 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
           ))}
         </div>
 
+        {taomateModels.length > 0 && (
+          <>
+            <div className="upscale-group-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 8 }}>
+              <StudioIcon name="spark" size={12} />
+              {t('upsGroupTaomate')}
+            </div>
+            <div className="primary-model-grid">
+              {taomateModels.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  data-testid={`upscaler-card-${m.id}`}
+                  className={`primary-model-card ${form.engine === m.id ? 'active' : ''}`}
+                  onClick={() => handleSelectEngine(m.id)}
+                  title={m.description}
+                >
+                  <div className="model-card-top">
+                    <span className="model-card-title">{m.label}</span>
+                    <span className={`model-dot ${m.available ? 'ok' : 'warn'}`} />
+                  </div>
+                  <div className="model-card-sub">
+                    <span className="quant-pill">{m.detectedQuant || 'INT8'}</span>
+                    <span>{m.available ? '1.25–4×' : t('upsMissingWeightsShort')}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
         <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 6, lineHeight: 1.45 }}>
           {activeModel.description}
           {activeModel.recommendedFor ? ` · ${t('upsRecommendedFor', { value: activeModel.recommendedFor })}` : ''}
@@ -281,7 +313,7 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
         </div>
       </div>
 
-      {!isSeedvr2 ? (
+      {isRelay ? (
         <div className="grid-2">
           <div className="field">
             <label className="field-label">{t('upsRelayInterval')}</label>
@@ -311,7 +343,7 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
             />
           </div>
         </div>
-      ) : (
+      ) : isSeedvr2 ? (
         <div className="field">
           <label className="field-label">{t('upsColorFixLabel')}</label>
           <select
@@ -326,7 +358,7 @@ export const UpscaleParameterForm: React.FC<UpscaleParameterFormProps> = ({
             <option value="off">{t('upsColorFixOff')}</option>
           </select>
         </div>
-      )}
+      ) : null}
 
       <div className="field">
         <button
@@ -507,7 +539,8 @@ export const UpscaleDrawer: React.FC<UpscaleDrawerProps> = ({
 
   const activeModel = models.find((m) => m.id === form.engine) || models[0]
   const isSeedvr2 = activeModel.family === 'seedvr2'
-  const effectiveScale = isSeedvr2 ? form.scale : activeModel.defaultScale
+  const isRelay = activeModel.family === 'relayvsr'
+  const effectiveScale = activeModel.supportsCustomScale ? form.scale : activeModel.defaultScale
 
   const handleRun = async () => {
     if (!target.inputPath || !activeModel.available) return
@@ -520,8 +553,8 @@ export const UpscaleDrawer: React.FC<UpscaleDrawerProps> = ({
         scale: effectiveScale,
         quant: form.quant,
         colorFix: isSeedvr2 ? form.colorFix : undefined,
-        interval: !isSeedvr2 ? form.interval : undefined,
-        detail: form.detail >= 0 ? form.detail : undefined,
+        interval: isRelay ? form.interval : undefined,
+        detail: isRelay && form.detail >= 0 ? form.detail : undefined,
         batch: isSeedvr2 && form.batch > 0 ? form.batch : undefined,
         overlap: isSeedvr2 && form.overlap > 0 ? form.overlap : undefined,
         tile: form.tile > 0 ? form.tile : undefined,

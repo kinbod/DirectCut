@@ -17,8 +17,24 @@ function getTwoStageUpscalers(lang?: UILanguage): Array<{ id: TwoStageUpscalerId
   return [
     { id: 'none', label: tStudio(lang, 'inspEngUpscalerNone') },
     { id: 'seedvr2_7b_lab_1080p', label: tStudio(lang, 'inspEngUpscalerSeedvr2') },
-    { id: 'relayvsr_x2', label: tStudio(lang, 'inspEngUpscalerRelay') }
+    { id: 'relayvsr_x2', label: tStudio(lang, 'inspEngUpscalerRelay') },
+    { id: 'relayvsr_x4', label: tStudio(lang, 'engTwoStageRelayX4') },
+    { id: 'taomate_refvsr', label: tStudio(lang, 'engTwoStageTaomate') },
+    { id: 'h3_latent_upscaler', label: tStudio(lang, 'engTwoStageLatent3d') }
   ]
+}
+
+const LONG_DURATION_PRESETS = [10, 15, 30, 60] as const
+
+function framesForDurationSec(sec: number, fps = 24): number {
+  const effFps = fps > 0 ? fps : 24
+  const clamped = Math.max(1, Math.min(60, sec))
+  const raw = Math.round(clamped * effFps)
+  if (raw <= 362) {
+    const k = Math.max(0, Math.round((raw - 5) / 17))
+    return Math.max(5, Math.min(362, 17 * k + 5))
+  }
+  return raw
 }
 
 export interface EngineTabProps {
@@ -48,6 +64,10 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
     shot.videoEngine === 'viggle_swap' || shot.videoEngine === 'viggle_edit'
       ? 'auto'
       : shot.videoEngine || 'auto'
+
+  const effFps = shot.fps > 0 ? shot.fps : 24
+  const curDurSec = Math.max(1, Math.min(60, Math.round((shot.frames / effFps) * 10) / 10))
+  const isLongWindowed = shot.frames > 362
 
   return (
     <div className="inspector-tab-content" data-testid="inspector-panel-engine">
@@ -99,6 +119,105 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
             </option>
           ))}
         </select>
+      </div>
+
+      {/* 2b. Long-video duration (up to 60s) & windowBlend */}
+      <div className="field">
+        <label className="field-label">
+          <span>{t('engDurationLabel')}</span>
+          <span style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+            {curDurSec.toFixed(1)}s · {shot.frames}f
+          </span>
+        </label>
+        <div className="grid-4" data-testid="engine-duration-presets" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 6 }}>
+          {LONG_DURATION_PRESETS.map((sec) => {
+            const targetFrames = framesForDurationSec(sec, effFps)
+            const active = Math.abs(shot.frames - targetFrames) <= 8
+            return (
+              <button
+                key={sec}
+                type="button"
+                data-testid={`btn-engine-dur-${sec}s`}
+                className={`tier-btn ${active ? 'active' : ''}`}
+                onClick={() => void onPatchShot(shot.id, { frames: targetFrames, durationSec: sec })}
+              >
+                {sec}s
+              </button>
+            )
+          })}
+        </div>
+        <input
+          type="range"
+          data-testid="input-engine-duration"
+          min={2}
+          max={60}
+          step={1}
+          value={Math.min(60, Math.max(2, Math.round(curDurSec)))}
+          onChange={(e) => {
+            const sec = Number(e.target.value) || 5
+            void onPatchShot(shot.id, { frames: framesForDurationSec(sec, effFps), durationSec: sec })
+          }}
+          style={{ width: '100%' }}
+        />
+        <div style={{ fontSize: 10, color: 'var(--text-faint)', marginTop: 2 }}>{t('engDurationHint')}</div>
+        {isLongWindowed && (
+          <div className="field" style={{ marginTop: 6, marginBottom: 0 }}>
+            <label className="field-label">{t('engWindowBlendLabel')}</label>
+            <select
+              className="select"
+              data-testid="select-window-blend"
+              value={shot.windowBlend || 'average'}
+              onChange={(e) => void onPatchShot(shot.id, { windowBlend: e.target.value })}
+            >
+              <option value="off">{t('engWindowBlendOff')}</option>
+              <option value="average">{t('engWindowBlendAverage')}</option>
+              <option value="pin">{t('engWindowBlendPin')}</option>
+              <option value="warmup">{t('engWindowBlendWarmup')}</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* 2c. Inference speed & quality controls (StepCache / RefTokens / FaceFix) */}
+      <div className="grid-2">
+        <div className="field">
+          <label className="field-label">{t('engStepCacheLabel')}</label>
+          <select
+            className="select"
+            data-testid="select-step-cache"
+            value={shot.stepCache || 'off'}
+            onChange={(e) => void onPatchShot(shot.id, { stepCache: e.target.value })}
+          >
+            <option value="off">{t('engStepCacheOff')}</option>
+            <option value="liteca">{t('engStepCacheLiteca')}</option>
+            <option value="tea">{t('engStepCacheTea')}</option>
+          </select>
+        </div>
+        <div className="field">
+          <label className="field-label">{t('engRefTokensCodecLabel')}</label>
+          <select
+            className="select"
+            data-testid="select-ref-tokens-mode"
+            value={shot.refTokensMode || 'auto'}
+            onChange={(e) => void onPatchShot(shot.id, { refTokensMode: e.target.value })}
+          >
+            <option value="auto">{t('engRefTokensAuto')}</option>
+            <option value="full">{t('engRefTokensFull')}</option>
+            <option value="codec">{t('engRefTokensCodec')}</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="field" style={{ marginTop: -2 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            data-testid="toggle-engine-facefix"
+            checked={Boolean(shot.facefix)}
+            onChange={(e) => void onPatchShot(shot.id, { facefix: e.target.checked })}
+          />
+          <span>{t('engFacefixLabel')}</span>
+        </label>
       </div>
 
       {/* 3. Dynamic per-shot LoRA */}
@@ -189,6 +308,7 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
                   onChange={(e) => void onPatchShot(shot.id, { spectralMode: e.target.value as SpectralMode })}
                 >
                   <option value="on">{t('inspEngSpectralOn')}</option>
+                  <option value="speed">{t('engSpectralSpeed')}</option>
                   <option value="fixed">{t('inspEngSpectralFixed')}</option>
                 </select>
                 <input

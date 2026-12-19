@@ -577,8 +577,39 @@ LocalTelaConfig load_local_tela_config() {
     }
     out.config_path = cfg_path;
     const fs::path fp = directcut::utf8_to_path(cfg_path);
-    if (!is_complete_regular_file(fp)) {
+    std::error_code ec;
+    if (!fs::exists(fp, ec) || !fs::is_regular_file(fp, ec)) {
         return out;
+    }
+    const std::string ext = lower_ascii_rt(directcut::path_to_utf8(fp.extension()));
+    if (ext == ".download" || ext == ".part" || ext == ".tmp") {
+        return out;
+    }
+
+    const uintmax_t fsize = fs::file_size(fp, ec);
+    const bool size_ok = !ec;
+    ec.clear();
+    const auto mtime = fs::last_write_time(fp, ec);
+    const int64_t mtime_ticks = ec ? -1 : static_cast<int64_t>(mtime.time_since_epoch().count());
+    ec.clear();
+
+    struct LocalTelaCfgCache {
+        std::mutex mu;
+        std::string resolved_path;
+        uintmax_t file_size = 0;
+        int64_t mtime_ticks = -1;
+        bool valid = false;
+        LocalTelaConfig value;
+    };
+    static LocalTelaCfgCache s_cache;
+    if (size_ok && mtime_ticks >= 0) {
+        std::lock_guard<std::mutex> lk(s_cache.mu);
+        if (s_cache.valid &&
+            s_cache.resolved_path == cfg_path &&
+            s_cache.file_size == fsize &&
+            s_cache.mtime_ticks == mtime_ticks) {
+            return s_cache.value;
+        }
     }
 
     try {
@@ -659,6 +690,15 @@ LocalTelaConfig load_local_tela_config() {
         }
     } catch (...) {
         return LocalTelaConfig{};
+    }
+
+    if (size_ok && mtime_ticks >= 0) {
+        std::lock_guard<std::mutex> lk(s_cache.mu);
+        s_cache.resolved_path = cfg_path;
+        s_cache.file_size = fsize;
+        s_cache.mtime_ticks = mtime_ticks;
+        s_cache.valid = true;
+        s_cache.value = out;
     }
     return out;
 }
@@ -1446,6 +1486,7 @@ bool TelaRuntime::try_render_image_via_serve(
     if (shot.image_model != "ideogram_4_6") return false;
     if (!shot.image_task.empty() && shot.image_task != "t2i") return false;
     if (!shot.refs.empty() || shot.cfg_scale > 0.0 || !shot.sampler.empty()) return false;
+    if (shot.facefix || shot.diff_diffusion) return false;
 
     const auto worker = find_ready_worker("ideogram");
     if (!worker.has_value()) return false;
@@ -1497,6 +1538,7 @@ bool TelaRuntime::try_render_video_via_serve(
     if (!shot.video_engine.empty() && shot.video_engine != "auto" && shot.video_engine != "h3_fl2va") return false;
     if (!shot.two_stage_upscaler.empty() && shot.two_stage_upscaler != "none") return false;
     if (!shot.spectral_mode.empty() && shot.spectral_mode != "off") return false;
+    if (shot.facefix || shot.step_cache != "off" || shot.window_blend != "off" || shot.ref_tokens_mode == "codec" || shot.frames > 362) return false;
     if (shot.last_frame_asset_id.has_value() && !shot.last_frame_asset_id->empty()) return false;
     if (!shot.refs.empty() || !shot.dials.empty()) return false;
 

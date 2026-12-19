@@ -15,7 +15,7 @@ export const MCP_SSOT_VERSION = '2.0.0' as const
 export const MCP_SSOT_TOOL_COUNT = 135 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '83dea523e36214ca7da882aab8526c574bf206ecc3d6ce9342372710ac063b7d' as const
+export const MCP_SSOT_SHA256 = 'f6fab6c1562c2ce72f48727e5d5d39f90a001e04fff61fbc7ee0b2b3a3b241b3' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -1309,7 +1309,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Text-to-Image (t2i) and Image Editing/Inpainting via Tela (Ideogram 4.6 dev, MiniMax-H3-Image, etc.) for 3-card Character/Prop/Scene assets.',
     readOnlyHint: false,
     requiredParams: ['kind', 'prompt'],
-    paramNames: ['kind', 'name', 'prompt', 'task', 'sourceAssetId', 'sourceImagePath', 'maskImagePath', 'denoise', 'snapback', 'model', 'customCheckpoint', 'resolution', 'aspectRatio', 'width', 'height', 'steps', 'seed', 'sampler', 'cfg', 'refAssetIds', 'useSkinLora', 'loraPath', 'loraStrength', 'upscaleTier', 'upscaler', 'outPath']
+    paramNames: ['kind', 'name', 'prompt', 'task', 'sourceAssetId', 'sourceImagePath', 'maskImagePath', 'denoise', 'snapback', 'model', 'customCheckpoint', 'resolution', 'aspectRatio', 'width', 'height', 'steps', 'seed', 'sampler', 'cfg', 'refAssetIds', 'useSkinLora', 'loraPath', 'loraStrength', 'upscaleTier', 'upscaler', 'outPath', 'facefix', 'diffDiffusion']
   },
   {
     index: 102,
@@ -1364,7 +1364,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Adds a new AI Studio storyboard shot card.',
     readOnlyHint: false,
     requiredParams: ['title'],
-    paramNames: ['title', 'code', 'mode', 'preferredTier', 'prompt', 'audioPrompt', 'speaker', 'dialogue', 'width', 'height', 'resolution', 'aspectRatio', 'durationSec', 'frames', 'fps', 'steps', 'seed', 'spark', 'generateAudio', 'firstFrameAssetId', 'lastFrameAssetId', 'motionVideoAssetId', 'motionVideoPath', 'motionEngine', 'motionStrength', 'motionEndPct', 'motionAudioMode', 'refCacheDna', 'videoEngine', 'twoStageUpscaler', 'viggleQuant', 'vigglePins', 'viggleMegapixels', 'spectralMode', 'spectralSchedule', 'sceneTag', 'cutToNext', 'insertIndex']
+    paramNames: ['title', 'code', 'mode', 'preferredTier', 'prompt', 'audioPrompt', 'speaker', 'dialogue', 'width', 'height', 'resolution', 'aspectRatio', 'durationSec', 'frames', 'fps', 'steps', 'seed', 'spark', 'generateAudio', 'firstFrameAssetId', 'lastFrameAssetId', 'motionVideoAssetId', 'motionVideoPath', 'motionEngine', 'motionStrength', 'motionEndPct', 'motionAudioMode', 'refCacheDna', 'videoEngine', 'twoStageUpscaler', 'viggleQuant', 'vigglePins', 'viggleMegapixels', 'spectralMode', 'spectralSchedule', 'sceneTag', 'cutToNext', 'insertIndex', 'stepCache', 'windowBlend', 'refTokensMode', 'facefix', 'diffDiffusion']
   },
   {
     index: 107,
@@ -1551,7 +1551,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Mutates infinite canvas nodes/edges with expectedRevision optimistic locking and bidirectional asset->shot reference sync.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['expectedRevision', 'addNodes', 'updateNodes', 'deleteNodeIds', 'connectEdges', 'disconnectEdgeIds', 'autoLayout']
+    paramNames: ['expectedRevision', 'addNodes', 'updateNodes', 'deleteNodeIds', 'removeNodeIds', 'connectEdges', 'addEdges', 'disconnectEdgeIds', 'removeEdgeIds', 'createLinkedEntities', 'syncProjectEntities', 'alignNodes', 'duplicateNodeIds', 'branchAb', 'markStaleFromNodeIds', 'clearStaleNodeIds', 'fanoutStage3dCameras', 'autoLayout']
   },
   {
     index: 124,

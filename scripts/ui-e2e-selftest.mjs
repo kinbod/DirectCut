@@ -3414,6 +3414,12 @@ async function runUiSuite(cdp) {
   mkdirSync(m07TmpDir, { recursive: true })
   const m07Out1 = join(m07TmpDir, 'm07_bg_task_1.mp4')
   const m07Out2 = join(m07TmpDir, 'm07_bg_task_2.mp4')
+  const m07Out3 = join(m07TmpDir, 'm07_bg_task_3.mp4')
+  const m07Out4 = join(m07TmpDir, 'm07_bg_task_4.mp4')
+
+  // Open TaskCenter panel BEFORE enqueueing so cancel button is reachable immediately
+  await clickSelector('[data-testid="statusbar-task-center"]')
+  await waitFor(() => getRect('[data-testid="task-center-panel"]'), 'M07 task-center-panel open', 5000)
 
   const m07Queued = await evalJson(`(async () => {
     const snap = await window.directCut.getEngineStatus ? true : true;
@@ -3427,9 +3433,9 @@ async function runUiSuite(cdp) {
     const common = {
       format: 'mp4',
       codec: 'h264',
-      width: 1920,
-      height: 1080,
-      fps: 30,
+      width: 3840,
+      height: 2160,
+      fps: 60,
       rangeOnly: false,
       quality: 'high',
       noAudio: false
@@ -3444,15 +3450,26 @@ async function runUiSuite(cdp) {
       suggestedName: 'm07_bg_task_2',
       outputPath: ${JSON.stringify(m07Out2)}
     });
+    const q3 = await window.directCut.enqueueExport(readRes.content, {
+      ...common,
+      suggestedName: 'm07_bg_task_3',
+      outputPath: ${JSON.stringify(m07Out3)}
+    });
+    const q4 = await window.directCut.enqueueExport(readRes.content, {
+      ...common,
+      suggestedName: 'm07_bg_task_4',
+      outputPath: ${JSON.stringify(m07Out4)}
+    });
     return {
-      ok: Boolean(q1?.ok && q2?.ok),
+      ok: Boolean(q1?.ok && q2?.ok && q3?.ok && q4?.ok),
       job1: q1?.jobId || '',
       job2: q2?.jobId || '',
+      job3: q3?.jobId || '',
+      job4: q4?.jobId || '',
       clipCount: Array.isArray(p.clips) ? p.clips.length : 0
     };
   })()`)
 
-  await clickSelector('[data-testid="statusbar-task-center"]')
   const m07PanelAudit = await waitFor(async () => {
     return evalJson(`(() => {
       const panel = document.querySelector('[data-testid="task-center-panel"]');
@@ -3462,13 +3479,14 @@ async function runUiSuite(cdp) {
       const tabs = Array.from(panel.querySelectorAll('.dc-task-tab')).length;
       const cancelBtns = Array.from(panel.querySelectorAll('.dc-task-actions button'))
         .filter((b) => /取消|Cancel/i.test((b.textContent || '').trim()));
+      if (cancelBtns.length < 1) return null;
       return {
         rowCount: rows.length,
         tabCount: tabs,
         cancelBtnCount: cancelBtns.length
       };
     })()`)
-  }, 'M07 task-center-panel shows queued/running background tasks', 8000)
+  }, 'M07 task-center-panel shows queued/running background tasks with cancel button', 8000, 40)
 
   // Click cancel button(s) inside TaskCenter via real mouse click on visible Cancel buttons
   let m07ClickedCancel = false
@@ -3493,14 +3511,20 @@ async function runUiSuite(cdp) {
     return evalJson(`(async () => {
       const q = await window.directCut.getExportQueue();
       if (!Array.isArray(q)) return null;
-      const j1 = q.find((x) => x.jobId === ${JSON.stringify(m07Queued?.job1 || '')});
-      const j2 = q.find((x) => x.jobId === ${JSON.stringify(m07Queued?.job2 || '')});
-      if (!j1 || !j2) return null;
-      const anyCancelled = j1.status === 'cancelled' || j2.status === 'cancelled';
-      const allSettled = ['done', 'failed', 'cancelled'].includes(j1.status) && ['done', 'failed', 'cancelled'].includes(j2.status);
-      return allSettled ? { j1: j1.status, j2: j2.status, anyCancelled } : null;
+      const ids = ${JSON.stringify([
+        m07Queued?.job1 || '',
+        m07Queued?.job2 || '',
+        m07Queued?.job3 || '',
+        m07Queued?.job4 || ''
+      ])};
+      const jobs = ids.map((id) => q.find((x) => x.jobId === id));
+      if (jobs.some((j) => !j)) return null;
+      const statuses = jobs.map((j) => j.status);
+      const anyCancelled = statuses.includes('cancelled');
+      const allSettled = statuses.every((s) => ['done', 'failed', 'cancelled'].includes(s));
+      return allSettled ? { j1: statuses[0], j2: statuses[1], j3: statuses[2], j4: statuses[3], anyCancelled } : null;
     })()`)
-  }, 'M07 export tasks cancelled/settled', 25000)
+  }, 'M07 export tasks cancelled/settled', 35000)
 
   // Clear finished exports and close TaskCenter
   await evalJson(`window.directCut.clearFinishedExports && window.directCut.clearFinishedExports()`)
@@ -3519,7 +3543,7 @@ async function runUiSuite(cdp) {
         m07ClickedCancel &&
         m07QueueSettled?.anyCancelled
     ),
-    `rows=${m07PanelAudit?.rowCount} tabs=${m07PanelAudit?.tabCount} cancelClicked=${m07ClickedCancel} statuses=(${m07QueueSettled?.j1},${m07QueueSettled?.j2})`
+    `rows=${m07PanelAudit?.rowCount} tabs=${m07PanelAudit?.tabCount} cancelClicked=${m07ClickedCancel} statuses=(${m07QueueSettled?.j1},${m07QueueSettled?.j2},${m07QueueSettled?.j3},${m07QueueSettled?.j4})`
   )
 
   // -------------------------------------------------------------------------
@@ -4346,10 +4370,14 @@ async function runUiSuite(cdp) {
   await sleep(160)
   const m13AbScrub = await waitDualSettled()
 
-  // 5c) Play + pause sync check
+  // 5c) Play + pause sync check (reset to 0s first so shorter clip never hits EOF)
+  await clickSelector('[data-testid="mv-btn-start"]')
+  await waitDualSettled()
   await clickSelector('[data-testid="mv-btn-play-pause"]')
-  await sleep(450)
-  const m13AbPlaying = await readDualVideoState()
+  const m13AbPlaying = await waitFor(async () => {
+    const st = await readDualVideoState()
+    return st && !st.paused0 && !st.paused1 && st.t0 > 0.04 && st.t1 > 0.04 && st.diff <= 0.05 ? st : null
+  }, 'M13 dual video synchronized playback', 3500, 50)
   await clickSelector('[data-testid="mv-btn-play-pause"]')
   await sleep(160)
   const m13AbPaused = await waitDualSettled()
@@ -4539,6 +4567,100 @@ async function runUiSuite(cdp) {
     'M14_ux_v2_polish_invariants',
     m14Ok,
     `cmd=${m14CmdSymbolTotal} tbAligned=${m14ToolbarAligned} accentOk=${m14AccentOk} dock1280=${JSON.stringify(dock1280)} dock1920=${JSON.stringify(dock1920)} perfDef=${JSON.stringify(perfDefault)} perfOn=${JSON.stringify(perfShown)} stages=${m14StageAudit.join(' | ')}`
+  )
+
+  // -------------------------------------------------------------------------
+  // M15: OpenTV-grade Canvas v2 (Floating Param Dock, QuickConnect Menu,
+  //      @ Mention Menu, Bottom Tool Bar, Auto-Layout, Zero Overflow @1280x800)
+  // -------------------------------------------------------------------------
+  await clickSelector('[data-testid="stage-compose"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="view-canvas-studio"]'))`), 'M15 view-canvas-studio visible', 6000)
+  await sleep(250)
+  await dismissAnyTelaWizard()
+
+  const m15BottomBarOk = await evalJson(`(() => {
+    const bar = document.querySelector('[data-testid="canvas-bottom-bar"]');
+    const sel = document.querySelector('[data-testid="btn-canvas-tool-select"]');
+    const pan = document.querySelector('[data-testid="btn-canvas-tool-pan"]');
+    const auto = document.querySelector('[data-testid="btn-canvas-bottom-autolayout"]');
+    return Boolean(bar && sel && pan && auto);
+  })()`)
+  await clickSelector('[data-testid="btn-canvas-tool-select"]')
+  await sleep(100)
+  const m15SelectActive = await evalJson(`document.querySelector('[data-testid="btn-canvas-tool-select"]')?.getAttribute('aria-pressed') === 'true'`)
+  await clickSelector('[data-testid="btn-canvas-tool-pan"]')
+  await sleep(100)
+  await clickSelector('[data-testid="btn-canvas-bottom-autolayout"]')
+  await sleep(300)
+
+  // Ensure at least one shot node exists (select existing or spawn from export/first node)
+  const m15InitialNode = await evalJson(`(() => {
+    const n = document.querySelector('[data-testid="canvas-node-shot"]') || document.querySelector('[data-testid^="canvas-node-"]');
+    if (!n) return null;
+    const r = n.getBoundingClientRect();
+    const outBtn = n.querySelector('[data-testid^="canvas-port-out-"]');
+    const outR = outBtn ? outBtn.getBoundingClientRect() : null;
+    return {
+      cx: Math.round(r.left + r.width / 2),
+      cy: Math.round(r.top + r.height / 2),
+      outTestId: outBtn?.getAttribute('data-testid') || '',
+      outX: outR ? Math.round(outR.left + outR.width / 2) : null,
+      outY: outR ? Math.round(outR.top + outR.height / 2) : null,
+      shotCount: document.querySelectorAll('[data-testid="canvas-node-shot"]').length
+    };
+  })()`)
+
+  let m15DockVisible = false
+  let m15DockInViewport = false
+  let m15MentionOpened = false
+  let m15QuickConnectOpened = false
+  if (m15InitialNode) {
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
+    await sleep(250)
+    const dockCheck = await evalJson(`(() => {
+      const dock = document.querySelector('[data-testid="canvas-floating-param-dock"]');
+      if (!dock) return { vis: false, inVp: false };
+      const r = dock.getBoundingClientRect();
+      return {
+        vis: r.width > 120 && r.height > 40,
+        inVp: r.left >= -2 && r.top >= -2 && r.right <= window.innerWidth + 2 && r.bottom <= window.innerHeight + 2
+      };
+    })()`)
+    m15DockVisible = Boolean(dockCheck?.vis)
+    m15DockInViewport = Boolean(dockCheck?.inVp)
+
+    const atBtnExists = await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-dock-at"]'))`)
+    if (atBtnExists) {
+      await clickSelector('[data-testid="btn-canvas-dock-at"]')
+      await sleep(160)
+      m15MentionOpened = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-mention-menu"]'))`)
+      await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+      await sleep(100)
+    }
+
+    if (m15InitialNode.outTestId) {
+      await evalJson(`(() => {
+        const el = document.querySelector('[data-testid="${m15InitialNode.outTestId}"]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+        return true;
+      })()`)
+      await sleep(200)
+      m15QuickConnectOpened = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-quick-connect-menu"]'))`)
+      if (m15QuickConnectOpened) {
+        await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+        await sleep(100)
+      }
+    }
+  }
+
+  assertCheck(
+    'M15_opentv_canvas_v2_dock_quickconnect_and_bars',
+    Boolean(m15BottomBarOk && m15SelectActive && m15DockVisible && m15DockInViewport && m15MentionOpened && m15QuickConnectOpened),
+    `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened} quickConnect=${m15QuickConnectOpened}`
   )
 
   // =========================================================================

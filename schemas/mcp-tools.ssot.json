@@ -6205,7 +6205,9 @@
               "720p",
               "1k",
               "1.5k",
-              "2k"
+              "2k",
+              "4k",
+              "16mp"
             ],
             "description": "Resolution tier preset."
           },
@@ -6274,7 +6276,8 @@
               "relayvsr_x4",
               "seedvr2_3b",
               "seedvr2_7b",
-              "seedvr2_7b_sharp"
+              "seedvr2_7b_sharp",
+              "taomate_refvsr"
             ],
             "description": "Optional chained pixel upscale."
           },
@@ -6286,13 +6289,22 @@
               "relayvsr_x4",
               "seedvr2_3b",
               "seedvr2_7b",
-              "seedvr2_7b_sharp"
+              "seedvr2_7b_sharp",
+              "taomate_refvsr"
             ],
             "description": "Alias of upscaleTier."
           },
           "outPath": {
             "type": "string",
             "description": "Optional explicit output PNG path."
+          },
+          "facefix": {
+            "type": "boolean",
+            "description": "Enable face detail restoration (--facefix)."
+          },
+          "diffDiffusion": {
+            "type": "boolean",
+            "description": "Enable differential diffusion blending (--diff-diffusion)."
           }
         },
         "required": [
@@ -6517,7 +6529,7 @@
           },
           "durationSec": {
             "type": "number",
-            "description": "Video duration in seconds (0.5..15.0); auto-aligned to H3 17k+5 frames."
+            "description": "Video duration in seconds (0.5..60.0) with long-video windowing; auto-aligned to H3 17k+5 frames."
           },
           "frames": {
             "type": "integer",
@@ -6597,6 +6609,12 @@
               "pi_h3_1_5_4step",
               "pi_h3_1_5_2step",
               "h3_full_30step",
+              "anyflow2_ref2va",
+              "anyflow2_t2va",
+              "pika_h3_flex",
+              "lightx2v_turbo",
+              "singularity_v1_3",
+              "codec_opsd_ref2va",
               "viggle_swap",
               "viggle_edit"
             ],
@@ -6607,15 +6625,22 @@
             "enum": [
               "none",
               "seedvr2_7b_lab_1080p",
-              "relayvsr_x2"
+              "relayvsr_x2",
+              "relayvsr_x4",
+              "taomate_refvsr",
+              "h3_latent_upscaler"
             ],
             "description": "Optional Stage-2 1080p upscaler."
           },
           "viggleQuant": {
             "type": "string",
             "enum": [
+              "auto",
               "nvfp4",
-              "nvfp4a8"
+              "nvfp4a8",
+              "int8",
+              "int4",
+              "w4a8"
             ],
             "description": "Viggle-Remake quantization mode."
           },
@@ -6632,6 +6657,7 @@
             "enum": [
               "off",
               "on",
+              "speed",
               "fixed"
             ],
             "description": "Experimental --spectral accelerator."
@@ -6651,6 +6677,42 @@
           "insertIndex": {
             "type": "integer",
             "description": "Optional 0-based insertion index."
+          },
+          "stepCache": {
+            "type": "string",
+            "enum": [
+              "off",
+              "liteca",
+              "tea"
+            ],
+            "description": "Optional step caching accelerator (--step-cache)."
+          },
+          "windowBlend": {
+            "type": "string",
+            "enum": [
+              "off",
+              "average",
+              "pin",
+              "warmup"
+            ],
+            "description": "Long-video window overlap blending mode (--window-blend)."
+          },
+          "refTokensMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "full",
+              "codec"
+            ],
+            "description": "Reference token encoding mode (--ref-tokens)."
+          },
+          "facefix": {
+            "type": "boolean",
+            "description": "Enable face detail restoration (--facefix)."
+          },
+          "diffDiffusion": {
+            "type": "boolean",
+            "description": "Enable differential diffusion blending (--diff-diffusion)."
           }
         },
         "required": [
@@ -6992,7 +7054,8 @@
               "relayvsr_x4",
               "seedvr2_3b",
               "seedvr2_7b",
-              "seedvr2_7b_sharp"
+              "seedvr2_7b_sharp",
+              "taomate_refvsr"
             ],
             "description": "Upscaler engine."
           },
@@ -7383,9 +7446,24 @@
               "type": "string"
             }
           },
+          "removeNodeIds": {
+            "type": "array",
+            "description": "Alias of deleteNodeIds.",
+            "items": {
+              "type": "string"
+            }
+          },
           "connectEdges": {
             "type": "array",
             "description": "Edges to connect [{id?, fromNodeId, toNodeId, port?}].",
+            "items": {
+              "type": "object",
+              "description": "Canvas edge"
+            }
+          },
+          "addEdges": {
+            "type": "array",
+            "description": "Alias of connectEdges.",
             "items": {
               "type": "object",
               "description": "Canvas edge"
@@ -7397,6 +7475,66 @@
             "items": {
               "type": "string"
             }
+          },
+          "removeEdgeIds": {
+            "type": "array",
+            "description": "Alias of disconnectEdgeIds.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createLinkedEntities": {
+            "type": "boolean",
+            "description": "Default true: auto-create linked StudioShot when adding kind=shot with empty refId and remap id."
+          },
+          "syncProjectEntities": {
+            "type": "boolean",
+            "description": "Default true: reverse-unbind shot refs on disconnect and erase linked shot on node delete."
+          },
+          "alignNodes": {
+            "type": "object",
+            "description": "Align nodes: {nodeIds: string[], mode: left|top|center-y|distribute-x}.",
+            "properties": {
+              "nodeIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["left", "top", "center-y", "distribute-x"]
+              }
+            }
+          },
+          "duplicateNodeIds": {
+            "type": "array",
+            "description": "Node IDs to duplicate (deep-copies linked StudioShot).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "branchAb": {
+            "type": "boolean",
+            "description": "With duplicateNodeIds: assign new seed, clear takes, append ' [B]'."
+          },
+          "markStaleFromNodeIds": {
+            "type": "array",
+            "description": "BFS downstream propagation setting data.stale=true.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "clearStaleNodeIds": {
+            "type": "array",
+            "description": "Clear data.stale=false on specified node IDs.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fanoutStage3dCameras": {
+            "type": "boolean",
+            "description": "Fan out stage3d.cameras into linked shots connected from node_stage3d_main."
           },
           "autoLayout": {
             "type": "boolean",

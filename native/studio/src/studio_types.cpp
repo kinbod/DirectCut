@@ -429,6 +429,11 @@ nlohmann::json to_json(const StudioShot& s) {
     if (std::abs(s.viggle_megapixels - 0.38) > 0.001) j["viggleMegapixels"] = s.viggle_megapixels;
     if (!s.spectral_mode.empty() && s.spectral_mode != "off") j["spectralMode"] = s.spectral_mode;
     if (!s.spectral_schedule.empty() && s.spectral_schedule != "0.65@0,1.0@2") j["spectralSchedule"] = s.spectral_schedule;
+    if (!s.step_cache.empty() && s.step_cache != "off") j["stepCache"] = s.step_cache;
+    if (!s.window_blend.empty() && s.window_blend != "off") j["windowBlend"] = s.window_blend;
+    if (!s.ref_tokens_mode.empty() && s.ref_tokens_mode != "auto") j["refTokensMode"] = s.ref_tokens_mode;
+    if (s.facefix) j["facefix"] = true;
+    if (s.diff_diffusion) j["diffDiffusion"] = true;
     j["refs"] = nlohmann::json::array();
     for (const auto& r : s.refs) j["refs"].push_back(to_json(r));
     j["dials"] = s.dials;
@@ -501,6 +506,11 @@ StudioShot shot_from_json(const nlohmann::json& j) {
     read_opt(j, "viggleMegapixels", s.viggle_megapixels);
     read_opt(j, "spectralMode", s.spectral_mode);
     read_opt(j, "spectralSchedule", s.spectral_schedule);
+    read_opt(j, "stepCache", s.step_cache);
+    read_opt(j, "windowBlend", s.window_blend);
+    read_opt(j, "refTokensMode", s.ref_tokens_mode);
+    read_opt(j, "facefix", s.facefix);
+    read_opt(j, "diffDiffusion", s.diff_diffusion);
     if (j.contains("refs") && j.at("refs").is_array()) {
         for (const auto& r : j.at("refs")) s.refs.push_back(ref_binding_from_json(r));
     }
@@ -585,11 +595,21 @@ TelaConfig tela_config_from_json(const nlohmann::json& j) {
     inspect_legacy_path("ideogramSkinLora", &c.ideogram_skin_lora);
     inspect_legacy_path("h3ImageCheckpoint", &c.h3_image_checkpoint);
     inspect_legacy_path("h3ImageVae", &c.h3_image_vae);
+    inspect_legacy_path("ostrisH3ImageVae", &c.ostris_h3_image_vae);
     inspect_legacy_path("h3OmnirefCheckpoint", &c.h3_omniref_checkpoint);
     inspect_legacy_path("h3Fl2vaCheckpoint", &c.h3_fl2va_checkpoint);
     inspect_legacy_path("h3Ref2vaCheckpoint", &c.h3_ref2va_checkpoint);
     inspect_legacy_path("h3Turbo4Lora", &c.h3_turbo4_lora);
     inspect_legacy_path("h3Turbo8Lora", &c.h3_turbo8_lora);
+    inspect_legacy_path("anyflow2Ref2vaLora", &c.anyflow2_ref2va_lora);
+    inspect_legacy_path("anyflow2T2vaLora", &c.anyflow2_t2va_lora);
+    inspect_legacy_path("pikaH3FlexFl2vaLora", &c.pika_h3_flex_fl2va_lora);
+    inspect_legacy_path("pikaH3FlexRef2vaLora", &c.pika_h3_flex_ref2va_lora);
+    inspect_legacy_path("lightx2vRef2vTurboLora", &c.lightx2v_ref2v_turbo_lora);
+    inspect_legacy_path("singularityRef2vaCheckpoint", &c.singularity_ref2va_checkpoint);
+    inspect_legacy_path("codecOpsdRef2vaCheckpoint", &c.codec_opsd_ref2va_checkpoint);
+    inspect_legacy_path("taomateRefvsrCheckpoint", &c.taomate_refvsr_checkpoint);
+    inspect_legacy_path("platoKeyPath", &c.plato_key_path);
     inspect_legacy_path("latentUpscaler3d", &c.latent_upscaler_3d);
     inspect_legacy_path("relayvsrX2Checkpoint", &c.relayvsr_x2_checkpoint);
     inspect_legacy_path("relayvsrX2Vae", &c.relayvsr_x2_vae);

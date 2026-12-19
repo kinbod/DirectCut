@@ -85,6 +85,8 @@ export interface ImageStudioViewProps {
     useSkinLora: boolean
     loraPath?: string
     loraStrength?: number
+    facefix?: boolean
+    diffDiffusion?: boolean
     upscaler: 'none' | UpscalerEngineId
     refAssetIds: string[]
   }) => Promise<{ assetId: string; wallSec?: number; peakVram?: string; model?: string; task?: string } | null>
@@ -181,8 +183,6 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
 
-  const resolutionTiers = useMemo(() => getImageResolutionTiers(activeLang), [activeLang])
-
   const models: ImageModelDescriptor[] = useMemo(() => {
     const base =
       hwStatus?.imageModels && hwStatus.imageModels.length > 0
@@ -223,6 +223,11 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   const [compareOriginal, setCompareOriginal] = useState(false)
 
   const [modelId, setModelId] = useState<ImageModelId>('ideogram_4_6')
+  const resolutionTiers = useMemo(() => {
+    const all = getImageResolutionTiers(activeLang)
+    const allowUltra = modelId === 'h3_image' || modelId === 'custom'
+    return allowUltra ? all : all.filter((item) => item.id !== '4k' && item.id !== '16mp')
+  }, [activeLang, modelId])
   const [customCheckpoint, setCustomCheckpoint] = useState('')
   const [showExtraModels, setShowExtraModels] = useState(false)
   const [showAdvancedParams, setShowAdvancedParams] = useState(false)
@@ -242,6 +247,8 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
   const [useSkinLora, setUseSkinLora] = useState(true)
   const [loraPath, setLoraPath] = useState('')
   const [loraStrength, setLoraStrength] = useState(0.75)
+  const [facefix, setFacefix] = useState(false)
+  const [diffDiffusion, setDiffDiffusion] = useState(false)
   const [upscaler, setUpscaler] = useState<'none' | UpscalerEngineId>('none')
   const [refAssetIds, setRefAssetIds] = useState<string[]>([])
 
@@ -328,6 +335,12 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
     setModelId(id)
     const found = models.find((m) => m.id === id)
     if (found) setSteps(found.defaultSteps)
+    if (id !== 'h3_image' && id !== 'custom' && (resolutionTier === '4k' || resolutionTier === '16mp')) {
+      const fallbackDims = resolveImageDimensions('2k', aspectRatio)
+      setResolutionTier('2k')
+      setWidth(fallbackDims.width)
+      setHeight(fallbackDims.height)
+    }
     if (id === 'custom' && !customCheckpoint && hwStatus?.discoveredCheckpoints && hwStatus.discoveredCheckpoints.length > 0) {
       setCustomCheckpoint(hwStatus.discoveredCheckpoints[0].path || hwStatus.discoveredCheckpoints[0].name)
     }
@@ -471,6 +484,8 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
         useSkinLora,
         loraPath: loraPath.trim() || undefined,
         loraStrength,
+        facefix: facefix || undefined,
+        diffDiffusion: effectiveTask === 'inpaint' && diffDiffusion ? true : undefined,
         upscaler,
         refAssetIds
       })
@@ -712,6 +727,26 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                     {hasMaskStrokes ? `✓ ${t('imgMaskDrawnHint')}` : t('imgMaskEmptyHint')}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, paddingTop: 2 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="toggle-img-facefix"
+                        checked={facefix}
+                        onChange={(e) => setFacefix(e.target.checked)}
+                      />
+                      <span>{t('imgFacefixLabel')}</span>
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="toggle-img-diff-diffusion"
+                        checked={diffDiffusion}
+                        onChange={(e) => setDiffDiffusion(e.target.checked)}
+                      />
+                      <span>{t('imgDiffDiffusionLabel')}</span>
+                    </label>
                   </div>
                 </div>
               )}
@@ -963,7 +998,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                   data-testid="image-width-input"
                   step={32}
                   min={64}
-                  max={4096}
+                  max={8192}
                   value={width}
                   onChange={(e) => {
                     setResolutionTier('custom')
@@ -989,7 +1024,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                   data-testid="image-height-input"
                   step={32}
                   min={64}
-                  max={4096}
+                  max={8192}
                   value={height}
                   onChange={(e) => {
                     setResolutionTier('custom')
@@ -1068,6 +1103,7 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                       <option value="seedvr2_3b">SeedVR2 3B</option>
                       <option value="seedvr2_7b">{t('imgUpscalerSeedvr27b')}</option>
                       <option value="seedvr2_7b_sharp">SeedVR2 7B Sharp</option>
+                      <option value="taomate_refvsr">TaoMate-RefVSR</option>
                     </select>
                   </div>
                 </div>

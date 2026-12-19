@@ -214,8 +214,11 @@ struct VideoDecoderStream::Impl {
 
     double duration_sec = 0.0;
     double nominal_frame_step = 1.0 / 30.0;
+    double prev_pts = -1e9;
+    std::shared_ptr<const VideoFrameRGBA> prev_frame;
     double last_pts = -1e9;
     std::shared_ptr<const VideoFrameRGBA> last_frame;
+    size_t seek_count = 0;
 
     // Reverse/scrub GOP ring cache sorted by ascending PTS, bounded by per-stream count & 192MB global budget.
     std::deque<std::shared_ptr<const VideoFrameRGBA>> gop_cache;
@@ -427,11 +430,14 @@ struct VideoDecoderStream::Impl {
         using_hw = false;
         is_still_image = false;
         rotation_deg = 0;
+        prev_pts = -1e9;
+        prev_frame.reset();
         last_pts = -1e9;
         last_sws_fmt = AV_PIX_FMT_NONE;
         last_sws_cs = -1;
         last_sws_range = -1;
         last_frame.reset();
+        seek_count = 0;
         rot_scratch.clear();
     }
 
@@ -514,6 +520,7 @@ bool VideoDecoderStream::is_open() const { return impl_->dec != nullptr; }
 bool VideoDecoderStream::using_hw() const { return impl_->using_hw; }
 double VideoDecoderStream::duration() const { return impl_->duration_sec; }
 size_t VideoDecoderStream::cached_bytes() const { return impl_->gop_cache_bytes; }
+size_t VideoDecoderStream::seek_count() const { return impl_->seek_count; }
 
 void VideoDecoderStream::close() { impl_->reset(); }
 
@@ -664,10 +671,26 @@ bool VideoDecoderStream::decode_at_shared(double target_sec, std::shared_ptr<con
             target_sec = std::min(target_sec, std::max(0.0, impl_->duration_sec - 1e-3));
         }
 
-        // 1. Exact/near timestamp hit on last decoded frame (0 decode, 0 copy).
-        if (impl_->last_pts >= 0.0 && std::abs(target_sec - impl_->last_pts) < 0.008 &&
-            impl_->last_frame && !impl_->last_frame->rgba.empty()) {
+        const double step = std::max(0.012, impl_->nominal_frame_step);
+        const double back_tol = 0.005;
+        const double hold_fwd = std::max(0.008, step * 0.85);
+
+        // 1. Frame-duration-aware hit on current decoded frame (0 decode, 0 copy).
+        // Prevents 60Hz/120Hz rAF playback of 24fps/30fps clips from advancing prematurely
+        // and then misclassifying the subsequent rAF tick as a reverse seek.
+        if (impl_->last_pts >= 0.0 && impl_->last_frame && !impl_->last_frame->rgba.empty() &&
+            target_sec >= impl_->last_pts - back_tol && target_sec < impl_->last_pts + hold_fwd) {
             out_frame = impl_->last_frame;
+            return true;
+        }
+
+        // 1b. Two-frame sliding window hit on immediate previous frame [prev_pts, last_pts):
+        // handles minor audio-clock jitter or slight forward overshoot without triggering reverse seek.
+        if (impl_->prev_pts >= 0.0 && impl_->prev_frame && !impl_->prev_frame->rgba.empty() &&
+            target_sec >= impl_->prev_pts - back_tol && target_sec < impl_->last_pts - back_tol) {
+            out_frame = ((impl_->last_pts - target_sec) < (target_sec - impl_->prev_pts))
+                ? impl_->last_frame
+                : impl_->prev_frame;
             return true;
         }
 
@@ -692,7 +715,8 @@ bool VideoDecoderStream::decode_at_shared(double target_sec, std::shared_ptr<con
     AVStream* vs = impl_->fmt->streams[impl_->video_stream_idx];
     const double tb = av_q2d(vs->time_base);
 
-    const bool is_reverse = !impl_->is_still_image && (impl_->last_pts >= 0.0) && (target_sec < impl_->last_pts - 0.008);
+    const double step = std::max(0.012, impl_->nominal_frame_step);
+    const bool is_reverse = !impl_->is_still_image && (impl_->last_pts >= 0.0) && (target_sec < impl_->last_pts - 0.005);
     const bool need_seek = !impl_->is_still_image &&
         ((impl_->last_pts < 0.0) || is_reverse || (target_sec - impl_->last_pts > 1.5));
 
@@ -711,15 +735,19 @@ bool VideoDecoderStream::decode_at_shared(double target_sec, std::shared_ptr<con
         const int64_t seek_ts = static_cast<int64_t>(target_sec / tb);
         av_seek_frame(impl_->fmt, impl_->video_stream_idx, seek_ts, AVSEEK_FLAG_BACKWARD);
         avcodec_flush_buffers(impl_->dec);
+        ++impl_->seek_count;
+        impl_->prev_pts = -1e9;
+        impl_->prev_frame.reset();
         impl_->last_pts = -1e9;
         if (is_reverse) impl_->clear_gop_cache();
     }
 
     std::shared_ptr<const VideoFrameRGBA> best;
-    // Keep a fallback AVFrame only if we reach EOF without ever crossing target_sec - 0.015
+    // Keep a fallback AVFrame only if we reach EOF without ever crossing target_sec - target_tol
     // (eliminates wasteful GPU->CPU transfer & sws_scale on distant keyframes during forward seeks).
     AVFrame* fallback_frame = nullptr;
     double fallback_pts = -1e9;
+    const double target_tol = std::min(0.015, step * 0.45);
 
     auto consume_decoded = [&]() -> bool {
         while (avcodec_receive_frame(impl_->dec, impl_->frame) >= 0) {
@@ -728,11 +756,15 @@ bool VideoDecoderStream::decode_at_shared(double target_sec, std::shared_ptr<con
                 : impl_->frame->pts;
             const double pts_sec = (raw_pts != AV_NOPTS_VALUE) ? (raw_pts * tb) : 0.0;
 
-            const bool at_target = (pts_sec >= target_sec - 0.015);
+            const bool at_target = (pts_sec >= target_sec - target_tol);
             const bool in_reverse_window = is_reverse && (pts_sec >= reverse_window_start - 0.005);
 
             if (at_target || in_reverse_window) {
                 if (auto conv = impl_->convert_to_rgba(impl_->frame, pts_sec)) {
+                    if (!is_reverse && impl_->last_frame && impl_->last_pts >= 0.0 && pts_sec > impl_->last_pts + 1e-4) {
+                        impl_->prev_pts = impl_->last_pts;
+                        impl_->prev_frame = impl_->last_frame;
+                    }
                     impl_->last_pts = pts_sec;
                     impl_->last_frame = conv;
                     best = conv;
@@ -930,8 +962,8 @@ bool DecoderPool::decode_frame_shared(
     std::shared_ptr<const VideoFrameRGBA>& out,
     bool use_proxy
 ) {
-    // Opportunistic 2s idle cross-stream release (keeps memory & HW decoder slots tight).
-    evict_idle(2.0);
+    // Opportunistic 8s idle cross-stream release (avoids killing warm decoders during brief pauses while keeping VRAM tight).
+    evict_idle(8.0);
 
     std::string eff_path = file_path;
     if (use_proxy) {
@@ -1015,6 +1047,7 @@ struct DualPreloadDecoder::Impl {
         std::string media_path;
         double source_time = 0.0;
         uint32_t max_edge = 1280;
+        bool warm_shared_pool = false;
     };
 
     mutable std::mutex mu;
@@ -1031,6 +1064,7 @@ struct DualPreloadDecoder::Impl {
     std::atomic<size_t> loaded{0};
     std::thread worker;
     DecoderPool pool{2};
+    std::atomic<DecoderPool*> warm_pool{nullptr};
 
     bool has_slot_locked(const std::string& path, double src_t, uint32_t max_edge) const {
         for (const auto& s : slots) {
@@ -1072,7 +1106,10 @@ struct DualPreloadDecoder::Impl {
             if (stop.load(std::memory_order_acquire) || doomed.load(std::memory_order_acquire)) break;
 
             std::shared_ptr<const VideoFrameRGBA> decoded_frame;
-            const bool ok = pool.decode_frame_shared(req.media_path, req.source_time, req.max_edge, decoded_frame);
+            DecoderPool* target_pool = req.warm_shared_pool ? warm_pool.load(std::memory_order_acquire) : nullptr;
+            const bool ok = target_pool
+                ? target_pool->decode_frame_shared(req.media_path, req.source_time, req.max_edge, decoded_frame)
+                : pool.decode_frame_shared(req.media_path, req.source_time, req.max_edge, decoded_frame);
             if (stop.load(std::memory_order_acquire) || doomed.load(std::memory_order_acquire)) break;
 
             if (ok && decoded_frame && !decoded_frame->rgba.empty()) {
@@ -1101,6 +1138,11 @@ DualPreloadDecoder::DualPreloadDecoder() : impl_(std::make_unique<Impl>()) {}
 
 DualPreloadDecoder::~DualPreloadDecoder() {
     shutdown();
+}
+
+void DualPreloadDecoder::attach_warm_pool(DecoderPool* pool) {
+    if (!impl_) return;
+    impl_->warm_pool.store(pool, std::memory_order_release);
 }
 
 void DualPreloadDecoder::schedule_next_cut(const Project& project, double playhead_sec, uint32_t max_edge) {
@@ -1165,7 +1207,10 @@ void DualPreloadDecoder::schedule_next_cut(const Project& project, double playhe
                     break;
                 }
             }
-            if (!dup) impl_->pending.push_back({cands[i].path, cands[i].src_t, clamped_edge});
+            if (!dup) {
+                const bool imminent = (cands[i].cut_time - playhead_sec) <= 1.45;
+                impl_->pending.push_back({cands[i].path, cands[i].src_t, clamped_edge, imminent});
+            }
         }
         if (impl_->pending.empty()) return;
         impl_->ensure_worker_locked();

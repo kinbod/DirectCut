@@ -600,6 +600,8 @@ export function App(): React.ReactElement {
   const [fitSignal, setFitSignal] = useState(0)
   const [scopeMode, setScopeMode] = useState<ScopeMode>('histogram')
   const [isPlaying, setIsPlaying] = useState(false)
+  const isPlayingRef = useRef(false)
+  isPlayingRef.current = isPlaying
   const [shuttleRate, setShuttleRate] = useState<ShuttleRate>(0)
 
   const [showExport, setShowExport] = useState(false)
@@ -832,6 +834,11 @@ export function App(): React.ReactElement {
   const [lastTransportMode, setLastTransportMode] = useState<string>('')
   const [lastComposeMs, setLastComposeMs] = useState<number | null>(null)
   const lastTelemetryUpdateRef = useRef<number>(0)
+  const latestTelemetryRef = useRef<{ preloadHit: boolean; transportMode: string; composeMs: number | null }>({
+    preloadHit: false,
+    transportMode: '',
+    composeMs: null
+  })
   const [diskSyncBusy, setDiskSyncBusy] = useState<boolean>(false)
   const renderInFlightRef = useRef(false)
   const pendingRenderTimeRef = useRef<number | null>(null)
@@ -988,19 +995,24 @@ export function App(): React.ReactElement {
         if (projectRef.current.clips.length > 0 || sourcePreviewBadgeRef.current) {
           hasPaintedPreviewRef.current = true
         }
-        setPreviewBackend((prev) => (prev === backend ? prev : backend))
         const hit = Boolean(frame.preloadHit)
-        setLastPreloadHit((prev) => (prev === hit ? prev : hit))
-        if (typeof frame.transportMode === 'string' && frame.transportMode) {
-          const tm = frame.transportMode
-          setLastTransportMode((prev) => (prev === tm ? prev : tm))
-        }
-        if (typeof frame.composeMs === 'number' && Number.isFinite(frame.composeMs)) {
-          const now = performance.now()
-          if (now - lastTelemetryUpdateRef.current >= 180) {
-            lastTelemetryUpdateRef.current = now
-            const rounded = Math.round(frame.composeMs * 10) / 10
-            setLastComposeMs((prev) => (prev === rounded ? prev : rounded))
+        const tm = typeof frame.transportMode === 'string' && frame.transportMode ? frame.transportMode : latestTelemetryRef.current.transportMode
+        const nextCompose =
+          typeof frame.composeMs === 'number' && Number.isFinite(frame.composeMs)
+            ? Math.round(frame.composeMs * 10) / 10
+            : latestTelemetryRef.current.composeMs
+        latestTelemetryRef.current = { preloadHit: hit, transportMode: tm, composeMs: nextCompose }
+        // Strictly zero React root re-renders while actively playing (flush diagnostic badges when playback pauses).
+        if (!isPlayingRef.current) {
+          setPreviewBackend((prev) => (prev === backend ? prev : backend))
+          setLastPreloadHit((prev) => (prev === hit ? prev : hit))
+          if (tm) setLastTransportMode((prev) => (prev === tm ? prev : tm))
+          if (nextCompose !== null) {
+            const now = performance.now()
+            if (now - lastTelemetryUpdateRef.current >= 180) {
+              lastTelemetryUpdateRef.current = now
+              setLastComposeMs((prev) => (prev === nextCompose ? prev : nextCompose))
+            }
           }
         }
         videoScopeBusImpl?.publishFrame(frame.rgba, frame.width, frame.height)
@@ -2209,6 +2221,7 @@ export function App(): React.ReactElement {
   }, [])
 
   const initialPristineSyncRef = useRef(false)
+  const lastPaintedPreviewKeyRef = useRef<{ project: typeof project; playhead: number; seq: number } | null>(null)
 
   // Sync local edits to C++20 engine (throttled 33ms during continuous slider drags; immediate for discrete edits)
   useEffect(() => {
@@ -2220,11 +2233,23 @@ export function App(): React.ReactElement {
         void window.directCut
           .syncProject(json, projectTitleRef.current, projectPathRef.current, true)
           .then(() => {
-            void paintPreviewAt(playheadRef.current)
+            if (!isPlayingRef.current) {
+              const t = playheadRef.current
+              lastPaintedPreviewKeyRef.current = { project: projectRef.current, playhead: t, seq: localSyncSeqRef.current }
+              void paintPreviewAt(t)
+            }
           })
         return
       }
-      void paintPreviewAt(playheadRef.current)
+      if (isPlayingRef.current) return
+      const curT = playheadRef.current
+      const curSeq = localSyncSeqRef.current
+      const prevKey = lastPaintedPreviewKeyRef.current
+      if (prevKey && prevKey.project === project && prevKey.playhead === curT && prevKey.seq === curSeq) {
+        return
+      }
+      lastPaintedPreviewKeyRef.current = { project, playhead: curT, seq: curSeq }
+      void paintPreviewAt(curT)
       return
     }
     if (isLiveDraggingRef.current) {
@@ -2427,12 +2452,26 @@ export function App(): React.ReactElement {
     [project.inPoint, project.outPoint, totalDur, stopPlayback]
   )
 
+  // Flush deferred diagnostic telemetry once playback stops (0 root React re-renders during playback).
+  useEffect(() => {
+    if (isPlaying) return
+    const snap = latestTelemetryRef.current
+    setLastPreloadHit((prev) => (prev === snap.preloadHit ? prev : snap.preloadHit))
+    if (snap.transportMode) {
+      setLastTransportMode((prev) => (prev === snap.transportMode ? prev : snap.transportMode))
+    }
+    if (snap.composeMs !== null) {
+      setLastComposeMs((prev) => (prev === snap.composeMs ? prev : snap.composeMs))
+    }
+  }, [isPlaying])
+
   // Audio-master clock (1x) + high-speed/reverse shuttle loop (zero React re-renders, zero fake audio meters!)
   useEffect(() => {
     if (!isPlaying) return
     let alive = true
     let lastTs = performance.now()
     let raf = 0
+    let lastPaintedFrameIdx = -1
 
     const loop = async (): Promise<void> => {
       if (!alive) return
@@ -2495,7 +2534,14 @@ export function App(): React.ReactElement {
         updateReadout(playheadRef.current, 0, 0, { dbL: -96, dbR: -96, peakHoldDbL: -96, peakHoldDbR: -96, clipped: false })
       }
       revealTimelineTarget({ timeSec: playheadRef.current, mode: 'page' })
-      void paintPreviewAt(playheadRef.current)
+      // Pace video frame rendering to the sequence's native frame grid so 60Hz/144Hz monitors
+      // do not flood IPC with redundant identical frames on 24fps/30fps projects while playhead/meters stay 60Hz smooth.
+      const seqFps = Math.max(1, projectRef.current.fps || 30)
+      const curFrameIdx = Math.floor(playheadRef.current * seqFps + 1e-4)
+      if (curFrameIdx !== lastPaintedFrameIdx) {
+        lastPaintedFrameIdx = curFrameIdx
+        void paintPreviewAt(playheadRef.current)
+      }
       if (alive) raf = requestAnimationFrame(() => void loop())
     }
     raf = requestAnimationFrame(() => void loop())

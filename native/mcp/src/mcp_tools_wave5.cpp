@@ -749,7 +749,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
 
         // action == "export_stems"
         std::string src_path;
-        double insert_start = draft ? draft->playhead : playhead_;
+        double insert_start = draft ? draft->playhead : playhead_load();
         std::string base_stem = "stems_" + generate_uuid().substr(0, 8);
         std::string clip_stem_engine = "auto";
         if (args.contains("clip_id") && args["clip_id"].is_string() && !trim_str(args["clip_id"].get<std::string>()).empty()) {
@@ -888,7 +888,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
             req.out_wav_path = path_to_generic_utf8(tts_dir / ("tts_" + generate_uuid().substr(0, 8) + ".wav"));
         }
 
-        const double tl_start = opt_num(args, "timeline_start").value_or(draft ? draft->playhead : playhead_);
+        const double tl_start = opt_num(args, "timeline_start").value_or(draft ? draft->playhead : playhead_load());
         SpeechSynthesisResult sres;
         {
             MuUnlockGuard unlock(active_mu_lock_);
@@ -988,7 +988,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
         }
 
         if (action == "stop") {
-            const double tl_start = opt_num(args, "timeline_start").value_or(draft ? draft->playhead : playhead_);
+            const double tl_start = opt_num(args, "timeline_start").value_or(draft ? draft->playhead : playhead_load());
             VoiceoverMeter meter;
             {
                 MuUnlockGuard unlock(active_mu_lock_);

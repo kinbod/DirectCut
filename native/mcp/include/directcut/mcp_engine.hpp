@@ -174,15 +174,32 @@ public:
     );
 
 private:
+    double playhead_load() const { return playhead_.load(std::memory_order_acquire); }
+    bool playing_load() const { return playing_.load(std::memory_order_acquire); }
+    nlohmann::json ui_state_snapshot() const {
+        std::lock_guard<std::mutex> ulk(ui_state_mu_);
+        return ui_state_;
+    }
+    void ui_state_set_key(const std::string& key, nlohmann::json value) {
+        std::lock_guard<std::mutex> ulk(ui_state_mu_);
+        ui_state_[key] = std::move(value);
+    }
+    void ui_state_replace(nlohmann::json next) {
+        std::lock_guard<std::mutex> ulk(ui_state_mu_);
+        ui_state_ = std::move(next);
+    }
+
     mutable std::mutex mu_;
+    mutable std::mutex studio_init_mu_;
+    mutable std::mutex ui_state_mu_;
     DecoderPool& decoders_;
     WgpuCompositor& gpu_;
     EditorModel model_;
     std::string project_title_ = "Untitled";
     std::string project_file_path_;
     std::string samples_dir_;
-    double playhead_ = 0.0;
-    bool playing_ = false;
+    std::atomic<double> playhead_{0.0};
+    std::atomic<bool> playing_{false};
     bool in_batch_ = false;
     nlohmann::json ui_state_ = {
         {"theme", "dark"},
@@ -233,6 +250,7 @@ private:
     bool edit_only_mode_ = false;
 
     directstudio::StudioMcpEngine& ensure_studio_mcp_locked() const;
+    directstudio::StudioMcpEngine& ensure_studio_mcp_threadsafe(const std::string& project_file_hint) const;
     std::string resolve_effective_groups_locked(const std::string& requested_groups) const;
 
     nlohmann::json execute_tool_locked(

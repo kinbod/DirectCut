@@ -230,7 +230,8 @@ int run_selftest_cmd() {
                  align_h3_frames(49) == 56 &&
                  align_h3_frames(56) == 56 &&
                  align_h3_frames(90) == 90 &&
-                 align_h3_frames(500) == 362);
+                 align_h3_frames(500) == 498 &&
+                 align_h3_frames(2000) == 1433);
 
         tr.check("compiler.dim_32px_alignment",
                  align_dim_32(480) == 480 &&
@@ -1213,6 +1214,7 @@ int run_selftest_cmd() {
 
         tr.check("engines.pih3_viggle_and_controlled_spectral",
                  contains_arg(pi4_args, "--dwd-adapter") &&
+                 contains_arg(pi4_args, "piflow") &&
                  contains_arg(pi4_args, "none") &&
                  contains_arg(pi4_args, "--cuda-graph") &&
                  !contains_arg(pi4_args, "--spectral") &&
@@ -1225,6 +1227,111 @@ int run_selftest_cmd() {
                  !contains_arg(sp_args, "--cuda-graph") &&
                  srv_sp.ok && srv_sp.payload.dump().find("spectral") == std::string::npos &&
                  saw_sp_warn);
+
+        // 39b. Tela v0.5.24+ full model/feature coverage assertions
+        {
+            StudioShot ideo_inp;
+            ideo_inp.mode = ShotMode::Image;
+            ideo_inp.image_model = "ideogram_4_6";
+            ideo_inp.image_task = "inpaint";
+            ideo_inp.source_image_path = "base.png";
+            ideo_inp.mask_image_path = "mask.png";
+            ideo_inp.denoise = 0.80;
+            ideo_inp.snapback = true;
+            ideo_inp.diff_diffusion = true;
+            ideo_inp.facefix = true;
+            ideo_inp.prompt = "Restore portrait details.";
+            const auto ideo_inp_args = build_tela_render_args(ideo_inp, QualityTier::Draft, cfg, "ideo_inp.png", {});
+
+            const auto d_4k_169 = resolve_image_preset_dims("4k", "16:9");
+            const auto d_16mp_11 = resolve_image_preset_dims("16mp", "1:1");
+            const auto d_16mp_916 = resolve_image_preset_dims("16mp", "9:16");
+
+            StudioShot af_ref;
+            af_ref.mode = ShotMode::Ref2VA;
+            af_ref.video_engine = "anyflow2_ref2va";
+            af_ref.prompt = "Sunlit turn.";
+            af_ref.frames = 56;
+            const auto af_ref_args = build_tela_render_args(af_ref, QualityTier::Draft, cfg, "af_ref.mp4", {});
+
+            StudioShot af_t2v;
+            af_t2v.mode = ShotMode::T2VA;
+            af_t2v.video_engine = "anyflow2_t2va";
+            af_t2v.prompt = "Mountain sunrise.";
+            af_t2v.frames = 56;
+            const auto af_t2v_args = build_tela_render_args(af_t2v, QualityTier::Draft, cfg, "af_t2v.mp4", {});
+
+            StudioShot pf_shot;
+            pf_shot.mode = ShotMode::FL2VA;
+            pf_shot.video_engine = "pika_h3_flex";
+            pf_shot.prompt = "Gentle pan.";
+            pf_shot.frames = 56;
+            const auto pf_args = build_tela_render_args(pf_shot, QualityTier::Draft, cfg, "pf.mp4", {});
+
+            StudioShot lx_shot;
+            lx_shot.mode = ShotMode::Ref2VA;
+            lx_shot.video_engine = "lightx2v_turbo";
+            lx_shot.prompt = "Walking across courtyard.";
+            lx_shot.frames = 56;
+            const auto lx_args = build_tela_render_args(lx_shot, QualityTier::Draft, cfg, "lx.mp4", {});
+
+            StudioShot sg_shot;
+            sg_shot.mode = ShotMode::Ref2VA;
+            sg_shot.video_engine = "singularity_v1_3";
+            sg_shot.prompt = "Dramatic push-in.";
+            sg_shot.frames = 56;
+            sg_shot.steps = 0;
+            const auto sg_args = build_tela_render_args(sg_shot, QualityTier::Draft, cfg, "sg.mp4", {});
+
+            StudioShot co_shot;
+            co_shot.mode = ShotMode::Ref2VA;
+            co_shot.video_engine = "codec_opsd_ref2va";
+            co_shot.prompt = "Fast ref2va clip.";
+            co_shot.frames = 56;
+            const auto co_args = build_tela_render_args(co_shot, QualityTier::Draft, cfg, "co.mp4", {});
+
+            StudioShot long_shot;
+            long_shot.mode = ShotMode::T2VA;
+            long_shot.video_engine = "h3_fl2va";
+            long_shot.prompt = "Continuous long tracking shot.";
+            long_shot.frames = 600;
+            long_shot.step_cache = "liteca";
+            long_shot.spectral_mode = "speed";
+            const auto long_args = build_tela_render_args(long_shot, QualityTier::Draft, cfg, "long.mp4", {});
+
+            const auto tm_args = build_tela_upscale_args("in.mp4", "taomate_refvsr", cfg, "tm.mp4", UpscaleOptions{});
+
+            const bool v0524_ok =
+                contains_arg(ideo_inp_args, "--canvas") &&
+                contains_arg(ideo_inp_args, "--mask") &&
+                contains_arg(ideo_inp_args, "mask.png:feather=8") &&
+                contains_arg(ideo_inp_args, "--diff-diffusion") &&
+                contains_arg(ideo_inp_args, "--facefix") &&
+                d_4k_169.first == 3840 && d_4k_169.second == 2176 &&
+                d_16mp_11.first == 4096 && d_16mp_11.second == 4096 &&
+                d_16mp_916.first == 3072 && d_16mp_916.second == 5440 &&
+                contains_arg(af_ref_args, "1.0,0.968944,0.905660,0.705882,0.0") &&
+                contains_arg(af_t2v_args, "1.0,0.967742,0.900000,0.666667,0.0") &&
+                contains_arg(pf_args, "lcm") &&
+                contains_arg(pf_args, "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0") &&
+                std::any_of(lx_args.begin(), lx_args.end(), [](const std::string& a) { return a.find("minimax_h3_ref2v_turbo_4step") != std::string::npos; }) &&
+                contains_arg_ending_with(sg_args, cfg.singularity_ref2va_checkpoint) &&
+                contains_arg(sg_args, "8") &&
+                contains_arg(co_args, "--ref-tokens") &&
+                contains_arg(co_args, "codec") &&
+                contains_arg(long_args, "--window-frames") &&
+                contains_arg(long_args, "141") &&
+                contains_arg(long_args, "--window-blend") &&
+                contains_arg(long_args, "average") &&
+                contains_arg(long_args, "--step-cache") &&
+                contains_arg(long_args, "liteca") &&
+                contains_arg(long_args, "--spectral") &&
+                contains_arg(long_args, "speed") &&
+                contains_arg(tm_args, "--latent-upscaler") &&
+                std::any_of(tm_args.begin(), tm_args.end(), [](const std::string& a) { return a.find("taomate_refvsr_upsampler.safetensors:x2") != std::string::npos; });
+
+            tr.check("engines.tela_v0524_full_coverage", v0524_ok);
+        }
 
         const auto ws_r2 = tmp_dir / "r2_ws";
         StudioMcpEngine r2eng(directcut::path_to_utf8(ws_r2));
@@ -1496,6 +1603,215 @@ int run_selftest_cmd() {
                  "ideo=" + std::string(b_ideo.available() ? "1" : "0") +
                  " h3=" + std::string(b_h3.available() ? "1" : "0") +
                  " lu=" + lu_path + " skin=" + skin_path + " viggle=" + viggle_txt);
+    }
+
+    // 41. Canvas v2: bidirectional sync, alias compat, reverse unbind, stale propagation, align, A/B branch, Stage3D fanout
+    {
+        const auto ws_cv2 = tmp_dir / "canvas_v2_ws";
+        StudioMcpEngine ceng(directcut::path_to_utf8(ws_cv2));
+        auto parse_ok = [](const nlohmann::json& res) {
+            return nlohmann::json::parse(res.at("content").at(0).at("text").get<std::string>());
+        };
+        auto find_node_j = [](const nlohmann::json& graph, const std::string& nid) -> nlohmann::json {
+            for (const auto& n : graph.at("nodes")) {
+                if (n.value("id", "") == nid) return n;
+            }
+            return nlohmann::json();
+        };
+        auto has_edge_between = [](const nlohmann::json& graph, const std::string& from_id, const std::string& to_id, const std::string& port = "") {
+            for (const auto& e : graph.at("edges")) {
+                if (e.value("fromNodeId", "") == from_id && e.value("toNodeId", "") == to_id &&
+                    (port.empty() || e.value("port", "") == port)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        // Add character + scene + keyframe assets using import_asset with local placeholder files
+        const std::string p_char = directcut::path_to_utf8(ws_cv2 / "linwei.png");
+        const std::string p_scene = directcut::path_to_utf8(ws_cv2 / "rooftop.png");
+        const std::string p_ff = directcut::path_to_utf8(ws_cv2 / "keyframe1.png");
+        touch_mock_file(ws_cv2 / "linwei.png", "png");
+        touch_mock_file(ws_cv2 / "rooftop.png", "png");
+        touch_mock_file(ws_cv2 / "keyframe1.png", "png");
+        const auto a_char_r = parse_ok(ceng.call_tool("import_asset", {
+            {"kind", "character"}, {"name", "LinWei"}, {"prompt", "Young detective"}, {"path", p_char}
+        }));
+        const auto a_scene_r = parse_ok(ceng.call_tool("import_asset", {
+            {"kind", "scene"}, {"name", "Rooftop"}, {"prompt", "Sunlit rooftop"}, {"path", p_scene}
+        }));
+        const auto a_ff_r = parse_ok(ceng.call_tool("import_asset", {
+            {"kind", "prop"}, {"name", "KeyFrame1"}, {"prompt", "First frame prop"}, {"path", p_ff}
+        }));
+        const std::string char_id = a_char_r.value("assetId", "");
+        const std::string scene_id = a_scene_r.value("assetId", "");
+        const std::string ff_id = a_ff_r.value("assetId", "");
+        ceng.call_tool("get_canvas_graph", {{"autoSync", true}});
+
+        // 41a. createLinkedEntities:true + temp id remap + addEdges aliases + script->shot prompt copy + mode promotion
+        const auto mut1 = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"createLinkedEntities", true},
+            {"addNodes", nlohmann::json::array({
+                {{"id", "scr_intro"}, {"kind", "script"}, {"label", "Intro Beat"}, {"x", 40}, {"y", 60}, {"data", {{"text", "Hero enters sunlit rooftop at dawn."}}}},
+                {{"id", "tmp_s1"}, {"kind", "shot"}, {"label", "Shot A"}, {"x", 400}, {"y", 80}, {"data", {{"aspectRatio", "9:16"}, {"mode", "t2va"}, {"durationSec", 2.0}}}},
+                {{"id", "tmp_s2"}, {"kind", "shot"}, {"label", "Shot B"}, {"x", 900}, {"y", 180}, {"data", {{"aspectRatio", "16:9"}, {"mode", "t2va"}, {"durationSec", 2.0}}}}
+            })},
+            {"addEdges", nlohmann::json::array({
+                {{"fromNodeId", "scr_intro"}, {"toNodeId", "tmp_s1"}, {"port", "flow"}},
+                {{"fromNodeId", "node_asset_" + char_id}, {"toNodeId", "tmp_s1"}, {"port", "ref"}},
+                {{"fromNodeId", "node_asset_" + ff_id}, {"toNodeId", "tmp_s2"}, {"port", "first_frame"}},
+                {{"fromNodeId", "tmp_s1"}, {"toNodeId", "tmp_s2"}, {"port", "flow"}}
+            })}
+        }));
+        const std::string s1_nid = mut1.at("remappedNodeIds").value("tmp_s1", "");
+        const std::string s2_nid = mut1.at("remappedNodeIds").value("tmp_s2", "");
+        const std::string s1_id = s1_nid.size() > 10 ? s1_nid.substr(10) : "";
+        const std::string s2_id = s2_nid.size() > 10 ? s2_nid.substr(10) : "";
+        const StudioProject p_after1 = ceng.snapshot_project();
+        const auto* sh1 = p_after1.find_shot(s1_id);
+        const auto* sh2 = p_after1.find_shot(s2_id);
+        const bool ok_create_remap =
+            !s1_id.empty() && !s2_id.empty() &&
+            s1_nid == "node_shot_" + s1_id &&
+            s2_nid == "node_shot_" + s2_id &&
+            sh1 != nullptr && sh2 != nullptr &&
+            sh1->prompt.find("sunlit rooftop") != std::string::npos &&
+            sh1->mode == ShotMode::Ref2VA &&
+            sh2->first_frame_asset_id == ff_id &&
+            sh2->mode == ShotMode::I2VA &&
+            has_edge_between(mut1, s1_nid, s2_nid, "flow");
+
+        // 41b. Reverse unbinding via removeEdgeIds (verify edge stays gone after get_canvas_graph autoSync:true!)
+        const auto g_synced = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        std::string ff_edge_id;
+        for (const auto& e : g_synced.at("edges")) {
+            if (e.value("fromNodeId", "") == "node_asset_" + ff_id &&
+                e.value("toNodeId", "") == s2_nid &&
+                e.value("port", "") == "first_frame") {
+                ff_edge_id = e.value("id", "");
+                break;
+            }
+        }
+        ceng.call_tool("mutate_canvas_graph", {
+            {"removeEdgeIds", nlohmann::json::array({ff_edge_id})}
+        });
+        const auto g_after_rm = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
+        const StudioProject p_after_rm = ceng.snapshot_project();
+        const bool ok_unbind =
+            !ff_edge_id.empty() &&
+            !has_edge_between(g_after_rm, "node_asset_" + ff_id, s2_nid, "first_frame") &&
+            p_after_rm.find_shot(s2_id) != nullptr &&
+            !p_after_rm.find_shot(s2_id)->first_frame_asset_id.has_value();
+
+        // 41c. Stale propagation & clear on add_take
+        const auto g_mark = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"markStaleFromNodeIds", nlohmann::json::array({s1_nid})}
+        }));
+        const bool s1_not_marked = !find_node_j(g_mark, s1_nid)["data"].value("stale", false);
+        const bool s2_marked = find_node_j(g_mark, s2_nid)["data"].value("stale", false);
+        const auto g_clr = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"clearStaleNodeIds", nlohmann::json::array({s2_nid})}
+        }));
+        const bool s2_cleared = !find_node_j(g_clr, s2_nid)["data"].value("stale", false);
+
+        // Give S1 & S2 takes directly via StudioModel to verify add_take clears S1 stale & propagates to completed S2 + export
+        StudioModel direct_m(ceng.snapshot_project());
+        direct_m.mutate_canvas({{"updateNodes", nlohmann::json::array({{{"id", "node_shot_" + s1_id}, {"data", {{"stale", true}}}}})}}, std::nullopt);
+        ShotTake tk2; tk2.output_path = "s2.mp4"; tk2.duration_sec = 2.0;
+        direct_m.add_take(s2_id, tk2, true);
+        ShotTake tk1; tk1.output_path = "s1.mp4"; tk1.duration_sec = 2.0;
+        direct_m.add_take(s1_id, tk1, true);
+        const nlohmann::json dm_g = to_json(direct_m.project().canvas);
+        const bool ok_add_take_stale =
+            s1_not_marked && s2_marked && s2_cleared &&
+            !find_node_j(dm_g, s1_nid)["data"].value("stale", true) &&
+            find_node_j(dm_g, s2_nid)["data"].value("stale", false) &&
+            find_node_j(dm_g, "node_export_master")["data"].value("stale", false);
+
+        // 41d. alignNodes(distribute-x)
+        ceng.call_tool("mutate_canvas_graph", {
+            {"updateNodes", nlohmann::json::array({
+                {{"id", "scr_intro"}, {"x", 100.0}},
+                {{"id", s1_nid}, {"x", 220.0}},
+                {{"id", s2_nid}, {"x", 700.0}}
+            })},
+            {"alignNodes", {{"nodeIds", nlohmann::json::array({"scr_intro", s1_nid, s2_nid})}, {"mode", "distribute-x"}}}
+        });
+        const auto g_al = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", false}}));
+        const double x_mid = find_node_j(g_al, s1_nid).value("x", 0.0);
+        const bool ok_align = std::abs(x_mid - 400.0) < 0.01;
+
+        // 41e. duplicateNodeIds(branchAb:true)
+        const StudioProject p_pre_dup = ceng.snapshot_project();
+        const int64_t orig_seed = p_pre_dup.find_shot(s1_id)->seed;
+        const auto dup_r = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"duplicateNodeIds", nlohmann::json::array({s1_nid})},
+            {"branchAb", true}
+        }));
+        const std::string dup_sid = (dup_r.contains("createdShotIds") && !dup_r["createdShotIds"].empty())
+            ? dup_r["createdShotIds"][0].get<std::string>() : "";
+        const StudioProject p_post_dup = ceng.snapshot_project();
+        const auto* dup_sh = p_post_dup.find_shot(dup_sid);
+        const bool ok_branch =
+            dup_sh != nullptr &&
+            dup_sh->seed != orig_seed &&
+            dup_sh->takes.empty() &&
+            !dup_sh->active_take_id.has_value() &&
+            dup_sh->title.find("[B]") != std::string::npos;
+
+        // 41f. fanoutStage3dCameras (when stage3d.cameras empty -> creates 3 cameras, node_stage3d_main, 3 shots linked from stage3d & char/scene assets)
+        const auto fan_r = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"fanoutStage3dCameras", true},
+            {"autoLayout", true}
+        }));
+        const StudioProject p_post_fan = ceng.snapshot_project();
+        const size_t fan_cnt = fan_r.contains("createdShotIds") ? fan_r["createdShotIds"].size() : 0;
+        const auto s3d_node = find_node_j(fan_r, "node_stage3d_main");
+        bool fan_links_ok = (fan_cnt == 3) && !s3d_node.is_null() && std::abs(s3d_node.value("x", -1.0) - 48.0) < 0.01;
+        if (fan_links_ok) {
+            for (const auto& fsid_j : fan_r["createdShotIds"]) {
+                const std::string fsid = fsid_j.get<std::string>();
+                const std::string fnid = "node_shot_" + fsid;
+                const auto* fsh = p_post_fan.find_shot(fsid);
+                if (!fsh || !has_edge_between(fan_r, "node_stage3d_main", fnid, "flow")) {
+                    fan_links_ok = false;
+                    break;
+                }
+                if (fsh->refs.size() < 2) { // char + scene
+                    fan_links_ok = false;
+                    break;
+                }
+            }
+        }
+        // Check 9:16 compact node dims & layered col X positions
+        const auto n_s1_layout = find_node_j(fan_r, s1_nid);
+        const bool ok_layout_dims =
+            std::abs(n_s1_layout.value("x", 0.0) - 1120.0) < 0.01 &&
+            std::abs(n_s1_layout.value("width", 0.0) - 236.0) < 0.01 &&
+            std::abs(n_s1_layout.value("height", 0.0) - 348.0) < 0.01;
+
+        // 41g. removeNodeIds protects node_export_master & deletes linked shot
+        const auto rm_n = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+            {"removeNodeIds", nlohmann::json::array({"node_export_master", "node_shot_" + dup_sid})}
+        }));
+        const StudioProject p_post_rm_n = ceng.snapshot_project();
+        const bool ok_remove =
+            !find_node_j(rm_n, "node_export_master").is_null() &&
+            find_node_j(rm_n, "node_shot_" + dup_sid).is_null() &&
+            p_post_rm_n.find_shot(dup_sid) == nullptr;
+
+        tr.check("canvas_v2.bidirectional_stale_align_branch_fanout",
+                 ok_create_remap && ok_unbind && ok_add_take_stale && ok_align &&
+                 ok_branch && fan_links_ok && ok_layout_dims && ok_remove,
+                 "remap=" + std::to_string(ok_create_remap) +
+                 " unbind=" + std::to_string(ok_unbind) +
+                 " stale=" + std::to_string(ok_add_take_stale) +
+                 " align=" + std::to_string(ok_align) +
+                 " branch=" + std::to_string(ok_branch) +
+                 " fanout=" + std::to_string(fan_links_ok) +
+                 " layout=" + std::to_string(ok_layout_dims) +
+                 " remove=" + std::to_string(ok_remove));
     }
 
     fs::remove_all(tmp_dir, ec);

@@ -281,9 +281,18 @@ export function useMediaAssets({
     }
 
     let nextIdx = 0
-    const concurrency = Math.min(4, queue.length)
+    const concurrency = Math.min(2, queue.length)
+    const waitIfPlaying = (): Promise<void> =>
+      new Promise((resolve) => {
+        const step = (): void => {
+          if (!isPlayingRef.current) resolve()
+          else window.setTimeout(step, 260)
+        }
+        step()
+      })
     const runWorker = async (): Promise<void> => {
       while (nextIdx < queue.length) {
+        if (isPlayingRef.current) await waitIfPlaying()
         const asset = queue[nextIdx++]
         const sampleSec = asset.kind === 'image' ? 0 : Math.min(0.5, Math.max(0, asset.duration * 0.25))
         try {
@@ -357,20 +366,53 @@ export function useMediaAssets({
         neededFilm.push(asset)
       }
     }
-    for (const asset of neededWave) {
-      void api.extractWaveform?.(asset.path, 50).then((res) => {
-        if (res?.waveformRms && res.waveformRms.length > 0) {
-          setWaveforms((prev) => ({ ...prev, [asset.id]: res.waveformRms }))
-        }
-      })
+    let cancelled = false
+    const sleepMs = (ms: number): Promise<void> => new Promise((res) => window.setTimeout(res, ms))
+    const yieldWhilePlaying = async (): Promise<boolean> => {
+      while (isPlayingRef.current && !cancelled) {
+        await sleepMs(260)
+      }
+      return !cancelled
     }
-    // Sequential background timeline filmstrip extraction without artificial 6-clip truncation
+
+    // Bounded concurrency (2) waveform extraction that pauses gracefully during playback so live preview is never starved.
+    let waveIdx = 0
+    if (neededWave.length > 0 && api.extractWaveform) {
+      const waveWorkers = Math.min(2, neededWave.length)
+      const runWaveWorker = async (): Promise<void> => {
+        while (!cancelled && waveIdx < neededWave.length) {
+          if (!(await yieldWhilePlaying())) return
+          const asset = neededWave[waveIdx++]
+          if (!asset) break
+          try {
+            const res = await api.extractWaveform?.(asset.path, 50)
+            if (!cancelled && res?.waveformRms && res.waveformRms.length > 0) {
+              setWaveforms((prev) => ({ ...prev, [asset.id]: res.waveformRms }))
+            }
+          } catch {
+            waveformRequestedRef.current.delete(asset.id)
+          }
+        }
+      }
+      void Promise.all(Array.from({ length: waveWorkers }, () => runWaveWorker()))
+    }
+
+    // Sequential background timeline filmstrip extraction that yields immediately during active playback.
     if (neededFilm.length > 0) {
       void (async () => {
         for (const asset of neededFilm) {
+          if (!(await yieldWhilePlaying())) return
           await loadFilmstripForAsset(asset, 8)
         }
       })()
+    }
+
+    return () => {
+      cancelled = true
+      for (let i = waveIdx; i < neededWave.length; i++) {
+        const rem = neededWave[i]
+        if (rem) waveformRequestedRef.current.delete(rem.id)
+      }
     }
   }, [project.clips, project.assets, loadFilmstripForAsset])
 
@@ -409,6 +451,10 @@ export function useMediaAssets({
       void (async () => {
         const lru = gradedStripLruRef.current
         for (const target of activeGradedTargets) {
+          if (cancelled) return
+          while (isPlayingRef.current && !cancelled) {
+            await new Promise<void>((res) => window.setTimeout(res, 280))
+          }
           if (cancelled) return
           const cached = lru.get(target.sig)
           if (cached) {

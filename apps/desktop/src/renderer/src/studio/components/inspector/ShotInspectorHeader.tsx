@@ -77,8 +77,23 @@ export function getStandaloneVideoEngines(
     { id: 'fasth3_omniref', label: tStudio(lang, 'inspEngFastH3Label'), shortLabel: tStudio(lang, 'inspEngFastH3Short') },
     { id: 'pi_h3_1_5_4step', label: tStudio(lang, 'inspEngPiH34Label'), shortLabel: tStudio(lang, 'inspEngPiH34Short') },
     { id: 'pi_h3_1_5_2step', label: tStudio(lang, 'inspEngPiH32Label'), shortLabel: tStudio(lang, 'inspEngPiH32Short') },
-    { id: 'h3_full_30step', label: tStudio(lang, 'inspEngH3FullLabel'), shortLabel: tStudio(lang, 'inspEngH3FullShort') }
+    { id: 'h3_full_30step', label: tStudio(lang, 'inspEngH3FullLabel'), shortLabel: tStudio(lang, 'inspEngH3FullShort') },
+    { id: 'anyflow2_ref2va', label: tStudio(lang, 'engVideoAnyflow2Ref'), shortLabel: 'AnyFlow2 Ref2VA' },
+    { id: 'anyflow2_t2va', label: tStudio(lang, 'engVideoAnyflow2T2v'), shortLabel: 'AnyFlow2 T2VA' },
+    { id: 'pika_h3_flex', label: tStudio(lang, 'engVideoPikaFlex'), shortLabel: 'Pika H3 Flex' },
+    { id: 'lightx2v_turbo', label: tStudio(lang, 'engVideoLightx2v'), shortLabel: 'LightX2V Turbo' },
+    { id: 'singularity_v1_3', label: tStudio(lang, 'engVideoSingularity'), shortLabel: 'Singularity v1.3' },
+    { id: 'codec_opsd_ref2va', label: tStudio(lang, 'engVideoCodecOpsd'), shortLabel: 'Codec OPSD' }
   ]
+}
+
+export function resolveEngineBadge(engine: VideoEngineId | undefined, lang?: UILanguage): string {
+  if (!engine || engine === 'auto') return tStudio(lang, 'inspEngAutoShort')
+  const matched = getStandaloneVideoEngines(lang).find((item) => item.id === engine)
+  if (matched) return matched.shortLabel
+  if (engine === 'viggle_swap') return 'Viggle Swap'
+  if (engine === 'viggle_edit') return 'Viggle Edit'
+  return engine
 }
 
 export const STANDALONE_VIDEO_ENGINES: Array<{ id: VideoEngineId; label: string; shortLabel: string }> =
@@ -135,13 +150,18 @@ export function describeAutoEngine(
       ? ' + SeedVR2 7B'
       : shot.twoStageUpscaler === 'relayvsr_x2'
         ? ' + RelayVSR 2×'
-        : ''
+        : shot.twoStageUpscaler === 'relayvsr_x4'
+          ? ' + RelayVSR 4×'
+          : shot.twoStageUpscaler === 'taomate_refvsr'
+            ? ' + TaoMate-RefVSR'
+            : shot.twoStageUpscaler === 'h3_latent_upscaler'
+              ? ' + H3 Latent 3D'
+              : ''
   const friendlySuffix = upscalerSuffix ? tStudio(resolvedLang, 'uxcpAutoUpscaleSuffix') : ''
 
   if (eng !== 'auto' && eng !== 'viggle_swap' && eng !== 'viggle_edit') {
-    const matched = getStandaloneVideoEngines(resolvedLang).find((item) => item.id === eng)
     const s = tStudio(resolvedLang, 'inspAutoOverride', {
-      engine: matched?.shortLabel || eng,
+      engine: resolveEngineBadge(eng, resolvedLang),
       suffix: upscalerSuffix
     })
     return {

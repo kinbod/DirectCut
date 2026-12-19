@@ -237,11 +237,111 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
           await studio.runAction('update_shot', { shotId, patch }, undefined, false)
           await studio.refreshCanvasGraph(false)
         }}
+        jobs={studio.jobs}
         onRenderShotDraft={(shotId) => {
           void studio.runAction('render_shot_draft', { shotId, async: true }, zh ? '已提交草稿渲染队列' : 'Queued Draft render', false)
         }}
         onRefineShot={(shotId, tier) => {
           void studio.runAction('refine_shot', { shotId, tier, async: true }, zh ? `已提交 ${tier} 精修队列` : `Queued ${tier} refine`, false)
+        }}
+        onPushToTimeline={async (mode, shotIds) => {
+          const res = await studio.handleSendShotsToTimeline({
+            action: mode === 'replace_outdated' ? 'replace_outdated' : 'append',
+            shotIds,
+            addMarkers: true,
+            syncSubtitles: true
+          })
+          if (res) {
+            const count = Number(res.placed_shots ?? res.replaced_count ?? 0)
+            onNotify(
+              zh
+                ? mode === 'replace_outdated'
+                  ? `已同步更新 ${count} 个待更新镜头至时间线`
+                  : `已推入 ${count} 个镜头至 DirectCut 时间线`
+                : mode === 'replace_outdated'
+                  ? `Synced ${count} outdated shots to timeline`
+                  : `Pushed ${count} shots to DirectCut timeline`,
+              false
+            )
+            await studio.refreshCanvasGraph(false)
+          }
+        }}
+        onFanoutStage3d={async () => {
+          const res = await studio.runAction<StudioCanvasGraph>(
+            'mutate_canvas_graph',
+            { fanoutStage3dCameras: true },
+            zh ? '已展开 3D 导演台多机位分镜' : 'Fanned out 3D stage cameras into shots',
+            false
+          )
+          if (res) {
+            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+          }
+        }}
+        onBranchAb={async (nodeIds) => {
+          const res = await studio.runAction<StudioCanvasGraph>(
+            'mutate_canvas_graph',
+            { duplicateNodeIds: nodeIds, branchAb: true },
+            zh ? '已创建 A/B 对比分支节点' : 'Created A/B branch node',
+            false
+          )
+          if (res) {
+            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            await studio.refreshState()
+          }
+        }}
+        onDuplicateNodes={async (nodeIds) => {
+          const res = await studio.runAction<StudioCanvasGraph>(
+            'mutate_canvas_graph',
+            { duplicateNodeIds: nodeIds, branchAb: false },
+            zh ? `已复制 ${nodeIds.length} 个节点` : `Duplicated ${nodeIds.length} node(s)`,
+            false
+          )
+          if (res) {
+            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+            await studio.refreshState()
+          }
+        }}
+        onAlignNodes={async (nodeIds, mode) => {
+          const res = await studio.runAction<StudioCanvasGraph>(
+            'mutate_canvas_graph',
+            { alignNodes: { nodeIds, mode } },
+            undefined,
+            false
+          )
+          if (res) {
+            studio.setCanvasGraph({ revision: res.revision, nodes: res.nodes || [], edges: res.edges || [] })
+          }
+        }}
+        onRunShotsBatch={async (shotIds) => {
+          if (shotIds.length === 0) return
+          for (const sid of shotIds) {
+            await studio.runAction('render_shot_draft', { shotId: sid, async: true }, undefined, false)
+          }
+          onNotify(
+            zh ? `已提交 ${shotIds.length} 个分镜至渲染队列` : `Queued ${shotIds.length} shot(s) for render`,
+            false
+          )
+        }}
+        onImportDroppedFile={async (filePath, kindHint) => {
+          const lower = filePath.toLowerCase()
+          const isAudio = /\.(wav|mp3|flac|m4a|ogg|aac)$/i.test(lower)
+          const inferredKind = kindHint || (isAudio ? 'audio' : 'scene')
+          const baseName = filePath.split(/[\\/]/).pop() || 'Asset'
+          const asset = await studio.runAction<{ id: string; name?: string; kind?: string; filePath?: string }>(
+            'import_asset',
+            {
+              filePath,
+              kind: inferredKind,
+              name: baseName.replace(/\.[^.]+$/, '')
+            },
+            zh ? `已导入素材：${baseName}` : `Imported asset: ${baseName}`,
+            false
+          )
+          if (asset?.id) {
+            await studio.refreshState()
+            return asset.id
+          }
+          return null
         }}
           />
         </Suspense>

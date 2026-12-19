@@ -273,6 +273,10 @@ nlohmann::json normalize_studio_args(const nlohmann::json& raw) {
         {"viggle_megapixels", "viggleMegapixels"},
         {"spectral_mode", "spectralMode"},
         {"spectral_schedule", "spectralSchedule"},
+        {"step_cache", "stepCache"},
+        {"window_blend", "windowBlend"},
+        {"ref_tokens_mode", "refTokensMode"},
+        {"diff_diffusion", "diffDiffusion"},
         {"scene_tag", "sceneTag"},
         {"cut_to_next", "cutToNext"},
         {"insert_index", "insertIndex"},
@@ -422,6 +426,75 @@ const std::unordered_set<std::string>& studio_unique_tool_set() {
     return kSet;
 }
 
+const std::unordered_set<std::string>& pure_studio_lockfree_tool_set() {
+    static const std::unordered_set<std::string> kSet = {
+        "get_studio_state",
+        "list_assets",
+        "import_asset",
+        "generate_asset_image",
+        "bake_refmod",
+        "update_asset",
+        "delete_asset",
+        "list_shots",
+        "add_shot",
+        "update_shot",
+        "reorder_shots",
+        "delete_shots",
+        "bind_shot_refs",
+        "set_shot_prompt",
+        "manage_takes",
+        "render_shot_draft",
+        "refine_shot",
+        "upscale_media",
+        "batch_render_shots",
+        "get_job_queue",
+        "cancel_job",
+        "wait_for_jobs",
+        "lint_h3_prompt",
+        "compare_takes",
+        "get_canvas_graph",
+        "mutate_canvas_graph",
+        "build_drama_workflow",
+        "apply_lip_sync",
+        "manage_templates",
+        "manage_stage3d",
+        "adapt_short_drama",
+        "manage_interactive_story",
+        "manage_sculta_3d",
+        "manage_localization",
+        "list_recent_projects",
+        "manage_tela_workers",
+        "get_hardware_and_tela_status"
+    };
+    return kSet;
+}
+
+// Exception-safe RAII guard that temporarily unlocks McpEngine::mu_ while running
+// pure Studio operations that never touch EditorModel or live project state.
+class ScopedMcpUnlock {
+public:
+    explicit ScopedMcpUnlock(std::unique_lock<std::mutex>*& slot)
+        : slot_(slot), saved_(slot) {
+        if (saved_ && saved_->owns_lock()) {
+            slot_ = nullptr;
+            saved_->unlock();
+            unlocked_ = true;
+        }
+    }
+    ~ScopedMcpUnlock() {
+        if (unlocked_ && saved_) {
+            saved_->lock();
+            slot_ = saved_;
+        }
+    }
+    ScopedMcpUnlock(const ScopedMcpUnlock&) = delete;
+    ScopedMcpUnlock& operator=(const ScopedMcpUnlock&) = delete;
+private:
+    std::unique_lock<std::mutex>*& slot_;
+    std::unique_lock<std::mutex>* saved_;
+    bool unlocked_ = false;
+};
+
 } // namespace
 
 // ============================================================================
@@ -439,15 +512,16 @@ std::string McpEngine::default_groups() const {
 }
 
 bool McpEngine::is_studio_engine_initialized() const {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::lock_guard<std::mutex> ilk(studio_init_mu_);
     return studio_mcp_ != nullptr;
 }
 
-directstudio::StudioMcpEngine& McpEngine::ensure_studio_mcp_locked() const {
+directstudio::StudioMcpEngine& McpEngine::ensure_studio_mcp_threadsafe(const std::string& project_file_hint) const {
+    std::lock_guard<std::mutex> ilk(studio_init_mu_);
     if (!studio_mcp_) {
         std::string ws;
-        if (!project_file_path_.empty()) {
-            ws = path_to_generic_utf8(utf8_to_path(project_file_path_).parent_path() / "directstudio_workspace");
+        if (!project_file_hint.empty()) {
+            ws = path_to_generic_utf8(utf8_to_path(project_file_hint).parent_path() / "directstudio_workspace");
         } else {
             ws = path_to_generic_utf8(utf8_to_path(ai_cache_root()) / "StudioWorkspace");
         }
@@ -464,20 +538,25 @@ directstudio::StudioMcpEngine& McpEngine::ensure_studio_mcp_locked() const {
     return *studio_mcp_;
 }
 
+directstudio::StudioMcpEngine& McpEngine::ensure_studio_mcp_locked() const {
+    return ensure_studio_mcp_threadsafe(project_file_path_);
+}
+
 std::string McpEngine::resolve_effective_groups_locked(const std::string& requested_groups) const {
     const std::string req = trim_str(requested_groups);
     if (!req.empty()) return req;
     if (!default_groups_override_.empty()) return default_groups_override_;
     const std::string env_g = trim_str(env_str_bridge("DIRECTCUT_MCP_GROUPS"));
     if (!env_g.empty()) return env_g;
-    if (ui_state_.contains("mcp_groups") && ui_state_["mcp_groups"].is_string()) {
-        const std::string ui_g = trim_str(ui_state_["mcp_groups"].get<std::string>());
+    const auto ui_snap = ui_state_snapshot();
+    if (ui_snap.contains("mcp_groups") && ui_snap["mcp_groups"].is_string()) {
+        const std::string ui_g = trim_str(ui_snap["mcp_groups"].get<std::string>());
         if (!ui_g.empty()) return ui_g;
     }
-    if (edit_only_mode_ || ui_state_.value("edit_only", false)) {
+    if (edit_only_mode_ || ui_snap.value("edit_only", false)) {
         return "edit,media,export,system";
     }
-    const std::string stage = to_lower(ui_state_.value("stage", "edit"));
+    const std::string stage = to_lower(ui_snap.value("stage", "edit"));
     const bool in_studio_stage = (stage == "assets" || stage == "compose" || stage == "produce");
     const bool has_studio = studio_mcp_ && studio_mcp_->has_loaded_studio_content();
     const bool has_linked_studio_path = model_.project().studio_project_path.has_value() && !model_.project().studio_project_path->empty();
@@ -515,7 +594,7 @@ nlohmann::json McpEngine::read_resource(const std::string& uri) {
         nlohmann::json doc = {
             {"version", mcp_ssot::kSsotVersion},
             {"edit", std::move(edit_summary)},
-            {"stage", ui_state_.value("stage", "edit")},
+            {"stage", ui_state_snapshot().value("stage", "edit")},
             {"studioLoaded", studio_mcp_ != nullptr}
         };
 
@@ -630,15 +709,43 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
             if (!is_cfg) {
                 resp["code"] = "ENGINE_NOT_CONFIGURED";
                 resp["hint"] = "Install Tela via Settings -> AI Engine or adopt a local tela.exe with manage_engine(action='adopt', tela_exe_path='...').";
-            } else if (args.value("run_doctor", false)) {
-                auto& sm = ensure_studio_mcp_locked();
-                if (!resolved_exe.empty()) sm.update_tela_config(resolved_exe, "");
-                try {
+            }
+            const bool want_doctor = args.value("run_doctor", false);
+            const bool studio_ready = is_studio_engine_initialized();
+            if (want_doctor || studio_ready) {
+                const std::string pfp_hint = project_file_path_;
+                nlohmann::json dr_json;
+                bool dr_ok = false;
+                auto run_probe = [&]() {
+                    auto& sm = ensure_studio_mcp_threadsafe(pfp_hint);
+                    if (is_cfg && !resolved_exe.empty()) sm.update_tela_config(resolved_exe, "");
                     const nlohmann::json dr = sm.call_tool("get_hardware_and_tela_status", nlohmann::json::object());
                     if (!dr.value("isError", false) && dr.contains("content") && dr["content"].is_array() && !dr["content"].empty()) {
-                        resp["doctor"] = nlohmann::json::parse(dr["content"][0].value("text", "{}"));
+                        dr_json = nlohmann::json::parse(dr["content"][0].value("text", "{}"));
+                        dr_ok = dr_json.is_object();
+                    }
+                };
+                try {
+                    if (draft == nullptr) {
+                        ScopedMcpUnlock unlk(active_mu_lock_);
+                        run_probe();
+                    } else {
+                        run_probe();
                     }
                 } catch (...) {
+                    dr_ok = false;
+                }
+                if (dr_ok) {
+                    if (want_doctor) {
+                        resp["doctor"] = dr_json;
+                    }
+                    // Merge rich hardware/model capabilities at top level for both CLI and alias callers
+                    for (const char* k : {"gpu", "imageModels", "upscalerModels", "videoCapabilities", "discoveredCheckpoints", "discoveredLoras", "workers"}) {
+                        if (dr_json.contains(k)) {
+                            resp[k] = dr_json[k];
+                        }
+                    }
+                } else if (want_doctor) {
                     resp["doctor"] = {{"ok", false}, {"note", "tela doctor probe failed"}};
                 }
             }
@@ -1330,7 +1437,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
 
             double cursor = 0.0;
             if (action == "insert") {
-                cursor = std::max(0.0, opt_num(args, "insert_at").value_or(draft ? draft->playhead : playhead_));
+                cursor = std::max(0.0, opt_num(args, "insert_at").value_or(draft ? draft->playhead : playhead_load()));
             } else {
                 for (const auto& c : q.clips) {
                     if (c.track_id == vid_track_id) cursor = std::max(cursor, c.end());
@@ -1485,6 +1592,16 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
             }
         }
 
+        const std::string pfp_hint = project_file_path_;
+        if (draft == nullptr && pure_studio_lockfree_tool_set().count(name) > 0) {
+            nlohmann::json ds_res;
+            {
+                ScopedMcpUnlock unlk(active_mu_lock_);
+                auto& sm = ensure_studio_mcp_threadsafe(pfp_hint);
+                ds_res = sm.call_tool(name, ds_args);
+            }
+            return unwrap_studio_tool_result(ds_res);
+        }
         auto& sm = ensure_studio_mcp_locked();
         const nlohmann::json ds_res = sm.call_tool(name, ds_args);
         return unwrap_studio_tool_result(ds_res);

@@ -15802,6 +15802,57 @@ int main(int argc, char** argv) {
         test_wave7_suite(gpu);
         test_merge_p14_studio_lineage_suite();
         test_merge_p2_mcp_unify_suite(gpu);
+
+        // Regression guard: 60Hz rAF playback on 24fps video must NEVER misclassify forward ticks as reverse seeks,
+        // and McpEngine::set_playhead / set_ui_state_from_host must stay lock-free / isolated from heavy tool locks.
+        {
+            const fs::path tmp_pb = fs::temp_directory_path() / "directcut_playback_smoothness_test";
+            std::error_code ec;
+            fs::create_directories(tmp_pb, ec);
+            const std::string clip24 = (tmp_pb / "clip_24fps.mp4").string();
+            Project ep24 = Project::make_default();
+            ep24.width = 320; ep24.height = 180; ep24.fps = 24.0;
+            Clip vc24; vc24.id = generate_uuid(); vc24.track_id = ep24.video_tracks[0].id;
+            vc24.kind = ClipKind::Solid; vc24.start = 0.0; vc24.duration = 2.0; vc24.color = RGBA{0.22, 0.42, 0.62, 1.0};
+            ep24.clips = {vc24};
+            ExportOptions eo24;
+            eo24.output_path = clip24; eo24.format = ExportFormat::Mp4; eo24.codec = ExportCodec::H264;
+            eo24.width = 320; eo24.height = 180; eo24.fps = 24.0; eo24.include_audio = false;
+            const bool made24 = export_project(ep24, gpu, eo24).ok;
+            size_t seeks_after_init = 999;
+            int frames_ok = 0;
+            if (made24) {
+                VideoDecoderStream vs;
+                if (vs.open(clip24, 320, false)) {
+                    std::shared_ptr<const VideoFrameRGBA> f;
+                    // First frame initializes stream (at most 1 initial seek).
+                    if (vs.decode_at_shared(0.0, f) && f) ++frames_ok;
+                    const size_t base_seeks = vs.seek_count();
+                    // Simulate 60Hz display rAF (16.67ms steps) over 1.0s of a 24fps clip (41.67ms frame step).
+                    for (int i = 1; i <= 60; ++i) {
+                        const double t = static_cast<double>(i) / 60.0;
+                        if (vs.decode_at_shared(t, f) && f && !f->rgba.empty()) ++frames_ok;
+                    }
+                    seeks_after_init = vs.seek_count() - base_seeks;
+                }
+            }
+            check("PLAYBACK_SMOOTH.60hz_on_24fps_zero_false_reverse_seeks",
+                  made24 && frames_ok == 61 && seeks_after_init == 0,
+                  "frames_ok=" + std::to_string(frames_ok) + "/61 false_seeks=" + std::to_string(seeks_after_init));
+
+            // Lock-free playhead & isolated UI state under concurrent MCP tool load
+            DecoderPool lp_dec(2);
+            McpEngine lp_eng(lp_dec, gpu);
+            lp_eng.set_playhead(12.345, true);
+            lp_eng.set_ui_state_from_host({{"stage", "edit"}, {"snap", true}});
+            const bool ph_ok = std::abs(lp_eng.playhead() - 12.345) < 1e-6 && lp_eng.is_playing();
+            const bool ui_ok = lp_eng.ui_state().value("stage", "") == "edit";
+            check("PLAYBACK_SMOOTH.lockfree_playhead_and_isolated_ui_state",
+                  ph_ok && ui_ok,
+                  "ph=" + std::to_string(lp_eng.playhead()) + " playing=" + std::to_string(lp_eng.is_playing()));
+            fs::remove_all(tmp_pb, ec);
+        }
+
         directcut_prop::run_property_tests_suite(gpu, check);
 
         std::cerr << "=== Summary: " << g_passed << " passed, " << g_failed << " failed ===\n";

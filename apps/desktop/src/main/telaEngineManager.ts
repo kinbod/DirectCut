@@ -33,6 +33,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import { fileURLToPath } from 'node:url'
 import { inflateRawSync } from 'node:zlib'
 import {
+  ALL_CAPABILITIES_DISABLED,
+  CAPABILITY_IDS,
   createDefaultNetworkSettings,
   makeModelFileKey,
   type AdoptScanEntry,
@@ -498,6 +500,10 @@ export class TelaEngineManager {
   private config: TelaLocalConfig
   private bgVerifyController: AbortController | null = null
   private bgVerifyPromise: Promise<RegisteredModelFile[]> | null = null
+  private cachedSnapshot: EngineStatusSnapshot | null = null
+  private cachedSnapshotAt = 0
+  private cachedSnapshotGpuKey = ''
+  private static readonly SNAPSHOT_CACHE_TTL_MS = 2500
 
   constructor(options: TelaEngineManagerOptions = {}) {
     this.env = options.env || process.env
@@ -517,9 +523,26 @@ export class TelaEngineManager {
       network: this.config.network,
       diskSpaceProvider: this.diskSpaceProvider,
       diskReserveBytes: options.diskReserveBytes,
-      onProgress: options.onProgress,
+      onProgress: (ev) => {
+        if (
+          ev.task.state === 'completed' ||
+          ev.task.state === 'failed' ||
+          ev.task.state === 'cancelled' ||
+          ev.task.state === 'paused'
+        ) {
+          this.invalidateCache()
+        }
+        options.onProgress?.(ev)
+      },
       onTaskCompleted: (task) => this.handleDownloadCompleted(task)
     })
+  }
+
+  /** 显式失效 `getStatusSnapshot()` 内存缓存 */
+  invalidateCache(): void {
+    this.cachedSnapshot = null
+    this.cachedSnapshotAt = 0
+    this.cachedSnapshotGpuKey = ''
   }
 
   /** 读取当前内存中的目录清单副本 */
@@ -536,6 +559,7 @@ export class TelaEngineManager {
   reloadConfig(): TelaLocalConfig {
     this.config = this.loadConfigFromDisk()
     this.downloadEngine.updateNetworkSettings(this.config.network)
+    this.invalidateCache()
     return this.getConfig()
   }
 
@@ -643,6 +667,7 @@ export class TelaEngineManager {
           if (latest) {
             this.catalog.recommendedTelaVersion = latest.version
           }
+          this.invalidateCache()
         }
       } catch {
         // 联网失败时优雅回退至离线 catalog
@@ -771,6 +796,7 @@ export class TelaEngineManager {
       }
     }
 
+    this.invalidateCache()
     return { updatedTelaReleases, updatedModelFiles }
   }
 
@@ -1787,7 +1813,7 @@ export class TelaEngineManager {
   }
 
   /**
-   * 精确计算全部 15 项 AI 能力的就绪度与缺失文件列表。
+   * 精确计算全部 AI 能力的就绪度与缺失文件列表（兼容既有 15 项 + Tela v0.5.25 新增 7 项）。
    */
   computeCapabilities(
     filesOverride?: Record<string, RegisteredModelFile>
@@ -1799,7 +1825,7 @@ export class TelaEngineManager {
       validBySubdirAndName.set(`${rec.targetSubdir}/${rec.filename.toLowerCase()}`, rec)
     }
 
-    return this.catalog.capabilities.map((cap) => {
+    const mapped = this.catalog.capabilities.map((cap) => {
       const matchedFiles: string[] = []
       const missingFiles: string[] = []
       const missingSlots: CapabilityReadiness['missingSlots'] = []
@@ -1832,7 +1858,7 @@ export class TelaEngineManager {
         id: cap.id,
         nameZh: cap.nameZh,
         nameEn: cap.nameEn,
-        status: ready ? 'ready' : 'missing',
+        status: ready ? ('ready' as const) : ('missing' as const),
         ready,
         matchedFiles,
         missingFiles,
@@ -1840,6 +1866,25 @@ export class TelaEngineManager {
         recommendedPackIds: [...cap.recommendedPackIds]
       }
     })
+
+    // Ensure every capability ID in CAPABILITY_IDS has an entry even if loaded against an older custom catalog
+    const seen = new Set<string>(mapped.map((c) => c.id))
+    for (const capId of CAPABILITY_IDS) {
+      if (!seen.has(capId)) {
+        mapped.push({
+          id: capId,
+          nameZh: capId,
+          nameEn: capId,
+          status: ALL_CAPABILITIES_DISABLED[capId] ? 'ready' : 'missing',
+          ready: Boolean(ALL_CAPABILITIES_DISABLED[capId]),
+          matchedFiles: [],
+          missingFiles: [],
+          missingSlots: [],
+          recommendedPackIds: []
+        })
+      }
+    }
+    return mapped
   }
 
   /** 计算全部模型包的当前安装与下载状态视图 */
@@ -1915,8 +1960,32 @@ export class TelaEngineManager {
     })
   }
 
-  /** 获取完整状态快照（供设置 UI 与 MCP `manage_engine(action='status')` 使用） */
+  /** 获取完整状态快照（带 2500ms TTL 缓存，供设置 UI 与 MCP `manage_engine(action='status')` 使用） */
   getStatusSnapshot(gpu?: GpuHardwareProfile): EngineStatusSnapshot {
+    const gpuKey = gpu
+      ? JSON.stringify({
+          smArch: gpu.smArch ?? null,
+          totalVramMib: gpu.totalVramMib ?? null,
+          driverVersion: gpu.driverVersion ?? ''
+        })
+      : ''
+    const now = Date.now()
+    if (
+      this.cachedSnapshot &&
+      this.cachedSnapshotGpuKey === gpuKey &&
+      now - this.cachedSnapshotAt < TelaEngineManager.SNAPSHOT_CACHE_TTL_MS
+    ) {
+      return {
+        ...this.cachedSnapshot,
+        capabilities: { ...this.cachedSnapshot.capabilities },
+        capabilityList: [...this.cachedSnapshot.capabilityList],
+        installedVersions: this.cachedSnapshot.installedVersions.map((v) => ({ ...v })),
+        extraModelDirs: [...this.cachedSnapshot.extraModelDirs],
+        network: { ...this.cachedSnapshot.network },
+        acceptedLicenses: { ...this.cachedSnapshot.acceptedLicenses }
+      }
+    }
+
     const resolvedExe = this.resolveEffectiveTelaExe()
     const activeVersion = resolvedExe.entry ? { ...resolvedExe.entry } : null
     const latestVersion = normalizeSemver(this.catalog.recommendedTelaVersion)
@@ -1942,7 +2011,7 @@ export class TelaEngineManager {
     const { hfToken, ...safeNetwork } = this.config.network
     const rec = recommendQuantVariantForGpu(this.catalog, gpu)
 
-    return {
+    const snapshot: EngineStatusSnapshot = {
       configured: Boolean(resolvedExe.path),
       configPath: this.configPath,
       catalogVersion: this.catalog.catalogVersion,
@@ -1969,6 +2038,18 @@ export class TelaEngineManager {
       },
       acceptedLicenses: { ...this.config.acceptedLicenses },
       agentConfirmThresholdGb: this.config.agentConfirmThresholdGb
+    }
+    this.cachedSnapshot = snapshot
+    this.cachedSnapshotAt = now
+    this.cachedSnapshotGpuKey = gpuKey
+    return {
+      ...snapshot,
+      capabilities: { ...snapshot.capabilities },
+      capabilityList: [...snapshot.capabilityList],
+      installedVersions: snapshot.installedVersions.map((v) => ({ ...v })),
+      extraModelDirs: [...snapshot.extraModelDirs],
+      network: { ...snapshot.network },
+      acceptedLicenses: { ...snapshot.acceptedLicenses }
     }
   }
 
@@ -2037,6 +2118,7 @@ export class TelaEngineManager {
     this.config.telaExe = activeEntry?.exePath || ''
     this.config.updatedAt = new Date().toISOString()
     writeJsonAtomic(this.configPath, this.config)
+    this.invalidateCache()
   }
 
   private resolveCudaVariant(requested: TelaCudaVariant, gpu?: GpuHardwareProfile): 'cu128' | 'cu134' {
@@ -2315,9 +2397,17 @@ export class TelaEngineManager {
   }
 }
 
-/** 默认通过 `tela --version` 探测版本号 */
+const probedTelaVersionCache = new Map<string, { mtimeMs: number; version: string | null }>()
+
+/** 默认通过 `tela --version` 探测版本号（按 `(exePath, mtimeMs)` 缓存，避免主线程重复同步 spawn） */
 function defaultProbeTelaVersion(exePath: string): string | null {
   try {
+    const normPath = process.platform === 'win32' ? resolve(exePath).toLowerCase() : resolve(exePath)
+    const mtimeMs = statSync(exePath).mtimeMs
+    const cached = probedTelaVersionCache.get(normPath)
+    if (cached && cached.mtimeMs === mtimeMs) {
+      return cached.version
+    }
     const out = execFileSync(exePath, ['--version'], {
       encoding: 'utf-8',
       timeout: 5000,
@@ -2325,7 +2415,9 @@ function defaultProbeTelaVersion(exePath: string): string | null {
       stdio: ['ignore', 'pipe', 'pipe']
     })
     const m = /v?(\d+\.\d+\.\d+)/.exec(out || '')
-    return m ? m[1] : null
+    const version = m ? m[1] : null
+    probedTelaVersionCache.set(normPath, { mtimeMs, version })
+    return version
   } catch {
     return null
   }

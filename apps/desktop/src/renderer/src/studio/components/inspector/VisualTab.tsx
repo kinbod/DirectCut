@@ -819,8 +819,12 @@ export const VisualTab: React.FC<VisualTabProps> = ({
                 value={shot.viggleQuant || 'nvfp4'}
                 onChange={(e) => void onPatchShot(shot.id, { viggleQuant: e.target.value as ViggleQuantMode })}
               >
+                <option value="auto">{t('engViggleQuantAuto')}</option>
                 <option value="nvfp4">{t('inspVisViggleQuantNvfp4')}</option>
                 <option value="nvfp4a8">{t('inspVisViggleQuantNvfp4a8')}</option>
+                <option value="int8">{t('engViggleQuantInt8')}</option>
+                <option value="int4">{t('engViggleQuantInt4')}</option>
+                <option value="w4a8">{t('engViggleQuantW4a8')}</option>
               </select>
             </div>
             <div className="field" style={{ marginBottom: 0 }}>

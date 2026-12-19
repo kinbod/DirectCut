@@ -225,11 +225,17 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
         }
         std::lock_guard<std::mutex> lk(mu_);
         std::string err;
-        if (!model_.mutate_canvas(args, expected_rev, &err)) {
+        CanvasMutateMeta meta;
+        if (!model_.mutate_canvas(args, expected_rev, &err, &meta)) {
             return tool_error(err.empty() ? "mutate_canvas_graph failed" : err);
         }
-        nlohmann::json cg = to_json(model_.project().canvas);
+        const auto& p = model_.project();
+        nlohmann::json cg = to_json(p.canvas);
         cg["ok"] = true;
+        cg["shotCount"] = p.shots.size();
+        if (!meta.created_node_ids.empty()) cg["createdNodeIds"] = meta.created_node_ids;
+        if (!meta.remapped_node_ids.empty()) cg["remappedNodeIds"] = meta.remapped_node_ids;
+        if (!meta.created_shot_ids.empty()) cg["createdShotIds"] = meta.created_shot_ids;
         return tool_ok(std::move(cg));
     }
 

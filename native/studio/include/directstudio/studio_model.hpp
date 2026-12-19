@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,6 +11,12 @@
 #include "directstudio/studio_types.hpp"
 
 namespace directstudio {
+
+struct CanvasMutateMeta {
+    std::vector<std::string> created_node_ids;
+    std::map<std::string, std::string> remapped_node_ids;
+    std::vector<std::string> created_shot_ids;
+};
 
 class StudioModel {
 public:
@@ -64,7 +71,8 @@ public:
     bool mutate_canvas(
         const nlohmann::json& ops,
         std::optional<int64_t> expected_revision,
-        std::string* err_out = nullptr);
+        std::string* err_out = nullptr,
+        CanvasMutateMeta* meta_out = nullptr);
     void set_subtitles(std::vector<StudioSubtitleCue> cues);
 
 private:

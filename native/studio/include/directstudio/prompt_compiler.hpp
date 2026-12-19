@@ -45,8 +45,8 @@ struct ResolvedImageModelBundle {
 };
 
 struct ResolvedUpscalerBundle {
-    std::string engine_id; // relayvsr_x2 | relayvsr_x4 | seedvr2_3b | seedvr2_7b | seedvr2_7b_sharp
-    std::string family;    // relayvsr | seedvr2
+    std::string engine_id; // relayvsr_x2 | relayvsr_x4 | seedvr2_3b | seedvr2_7b | seedvr2_7b_sharp | taomate_refvsr
+    std::string family;    // relayvsr | seedvr2 | taomate
     std::string checkpoint_path;
     std::string vae_path;
     double default_scale = 2.0;
@@ -98,7 +98,14 @@ std::string resolve_controlnet_union_path(const TelaConfig& cfg);
 /// Resolves pi-H3 1.5 DWD adapter path for 4-step or 2-step inference.
 std::string resolve_pi_h3_1_5_adapter_path(int steps, const TelaConfig& cfg);
 
-/// Resolves Viggle-Remake NVFP4 checkpoint path (Swap or Edit).
+/// Resolves H3 video base checkpoint and inferred dit quant (`int8|nvfp4|int4|w4a8|bf16`),
+/// supporting both underscore and hyphenated multi-precision filenames.
+std::pair<std::string, std::string> resolve_h3_video_checkpoint(bool want_ref2va, const TelaConfig& cfg);
+
+/// Resolves small Qwen3-VL (2B/4B/8B) text encoder and matching plato_key*.safetensors if present.
+std::pair<std::string, std::string> resolve_plato_text_encoder_and_key(const TelaConfig& cfg);
+
+/// Resolves Viggle-Remake checkpoint path (Swap or Edit), probing nvfp4/int8/int4/w4a8 variants.
 std::string resolve_viggle_remake_checkpoint_path(bool is_edit, const TelaConfig& cfg);
 
 /// Resolves Tela viggle-remake.txt preset file path if present on disk.
@@ -110,7 +117,7 @@ std::string resolve_latent_upscaler_path(const TelaConfig& cfg);
 /// Resolves optional Ideogram skin LoRA path when explicitly configured or locally registered.
 std::string resolve_ideogram_skin_lora_path(const TelaConfig& cfg);
 
-/// Aligns H3 video frame count to the valid `17k + 5` grid inside [5, 362].
+/// Aligns H3 video frame count to the valid `17k + 5` grid inside [5, 1433] (~59.7s @ 24fps).
 int align_h3_frames(int frames);
 
 /// Converts duration in seconds (at `fps`, default 24) to the aligned H3 `17k + 5` frame count.
@@ -126,7 +133,7 @@ std::pair<int, int> resolve_video_preset_dims(const std::string& resolution, con
 /// Resolves effective tela render dimensions for a video shot & quality tier.
 std::pair<int, int> compute_video_render_dims(const StudioShot& shot, QualityTier tier);
 
-/// Resolves 32px-aligned (width, height) from preset resolution tier ('720p'|'1k'|'1.5k'|'2k')
+/// Resolves 32px-aligned (width, height) from preset resolution tier ('720p'|'1k'|'1.5k'|'2k'|'4k'|'16mp')
 /// and aspect ratio ('1:1'|'16:9'|'9:16'|'3:4'|'4:3'|'2:3'|'3:2'|'21:9'). Defaults to 1024x1024.
 std::pair<int, int> resolve_image_preset_dims(const std::string& resolution, const std::string& aspect_ratio);
 

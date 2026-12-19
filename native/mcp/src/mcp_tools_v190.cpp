@@ -1057,7 +1057,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             mutate([&](Project& q) {
                 q = restored_doc.project;
             });
-            playhead_ = std::clamp(playhead_, 0.0, active.project().duration());
+            playhead_.store(std::clamp(playhead_load(), 0.0, active.project().duration()), std::memory_order_release);
             return json_content({
                 {"action", "restore"},
                 {"ok", true},

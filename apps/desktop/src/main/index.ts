@@ -1,6 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
+import './uvPoolInit'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
@@ -792,17 +793,19 @@ function extractLocalMediaPath(requestUrl: string): string {
   return decodedPath
 }
 
-function handleLocalMediaProtocol(request: Request): Response {
+async function handleLocalMediaProtocol(request: Request): Promise<Response> {
   try {
     const rawPath = extractLocalMediaPath(request.url)
     if (!rawPath || rawPath.includes('\0')) {
       return new Response('Bad media path', { status: 400 })
     }
     const absPath = resolve(rawPath)
-    if (!existsSync(absPath)) {
+    let st
+    try {
+      st = await fsp.stat(absPath)
+    } catch {
       return new Response('Media file not found', { status: 404 })
     }
-    const st = statSync(absPath)
     if (!st.isFile()) {
       return new Response('Forbidden: non-file target', { status: 403 })
     }
@@ -810,16 +813,40 @@ function handleLocalMediaProtocol(request: Request): Response {
     const fileSize = st.size
     const ext = extname(absPath).toLowerCase()
     const mime = LOCAL_MEDIA_MIME_BY_EXT[ext] || 'application/octet-stream'
+    const isImage = mime.startsWith('image/')
+    const etag = isImage ? `W/"${fileSize}-${Math.floor(st.mtimeMs)}"` : undefined
+    const cacheControl = isImage ? 'private, max-age=0, must-revalidate' : 'no-cache'
+
+    if (etag) {
+      const ifNoneMatch = request.headers.get('if-none-match') || request.headers.get('If-None-Match')
+      if (ifNoneMatch) {
+        const candidates = ifNoneMatch.split(',').map((s) => s.trim())
+        if (candidates.includes('*') || candidates.includes(etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: etag,
+              'Cache-Control': cacheControl
+            }
+          })
+        }
+      }
+    }
+
+    const baseHeaders: Record<string, string> = {
+      'Content-Type': mime,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': cacheControl,
+      ...(etag ? { ETag: etag } : {})
+    }
     const isHead = request.method.toUpperCase() === 'HEAD'
 
     if (fileSize === 0) {
       return new Response(isHead ? null : new Uint8Array(0), {
         status: 200,
         headers: {
-          'Content-Type': mime,
-          'Content-Length': '0',
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-cache'
+          ...baseHeaders,
+          'Content-Length': '0'
         }
       })
     }
@@ -864,11 +891,9 @@ function handleLocalMediaProtocol(request: Request): Response {
       return new Response(body, {
         status: 206,
         headers: {
-          'Content-Type': mime,
+          ...baseHeaders,
           'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          'Content-Length': String(chunkLength),
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-cache'
+          'Content-Length': String(chunkLength)
         }
       })
     }
@@ -877,10 +902,8 @@ function handleLocalMediaProtocol(request: Request): Response {
     return new Response(body, {
       status: 200,
       headers: {
-        'Content-Type': mime,
-        'Content-Length': String(fileSize),
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-cache'
+        ...baseHeaders,
+        'Content-Length': String(fileSize)
       }
     })
   } catch {
@@ -959,9 +982,19 @@ app.whenReady().then(() => {
     return []
   })
 
-  ipcMain.handle('media:probe', (_ev, filePath: string) => {
+  ipcMain.handle('media:probe', async (_ev, filePath: string) => {
     const addon = getNativeAddon()
     if (!addon) return { ok: false, error: 'Native addon not loaded' }
+    if (addon.probeMediaBatchAsync) {
+      const batch = await addon.probeMediaBatchAsync([filePath])
+      const res = batch?.[0]
+      if (res) {
+        return {
+          ...res,
+          waveformRms: res.waveformRms ? Array.from(res.waveformRms) : []
+        }
+      }
+    }
     const res = addon.probeMedia(filePath)
     return {
       ...res,
@@ -1051,38 +1084,48 @@ app.whenReady().then(() => {
     }
   })
 
-  ipcMain.handle('media:check-exists', (_ev, paths: string[]) => {
+  ipcMain.handle('media:check-exists', async (_ev, paths: string[]) => {
     const result: Record<string, boolean> = {}
     if (!Array.isArray(paths)) return result
-    for (const p of paths) {
-      if (typeof p === 'string' && p.length > 0) {
-        result[p] = existsSync(p)
-      }
-    }
+    await Promise.all(
+      paths.map(async (p) => {
+        if (typeof p === 'string' && p.length > 0) {
+          try {
+            await fsp.access(p)
+            result[p] = true
+          } catch {
+            result[p] = false
+          }
+        }
+      })
+    )
     return result
   })
 
-  ipcMain.handle('fs:file-exists', (_ev, filePath: string) => {
+  ipcMain.handle('fs:file-exists', async (_ev, filePath: string) => {
     if (!filePath || typeof filePath !== 'string') return false
     try {
-      return existsSync(filePath)
+      await fsp.access(filePath)
+      return true
     } catch {
       return false
     }
   })
 
-  ipcMain.handle('fs:stat-files', (_ev, paths: string[]) => {
+  ipcMain.handle('fs:stat-files', async (_ev, paths: string[]) => {
     const result: Record<string, { exists: boolean; mtimeMs: number; size: number }> = {}
     if (!Array.isArray(paths)) return result
-    for (const p of paths) {
-      if (typeof p !== 'string' || !p) continue
-      try {
-        const st = statSync(p)
-        result[p] = { exists: true, mtimeMs: st.mtimeMs, size: st.size }
-      } catch {
-        result[p] = { exists: false, mtimeMs: 0, size: 0 }
-      }
-    }
+    await Promise.all(
+      paths.map(async (p) => {
+        if (typeof p !== 'string' || !p) return
+        try {
+          const st = await fsp.stat(p)
+          result[p] = { exists: true, mtimeMs: st.mtimeMs, size: st.size }
+        } catch {
+          result[p] = { exists: false, mtimeMs: 0, size: 0 }
+        }
+      })
+    )
     return result
   })
 
@@ -1092,16 +1135,16 @@ app.whenReady().then(() => {
     '.png', '.jpg', '.jpeg', '.webp'
   ])
 
-  ipcMain.handle('media:scan-paths', (_ev, rawPaths: string[]) => {
+  ipcMain.handle('media:scan-paths', async (_ev, rawPaths: string[]) => {
     const files: string[] = []
     const folderGroups: Array<{ name: string; files: string[] }> = []
     if (!Array.isArray(rawPaths)) return { files, folderGroups }
 
-    const walkDir = (dirPath: string, bucket: string[], depth = 0): void => {
+    const walkDir = async (dirPath: string, bucket: string[], depth = 0): Promise<void> => {
       if (depth > 6 || bucket.length > 500) return
       let entries: string[] = []
       try {
-        entries = readdirSync(dirPath).sort((a, b) => a.localeCompare(b))
+        entries = (await fsp.readdir(dirPath)).sort((a, b) => a.localeCompare(b))
       } catch {
         return
       }
@@ -1109,9 +1152,9 @@ app.whenReady().then(() => {
         if (name.startsWith('.')) continue
         const full = join(dirPath, name)
         try {
-          const st = statSync(full)
+          const st = await fsp.stat(full)
           if (st.isDirectory()) {
-            walkDir(full, bucket, depth + 1)
+            await walkDir(full, bucket, depth + 1)
           } else if (st.isFile() && ALLOWED_DROP_MEDIA_EXTS.has(extname(name).toLowerCase())) {
             bucket.push(full)
           }
@@ -1125,10 +1168,10 @@ app.whenReady().then(() => {
       if (!raw || typeof raw !== 'string') continue
       try {
         const abs = resolve(raw)
-        const st = statSync(abs)
+        const st = await fsp.stat(abs)
         if (st.isDirectory()) {
           const bucket: string[] = []
-          walkDir(abs, bucket, 0)
+          await walkDir(abs, bucket, 0)
           if (bucket.length > 0) {
             folderGroups.push({ name: basename(abs) || 'Folder', files: bucket })
             files.push(...bucket)
@@ -1435,6 +1478,9 @@ app.whenReady().then(() => {
       if (!addon) return false
       if (onlyIfPristine && !isNativeProjectPristine()) return false
       markNativeProjectTouched()
+      if (addon.setProjectJsonAsync) {
+        return await addon.setProjectJsonAsync(roomJson, title, filePath)
+      }
       return addon.setProjectJson(roomJson, title, filePath)
     }
   )
@@ -1998,10 +2044,13 @@ app.whenReady().then(() => {
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0]
   })
 
-  ipcMain.handle('color:histogram64', (_ev, timeSec: number) => {
+  ipcMain.handle('color:histogram64', async (_ev, timeSec: number) => {
     const addon = getNativeAddon()
     if (!addon) return []
-    return Array.from(addon.computeFrameHistogram64(timeSec))
+    const bins = addon.computeFrameHistogram64Async
+      ? await addon.computeFrameHistogram64Async(timeSec)
+      : addon.computeFrameHistogram64(timeSec)
+    return Array.from(bins)
   })
 
   ipcMain.handle('color:builtin-looks', () => {
@@ -2130,23 +2179,24 @@ app.whenReady().then(() => {
     return { ...res, showPlan }
   })
 
-  ipcMain.handle('ai:search-media', (_ev, shows: string, said: string) => {
-    const addon = getNativeAddon()
-    if (!addon) return { found: [] }
-    try {
-      return JSON.parse(addon.searchMedia(shows, said))
-    } catch {
-      return { found: [] }
+  ipcMain.handle('ai:search-media', async (_ev, shows: string, said: string) => {
+    const args: Record<string, unknown> = {}
+    if (typeof shows === 'string' && shows.length > 0) args.shows = shows
+    if (typeof said === 'string' && said.length > 0) args.said = said
+    const mcpRes = await callNativeMcpTool('search_media', args)
+    if (mcpRes.ok && mcpRes.data) {
+      return mcpRes.data
     }
+    return { found: [] }
   })
 
-  // Helper: invoke a native MCP tool synchronously inside the main process as a universal bridge.
-  const callNativeMcpTool = (
+  // Helper: invoke a native MCP tool asynchronously off Electron's main thread as a universal bridge.
+  const callNativeMcpTool = async (
     toolName: string,
     args: Record<string, unknown>
-  ): { ok: boolean; data?: Record<string, unknown>; updatedRoomJson?: string; error?: string } => {
+  ): Promise<{ ok: boolean; data?: Record<string, unknown>; updatedRoomJson?: string; error?: string }> => {
     const addon = getNativeAddon()
-    if (!addon?.mcpDispatch) return { ok: false, error: 'Native addon not loaded' }
+    if (!addon?.mcpDispatch && !addon?.mcpDispatchAsync) return { ok: false, error: 'Native addon not loaded' }
     try {
       const req = JSON.stringify({
         jsonrpc: '2.0',
@@ -2154,7 +2204,9 @@ app.whenReady().then(() => {
         method: 'tools/call',
         params: { name: toolName, arguments: args }
       })
-      const res = addon.mcpDispatch(req, 'DirectCutUI', '')
+      const res = addon.mcpDispatchAsync
+        ? await addon.mcpDispatchAsync(req, 'DirectCutUI', '')
+        : addon.mcpDispatch(req, 'DirectCutUI', '')
       if (res.liveProjectMutated) markNativeProjectTouched()
       const extracted = extractMcpToolPayload(res.responseJson)
       if (!extracted.ok) return { ok: false, error: extracted.text || 'MCP error' }
@@ -2285,7 +2337,7 @@ app.whenReady().then(() => {
         }
       }
 
-      const mcpRes = callNativeMcpTool('remove_silences', payload)
+      const mcpRes = await callNativeMcpTool('remove_silences', payload)
       if (!mcpRes.ok) return { ok: false, error: mcpRes.error }
       return { ok: true, roomJson: mcpRes.updatedRoomJson, report: mcpRes.data }
     }
@@ -2433,7 +2485,7 @@ app.whenReady().then(() => {
         }
       }
 
-      const mcpRes = callNativeMcpTool('project_health_check', payload)
+      const mcpRes = await callNativeMcpTool('project_health_check', payload)
       if (mcpRes.ok) {
         return { ok: true, report: mcpRes.data, roomJson: mcpRes.updatedRoomJson }
       }
@@ -2460,7 +2512,7 @@ app.whenReady().then(() => {
       return { ok: false, canceled: true, error: 'Canceled' }
     }
     const newPath = res.filePaths[0]
-    const mcpRes = callNativeMcpTool('relink_media', { asset_id: assetId, new_path: newPath })
+    const mcpRes = await callNativeMcpTool('relink_media', { asset_id: assetId, new_path: newPath })
     if (!mcpRes.ok) {
       return { ok: false, error: mcpRes.error || 'Relink failed' }
     }
@@ -2482,7 +2534,7 @@ app.whenReady().then(() => {
       return { ok: false, canceled: true, error: 'Canceled' }
     }
     const searchDir = res.filePaths[0]
-    const mcpRes = callNativeMcpTool('relink_media', { search_dir: searchDir })
+    const mcpRes = await callNativeMcpTool('relink_media', { search_dir: searchDir })
     if (!mcpRes.ok) {
       return { ok: false, error: mcpRes.error || 'Folder scan relink failed' }
     }
@@ -2539,7 +2591,7 @@ app.whenReady().then(() => {
           return { ok: false, error: err instanceof Error ? err.message : String(err) }
         }
       }
-      const mcpRes = callNativeMcpTool('transcribe_media', {
+      const mcpRes = await callNativeMcpTool('transcribe_media', {
         ...(merged.assetId ? { asset_id: merged.assetId } : {}),
         language: merged.language,
         ...(merged.whisperBin ? { whisper_bin: merged.whisperBin } : {}),
@@ -2732,7 +2784,7 @@ app.whenReady().then(() => {
     loadCaseTemplate(caseId, mode)
   )
 
-  const resolveAudioLibraryDir = (): string | null => {
+  const resolveAudioLibraryDirAsync = async (): Promise<string | null> => {
     const candidates = [
       resolve(app.getAppPath(), '..', '..', 'samples', 'audio-library'),
       resolve(app.getAppPath(), '..', '..', '..', '..', 'samples', 'audio-library'),
@@ -2742,46 +2794,64 @@ app.whenReady().then(() => {
       resolve(process.resourcesPath, 'samples', 'audio-library')
     ]
     for (const dir of candidates) {
-      if (existsSync(join(dir, 'manifest.json'))) return dir
+      try {
+        await fsp.access(join(dir, 'manifest.json'))
+        return dir
+      } catch {
+        // try next candidate
+      }
     }
     return null
   }
 
-  ipcMain.handle('sound-library:list', () => {
-    const dir = resolveAudioLibraryDir()
+  ipcMain.handle('sound-library:list', async () => {
+    const dir = await resolveAudioLibraryDirAsync()
     if (!dir) return { ok: false, error: 'audio-library manifest.json not found', items: [] }
     try {
-      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+      const manifest = JSON.parse(await fsp.readFile(join(dir, 'manifest.json'), 'utf8')) as {
         license?: string
         items?: Array<Record<string, unknown>>
       }
-      const items = (manifest.items ?? []).map((it) => {
-        const fname = String(it.filename ?? '')
-        const absPath = join(dir, fname)
-        return {
-          ...it,
-          absPath: absPath.replace(/\\/g, '/'),
-          exists: existsSync(absPath)
-        }
-      })
+      const items = await Promise.all(
+        (manifest.items ?? []).map(async (it) => {
+          const fname = String(it.filename ?? '')
+          const absPath = join(dir, fname)
+          let exists = false
+          try {
+            await fsp.access(absPath)
+            exists = true
+          } catch {
+            exists = false
+          }
+          return {
+            ...it,
+            absPath: absPath.replace(/\\/g, '/'),
+            exists
+          }
+        })
+      )
       return { ok: true, libraryDir: dir.replace(/\\/g, '/'), license: manifest.license ?? 'CC0-1.0', items }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err), items: [] }
     }
   })
 
-  ipcMain.handle('sound-library:preview', (_ev, soundId: string) => {
-    const dir = resolveAudioLibraryDir()
+  ipcMain.handle('sound-library:preview', async (_ev, soundId: string) => {
+    const dir = await resolveAudioLibraryDirAsync()
     if (!dir) return { ok: false, error: 'audio-library directory not found' }
     try {
-      const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as {
+      const manifest = JSON.parse(await fsp.readFile(join(dir, 'manifest.json'), 'utf8')) as {
         items?: Array<{ id?: string; filename?: string }>
       }
       const hit = (manifest.items ?? []).find((it) => it.id === soundId)
       if (!hit || !hit.filename) return { ok: false, error: `Unknown sound_id: ${soundId}` }
       const fp = join(dir, basename(hit.filename))
-      if (!existsSync(fp)) return { ok: false, error: `Missing audio file: ${hit.filename}` }
-      const b64 = readFileSync(fp).toString('base64')
+      try {
+        await fsp.access(fp)
+      } catch {
+        return { ok: false, error: `Missing audio file: ${hit.filename}` }
+      }
+      const b64 = (await fsp.readFile(fp)).toString('base64')
       return { ok: true, dataUrl: `data:audio/ogg;base64,${b64}` }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -2903,7 +2973,9 @@ app.whenReady().then(() => {
         method: 'tools/call',
         params: { name: toolName, arguments: toolArgs || {} }
       })
-      const res = addon.mcpDispatch(reqBody, 'DirectCutUI', '')
+      const res = addon.mcpDispatchAsync
+        ? await addon.mcpDispatchAsync(reqBody, 'DirectCutUI', '')
+        : addon.mcpDispatch(reqBody, 'DirectCutUI', '')
       if (res.liveProjectMutated) markNativeProjectTouched()
       const payload = extractMcpToolPayload(res.responseJson)
       let data: Record<string, unknown> | null = null
@@ -2913,11 +2985,31 @@ app.whenReady().then(() => {
       } catch {
         data = { text: payload.text }
       }
+      let finalOk = payload.ok
+      let finalText = payload.text
+      if (toolName === 'manage_engine' && desktopToolDelegate?.augmentToolResult) {
+        try {
+          const augmented = await desktopToolDelegate.augmentToolResult(
+            toolName,
+            toolArgs || {},
+            data,
+            !payload.ok,
+            { clientName: 'DirectCutUI', draftToken: '' }
+          )
+          if (augmented) {
+            data = augmented.data
+            finalText = JSON.stringify(augmented.data)
+            if (augmented.clearError) finalOk = true
+          }
+        } catch {
+          // keep native payload on optional augment error
+        }
+      }
       // Single-owner Undo discipline: Renderer initiated this IPC and applies `updatedRoomJson` once via `mutateProject`.
       // Never double-push via `magicCallbacks.onProjectMutated` (which would push a duplicate Undo step).
       return {
-        ok: payload.ok,
-        text: payload.text,
+        ok: finalOk,
+        text: finalText,
         data,
         images: payload.images,
         mutated: Boolean(res.liveProjectMutated),
@@ -2962,24 +3054,27 @@ app.whenReady().then(() => {
       if (addon?.mcpDispatch && nativeSupportsVersions) {
         try {
           // Flush latest renderer project snapshot into C++ before save/restore so the 200ms sync debounce never saves stale state.
-          if ((req.action === 'save' || req.action === 'restore') && req.roomJson && addon.setProjectJson) {
+          if ((req.action === 'save' || req.action === 'restore') && req.roomJson && (addon.setProjectJsonAsync || addon.setProjectJson)) {
             markNativeProjectTouched()
-            addon.setProjectJson(req.roomJson, req.projectTitle || 'Untitled.room', req.projectPath || '')
+            if (addon.setProjectJsonAsync) {
+              await addon.setProjectJsonAsync(req.roomJson, req.projectTitle || 'Untitled.room', req.projectPath || '')
+            } else {
+              addon.setProjectJson(req.roomJson, req.projectTitle || 'Untitled.room', req.projectPath || '')
+            }
           }
           const mcpArgs: Record<string, unknown> = { action: req.action, project_key: projectKey }
           if (req.versionId) mcpArgs.version_id = req.versionId
           if (req.name) mcpArgs.name = req.name
           if (req.kind) mcpArgs.kind = req.kind
-          const res = addon.mcpDispatch(
-            JSON.stringify({
-              jsonrpc: '2.0',
-              id: Date.now(),
-              method: 'tools/call',
-              params: { name: 'manage_versions', arguments: mcpArgs }
-            }),
-            'DirectCutUI',
-            ''
-          )
+          const verReq = JSON.stringify({
+            jsonrpc: '2.0',
+            id: Date.now(),
+            method: 'tools/call',
+            params: { name: 'manage_versions', arguments: mcpArgs }
+          })
+          const res = addon.mcpDispatchAsync
+            ? await addon.mcpDispatchAsync(verReq, 'DirectCutUI', '')
+            : addon.mcpDispatch(verReq, 'DirectCutUI', '')
           if (res.liveProjectMutated) markNativeProjectTouched()
           const rawRpc = JSON.parse(res.responseJson) as { error?: { code?: number; message?: string } }
           if (rawRpc.error && rawRpc.error.code !== -32601) {
@@ -3442,21 +3537,21 @@ app.whenReady().then(() => {
       return false
     }
   })
-  ipcMain.handle('studio:save-temp-mask', (_ev, dataUrl: string) => {
+  ipcMain.handle('studio:save-temp-mask', async (_ev, dataUrl: string) => {
     if (!dataUrl || typeof dataUrl !== 'string') return null
     try {
       const m = dataUrl.match(/^data:image\/\w+;base64,(.+)$/)
       const b64 = m ? m[1] : dataUrl
       const maskDir = join(getStudioWorkspaceDir(getStudioWorkspaceDefault()), 'masks')
-      mkdirSync(maskDir, { recursive: true })
+      await fsp.mkdir(maskDir, { recursive: true })
       const outPath = join(maskDir, `mask_${Date.now()}.png`)
-      writeFileSync(outPath, Buffer.from(b64, 'base64'))
+      await fsp.writeFile(outPath, Buffer.from(b64, 'base64'))
       return outPath
     } catch {
       return null
     }
   })
-  ipcMain.handle('studio:save-data-url-image', (_ev, dataUrl: string, suggestedName?: string) => {
+  ipcMain.handle('studio:save-data-url-image', async (_ev, dataUrl: string, suggestedName?: string) => {
     try {
       if (!dataUrl || typeof dataUrl !== 'string') {
         return { ok: false, error: 'dataUrl is required' }
@@ -3475,9 +3570,9 @@ app.whenReady().then(() => {
           .replace(/^_+|_+$/g, '')
           .slice(0, 64) || `stage3d_${Date.now()}`
       const captureDir = join(getStudioWorkspaceDir(getStudioWorkspaceDefault()), 'stage3d_captures')
-      mkdirSync(captureDir, { recursive: true })
+      await fsp.mkdir(captureDir, { recursive: true })
       const outPath = join(captureDir, `${safeStem}.${ext}`)
-      writeFileSync(outPath, buf)
+      await fsp.writeFile(outPath, buf)
       return { ok: true, filePath: outPath }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

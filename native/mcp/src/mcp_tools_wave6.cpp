@@ -417,7 +417,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave6_tools_locked(
                 throw ToolError("interactive_matte(preview) requires at least one prompt point.");
             }
 
-            const double default_t = std::clamp(draft ? draft->playhead : playhead_, c.start, std::max(c.start, c.end() - 1e-4));
+            const double default_t = std::clamp(draft ? draft->playhead : playhead_load(), c.start, std::max(c.start, c.end() - 1e-4));
             const double sample_t = std::clamp(opt_num(args, "time").value_or(default_t), c.start, std::max(c.start, c.end() - 1e-4));
             InteractiveMatteConfig eval_cfg = cfg;
             if (eval_cfg.has_point_tracks()) {

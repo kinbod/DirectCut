@@ -18,6 +18,7 @@
 - [14-DirectStudio-六大工作台与自有模板引擎设计.md](14-DirectStudio-六大工作台与自有模板引擎设计.md) — **`DirectStudio` 迁入 · 六大工作台与自有模板引擎架构设计**：16 套模板 C++/TS 同源对齐、零 Three.js 纯软件 Canvas2D 3D 导演台软光栅（`stage3dEngine.ts`）、画布节点与小地图、4 步离线短剧改编引擎、最近工程与导出分享清单设计
 - [15-DirectStudio-Tela新引擎路由与互动影游Sculta本地化设计.md](15-DirectStudio-Tela新引擎路由与互动影游Sculta本地化设计.md) — **`DirectStudio` 迁入 · Tela 新引擎路由与互动影游、Sculta、本地化模块设计**：`pi-H3 1.5` 与两段式 1088p、`Viggle-Remake` NVFP4、`--spectral` 隔离、`manage_interactive_story` BFS 校验与单文件离线 HTML、`manage_sculta_3d` `.glb` 生成与 `manage_localization` 多语种配音字幕导出
 - [16-DirectStudio-五阶段工作台与共享组件设计.md](16-DirectStudio-五阶段工作台与共享组件设计.md) — **`DirectStudio` 迁入 · 五阶段工作台与共享组件架构设计**：原 `StageRail` / 精简 `TopBar` / `StatusBar` / `CommandPalette` / 共享 `AssetBrowser`/`MediaViewer`/`UpscaleDrawer` 与 `ShotInspector` 架构设计（`v2.0.0` 已升级为 6 阶段单应用统一壳层，详见 [11-DirectCut-v2.0.0-合并详细实施规划.md](../计划/11-DirectCut-v2.0.0-合并详细实施规划.md) 与 [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)）
+- [17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md](17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md) — **对标 OpenTV 新一代流式创作画布架构设计（方案 A：Phase 1–3）**：根治 `mutate_canvas_graph` 键名错位与断线复活 Bug，落地 `createLinkedEntities`、DAG `stale` 传播、对齐/A-B 分支/3D 机位扇出、语义流光边、画幅自适应内联播放卡、`QuickConnectMenu`、原位悬浮 `NodeParamDock`、`@` 引用、OS 拖放与 DirectCut 时间线汇聚闭环
 
 ## 未完成
 - `DirectCut v2.0.0` 单应用大合并的全部核心模块设计与实施规范已完整归档；后续若推进 `v2.1+` 制片监看器直连 WebGPU 管线或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

@@ -166,69 +166,91 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
     'export_status',
     'organize_media',
     'model_manager',
-    'set_ui_state'
+    'set_ui_state',
+    'get_hardware_and_tela_status',
+    'manage_engine'
   ])
+
+  const mergeTelaStatusSnapshot = (
+    toolName: string,
+    base: Record<string, unknown>,
+    telaMgr: TelaEngineManager
+  ): Record<string, unknown> => {
+    const envCfg = String(process.env.DIRECTCUT_TELA_CONFIG_PATH || '').trim().toLowerCase()
+    const isolatedDisabled = envCfg === 'none' || envCfg === 'disabled' || envCfg === 'off'
+    const snap = telaMgr.getStatusSnapshot()
+    const configured = isolatedDisabled ? false : snap.configured
+    const activeVersion = snap.activeVersion?.version || (typeof base.activeVersion === 'string' ? base.activeVersion : '')
+    const telaExe = configured ? snap.telaExeResolved || '' : (typeof base.telaExe === 'string' ? base.telaExe : '')
+
+    // Preserve all C++ StudioMcpEngine discovery fields (gpu, imageModels, upscalerModels, videoCapabilities, discoveredCheckpoints, discoveredLoras, workers, _deprecation)
+    const merged: Record<string, unknown> = {
+      ...base,
+      ok: base.ok !== false,
+      action: typeof base.action === 'string' && base.action ? base.action : 'status',
+      mode: 'desktop',
+      configured,
+      source: configured ? snap.telaExeSource : (typeof base.source === 'string' ? base.source : 'none'),
+      telaExe,
+      tela_exe: telaExe,
+      activeVersion,
+      active_version: activeVersion,
+      model_dirs: [snap.modelsDir, ...snap.extraModelDirs].filter(Boolean),
+      hf_mirror:
+        snap.network.hfSourceMode === 'official'
+          ? 'official'
+          : snap.network.hfSourceMode === 'custom'
+            ? 'custom'
+            : snap.network.hfMirrorId || 'hf-mirror',
+      hf_mirror_custom_url: snap.network.hfCustomUrlTemplate || '',
+      proxy_url: snap.network.proxyUrl || '',
+      agent_confirm_threshold_gb: snap.agentConfirmThresholdGb,
+      accepted_licenses: Object.keys(snap.acceptedLicenses || {}),
+      capabilities: snap.capabilities,
+      queue: snap.queue,
+      catalog_version: snap.catalogVersion,
+      recommended_tela_version: snap.recommendedTelaVersion,
+      config_path: snap.configPath
+    }
+    if (!configured && !merged.code) {
+      merged.code = 'ENGINE_NOT_CONFIGURED'
+      merged.hint =
+        'Tela AI engine is not configured. Open Settings -> AI Engine to install or adopt a local tela.exe.'
+    }
+    if (toolName === 'get_hardware_and_tela_status' && !merged._deprecation) {
+      const aliasMeta = resolveMcpToolAlias(toolName)
+      if (aliasMeta) {
+        merged._deprecation = {
+          deprecated: true,
+          old_name: aliasMeta.oldName,
+          renamed_to: aliasMeta.targetName,
+          remove_in: aliasMeta.removeIn,
+          hint: aliasMeta.hint
+        }
+      }
+    }
+    return merged
+  }
 
   const delegate: DesktopMcpToolDelegate = {
     shouldAugmentToolResult: (toolName: string) => augmentedTools.has(toolName),
     async interceptToolCall(toolName, args): Promise<DesktopMcpToolResult | null> {
-      // #135 manage_engine (+ legacy alias get_hardware_and_tela_status) -> Desktop TelaEngineManager
-      if (toolName === 'manage_engine' || toolName === 'get_hardware_and_tela_status') {
-        const aliasMeta = toolName === 'get_hardware_and_tela_status' ? resolveMcpToolAlias(toolName) : undefined
-        const attachDep = (payload: Record<string, unknown>): Record<string, unknown> => {
-          if (!aliasMeta) return payload
-          return {
-            ...payload,
-            _deprecation: {
-              deprecated: true,
-              old_name: aliasMeta.oldName,
-              renamed_to: aliasMeta.targetName,
-              remove_in: aliasMeta.removeIn,
-              hint: aliasMeta.hint
-            }
-          }
-        }
-        const envCfg = String(process.env.DIRECTCUT_TELA_CONFIG_PATH || '').trim().toLowerCase()
-        const isolatedDisabled = envCfg === 'none' || envCfg === 'disabled' || envCfg === 'off'
+      // Never swallow get_hardware_and_tela_status: let C++ StudioMcpEngine return gpu/imageModels/upscalerModels/videoCapabilities/discoveredCheckpoints/discoveredLoras/workers,
+      // then enrich cleanly in augmentToolResult.
+      if (toolName === 'get_hardware_and_tela_status') {
+        return null
+      }
+
+      // #135 manage_engine -> Desktop TelaEngineManager (status passes through to C++ and is merged in augmentToolResult)
+      if (toolName === 'manage_engine') {
+        const attachDep = (payload: Record<string, unknown>): Record<string, unknown> => payload
         const telaMgr = deps.getTelaEngineManager?.() ?? null
         if (!telaMgr) return null // Graceful fallback to C++ headless manage_engine
 
-        const action =
-          toolName === 'get_hardware_and_tela_status'
-            ? 'status'
-            : typeof args.action === 'string'
-              ? args.action.trim().toLowerCase()
-              : 'status'
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
 
         if (action === 'status') {
-          const snap = telaMgr.getStatusSnapshot()
-          const configured = isolatedDisabled ? false : snap.configured
-          const data: Record<string, unknown> = {
-            ok: true,
-            action: 'status',
-            mode: 'desktop',
-            configured,
-            source: configured ? snap.telaExeSource : 'none',
-            tela_exe: configured ? snap.telaExeResolved || '' : '',
-            active_version: snap.activeVersion?.version || '',
-            model_dirs: [snap.modelsDir, ...snap.extraModelDirs].filter(Boolean),
-            hf_mirror: snap.network.hfSourceMode === 'official' ? 'official' : snap.network.hfSourceMode === 'custom' ? 'custom' : snap.network.hfMirrorId || 'hf-mirror',
-            hf_mirror_custom_url: snap.network.hfCustomUrlTemplate || '',
-            proxy_url: snap.network.proxyUrl || '',
-            agent_confirm_threshold_gb: snap.agentConfirmThresholdGb,
-            accepted_licenses: Object.keys(snap.acceptedLicenses || {}),
-            capabilities: snap.capabilities,
-            queue: snap.queue,
-            catalog_version: snap.catalogVersion,
-            recommended_tela_version: snap.recommendedTelaVersion,
-            config_path: snap.configPath
-          }
-          if (!configured) {
-            data.code = 'ENGINE_NOT_CONFIGURED'
-            data.hint =
-              'Tela AI engine is not configured. Open Settings -> AI Engine to install or adopt a local tela.exe.'
-          }
-          return { ok: true, data: attachDep(data) }
+          return null
         }
 
         if (action === 'list_tela_versions') {
@@ -1049,6 +1071,18 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
       const addon = getNativeAddon()
       const isDraft = Boolean(ctx?.draftToken)
       const blockSideEffects = nativeIsError || isDraft
+
+      // #135 manage_engine(status) & legacy alias get_hardware_and_tela_status: merge Desktop TelaEngineManager snapshot into C++ StudioMcpEngine payload
+      if (
+        toolName === 'get_hardware_and_tela_status' ||
+        (toolName === 'manage_engine' &&
+          (typeof args.action !== 'string' || args.action.trim().toLowerCase() === 'status'))
+      ) {
+        const telaMgr = deps.getTelaEngineManager?.() ?? null
+        if (!telaMgr) return null
+        const merged = mergeTelaStatusSnapshot(toolName, base, telaMgr)
+        return { data: merged, ...(nativeIsError && !base.error ? { clearError: true } : {}) }
+      }
 
       // #69 get_telemetry: merge desktop WebGL2-PBO backend, live audio meters, enhance progress & transport stats
       if (toolName === 'get_telemetry') {

@@ -574,7 +574,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
                 });
             }
 
-            const double t = opt_num(args, "time").value_or(std::clamp((draft ? draft->playhead : playhead_) - c.start, 0.0, c.duration));
+            const double t = opt_num(args, "time").value_or(std::clamp((draft ? draft->playhead : playhead_load()) - c.start, 0.0, c.duration));
             nlohmann::json vals = nlohmann::json::object();
             for (const auto& pk : props) {
                 const double fb = default_clip_property_value(c, pk);
@@ -895,7 +895,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
                     }
                 }
             } else {
-                const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+                const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
                 // Collect active transformable clips at `t` ordered from lower video track (V1) to upper (Vn).
                 std::vector<std::pair<int, std::string>> active_clips;
                 for (size_t ti = 0; ti < p.video_tracks.size(); ++ti) {
@@ -1093,7 +1093,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         };
 
         if (action == "analyze_safe_zones") {
-            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
             uint32_t w = 0, h = 0;
             const auto rgba = render_analysis_frame(t, w, h);
             const auto extra = parse_extra_boxes();
@@ -1134,7 +1134,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         }
 
         if (action == "apply_caption_avoidance") {
-            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
             uint32_t w = 0, h = 0;
             const auto rgba = render_analysis_frame(t, w, h);
             const auto extra = parse_extra_boxes();
@@ -1173,7 +1173,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             const auto& c = dry_run ? find_clip_readonly_arg(args, p) : find_clip_arg(args, p);
             if (c.kind == ClipKind::Audio) throw ToolError("Audio clips cannot be placed in a visual safe zone.");
             const std::string cid = c.id;
-            const double t = opt_num(args, "time").value_or(std::clamp(draft ? draft->playhead : playhead_, c.start, std::max(c.start, c.end() - 0.01)));
+            const double t = opt_num(args, "time").value_or(std::clamp(draft ? draft->playhead : playhead_load(), c.start, std::max(c.start, c.end() - 0.01)));
             uint32_t w = 0, h = 0;
             const auto rgba = render_analysis_frame(t, w, h);
             const auto extra = parse_extra_boxes();
@@ -1517,7 +1517,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             } else {
                 throw ToolError("angle_index (0-based integer) is required for switch_cam.");
             }
-            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_);
+            const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
             const bool keep_master_audio = args.value("keep_master_audio", true);
 
             MulticamSwitchResult sw_res;
@@ -2214,7 +2214,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             std::sort(vis.begin(), vis.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
             double best_cut = -1.0;
             double best_dist = 1e18;
-            const double ph = draft ? draft->playhead : playhead_;
+            const double ph = draft ? draft->playhead : playhead_load();
             for (size_t i = 1; i < vis.size(); ++i) {
                 if (std::abs(vis[i - 1]->end() - vis[i]->start) <= 0.15) {
                     const double seam = 0.5 * (vis[i - 1]->end() + vis[i]->start);
@@ -2267,7 +2267,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
             } else if (auto seam = nearest_cut_time(target_track_id.empty() ? track_id : target_track_id)) {
                 start_t = p.snap_frame(std::max(0.0, *seam - dur * 0.5));
             } else {
-                const double cur_ph = draft ? draft->playhead : playhead_;
+                const double cur_ph = draft ? draft->playhead : playhead_load();
                 start_t = p.snap_frame(std::max(0.0, cur_ph - dur * 0.5));
             }
 
@@ -2538,7 +2538,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v200_tools_locked(
         }
 
         const std::string cat = to_lower(matched->value("category", ""));
-        const double cur_ph = draft ? draft->playhead : playhead_;
+        const double cur_ph = draft ? draft->playhead : playhead_load();
         const double start_t = p.snap_frame(std::max(0.0, opt_num(args, "start").value_or(cur_ph)));
         double dur = opt_num(args, "duration").value_or(asset_dur);
         dur = p.snap_frame(std::clamp(dur, 0.05, std::max(0.05, asset_dur)));
