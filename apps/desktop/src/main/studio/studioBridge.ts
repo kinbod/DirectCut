@@ -159,7 +159,9 @@ export async function callStudioTool<T = Record<string, unknown>>(
       method: 'tools/call',
       params: { name: cleanName, arguments: safeArgs }
     })
-    const res = addon.mcpDispatch(reqBody, 'DirectCut-UI', '')
+    const res = addon.mcpDispatchAsync
+      ? await addon.mcpDispatchAsync(reqBody, 'DirectCut-UI', '')
+      : addon.mcpDispatch(reqBody, 'DirectCut-UI', '')
     if (res.liveProjectMutated) markNativeProjectTouched()
 
     // 3. 将原生引擎的时间线/工程变更同步给主窗口（与 mcpServer.ts 保持一致）

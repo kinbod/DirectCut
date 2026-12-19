@@ -656,7 +656,9 @@ export class DesktopMcpServer {
       }
     }
 
-    const result = addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
+    const result = addon.mcpDispatchAsync
+      ? await addon.mcpDispatchAsync(dispatchBodyStr, clientName, draftToken)
+      : addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
     if (result.liveProjectMutated) markNativeProjectTouched()
 
     if (method === 'tools/call') {

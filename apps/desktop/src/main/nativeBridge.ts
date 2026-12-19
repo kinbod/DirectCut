@@ -287,6 +287,7 @@ interface CoreAddonModule {
   computeFrameHistogram64: (timeSec: number) => Float32Array
   getBuiltInLooks: () => string[]
   mcpDispatch: (reqJson: string, clientName?: string, draftToken?: string) => NativeMcpDispatchResult
+  mcpDispatchAsync?: (reqJson: string, clientName?: string, draftToken?: string) => Promise<NativeMcpDispatchResult>
   mcpToolList: () => string
   syncUiState?: (uiStateJson: string) => boolean
   setSamplesDir?: (dir: string) => boolean

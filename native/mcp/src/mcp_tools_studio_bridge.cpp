@@ -1534,12 +1534,16 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
         return std::nullopt;
     }
 
-    // 2) verify_export_qa(shot_id | check_decode_xerror)
+    // 2) verify_export_qa(shot_id | check_decode_xerror without timeline QA params)
     if (name == "verify_export_qa") {
         const bool has_shot = (args.contains("shot_id") && args["shot_id"].is_string() && !trim_str(args["shot_id"].get<std::string>()).empty()) ||
                               (args.contains("shotId") && args["shotId"].is_string() && !trim_str(args["shotId"].get<std::string>()).empty());
         const bool wants_xerror = args.value("check_decode_xerror", false);
-        if (has_shot || wants_xerror) {
+        const bool has_timeline_qa =
+            args.contains("expected_width") || args.contains("expected_height") ||
+            args.contains("expected_fps") || args.contains("target_lufs") ||
+            args.contains("cut_times") || args.value("include_cut_contact_sheet", false);
+        if (has_shot || (wants_xerror && !has_timeline_qa)) {
             auto& sm = ensure_studio_mcp_locked();
             nlohmann::json ds_args = nlohmann::json::object();
             if (args.contains("path") && args["path"].is_string()) ds_args["path"] = args["path"];

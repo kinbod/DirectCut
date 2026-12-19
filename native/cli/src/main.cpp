@@ -7517,7 +7517,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         (void)sd_j; (void)sr_j; (void)sb_j;
         const bool files_exist = fs::exists(utf8_to_path(dcut_path), ec) &&
                                  fs::exists(utf8_to_path(room_path), ec) &&
-                                 fs::exists(utf8_to_path(bare_path + ".room"), ec);
+                                 fs::exists(utf8_to_path(bare_path + ".dcut"), ec);
 
         auto [np_ok, np_j] = call_tool_json("new_project", {{"title", "Empty.room"}});
         (void)np_j;
@@ -15482,6 +15482,57 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
               bad_batch.value("isError", false) == true && clips_after == clips_before && shots_after == shots_before,
               "clips=" + std::to_string(clips_before) + "->" + std::to_string(clips_after) +
               " shots=" + std::to_string(shots_before) + "->" + std::to_string(shots_after));
+    }
+
+    // 6b. Unified single-file .dcut v2 roundtrip (Edit + Studio in ONE file) + clean studio timeline reset + QA fps gate
+    {
+        std::error_code ec_u;
+        (void)call_raw("new_project", {{"mode", "studio"}, {"title", "UnifiedGeekLab"}, {"width", 1280}, {"height", 720}, {"fps", 24}});
+        const auto clean_edit = engine.snapshot_project();
+        const bool clean_tl_ok = clean_edit.clips.empty() && clean_edit.width == 1280 && clean_edit.height == 720 && std::abs(clean_edit.fps - 24.0) < 0.05;
+        (void)call_raw("add_shot", {{"code", "U01"}, {"title", "UnifiedShot"}, {"dialogue", "One file"}});
+        (void)call_raw("add_title", {{"text", "UnifiedTitle"}, {"start", 0.0}, {"duration", 2.0}});
+        const std::string bare_u = path_to_generic_utf8(tmp_dir / "unified_single_proj");
+        const auto sv_j = parse_text(call_raw("save_project", {{"path", bare_u}}));
+        const std::string u_dcut = bare_u + ".dcut";
+        const bool only_one_file = fs::exists(utf8_to_path(u_dcut), ec_u) &&
+                                   !fs::exists(utf8_to_path(bare_u + ".room"), ec_u) &&
+                                   !fs::exists(utf8_to_path(bare_u + ".dstudio"), ec_u) &&
+                                   sv_j.value("version", 0) == 2 && sv_j.value("has_studio", false) == true;
+        bool json_has_both = false;
+        if (only_one_file) {
+            std::ifstream ufs(utf8_to_path(u_dcut), std::ios::binary);
+            auto uj = nlohmann::json::parse(ufs, nullptr, false);
+            json_has_both = !uj.is_discarded() && uj.value("version", 0) == 2 &&
+                            uj.contains("project") && uj.contains("studio") &&
+                            uj["studio"].contains("shots") && uj["studio"]["shots"].size() == 1;
+        }
+        (void)call_raw("new_project", {{"mode", "edit"}, {"title", "Reset"}});
+        const auto op_j = parse_text(call_raw("open_project", {{"path", u_dcut}}));
+        const auto restored_edit = engine.snapshot_project();
+        const bool restored_title = std::any_of(restored_edit.clips.begin(), restored_edit.clips.end(), [](const Clip& c) {
+            return c.kind == ClipKind::Text && c.text.text == "UnifiedTitle";
+        });
+        const int restored_shots = parse_text(call_raw("list_shots")).value("count", 0);
+        check("UNIFIED_DCUT.single_file_v2_roundtrip_and_studio_clean_timeline",
+              clean_tl_ok && only_one_file && json_has_both && op_j.value("has_studio", false) && restored_title && restored_shots == 1,
+              "clean=" + std::to_string(clean_tl_ok) + " one=" + std::to_string(only_one_file) +
+              " both=" + std::to_string(json_has_both) + " title=" + std::to_string(restored_title) +
+              " shots=" + std::to_string(restored_shots));
+
+        // Expected FPS mismatch must fail verify_export_qa (severity=error, passed=false)
+        const auto fps_qa = parse_text(call_raw("verify_export_qa", {{"path", mp4_a}, {"expected_fps", 60.0}}));
+        bool has_fps_err = false;
+        if (fps_qa.contains("issues") && fps_qa["issues"].is_array()) {
+            for (const auto& iss : fps_qa["issues"]) {
+                if (iss.value("severity", "") == "error" && iss.value("code", "") == "PARAM_MISMATCH") {
+                    has_fps_err = true;
+                }
+            }
+        }
+        check("EXPORT_QA.expected_fps_mismatch_fails",
+              fps_qa.value("passed", true) == false && has_fps_err,
+              "passed=" + std::to_string(fps_qa.value("passed", true)) + " err=" + std::to_string(has_fps_err));
     }
 
     // 7. manage_engine 5GB/license confirmation gates + ENGINE_NOT_CONFIGURED on Tela-dependent tools

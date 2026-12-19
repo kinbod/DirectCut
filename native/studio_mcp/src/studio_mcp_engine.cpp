@@ -104,6 +104,12 @@ StudioProject StudioMcpEngine::snapshot_project() const {
     return model_.project();
 }
 
+void StudioMcpEngine::load_project_snapshot(StudioProject proj, const std::string& file_path) {
+    std::lock_guard<std::mutex> lk(mu_);
+    model_.reset(std::move(proj), file_path);
+    runtime_.set_config(model_.project().tela_config);
+}
+
 nlohmann::json StudioMcpEngine::ui_state() const {
     std::lock_guard<std::mutex> lk(mu_);
     return ui_state_;

@@ -1735,10 +1735,10 @@ app.whenReady().then(() => {
   ipcMain.handle('project:save-dialog', async (_ev, roomJson: string, suggestedName: string) => {
     const res = await dialog.showSaveDialog({
       title: 'Save DirectCut Project',
-      defaultPath: /\.(?:room|dcut)$/i.test(suggestedName) ? suggestedName : `${suggestedName}.room`,
+      defaultPath: /\.(?:dcut|room)$/i.test(suggestedName) ? suggestedName : `${suggestedName}.dcut`,
       filters: [
-        { name: 'DirectCut / Editroom Project (.room)', extensions: ['room'] },
-        { name: 'DirectCut Project (.dcut)', extensions: ['dcut'] }
+        { name: 'DirectCut Unified Project (.dcut)', extensions: ['dcut'] },
+        { name: 'Legacy Editroom Project (.room)', extensions: ['room'] }
       ]
     })
     if (res.canceled || !res.filePath) return null

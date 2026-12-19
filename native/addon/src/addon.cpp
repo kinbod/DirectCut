@@ -52,6 +52,7 @@ namespace {
 
 struct EngineState {
     std::mutex mu;
+    std::mutex mcp_dispatch_mu;
     directcut::WgpuCompositor gpu;
     directcut::DecoderPool decoders{8};
     directcut::DualPreloadDecoder preloader;
@@ -1788,42 +1789,46 @@ Napi::Value GetBuiltInLooks(const Napi::CallbackInfo& info) {
 
 Napi::Value json_to_napi(Napi::Env env, const nlohmann::json& j);
 
-Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
-    Napi::Env env = info.Env();
-    if (info.Length() < 1 || !info[0].IsString()) {
-        Napi::TypeError::New(env, "Expected JSON-RPC string").ThrowAsJavaScriptException();
-        return env.Null();
-    }
-    const std::string body = info[0].As<Napi::String>().Utf8Value();
-    const std::string client_name = (info.Length() >= 2 && info[1].IsString())
-        ? info[1].As<Napi::String>().Utf8Value() : "Agent";
-    const std::string draft_token = (info.Length() >= 3 && info[2].IsString())
-        ? info[2].As<Napi::String>().Utf8Value() : "";
-    directcut::McpEngine::DispatchOptions dispatch_opts;
-    if (info.Length() >= 4 && info[3].IsObject()) {
-        Napi::Object opt_obj = info[3].As<Napi::Object>();
-        if (opt_obj.Has("groups") && opt_obj.Get("groups").IsString()) {
-            dispatch_opts.groups_query = opt_obj.Get("groups").As<Napi::String>().Utf8Value();
-        }
-        if (opt_obj.Has("includeAliases") && opt_obj.Get("includeAliases").IsBoolean()) {
-            dispatch_opts.include_aliases = opt_obj.Get("includeAliases").As<Napi::Boolean>().Value();
-        } else if (opt_obj.Has("include_aliases") && opt_obj.Get("include_aliases").IsBoolean()) {
-            dispatch_opts.include_aliases = opt_obj.Get("include_aliases").As<Napi::Boolean>().Value();
-        }
-    }
+struct McpDispatchOutput {
+    bool parse_error = false;
+    bool is_notification = false;
+    std::string response_json;
+    bool live_project_mutated = false;
+    bool playback_changed = false;
+    std::string playback_action;
+    double playback_time = 0.0;
+    bool ui_changed = false;
+    std::string ui_patch_json;
+    bool project_meta_changed = false;
+    std::string project_title;
+    std::string project_file_path;
+    std::string updated_room_json;
+    bool has_swarm_event = false;
+    std::string swarm_event_json;
+    bool has_committed_show_diff = false;
+    std::string committed_show_diff_json;
+};
 
+McpDispatchOutput run_mcp_dispatch_core(
+    EngineState& st,
+    const std::string& body,
+    const std::string& client_name,
+    const std::string& draft_token,
+    const directcut::McpEngine::DispatchOptions& dispatch_opts
+) {
+    McpDispatchOutput out;
     nlohmann::json req;
     try {
         req = nlohmann::json::parse(body);
     } catch (...) {
-        Napi::Object obj = Napi::Object::New(env);
-        obj.Set("parseError", true);
-        obj.Set("responseJson", directcut::McpEngine::jsonrpc_error(nullptr, -32700, "Parse error").dump());
-        return obj;
+        out.parse_error = true;
+        out.response_json = directcut::McpEngine::jsonrpc_error(nullptr, -32700, "Parse error").dump();
+        return out;
     }
 
-    auto& st = state();
-    std::lock_guard<std::mutex> lk(st.mu);
+    // Serialize concurrent MCP requests with dedicated mutex so long GPU/Tela jobs never block `st.mu`
+    // (keeping preview rendering, audio meters, and 30fps native screencast completely responsive).
+    std::lock_guard<std::mutex> mlk(st.mcp_dispatch_mu);
 
     const bool is_tool_call = req.is_object() && req.value("method", "") == "tools/call" &&
         req.contains("params") && req["params"].is_object();
@@ -1854,29 +1859,34 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
 
     const auto res = st.mcp.dispatch_jsonrpc(req, client_name, draft_token, dispatch_opts);
 
-    Napi::Object obj = Napi::Object::New(env);
-    obj.Set("parseError", false);
-    obj.Set("isNotification", res.is_notification);
-    obj.Set("responseJson", res.is_notification ? "" : res.response.dump());
-    obj.Set("liveProjectMutated", res.live_project_mutated);
-    obj.Set("playbackChanged", res.playback_changed);
-    obj.Set("playbackAction", res.playback_action);
-    obj.Set("playbackTime", res.playback_time);
-    obj.Set("uiChanged", res.ui_changed);
+    out.is_notification = res.is_notification;
+    out.response_json = res.is_notification ? "" : res.response.dump();
+    out.live_project_mutated = res.live_project_mutated;
+    out.playback_changed = res.playback_changed;
+    out.playback_action = res.playback_action;
+    out.playback_time = res.playback_time;
+    out.ui_changed = res.ui_changed;
     if (res.ui_changed) {
-        obj.Set("uiPatchJson", res.ui_patch.dump());
+        out.ui_patch_json = res.ui_patch.dump();
     }
-    obj.Set("projectMetaChanged", res.project_meta_changed);
+    out.project_meta_changed = res.project_meta_changed;
     if (res.project_meta_changed) {
-        obj.Set("projectTitle", res.project_title);
-        obj.Set("projectFilePath", res.project_file_path);
+        out.project_title = res.project_title;
+        out.project_file_path = res.project_file_path;
     }
 
+    std::optional<directcut::Project> live_after_snap;
     if (res.live_project_mutated) {
-        st.project = st.mcp.snapshot_project();
-        st.audio.mixer().set_project(st.project);
-        enqueue_timeline_audio_assets_locked(st);
-        obj.Set("updatedRoomJson", st.mcp.serialize_project_json());
+        auto snap = st.mcp.snapshot_project();
+        const std::string room_json = st.mcp.serialize_project_json();
+        {
+            std::lock_guard<std::mutex> lk(st.mu);
+            st.project = snap;
+            st.audio.mixer().set_project(st.project);
+            enqueue_timeline_audio_assets_locked(st);
+        }
+        live_after_snap = std::move(snap);
+        out.updated_room_json = room_json;
     }
 
     if (is_tool_call && !tname.empty()) {
@@ -1886,7 +1896,7 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
                 after_proj = st.mcp.snapshot_draft_project(draft_token);
             }
             if (!after_proj.has_value()) {
-                after_proj = st.mcp.snapshot_project();
+                after_proj = live_after_snap.has_value() ? live_after_snap : std::optional<directcut::Project>(st.mcp.snapshot_project());
             }
         }
         auto sw = directcut::describe_swarm_event_for_tool(
@@ -1899,19 +1909,26 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
             res.response.contains("result") && res.response["result"].is_object() &&
             res.response["result"].value("isError", false);
         if (tool_err) sw["phase"] = "error";
-        obj.Set("swarmEventJson", sw.dump());
+        out.has_swarm_event = true;
+        out.swarm_event_json = sw.dump();
         if (committed_show_diff.is_object() && committed_show_diff.value("ok", false) && res.live_project_mutated) {
-            obj.Set("committedShowDiffJson", committed_show_diff.dump());
+            out.has_committed_show_diff = true;
+            out.committed_show_diff_json = committed_show_diff.dump();
         } else if (tname == "case_library" && targs.value("action", "") == "load" &&
                    targs.value("animate", false) && res.live_project_mutated && !tool_err) {
-            directcut::Project base_empty = st.project;
+            directcut::Project final_snap;
+            {
+                std::lock_guard<std::mutex> lk(st.mu);
+                final_snap = st.project;
+            }
+            directcut::Project base_empty = final_snap;
             base_empty.clips.clear();
             base_empty.markers.reset();
             base_empty.captions.reset();
             directcut::SavedDocument base_doc;
             base_doc.version = 1;
             base_doc.project = base_empty;
-            const auto show_diff = directcut::build_magic_show_diff(base_empty, st.project);
+            const auto show_diff = directcut::build_magic_show_diff(base_empty, final_snap);
             nlohmann::json case_diff = {
                 {"ok", true},
                 {"caseId", targs.value("case_id", "")},
@@ -1920,10 +1937,135 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
                 {"planOps", show_diff["planOps"]},
                 {"ghostClips", show_diff["ghostClips"]}
             };
-            obj.Set("committedShowDiffJson", case_diff.dump());
+            out.has_committed_show_diff = true;
+            out.committed_show_diff_json = case_diff.dump();
         }
     }
+    return out;
+}
+
+Napi::Object pack_mcp_dispatch_result(Napi::Env env, const McpDispatchOutput& out) {
+    Napi::Object obj = Napi::Object::New(env);
+    obj.Set("parseError", out.parse_error);
+    obj.Set("responseJson", out.response_json);
+    if (out.parse_error) return obj;
+    obj.Set("isNotification", out.is_notification);
+    obj.Set("liveProjectMutated", out.live_project_mutated);
+    obj.Set("playbackChanged", out.playback_changed);
+    obj.Set("playbackAction", out.playback_action);
+    obj.Set("playbackTime", out.playback_time);
+    obj.Set("uiChanged", out.ui_changed);
+    if (out.ui_changed) obj.Set("uiPatchJson", out.ui_patch_json);
+    obj.Set("projectMetaChanged", out.project_meta_changed);
+    if (out.project_meta_changed) {
+        obj.Set("projectTitle", out.project_title);
+        obj.Set("projectFilePath", out.project_file_path);
+    }
+    if (out.live_project_mutated) obj.Set("updatedRoomJson", out.updated_room_json);
+    if (out.has_swarm_event) obj.Set("swarmEventJson", out.swarm_event_json);
+    if (out.has_committed_show_diff) obj.Set("committedShowDiffJson", out.committed_show_diff_json);
     return obj;
+}
+
+void parse_mcp_dispatch_args(
+    const Napi::CallbackInfo& info,
+    std::string& body,
+    std::string& client_name,
+    std::string& draft_token,
+    directcut::McpEngine::DispatchOptions& dispatch_opts
+) {
+    body = info[0].As<Napi::String>().Utf8Value();
+    client_name = (info.Length() >= 2 && info[1].IsString())
+        ? info[1].As<Napi::String>().Utf8Value() : "Agent";
+    draft_token = (info.Length() >= 3 && info[2].IsString())
+        ? info[2].As<Napi::String>().Utf8Value() : "";
+    if (info.Length() >= 4 && info[3].IsObject()) {
+        Napi::Object opt_obj = info[3].As<Napi::Object>();
+        if (opt_obj.Has("groups") && opt_obj.Get("groups").IsString()) {
+            dispatch_opts.groups_query = opt_obj.Get("groups").As<Napi::String>().Utf8Value();
+        }
+        if (opt_obj.Has("includeAliases") && opt_obj.Get("includeAliases").IsBoolean()) {
+            dispatch_opts.include_aliases = opt_obj.Get("includeAliases").As<Napi::Boolean>().Value();
+        } else if (opt_obj.Has("include_aliases") && opt_obj.Get("include_aliases").IsBoolean()) {
+            dispatch_opts.include_aliases = opt_obj.Get("include_aliases").As<Napi::Boolean>().Value();
+        }
+        if (opt_obj.Has("compact") && opt_obj.Get("compact").IsBoolean()) {
+            dispatch_opts.compact = opt_obj.Get("compact").As<Napi::Boolean>().Value();
+        }
+    }
+}
+
+Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        Napi::TypeError::New(env, "Expected JSON-RPC string").ThrowAsJavaScriptException();
+        return env.Null();
+    }
+    std::string body, client_name, draft_token;
+    directcut::McpEngine::DispatchOptions dispatch_opts;
+    parse_mcp_dispatch_args(info, body, client_name, draft_token, dispatch_opts);
+    return pack_mcp_dispatch_result(env, run_mcp_dispatch_core(state(), body, client_name, draft_token, dispatch_opts));
+}
+
+class McpDispatchWorker : public Napi::AsyncWorker {
+public:
+    McpDispatchWorker(
+        Napi::Env env,
+        std::string body,
+        std::string client_name,
+        std::string draft_token,
+        directcut::McpEngine::DispatchOptions dispatch_opts
+    )
+        : Napi::AsyncWorker(env),
+          deferred_(Napi::Promise::Deferred::New(env)),
+          body_(std::move(body)),
+          client_name_(std::move(client_name)),
+          draft_token_(std::move(draft_token)),
+          dispatch_opts_(std::move(dispatch_opts)) {}
+
+    Napi::Promise Promise() { return deferred_.Promise(); }
+
+    void Execute() override {
+        WorkerFlightGuard flight(state());
+        if (!flight.acquired()) {
+            out_.parse_error = true;
+            out_.response_json = directcut::McpEngine::jsonrpc_error(nullptr, -32000, "DirectCut is shutting down.").dump();
+            return;
+        }
+        out_ = run_mcp_dispatch_core(state(), body_, client_name_, draft_token_, dispatch_opts_);
+    }
+
+    void OnOK() override {
+        deferred_.Resolve(pack_mcp_dispatch_result(Env(), out_));
+    }
+
+    void OnError(const Napi::Error& e) override {
+        deferred_.Reject(e.Value());
+    }
+
+private:
+    Napi::Promise::Deferred deferred_;
+    std::string body_;
+    std::string client_name_;
+    std::string draft_token_;
+    directcut::McpEngine::DispatchOptions dispatch_opts_;
+    McpDispatchOutput out_;
+};
+
+Napi::Value McpDispatchAsync(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) {
+        auto d = Napi::Promise::Deferred::New(env);
+        d.Reject(Napi::TypeError::New(env, "Expected JSON-RPC string").Value());
+        return d.Promise();
+    }
+    std::string body, client_name, draft_token;
+    directcut::McpEngine::DispatchOptions dispatch_opts;
+    parse_mcp_dispatch_args(info, body, client_name, draft_token, dispatch_opts);
+    auto* worker = new McpDispatchWorker(env, std::move(body), std::move(client_name), std::move(draft_token), std::move(dispatch_opts));
+    auto p = worker->Promise();
+    worker->Queue();
+    return p;
 }
 
 Napi::Value SyncUiStateNative(const Napi::CallbackInfo& info) {
@@ -3520,6 +3662,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("computeFrameHistogram64", Napi::Function::New(env, ComputeFrameHistogram64));
     exports.Set("getBuiltInLooks", Napi::Function::New(env, GetBuiltInLooks));
     exports.Set("mcpDispatch", Napi::Function::New(env, McpDispatch));
+    exports.Set("mcpDispatchAsync", Napi::Function::New(env, McpDispatchAsync));
     exports.Set("mcpToolList", Napi::Function::New(env, McpToolList));
     exports.Set("syncUiState", Napi::Function::New(env, SyncUiStateNative));
     exports.Set("setSamplesDir", Napi::Function::New(env, SetSamplesDirNative));

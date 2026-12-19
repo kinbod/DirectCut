@@ -28,6 +28,7 @@
 - [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md) — **`DirectCut v2.0.0` DirectStudio 单应用大合并工程总结**：全面复盘决策 D1–D8 与 A1–A3 落地、单进程唯一 `.node` 与双层懒加载双引擎合流、`:47920` 135 工具 5 分组 9 Resources 14 别名 SSOT 控制面、6 阶段壳层与 U0–U5 演进、外挂 Tela `v0.5.24` 零捆绑合规架构、5 类关键真机排雷实录与阶段 5 / `v2.1+` 后续演进路线
 - [26-DirectCut-v2.0.0-P0与P1代码复用重构总结.md](26-DirectCut-v2.0.0-P0与P1代码复用重构总结.md) — **`DirectCut v2.0.0` P0 + P1 代码复用重构总结**：落地 6 项跨模块单源化（TS 共享契约、MCP 解包与 SHA-256、C++ Base64 与回环 HTTP、FFmpeg 48kHz 解码、区间拆分裁切、快捷键编辑器），净减 311 行代码并顺手修复 `StudioPrecisionPlayer` 帧号浮点截断边界，全量双轨门禁全绿
 - [27-DirectCut-v2.0.0-MCP优化整合与Compact瘦身总结.md](27-DirectCut-v2.0.0-MCP优化整合与Compact瘦身总结.md) — **`DirectCut v2.0.0` MCP 优化整合与 Compact 瘦身总结**：`launch_detached()` 升级 `CreateProcessW` 根治中文路径乱码、`tools/list` 规范化缓存 + `?compact=1` 线格式瘦身 **54.0%**（`157,441 B → 72,416 B`）、复用 Tela 配置路径、`shouldAugmentToolResult` 跳过冗余二重解析及 SSOT 38 处套话去重
+- [28-DirectCut-v2.0.0-统一单文件dcut工程与极客频道端到端实测总结.md](28-DirectCut-v2.0.0-统一单文件dcut工程与极客频道端到端实测总结.md) — **`DirectCut v2.0.0` 统一单文件 `.dcut` v2 工程与极客频道端到端实测总结**：统一 `project + studio` 至单个 `.dcut` v2 容器（保留旧 `.room`/`.dstudio` 只读导入兼容），修复 `new_project(mode=studio)` 占位色块与 `mcpDispatchAsync` 主线程阻塞（录屏 `uniqueGpuFrames 14 → 463`、`effFps 0.03 → 13.47`），修严 `verify_export_qa` 帧率校验并实测产出纯净 `31.50s` `24fps` `-14.14 LUFS` 极客成片
 
 ## 未完成
 - `DirectCut v2.0.0` 单应用大合并阶段 0–4 工程复盘已全面收口归档；后续阶段 5 跨智能体技能同步与 `v2.0.0` 正式公开发版反馈将在下一里程碑继续沉淀。

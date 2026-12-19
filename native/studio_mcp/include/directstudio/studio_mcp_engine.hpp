@@ -43,6 +43,7 @@ public:
     std::string workspace_dir() const;
 
     StudioProject snapshot_project() const;
+    void load_project_snapshot(StudioProject proj, const std::string& file_path = {});
     nlohmann::json ui_state() const;
     std::string project_file_path() const;
     bool has_loaded_studio_content() const;

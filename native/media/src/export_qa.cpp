@@ -162,7 +162,7 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
     if (opts.expected_fps.has_value() && rep.has_video && std::abs(rep.fps - *opts.expected_fps) > 0.25) {
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(2) << "FPS mismatch: expected " << *opts.expected_fps << ", got " << rep.fps << ".";
-        rep.issues.push_back({"warning", "PARAM_MISMATCH", oss.str(), -1.0});
+        rep.issues.push_back({"error", "PARAM_MISMATCH", oss.str(), -1.0});
     }
 
     // 2. Single-pass FFmpeg video decode scan (black frames, freeze segments, 5% safe-area text edges).
