@@ -179,7 +179,7 @@ const ShotTake* StudioShot::resolved_take() const {
 StudioProject StudioProject::make_default(const std::string& project_name) {
     StudioProject p;
     p.id = directcut::generate_uuid();
-    p.name = project_name.empty() ? "Untitled DirectStudio" : project_name;
+    p.name = project_name.empty() ? "Untitled DirectCut" : project_name;
     return p;
 }
 
@@ -213,7 +213,7 @@ StudioShot* StudioProject::find_shot_mut(const std::string& shot_id) {
 
 void StudioProject::sanitize() {
     if (id.empty()) id = directcut::generate_uuid();
-    if (name.empty()) name = "Untitled DirectStudio";
+    if (name.empty()) name = "Untitled DirectCut";
     target_width = std::max(64, target_width);
     target_height = std::max(64, target_height);
     if (target_fps <= 0.0) target_fps = 24.0;

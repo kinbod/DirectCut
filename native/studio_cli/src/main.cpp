@@ -1031,13 +1031,13 @@ int run_selftest_cmd() {
 
         const bool ok_37 =
             sp_v_custom.ok &&
-            array_has(v_opts, "lora=/mock/models/loras/Motion_Repair_V2.safetensors:0.55") &&
+            array_has(v_opts, "lora=Motion_Repair_V2.safetensors:0.55") &&
             !array_has_prefix(v_opts, "spectral") &&
             !sp_v_custom.payload.contains("upscaler") &&
             sp_v_dup.ok &&
             !array_has_prefix(v_dup_opts, "lora=") &&
             sp_i_custom.ok &&
-            array_has(i_opts, "lora=/mock/models/loras/custom_portrait_style.safetensors:0.65") &&
+            array_has(i_opts, "lora=custom_portrait_style.safetensors:0.65") &&
             sp_i_dup.ok &&
             !sp_i_dup.payload.contains("options") &&
             !i_dup_opts.contains("lora=") &&

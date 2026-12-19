@@ -696,6 +696,27 @@ async function runUiSuite(cdp) {
     return { outPath, bytes: pngBuf.length }
   }
 
+  // Ensure a standard desktop baseline viewport even on small headless/RDP virtual displays (e.g. 853x683)
+  const nativeViewport = await evalJson(`({ w: window.innerWidth, h: window.innerHeight })`)
+  const needsBaseViewportOverride = Boolean(nativeViewport && (nativeViewport.w < 1280 || nativeViewport.h < 760))
+  const restoreBaseViewport = async () => {
+    if (needsBaseViewportOverride) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: 1480,
+        height: 940,
+        deviceScaleFactor: 1,
+        mobile: false
+      })
+    } else {
+      await cdp.send('Emulation.clearDeviceMetricsOverride')
+    }
+  }
+  if (needsBaseViewportOverride) {
+    console.log(`[UI-SelfTest] Detected compact host display (${nativeViewport.w}x${nativeViewport.h}); applying 1480x940 baseline override`)
+    await restoreBaseViewport()
+    await sleep(200)
+  }
+
   // =========================================================================
   // 1. Boot (6-Stage Shell Home Landing) -> Edit Stage & 6 Core Regions
   // =========================================================================
@@ -1339,7 +1360,7 @@ async function runUiSuite(cdp) {
     };
   })()`)
   await saveWindowScreenshot('ui_11_layout_1280x720.png')
-  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await restoreBaseViewport()
   await sleep(180)
 
   // Verify Phase 1 timeline toggles inside Snap & Link portal menu respond to real clicks and restore cleanly
@@ -1606,7 +1627,7 @@ async function runUiSuite(cdp) {
     };
   })()`)
   await saveWindowScreenshot('ui_16_phase2_timelines_1280x720.png')
-  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await restoreBaseViewport()
   await sleep(180)
 
   const firstTab = (twoTabs || []).find((t) => !t.active) || twoTabs?.[0]
@@ -1870,7 +1891,7 @@ async function runUiSuite(cdp) {
   const finalShotPath = 'C:\\Users\\admin\\.gemini\\antigravity\\brain\\ad484bfc-ffa4-48a9-ad10-a3aad1376544\\wave4_ui_final.png'
   mkdirSync(dirname(finalShotPath), { recursive: true })
   writeFileSync(finalShotPath, Buffer.from(finalShot.data || '', 'base64'))
-  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await restoreBaseViewport()
   await sleep(180)
 
   const phase3UiOk = Boolean(
@@ -4029,7 +4050,7 @@ async function runUiSuite(cdp) {
     m12StageAudits.push(`${stId.replace('stage-', '')}(doc=${stAudit?.docOv},ws=${stAudit?.wsOv},tb=${stAudit?.tbOv},sb=${stAudit?.sbOv},ov=${stAudit?.sbOverlaps},rail=${stAudit?.railNoOverlap})`)
   }
 
-  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await restoreBaseViewport()
   await sleep(180)
   await clickSelector('[data-testid="stage-edit"]')
   await sleep(150)
@@ -4465,7 +4486,7 @@ async function runUiSuite(cdp) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
   await sleep(200)
   const dock1920 = await checkDockTabs()
-  await cdp.send('Emulation.clearDeviceMetricsOverride')
+  await restoreBaseViewport()
   await sleep(160)
 
   // Perf info default hidden & toggle works live via Settings -> General

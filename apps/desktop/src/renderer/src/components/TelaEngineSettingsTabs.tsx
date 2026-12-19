@@ -204,7 +204,7 @@ function buildNetworkFormFromStatus(st: EngineStatusSnapshot): NetworkFormState 
     hfMirrorId: net.hfMirrorId || 'hf-mirror',
     hfCustomUrlTemplate: net.hfCustomUrlTemplate || '',
     githubSourceMode: net.githubSourceMode || 'official',
-    githubMirrorId: net.githubMirrorId || 'ghfast',
+    githubMirrorId: net.githubMirrorId || 'gh-proxy',
     githubCustomUrlTemplate: net.githubCustomUrlTemplate || '',
     proxyMode: net.proxyMode || 'system',
     proxyUrl: net.proxyUrl || '',
@@ -1182,7 +1182,6 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
     { id: 'hf-mirror', labelZh: 'HF-Mirror 国内镜像（hf-mirror.com）', labelEn: 'HF-Mirror (hf-mirror.com)' }
   ]
   const ghMirrors = catalog?.downloadMirrors?.github?.mirrors ?? [
-    { id: 'ghfast', labelZh: 'GitHub 加速镜像（ghfast.top）', labelEn: 'GitHub Mirror (ghfast.top)' },
     { id: 'gh-proxy', labelZh: 'GitHub 加速镜像（gh-proxy.com）', labelEn: 'GitHub Mirror (gh-proxy.com)' }
   ]
 

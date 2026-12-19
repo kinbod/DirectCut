@@ -639,7 +639,7 @@ export function createDefaultNetworkSettings(): NetworkSettings {
     hfMirrorId: 'hf-mirror',
     hfCustomUrlTemplate: '',
     githubSourceMode: 'official',
-    githubMirrorId: 'ghfast',
+    githubMirrorId: 'gh-proxy',
     githubCustomUrlTemplate: '',
     proxyMode: 'system',
     proxyUrl: '',

@@ -1222,8 +1222,11 @@ bool is_default_serve_worker_lora(ShotMode mode, const std::string& lora_path) {
 void append_serve_lora_option(nlohmann::json& opts, const StudioShot& shot) {
     if (shot.lora_path.empty() || lower_ascii(shot.lora_path) == "none") return;
     if (is_default_serve_worker_lora(shot.mode, shot.lora_path)) return;
+    // Tela serve HTTP options require a bare LoRA filename (directories are rejected by serve).
+    const std::string bare_name = directcut::path_to_utf8(fs::path(directcut::utf8_to_path(shot.lora_path)).filename());
+    const std::string lora_key = bare_name.empty() ? shot.lora_path : bare_name;
     const double strength = std::clamp(shot.lora_strength > 0.0 ? shot.lora_strength : 0.75, 0.05, 2.0);
-    opts.push_back("lora=" + join_lora_strength(shot.lora_path, strength));
+    opts.push_back("lora=" + join_lora_strength(lora_key, strength));
 }
 
 } // namespace

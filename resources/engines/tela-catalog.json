@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.18.1",
-  "updatedAt": "2026-12-18T10:00:00Z",
+  "catalogVersion": "2026.12.19.1",
+  "updatedAt": "2026-12-19T01:00:00Z",
   "author": "方知微 (Fang Zhiwei) (@superfang119)",
   "minTelaVersion": "0.5.23",
   "recommendedTelaVersion": "0.5.24",
@@ -34,14 +34,6 @@
         "releaseUrlTemplate": "https://github.com/{repo}/releases/download/{tag}/{asset}"
       },
       "mirrors": [
-        {
-          "id": "ghfast",
-          "labelZh": "GitHub 加速镜像（ghfast.top）",
-          "labelEn": "GitHub Mirror (ghfast.top)",
-          "baseUrl": "https://ghfast.top/https://github.com",
-          "apiBaseUrl": "https://api.github.com",
-          "releaseUrlTemplate": "https://ghfast.top/https://github.com/{repo}/releases/download/{tag}/{asset}"
-        },
         {
           "id": "gh-proxy",
           "labelZh": "GitHub 加速镜像（gh-proxy.com）",

@@ -256,7 +256,7 @@ bool is_absolute_machine_path(const std::string& path);
 struct StudioProject {
     int version = 1;
     std::string id;
-    std::string name = "Untitled DirectStudio";
+    std::string name = "Untitled DirectCut";
     int target_width = 1920;
     int target_height = 1080;
     double target_fps = 24.0;
@@ -267,7 +267,7 @@ struct StudioProject {
     std::vector<StudioSubtitleCue> subtitles;
     nlohmann::json extra_fields = nlohmann::json::object();
 
-    static StudioProject make_default(const std::string& project_name = "Untitled DirectStudio");
+    static StudioProject make_default(const std::string& project_name = "Untitled DirectCut");
 
     const StudioAsset* find_asset(const std::string& asset_id) const;
     StudioAsset* find_asset_mut(const std::string& asset_id);

@@ -22,4 +22,4 @@
 - [12-DirectCut-v2.0.0-Tela外挂配置方案.md](12-DirectCut-v2.0.0-Tela外挂配置方案.md) — **`DirectCut v2.0.0` Tela 外挂配置与模型管理方案（已完成 · 阶段 0–5 全绿收口）**：源码零本机路径、安装包零捆绑（`forbidden=0`）、设置三页签与四步引导、官方/镜像切换、断点续传与 SHA-256、`manage_engine` 5 GB/许可门禁、TAEH3 10 MB 实下及 Tela `v0.5.24` 607 MB 实装与三路真机 GPU 兼容冒烟全部通过
 
 ## 未完成
-- 无（`DirectCut v2.0.0` 合并阶段 0–5 及全局规则与跨智能体技能同步已全部完成收口）。
+- 仓库内功能、UI 精修与 Tela 缺陷闭环均已完成（最新终验见 [测试 41](../测试/41-DirectCut-v2.0.0-UI精修与功能闭环终验报告.md)）；待用户确认后可执行合入 `main`、`pnpm dist:win` 打包、推送远端及清理全局 `mcp_config.json` 旧 `directstudio` 条目。

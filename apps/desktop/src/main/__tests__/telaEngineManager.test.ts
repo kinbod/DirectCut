@@ -46,6 +46,7 @@ const mgrMod = await import('../telaEngineManager')
 const {
   TelaDownloadEngine,
   computeFileSha256,
+  fetchTextWithNetwork,
   parseSha256Sums,
   resolveGitHubReleaseAssetUrl,
   resolveHuggingFaceUrl
@@ -359,10 +360,11 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       const targetPath = join(sandbox.dir, 'models', 'diffusion_models', 'big-model.safetensors')
       const progressEvents: DownloadProgressEvent[] = []
 
-      // 实例 1：触发 4 块并发，并遭遇中途断流
+      // 实例 1：关闭瞬断自动重试，精确验证落盘 failed 与重启后 .part 断点续传
       const engine1 = new TelaDownloadEngine({
         queueStatePath: queuePath,
         diskReserveBytes: 0,
+        maxTransientRetries: 0,
         network: {
           chunkConcurrency: 4,
           chunkSizeBytes: 64 * 1024,
@@ -979,7 +981,7 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       )
       assert.equal(ghOfficial.url, 'https://github.com/sfumato-ai/tela/releases/download/v0.5.24/tela-windows-x86_64-cu128.zip')
 
-      mgr.updateNetworkSettings({ githubSourceMode: 'mirror', githubMirrorId: 'ghfast' })
+      mgr.updateNetworkSettings({ githubSourceMode: 'mirror', githubMirrorId: 'gh-proxy' })
       const ghMirror = resolveGitHubReleaseAssetUrl(
         { repo: 'sfumato-ai/tela', tag: 'v0.5.24', asset: 'tela-windows-x86_64-cu128.zip' },
         mgr.getConfig().network,
@@ -987,7 +989,19 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       )
       assert.equal(
         ghMirror.url,
-        'https://ghfast.top/https://github.com/sfumato-ai/tela/releases/download/v0.5.24/tela-windows-x86_64-cu128.zip'
+        'https://gh-proxy.com/https://github.com/sfumato-ai/tela/releases/download/v0.5.24/tela-windows-x86_64-cu128.zip'
+      )
+
+      // 旧配置残留已下线的 ghfast 时，自动回退至首个可用镜像 gh-proxy
+      mgr.updateNetworkSettings({ githubSourceMode: 'mirror', githubMirrorId: 'ghfast' })
+      const ghLegacyFallback = resolveGitHubReleaseAssetUrl(
+        { repo: 'sfumato-ai/tela', tag: 'v0.5.24', asset: 'tela-windows-x86_64-cu128.zip' },
+        mgr.getConfig().network,
+        catalog
+      )
+      assert.equal(
+        ghLegacyFallback.url,
+        'https://gh-proxy.com/https://github.com/sfumato-ai/tela/releases/download/v0.5.24/tela-windows-x86_64-cu128.zip'
       )
 
       // B. 许可与 Agent 5 GB 门禁拦截测试
@@ -1271,6 +1285,107 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       const taehPack = cat.modelPacks.find((p) => p.id === 'taeh3_preview')!
       assert.equal(taehPack.variants.default.files[0]?.sha256, taeh3LfsSha)
       assert.equal(taehPack.variants.default.files[0]?.approxBytes, 10999888)
+    } finally {
+      await server.close()
+      sandbox.cleanup()
+    }
+  })
+
+  it('12) 分块 Range 传输中途断流与元数据 HTTP 503 瞬断自动退避重试并校验 SHA-256 通过', async () => {
+    const sandbox = makeTempSandbox('retry')
+    const payload = Buffer.alloc(192 * 1024)
+    for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 17) & 0xff
+    const expectedSha = sha256Hex(payload)
+    let droppedChunkOnce = false
+    let chunkAttempts = 0
+    let textAttempts = 0
+
+    const server = await startMockServer((req, res) => {
+      const url = req.url || '/'
+      if (url === '/sums.txt') {
+        textAttempts++
+        if (textAttempts === 1) {
+          res.statusCode = 503
+          res.end('transient unavailable')
+          return
+        }
+        res.statusCode = 200
+        res.setHeader('Content-Type', 'text/plain')
+        res.end(`${expectedSha}  retry-test.bin\n`)
+        return
+      }
+      if (req.method === 'HEAD') {
+        res.statusCode = 200
+        res.setHeader('Content-Length', String(payload.length))
+        res.setHeader('Accept-Ranges', 'bytes')
+        res.end()
+        return
+      }
+      const m = /bytes=(\d+)-(\d*)/.exec(String(req.headers.range || ''))
+      const start = m ? Number(m[1]) : 0
+      const end = m && m[2] ? Math.min(payload.length - 1, Number(m[2])) : payload.length - 1
+      const slice = payload.subarray(start, end + 1)
+      res.statusCode = 206
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${payload.length}`)
+      res.setHeader('Content-Length', String(slice.length))
+      if (!droppedChunkOnce && start === 0) {
+        droppedChunkOnce = true
+        chunkAttempts++
+        const half = Math.max(1, Math.floor(slice.length / 2))
+        res.write(slice.subarray(0, half))
+        setTimeout(() => {
+          res.destroy()
+        }, 15)
+        return
+      }
+      chunkAttempts++
+      res.end(slice)
+    })
+
+    try {
+      const txt = await fetchTextWithNetwork(`${server.baseUrl}/sums.txt`, {
+        proxyMode: 'none',
+        proxyUrl: '',
+        githubSourceMode: 'official',
+        githubMirrorId: 'gh-proxy',
+        githubCustomUrlTemplate: '',
+        hfSourceMode: 'official',
+        hfMirrorId: 'hf-mirror',
+        hfCustomUrlTemplate: '',
+        hfToken: '',
+        maxBytesPerSec: 0,
+        chunkConcurrency: 2,
+        chunkSizeBytes: 64 * 1024,
+        maxConcurrentFiles: 2
+      })
+      assert.equal(textAttempts, 2, 'fetchTextWithNetwork 应在 503 瞬断后自动重试成功')
+      assert.equal(parseSha256Sums(txt.text)['retry-test.bin'], expectedSha)
+
+      const engine = new TelaDownloadEngine({
+        queueStatePath: join(sandbox.dir, 'queue.json'),
+        diskReserveBytes: 0,
+        network: {
+          chunkConcurrency: 2,
+          chunkSizeBytes: 64 * 1024,
+          maxConcurrentFiles: 2
+        }
+      })
+      const targetPath = join(sandbox.dir, 'retry-test.bin')
+      const task = engine.enqueue({
+        kind: 'model_file',
+        label: 'retry-test.bin',
+        url: `${server.baseUrl}/retry-test.bin`,
+        targetPath,
+        filename: 'retry-test.bin',
+        targetSubdir: 'diffusion_models',
+        expectedSha256: expectedSha,
+        approxBytes: payload.length,
+        allowLocalhost: true
+      })
+      const done = await engine.waitForTask(task.id)
+      assert.equal(done.state, 'completed', done.errorMessage)
+      assert.ok(chunkAttempts >= 4, `应触发至少 1 次断流原地续传重试 (chunkAttempts=${chunkAttempts})`)
+      assert.equal(await computeFileSha256(targetPath), expectedSha)
     } finally {
       await server.close()
       sandbox.cleanup()

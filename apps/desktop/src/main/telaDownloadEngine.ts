@@ -96,6 +96,8 @@ export interface TelaDownloadEngineOptions {
   diskSpaceProvider?: (targetDir: string) => DiskSpaceInfo
   /** 下载前额外保留的磁盘余量字节数（默认 64 MiB） */
   diskReserveBytes?: number
+  /** 分块/单流遇到网络瞬断或 5xx 时的最大自动退避重试次数（默认 3） */
+  maxTransientRetries?: number
   /** SHA-256 校验失败自动重试次数（默认 0，直接删文件报错） */
   autoRetryOnHashMismatch?: number
   /** 进度事件回调（对接任务中心 / IPC） */
@@ -658,8 +660,65 @@ async function sendSingleHttpRequest(params: {
   })
 }
 
+const TRANSIENT_RETRY_DELAYS_MS = [400, 1000, 2500] as const
+
+function isRetryableDownloadError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return false
+  if (!(err instanceof DownloadEngineError)) return false
+  if (err.code === 'NETWORK_ERROR') return true
+  if (err.code === 'HTTP_ERROR') {
+    const status = Number(err.details?.status ?? 0)
+    return status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+  }
+  return false
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw new DownloadEngineError('CANCELLED', '请求已取消')
+  await new Promise<void>((resolvePromise, rejectPromise) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolvePromise()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      rejectPromise(new DownloadEngineError('CANCELLED', '请求已取消'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** 复用代理、镜像与 HF Token 请求远程文本资源（用于 SHA256SUMS.txt / GitHub API / HF API） */
 export async function fetchTextWithNetwork(
+  url: string,
+  network: NetworkSettings,
+  options?: {
+    allowLocalhost?: boolean
+    sendHfToken?: boolean
+    headers?: Record<string, string>
+    signal?: AbortSignal
+    timeoutMs?: number
+    maxRetries?: number
+  }
+): Promise<{ status: number; text: string; finalUrl: string }> {
+  const maxRetries = Math.max(0, options?.maxRetries ?? 2)
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fetchTextWithNetworkOnce(url, network, options)
+    } catch (err) {
+      lastErr = err
+      if (attempt >= maxRetries || !isRetryableDownloadError(err, options?.signal)) {
+        throw err
+      }
+      const delay = TRANSIENT_RETRY_DELAYS_MS[Math.min(attempt, TRANSIENT_RETRY_DELAYS_MS.length - 1)]
+      await sleepWithAbort(delay, options?.signal)
+    }
+  }
+  throw lastErr
+}
+
+async function fetchTextWithNetworkOnce(
   url: string,
   network: NetworkSettings,
   options?: {
@@ -848,6 +907,7 @@ export class TelaDownloadEngine {
   private network: NetworkSettings
   private readonly diskSpaceProvider: (targetDir: string) => DiskSpaceInfo
   private readonly diskReserveBytes: number
+  private readonly maxTransientRetries: number
   private readonly autoRetryOnHashMismatch: number
   private readonly onProgress?: (event: DownloadProgressEvent) => void
   private readonly onTaskCompleted?: (task: DownloadTask) => void | Promise<void>
@@ -866,6 +926,7 @@ export class TelaDownloadEngine {
     this.network = { ...createDefaultNetworkSettings(), ...(options.network || {}) }
     this.diskSpaceProvider = options.diskSpaceProvider || queryDiskSpace
     this.diskReserveBytes = options.diskReserveBytes ?? DEFAULT_DISK_RESERVE_BYTES
+    this.maxTransientRetries = Math.max(0, options.maxTransientRetries ?? TRANSIENT_RETRY_DELAYS_MS.length)
     this.autoRetryOnHashMismatch = Math.max(0, options.autoRetryOnHashMismatch ?? 0)
     this.onProgress = options.onProgress
     this.onTaskCompleted = options.onTaskCompleted
@@ -1612,7 +1673,19 @@ export class TelaDownloadEngine {
           if (myIdx >= pendingChunks.length) return
           const chunk = pendingChunks[myIdx]
           try {
-            const okRange = await this.fetchOneChunk(task, chunk, fh, ctrl, baseHeaders, allowLocalhost)
+            let okRange = true
+            for (let attempt = 0; ; attempt++) {
+              try {
+                okRange = await this.fetchOneChunk(task, chunk, fh, ctrl, baseHeaders, allowLocalhost)
+                break
+              } catch (chunkErr) {
+                if (attempt >= this.maxTransientRetries || !isRetryableDownloadError(chunkErr, ctrl.ac.signal)) {
+                  throw chunkErr
+                }
+                const delay = TRANSIENT_RETRY_DELAYS_MS[Math.min(attempt, TRANSIENT_RETRY_DELAYS_MS.length - 1)]
+                await sleepWithAbort(delay, ctrl.ac.signal)
+              }
+            }
             if (!okRange) {
               fallbackToSingleStream = true
               return
@@ -1752,6 +1825,26 @@ export class TelaDownloadEngine {
   }
 
   private async downloadSingleStream(
+    task: DownloadTask,
+    ctrl: ActiveTaskControl,
+    baseHeaders: Record<string, string>,
+    allowLocalhost: boolean
+  ): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.downloadSingleStreamOnce(task, ctrl, baseHeaders, allowLocalhost)
+        return
+      } catch (err) {
+        if (attempt >= this.maxTransientRetries || !isRetryableDownloadError(err, ctrl.ac.signal)) {
+          throw err
+        }
+        const delay = TRANSIENT_RETRY_DELAYS_MS[Math.min(attempt, TRANSIENT_RETRY_DELAYS_MS.length - 1)]
+        await sleepWithAbort(delay, ctrl.ac.signal)
+      }
+    }
+  }
+
+  private async downloadSingleStreamOnce(
     task: DownloadTask,
     ctrl: ActiveTaskControl,
     baseHeaders: Record<string, string>,

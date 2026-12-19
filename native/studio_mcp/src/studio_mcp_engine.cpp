@@ -372,7 +372,7 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             }
             p = std::move(*tpl_proj);
         } else {
-            p = StudioProject::make_default(req_name.empty() ? "Untitled DirectStudio" : req_name);
+            p = StudioProject::make_default(req_name.empty() ? "Untitled DirectCut" : req_name);
         }
         if (args.contains("width") && args.at("width").is_number_integer()) p.target_width = args.at("width").get<int>();
         if (args.contains("height") && args.at("height").is_number_integer()) p.target_height = args.at("height").get<int>();
