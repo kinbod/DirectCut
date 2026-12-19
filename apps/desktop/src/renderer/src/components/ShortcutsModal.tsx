@@ -2,13 +2,13 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useMemo, useState } from 'react'
-import { useDialogA11y } from '../hooks/useDialogA11y'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import { resetAllShortcuts } from '../utils/shortcuts'
 import { kbd } from '../shell/kbd'
 import { ShortcutEditableGroups, useShortcutBindings } from './ShortcutEditorPanel'
+import { ModalShell } from './ui/ModalShell'
 
 interface ShortcutsModalProps {
   language: AppLanguage
@@ -59,7 +59,6 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
     filteredGroups: filteredByGroup,
     hasAnyCustom
   } = useShortcutBindings(language, query, { prefixEditLabel: true, onToast })
-  const dialogRef = useDialogA11y(true, onClose, { busy: recordingId !== null })
 
   const q = query.trim().toLowerCase()
 
@@ -80,22 +79,13 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
   }, [q, zh])
 
   return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !recordingId) onClose()
-      }}
+    <ModalShell
+      onClose={onClose}
+      busy={recordingId !== null}
+      ariaLabel={ex.shortcutsTitle}
+      data-testid="shortcuts-modal"
+      sheetClassName="modal-sheet shortcuts-sheet shortcuts-sheet-wide"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={ex.shortcutsTitle}
-        data-testid="shortcuts-modal"
-        className="modal-sheet shortcuts-sheet shortcuts-sheet-wide"
-      >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>{ex.shortcutsTitle}</div>
@@ -185,7 +175,6 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
             {ex.shortcutsDone}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   )
 }

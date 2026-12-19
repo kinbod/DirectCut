@@ -2,7 +2,6 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { useDialogA11y } from '../hooks/useDialogA11y'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import {
@@ -12,6 +11,7 @@ import {
   type CaseLibraryItem
 } from '../types/caseLibrary'
 import { SparkIcon } from './Icons'
+import { ModalShell } from './ui/ModalShell'
 
 interface CaseLibraryModalProps {
   language: AppLanguage
@@ -73,7 +73,6 @@ export const CaseLibraryModal: React.FC<CaseLibraryModalProps> = ({
   }, [ex.casesEmpty, ex.casesLoadFailed])
 
   const isBusy = Boolean(loadingCaseId)
-  const dialogRef = useDialogA11y(true, onClose, { busy: isBusy })
 
   const categoryLabels = useMemo<Record<'all' | CaseLibraryCategory, string>>(
     () => ({
@@ -106,23 +105,13 @@ export const CaseLibraryModal: React.FC<CaseLibraryModalProps> = ({
   }, [items, categoryFilter])
 
   return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      onClick={() => {
-        if (!isBusy) onClose()
-      }}
+    <ModalShell
+      onClose={onClose}
+      busy={isBusy}
+      ariaLabel={ex.casesModalTitle}
+      data-testid="case-library-modal"
+      sheetClassName="modal-sheet case-library-modal"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={ex.casesModalTitle}
-        data-testid="case-library-modal"
-        className="modal-sheet case-library-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="case-library-header">
           <div className="case-library-heading">
             <div className="case-library-title-row">
@@ -278,7 +267,6 @@ export const CaseLibraryModal: React.FC<CaseLibraryModalProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   )
 }

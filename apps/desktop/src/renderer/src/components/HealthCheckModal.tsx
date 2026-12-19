@@ -3,11 +3,11 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 import type { HealthCheckReport, HealthIssue } from '../../../preload/index.d'
-import { useDialogA11y } from '../hooks/useDialogA11y'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import type { Project } from '../types/project'
 import { StudioIcon } from './Icons'
+import { ModalShell } from './ui/ModalShell'
 
 export interface StudioAuditCheckItem {
   name: string
@@ -103,8 +103,6 @@ export const HealthCheckModal: React.FC<HealthCheckModalProps> = ({
   useEffect(() => {
     void runScan(checkLoudness)
   }, [runScan, checkLoudness])
-
-  const dialogRef = useDialogA11y(!embedded, safeClose, { busy: fixing })
 
   const handleAutoFix = async (fixCodes?: string[]): Promise<void> => {
     if (!window.directCut?.runProjectHealthCheck || fixing) return
@@ -594,24 +592,14 @@ export const HealthCheckModal: React.FC<HealthCheckModalProps> = ({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !fixing) safeClose()
-      }}
+    <ModalShell
+      onClose={safeClose}
+      busy={fixing}
+      ariaLabel={unifiedTitle}
+      data-testid="health-check-modal"
+      sheetClassName="modal-sheet health-sheet"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={unifiedTitle}
-        data-testid="health-check-modal"
-        className="modal-sheet health-sheet"
-      >
-        {content}
-      </div>
-    </div>
+      {content}
+    </ModalShell>
   )
 }

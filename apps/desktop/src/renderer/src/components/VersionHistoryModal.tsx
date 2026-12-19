@@ -2,9 +2,9 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { useDialogA11y } from '../hooks/useDialogA11y'
 import type { AppLanguage } from '../i18n'
 import type { Project } from '../types/project'
+import { ModalShell } from './ui/ModalShell'
 
 interface VersionItem {
   id: string
@@ -55,7 +55,6 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({
   const isOpen = open ?? Boolean(embedded)
   const safeClose = onClose ?? (() => {})
   const zh = language === 'zh-CN'
-  const dialogRef = useDialogA11y(isOpen && !embedded, safeClose)
 
   const [versions, setVersions] = useState<VersionItem[]>([])
   const [projectKey, setProjectKey] = useState('')
@@ -302,25 +301,16 @@ export const VersionHistoryModal: React.FC<VersionHistoryModalProps> = ({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      data-shortcut-surface="modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) safeClose()
-      }}
+    <ModalShell
+      open={isOpen}
+      onClose={safeClose}
+      busy={busy}
+      ariaLabel={zh ? '工程版本快照与自动里程碑' : 'Project Version History'}
+      data-testid="versions-modal"
+      sheetShortcutSurface
+      sheetClassName="modal-sheet versions-modal"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={zh ? '工程版本快照与自动里程碑' : 'Project Version History'}
-        data-testid="versions-modal"
-        data-shortcut-surface="modal"
-        className="modal-sheet versions-modal"
-      >
-        {content}
-      </div>
-    </div>
+      {content}
+    </ModalShell>
   )
 }

@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import type { StudioTemplateInfo } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { ModalShell } from '../../components/ui/ModalShell'
 import '../styles/studio-workbenches-a.css'
 
 export interface TemplateDetailModalProps {
@@ -53,18 +54,6 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
     setDetailTab('workflow')
   }, [template?.id, activeLang])
 
-  useEffect(() => {
-    if (!template) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [template, onClose])
-
   const relatedTemplates = useMemo(() => {
     if (!template) return []
     return allTemplates
@@ -91,12 +80,13 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
       ]
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card tpl-modal-card"
-        data-testid="modal-template-detail"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalShell
+      onClose={onClose}
+      busy={busy}
+      ariaLabel={template.name}
+      data-testid="modal-template-detail"
+      sheetClassName="modal-card tpl-modal-card"
+    >
         <div className="panel-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <span className="panel-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -306,7 +296,6 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </ModalShell>
   )
 }

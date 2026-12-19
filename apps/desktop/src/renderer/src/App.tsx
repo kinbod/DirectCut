@@ -12,6 +12,7 @@ import type {
   TranscriptWordItem
 } from '../../preload/index.d'
 import { ContextMenu } from './components/ContextMenu'
+import { AppModalsHost, MODAL_PREFETCH_LOADERS } from './components/AppModalsHost'
 import { MagicNotePopover } from './components/MagicNotePopover'
 import type { FolderDraftMode } from './components/MediaLibraryPane'
 import type { GeneratedTakeEntry } from './components/ResourceDockPane'
@@ -136,6 +137,7 @@ import {
 } from '../../shared/wave2Catalog'
 import { readBrandStorage, writeBrandStorage } from '../../shared/brand'
 import { useAutoMilestones } from './hooks/useAutoMilestones'
+import { useCommandPaletteActions } from './hooks/useCommandPaletteActions'
 import { useIdlePrefetch } from './hooks/useIdlePrefetch'
 
 // Lightweight pure helpers inlined to avoid pulling PreviewStagePane / studioTypes / i18nStudio into the cold-start main bundle
@@ -337,18 +339,7 @@ const loadInspectorCaptions = () => import('./components/InspectorCaptions')
 const loadInspectorEffects = () => import('./components/InspectorEffects')
 const loadMotionPickerPanel = () => import('./components/MotionPickerPanel')
 
-// Lazy-loaded heavy modals & command bar (split into on-demand async chunks + idle-prefetched after first paint)
-const loadCaseLibraryModal = () => import('./components/CaseLibraryModal')
-const loadExportModal = () => import('./components/ExportModal')
-const loadHealthCheckModal = () => import('./components/HealthCheckModal')
-const loadMagicBar = () => import('./components/MagicBar')
-const loadMcpAgentsModal = () => import('./components/McpAgentsModal')
-const loadSettingsModal = () => import('./components/SettingsModal')
-const loadShortcutsModal = () => import('./components/ShortcutsModal')
-const loadTranscriptEditorPanel = () => import('./components/TranscriptEditorPanel')
-const loadVersionHistoryModal = () => import('./components/VersionHistoryModal')
-const loadVisualGalleryModal = () => import('./components/VisualGalleryModal')
-const loadMulticamModal = () => import('./components/MulticamModal')
+// Lazy-loaded magic overlays (heavy modal chunks live in AppModalsHost)
 const loadMagicThinkingOverlay = () => import('./components/MagicThinkingOverlay')
 const loadMagicShowOverlay = () => import('./components/MagicShowOverlay')
 
@@ -358,19 +349,9 @@ const IDLE_PREFETCH_EDIT_ONLY = [
   loadInspectorEffects,
   loadMotionPickerPanel,
   loadInspectorCaptions,
-  loadExportModal,
-  loadSettingsModal,
-  loadMagicBar,
   loadMagicThinkingOverlay,
   loadMagicShowOverlay,
-  loadTranscriptEditorPanel,
-  loadVersionHistoryModal,
-  loadVisualGalleryModal,
-  loadMulticamModal,
-  loadMcpAgentsModal,
-  loadHealthCheckModal,
-  loadShortcutsModal,
-  loadCaseLibraryModal
+  ...MODAL_PREFETCH_LOADERS
 ] as const
 
 // Full 6-stage idle prefetch prioritizes EditStage, ProduceStage & CommandPalette so Ctrl+4/Ctrl+5/Ctrl+K open instantaneously
@@ -382,19 +363,9 @@ const IDLE_PREFETCH_FULL = [
   loadInspectorEffects,
   loadMotionPickerPanel,
   loadInspectorCaptions,
-  loadExportModal,
-  loadSettingsModal,
-  loadMagicBar,
   loadMagicThinkingOverlay,
   loadMagicShowOverlay,
-  loadTranscriptEditorPanel,
-  loadVersionHistoryModal,
-  loadVisualGalleryModal,
-  loadMulticamModal,
-  loadMcpAgentsModal,
-  loadHealthCheckModal,
-  loadShortcutsModal,
-  loadCaseLibraryModal
+  ...MODAL_PREFETCH_LOADERS
 ] as const
 
 const STAGE_LOADING_FALLBACK = <div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />
@@ -410,23 +381,6 @@ const EditStageReadyNotifier: React.FC<{ onReady: () => void }> = ({ onReady }) 
   return null
 }
 
-const CaseLibraryModal = React.lazy(() => loadCaseLibraryModal().then((m) => ({ default: m.CaseLibraryModal })))
-const ExportModal = React.lazy(() => loadExportModal().then((m) => ({ default: m.ExportModal })))
-const HealthCheckModal = React.lazy(() => loadHealthCheckModal().then((m) => ({ default: m.HealthCheckModal })))
-const MagicBar = React.lazy(() => loadMagicBar().then((m) => ({ default: m.MagicBar })))
-const McpAgentsModal = React.lazy(() => loadMcpAgentsModal().then((m) => ({ default: m.McpAgentsModal })))
-const SettingsModal = React.lazy(() => loadSettingsModal().then((m) => ({ default: m.SettingsModal })))
-const ShortcutsModal = React.lazy(() => loadShortcutsModal().then((m) => ({ default: m.ShortcutsModal })))
-const TranscriptEditorPanel = React.lazy(() =>
-  loadTranscriptEditorPanel().then((m) => ({ default: m.TranscriptEditorPanel }))
-)
-const VersionHistoryModal = React.lazy(() =>
-  loadVersionHistoryModal().then((m) => ({ default: m.VersionHistoryModal }))
-)
-const VisualGalleryModal = React.lazy(() =>
-  loadVisualGalleryModal().then((m) => ({ default: m.VisualGalleryModal }))
-)
-const MulticamModal = React.lazy(() => loadMulticamModal().then((m) => ({ default: m.MulticamModal })))
 const MagicThinkingOverlay = React.lazy(() =>
   loadMagicThinkingOverlay().then((m) => ({ default: m.MagicThinkingOverlay }))
 )
@@ -4002,30 +3956,6 @@ export function App(): React.ReactElement {
   }, [importFiles])
 
   useEffect(() => {
-    if (!pendingCloseTab) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        void confirmCloseTab('cancel')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [confirmCloseTab, pendingCloseTab])
-
-  useEffect(() => {
-    if (!pendingDeleteMedia) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        setPendingDeleteMedia(null)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [pendingDeleteMedia])
-
-  useEffect(() => {
     if (!interactiveMattePickMode) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -4807,281 +4737,42 @@ export function App(): React.ReactElement {
     )
   }, [applyReturnedRoomJson, language, showToast])
 
-  const commandActions: CommandPaletteAction[] = useMemo(() => {
-    const zh = language === 'zh-CN'
-    const visibleStages = getVisibleStages(editOnlyMode)
-    const stageCmds: CommandPaletteAction[] = visibleStages.map((st) => ({
-      id: `stage-${st.id}`,
-      category: zh ? '阶段' : 'Stage',
-      label: zh ? `切换到「${getStageLabel(st, language)}」阶段` : `Switch to ${getStageLabel(st, language)}`,
-      hint: getVisibleSubModes(st.id, editOnlyMode)
-        .map((m) => getSubModeLabel(m, language))
-        .join(' / '),
-      shortcut: st.shortcutLabel,
-      keywords: `${st.id} ${st.labelZh} ${st.labelEn}`,
-      icon: st.icon,
-      run: () => selectStage(st.id)
-    }))
-
-    const subModeCmds: CommandPaletteAction[] = visibleStages.flatMap((st) =>
-      getVisibleSubModes(st.id, editOnlyMode).map((sub) => ({
-        id: `sub-${sub.id}`,
-        category: getStageLabel(st, language),
-        label: zh ? `打开「${getSubModeLabel(sub, language)}」` : `Open ${getSubModeLabel(sub, language)}`,
-        keywords: `${sub.id} ${sub.labelZh} ${sub.labelEn}`,
-        icon: sub.icon,
-        run: () => selectSubMode(sub.id)
-      }))
-    )
-
-    const studioCmds: CommandPaletteAction[] = editOnlyMode
-      ? []
-      : [
-          {
-            id: 'studio-add-shot',
-            category: zh ? '制片' : 'Produce',
-            label: zh ? '新增分镜镜头' : 'Add Storyboard Shot',
-            keywords: 'add shot new 新建 镜头 分镜',
-            icon: 'plus',
-            run: async () => {
-              await studio.ensureStudioLoaded()
-              await studio.handleAddShot()
-              selectSubMode('mode-video')
-            }
-          },
-          {
-            id: 'studio-render-current',
-            category: zh ? '制片' : 'Produce',
-            label: zh ? '渲染当前镜头 Draft' : 'Render Current Shot Draft',
-            shortcut: 'R',
-            keywords: 'render draft shot 渲染 当前镜头',
-            icon: 'bolt',
-            run: async () => {
-              await studio.ensureStudioLoaded()
-              studio.handleRenderCurrentShot()
-            }
-          },
-          {
-            id: 'studio-batch-draft',
-            category: zh ? '制片' : 'Produce',
-            label: zh ? '批量 Draft 智能入队' : 'Batch Draft Render Queue',
-            shortcut: 'Shift+R',
-            keywords: 'batch draft render 批量',
-            icon: 'bolt',
-            run: async () => {
-              await studio.ensureStudioLoaded()
-              studio.handleBatchDraft()
-            }
-          },
-          {
-            id: 'studio-to-timeline',
-            category: zh ? '制片' : 'Produce',
-            label: zh ? '分镜片段上时间线' : 'Send Storyboard Shots to Timeline',
-            keywords: 'timeline shots sync 上时间线',
-            icon: 'scissors',
-            run: async () => {
-              await studio.ensureStudioLoaded()
-              await handlePushStudioShotsToTimeline({ action: 'append' })
-            }
-          },
-          {
-            id: 'studio-byoa',
-            category: 'AI',
-            label: zh ? '打开 BYOA 编程 Agent 导演抽屉' : 'Open BYOA Agent Director Drawer',
-            keywords: 'byoa agent codex claude',
-            icon: 'bot',
-            run: () => setByoaDrawerOpen(true)
-          },
-          {
-            id: 'sys-tela-settings',
-            category: zh ? '设置' : 'Settings',
-            label: zh ? '打开 AI 引擎 (Tela) 与模型库设置' : 'Open AI Engine (Tela) Settings',
-            keywords: 'tela engine model download 设置 引擎 模型',
-            icon: 'gear',
-            run: openTelaSettings
-          }
-        ]
-
-    const coreCmds: CommandPaletteAction[] = [
-      {
-        id: 'proj-new',
-        category: zh ? '工程' : 'Project',
-        label: zh ? '新建剪辑工程页签' : 'New Project Tab',
-        shortcut: 'Ctrl+N',
-        keywords: 'new project tab 新建',
-        icon: 'plus',
-        run: () => {
-          createNewTab()
-          selectSubMode('mode-edit-timeline')
-        }
-      },
-      {
-        id: 'proj-open',
-        category: zh ? '工程' : 'Project',
-        label: zh ? '打开本地工程 (.dcut / .room)' : 'Open Project File',
-        shortcut: 'Ctrl+O',
-        keywords: 'open project room dcut 打开',
-        icon: 'folder',
-        run: () => void handleOpenRoom()
-      },
-      {
-        id: 'proj-save',
-        category: zh ? '工程' : 'Project',
-        label: zh ? '保存当前工程' : 'Save Current Project',
-        shortcut: 'Ctrl+S',
-        keywords: 'save project 保存',
-        icon: 'save',
-        run: () => void handleSaveRoom(false)
-      },
-      {
-        id: 'proj-import',
-        category: zh ? '媒体' : 'Media',
-        label: zh ? '导入视频 / 音频 / 图片素材' : 'Import Media Files',
-        shortcut: 'Ctrl+I',
-        keywords: 'import media 导入 素材',
-        icon: 'folder',
-        run: () => handleOpenImport()
-      },
-      {
-        id: 'edit-auto-edit',
-        category: zh ? '剪辑' : 'Edit',
-        label: zh ? 'AI 一键混剪' : 'AI Auto-Edit',
-        keywords: 'auto edit montage 混剪 自动剪辑',
-        icon: 'spark',
-        run: () => {
-          selectSubMode('mode-edit-timeline')
-          void handleAutoEdit()
-        }
-      },
-      {
-        id: 'edit-auto-captions',
-        category: zh ? '剪辑' : 'Edit',
-        label: zh ? '一键识别语音并添加样式字幕' : 'One-Click Auto Captions',
-        keywords: 'captions subtitle whisper 字幕',
-        icon: 'message',
-        run: () => {
-          selectSubMode('mode-edit-timeline')
-          void handleOneClickAutoCaptions()
-        }
-      },
-      {
-        id: 'edit-proxy-toggle',
-        category: zh ? '剪辑' : 'Edit',
-        label: zh
-          ? `${project.proxyEnabled ? '关闭' : '开启'} 4K 媒体代理`
-          : `${project.proxyEnabled ? 'Disable' : 'Enable'} Media Proxy`,
-        keywords: 'proxy 4k 代理',
-        icon: 'film',
-        run: () => void handleToggleProxy()
-      },
-      {
-        id: 'deliver-export',
-        category: zh ? '交付' : 'Deliver',
-        label: zh ? '打开成片导出交付页' : 'Open Delivery Export Workbench',
-        shortcut: 'Ctrl+E',
-        keywords: 'export mp4 mov prores 导出',
-        icon: 'rocket',
-        run: () => {
-          selectSubMode('mode-export')
-        }
-      },
-      {
-        id: 'deliver-health',
-        category: zh ? '交付' : 'Deliver',
-        label: zh ? '运行统一工程体检' : 'Run Project Health Check',
-        keywords: 'health audit check 体检 巡检',
-        icon: 'shield',
-        run: openUnifiedHealthCheck
-      },
-      {
-        id: 'deliver-versions',
-        category: zh ? '交付' : 'Deliver',
-        label: zh ? '打开版本快照历史' : 'Open Version Snapshots',
-        keywords: 'versions snapshot history 快照 版本',
-        icon: 'clock',
-        run: () => selectSubMode('mode-versions')
-      },
-      {
-        id: 'sys-settings',
-        category: zh ? '设置' : 'Settings',
-        label: zh ? '打开偏好设置' : 'Open Preferences',
-        shortcut: 'Ctrl+,',
-        keywords: 'settings preferences 设置',
-        icon: 'gear',
-        run: () => {
-          setSettingsInitialTab('general')
-          setShowSettings(true)
-        }
-      },
-      {
-        id: 'sys-shortcuts',
-        category: zh ? '设置' : 'Settings',
-        label: zh ? '查看作用域快捷键' : 'View Scoped Shortcuts',
-        shortcut: '?',
-        keywords: 'shortcuts keymap 快捷键',
-        icon: 'bulb',
-        run: () => setShowShortcuts(true)
-      },
-      {
-        id: 'sys-theme-cycle',
-        category: zh ? '外观' : 'Appearance',
-        label: zh ? '切换界面主题（暗黑 / 深灰 / 琥珀 / 亮色）' : 'Cycle Theme (Dark / Grey / Amber / Light)',
-        keywords: 'theme dark light amber grey 主题',
-        icon: resolvedTheme === 'light' ? 'sun' : 'moon',
-        run: handleCycleTheme
-      },
-      {
-        id: 'sys-density-toggle',
-        category: zh ? '外观' : 'Appearance',
-        label: zh
-          ? `切换界面密度（当前：${uiDensity === 'compact' ? '紧凑' : '标准'}）`
-          : `Toggle UI Density (${uiDensity})`,
-        keywords: 'density compact comfortable 密度 紧凑 标准',
-        icon: 'sliders',
-        run: () => handleChangeUiDensity(uiDensity === 'compact' ? 'comfortable' : 'compact')
-      },
-      {
-        id: 'sys-lang-toggle',
-        category: zh ? '外观' : 'Appearance',
-        label: zh ? '切换界面语言为 English' : 'Switch Language to 简体中文',
-        keywords: 'language english chinese 语言 中文 英文',
-        icon: 'globe',
-        run: () => handleChangeLanguage(zh ? 'en' : 'zh-CN', false)
-      },
-      {
-        id: 'sys-mcp',
-        category: 'MCP',
-        label: zh ? '查看 MCP 服务器与 Agent 接入配置' : 'Open MCP Server & Agent Connections',
-        keywords: 'mcp agent claude codex cursor',
-        icon: 'plug',
-        run: () => setShowMcpModal(true)
-      }
-    ]
-
-    return [...stageCmds, ...subModeCmds, ...studioCmds, ...coreCmds]
-  }, [
-    createNewTab,
-    editOnlyMode,
-    handleAutoEdit,
-    handleChangeLanguage,
-    handleChangeUiDensity,
-    handleCycleTheme,
-    handleOneClickAutoCaptions,
-    handleOpenImport,
-    handleOpenRoom,
-    handlePushStudioShotsToTimeline,
-    handleSaveRoom,
-    handleToggleProxy,
+  const commandActions: CommandPaletteAction[] = useCommandPaletteActions({
     language,
-    openTelaSettings,
-    openUnifiedHealthCheck,
-    project.proxyEnabled,
+    editOnlyMode,
+    proxyEnabled: Boolean(project.proxyEnabled),
     resolvedTheme,
+    uiDensity,
     selectStage,
     selectSubMode,
-    studio,
-    uiDensity
-  ])
+    ensureStudioLoaded: studio.ensureStudioLoaded,
+    onStudioAddShot: studio.handleAddShot,
+    onStudioRenderCurrentShot: studio.handleRenderCurrentShot,
+    onStudioBatchDraft: studio.handleBatchDraft,
+    onPushStudioShotsToTimeline: useCallback(
+      () => handlePushStudioShotsToTimeline({ action: 'append' }),
+      [handlePushStudioShotsToTimeline]
+    ),
+    onOpenByoaDrawer: useCallback(() => setByoaDrawerOpen(true), []),
+    onOpenTelaSettings: openTelaSettings,
+    onCreateNewTab: createNewTab,
+    onOpenRoom: useCallback(() => void handleOpenRoom(), [handleOpenRoom]),
+    onSaveRoom: useCallback(() => void handleSaveRoom(false), [handleSaveRoom]),
+    onOpenImport: handleOpenImport,
+    onAutoEdit: useCallback(() => void handleAutoEdit(), [handleAutoEdit]),
+    onOneClickAutoCaptions: useCallback(() => void handleOneClickAutoCaptions(), [handleOneClickAutoCaptions]),
+    onToggleProxy: useCallback(() => void handleToggleProxy(), [handleToggleProxy]),
+    onOpenUnifiedHealthCheck: openUnifiedHealthCheck,
+    onOpenGeneralSettings: useCallback(() => {
+      setSettingsInitialTab('general')
+      setShowSettings(true)
+    }, []),
+    onOpenShortcuts: useCallback(() => setShowShortcuts(true), []),
+    onCycleTheme: handleCycleTheme,
+    onChangeUiDensity: handleChangeUiDensity,
+    onChangeLanguage: useCallback((lang) => handleChangeLanguage(lang, false), [handleChangeLanguage]),
+    onOpenMcpModal: useCallback(() => setShowMcpModal(true), [])
+  })
 
   return (
     <>
@@ -5902,314 +5593,102 @@ export function App(): React.ReactElement {
         />
       )}
 
-      <Suspense fallback={null}>
-        {showShortcuts && (
-          <ShortcutsModal
-            language={language}
-            onClose={() => setShowShortcuts(false)}
-            onToast={showToast}
-          />
-        )}
-
-        {showSettings && (
-          <SettingsModal
-            language={language}
-            theme={theme}
-            resolvedTheme={resolvedTheme}
-            initialTab={settingsInitialTab}
-            initialTelaSubTab={settingsInitialTelaSubTab}
-            initialPackId={settingsInitialPackId}
-            onActiveTabChange={setSettingsInitialTab}
-            timeStyle={timeStyle}
-            uiDensity={uiDensity}
-            editOnlyMode={editOnlyMode}
-            defaultStartInEdit={defaultStartInEdit}
-            autoSaveEnabled={autoSaveEnabled}
-            hideMagic={hideMagic}
-            proxyEnabled={Boolean(project.proxyEnabled)}
-            swarmEnabled={swarmEnabled}
-            mcpPort={mcpStatus?.port || 47920}
-            mcpToolCount={mcpStatus?.toolCount ?? MCP_SSOT_TOOL_COUNT}
-            onChangeLanguage={(lang) => handleChangeLanguage(lang, false)}
-            onChangeTheme={handleChangeTheme}
-            onChangeTimeStyle={handleChangeTimeStyle}
-            onChangeUiDensity={handleChangeUiDensity}
-            onToggleEditOnlyMode={handleToggleEditOnlyMode}
-            onToggleDefaultStartInEdit={handleToggleDefaultStartInEdit}
-            onToggleAutoSave={handleToggleAutoSave}
-            onToggleHideMagic={handleToggleHideMagic}
-            onToggleProxy={() => void handleToggleProxy()}
-            onToggleSwarm={(next) => {
-              setSwarmEnabled(next)
-              void window.directCut?.setMagicConfig?.({ swarmEnabled: next })
-            }}
-            onTelaStatusChange={(st) => studio.setTelaStatus(st)}
-            onOpenMcp={() => setShowMcpModal(true)}
-            onOpenShortcuts={() => setShowShortcuts(true)}
-            onToast={showToast}
-            onClose={() => setShowSettings(false)}
-          />
-        )}
-
-        {showCases && (
-          <CaseLibraryModal
-            language={language}
-            loadingCaseId={caseLoadingId}
-            loadingMode={caseLoadingMode}
-            onLoadCase={(item, mode) => void handleLoadCase(item, mode)}
-            onImportDemoPack={() => void handleLoadSamples()}
-            onClose={() => setShowCases(false)}
-          />
-        )}
-
-        {showHealthModal && (
-          <HealthCheckModal
-            project={project}
-            language={language}
-            studioAuditReport={studioHealthReport}
-            onRefreshStudioAudit={
-              editOnlyMode
-                ? undefined
-                : () => {
-                    void studio.ensureStudioLoaded().then(() => studio.handleRunAudit('draft'))
-                  }
-            }
-            onApplyFixedProject={(nextProj, summaryMsg) => {
-              mutateProject(() => nextProj)
-              showToast(summaryMsg, 3200)
-            }}
-            onClose={() => setShowHealthModal(false)}
-          />
-        )}
-
-        {showExport && (
-          <ExportModal
-            project={project}
-            projectName={projectTitle}
-            language={language}
-            initialTimeSec={playheadRef.current}
-            onClose={() => setShowExport(false)}
-            onExportEnqueued={(filename) => showToast(`${ex.exportEnqueuedToast}: ${filename}`, 2800)}
-          />
-        )}
-
-        {showMcpModal && (
-          <McpAgentsModal
-            status={mcpStatus}
-            language={language}
-            onStatusChange={setMcpStatus}
-            onClose={() => setShowMcpModal(false)}
-          />
-        )}
-
-        {showMagicBar && (
-          <MagicBar
-            open={showMagicBar}
-            project={project}
-            language={language}
-            playheadRef={playheadRef}
-            selectedClipId={selectedClipId}
-            swarmEnabled={swarmEnabled}
-            onSwarmEnabledChange={setSwarmEnabled}
-            onClose={() => setShowMagicBar(false)}
-            onAutoEdit={() => void handleAutoEdit()}
-            onRecordHistory={recordMagicHistory}
-            onToast={(msg) => showToast(msg, 3200)}
-            onMagicStageChange={handleMagicStageEvent}
-            onStartShowPlan={(plan) => triggerShowPlan(plan)}
-            onMagicNote={(note) => scheduleMagicNote(note, 350)}
-            onApplyPartialProject={(roomJson) => {
-              try {
-                const parsed = JSON.parse(roomJson) as { project?: Project }
-                const raw = (parsed.project ?? parsed) as Project
-                if (raw && Array.isArray(raw.clips)) {
-                  mutateProject(() => normalizeLoadedProject(raw))
-                }
-              } catch {
-                // ignore malformed partial project
+      <AppModalsHost
+        language={language}
+        project={project}
+        projectPath={projectPath}
+        projectTitle={projectTitle}
+        selectedClipId={selectedClipId}
+        selectedClip={selectedClip}
+        playheadRef={playheadRef}
+        uiPlayhead={uiPlayhead}
+        thumbs={thumbs}
+        activeSubMode={activeSubMode}
+        selectSubMode={selectSubMode}
+        theme={theme}
+        resolvedTheme={resolvedTheme}
+        timeStyle={timeStyle}
+        uiDensity={uiDensity}
+        editOnlyMode={editOnlyMode}
+        defaultStartInEdit={defaultStartInEdit}
+        autoSaveEnabled={autoSaveEnabled}
+        hideMagic={hideMagic}
+        swarmEnabled={swarmEnabled}
+        setSwarmEnabled={setSwarmEnabled}
+        showShortcuts={showShortcuts}
+        setShowShortcuts={setShowShortcuts}
+        showSettings={showSettings}
+        setShowSettings={setShowSettings}
+        settingsInitialTab={settingsInitialTab}
+        setSettingsInitialTab={setSettingsInitialTab}
+        settingsInitialTelaSubTab={settingsInitialTelaSubTab}
+        settingsInitialPackId={settingsInitialPackId}
+        showCases={showCases}
+        setShowCases={setShowCases}
+        caseLoadingId={caseLoadingId}
+        caseLoadingMode={caseLoadingMode}
+        showHealthModal={showHealthModal}
+        setShowHealthModal={setShowHealthModal}
+        studioHealthReport={studioHealthReport}
+        showExport={showExport}
+        setShowExport={setShowExport}
+        showMcpModal={showMcpModal}
+        setShowMcpModal={setShowMcpModal}
+        mcpStatus={mcpStatus}
+        setMcpStatus={setMcpStatus}
+        showMagicBar={showMagicBar}
+        setShowMagicBar={setShowMagicBar}
+        showTranscriptPanel={showTranscriptPanel}
+        setShowTranscriptPanel={setShowTranscriptPanel}
+        showVersionsModal={showVersionsModal}
+        setShowVersionsModal={setShowVersionsModal}
+        showGalleryModal={showGalleryModal}
+        setShowGalleryModal={setShowGalleryModal}
+        galleryInitialTab={galleryInitialTab}
+        showMulticamModal={showMulticamModal}
+        setShowMulticamModal={setShowMulticamModal}
+        pendingCloseTab={pendingCloseTab}
+        confirmCloseTab={confirmCloseTab}
+        pendingDeleteMedia={pendingDeleteMedia}
+        setPendingDeleteMedia={setPendingDeleteMedia}
+        onDeleteMediaAssets={handleDeleteMediaAssets}
+        showToast={showToast}
+        mutateProject={mutateProject}
+        seekTo={seekTo}
+        onChangeLanguage={(lang) => handleChangeLanguage(lang, false)}
+        onChangeTheme={handleChangeTheme}
+        onChangeTimeStyle={handleChangeTimeStyle}
+        onChangeUiDensity={handleChangeUiDensity}
+        onToggleEditOnlyMode={handleToggleEditOnlyMode}
+        onToggleDefaultStartInEdit={handleToggleDefaultStartInEdit}
+        onToggleAutoSave={handleToggleAutoSave}
+        onToggleHideMagic={handleToggleHideMagic}
+        onToggleProxy={() => void handleToggleProxy()}
+        onTelaStatusChange={(st) => studio.setTelaStatus(st)}
+        onLoadCase={(item, mode) => void handleLoadCase(item, mode)}
+        onLoadSamples={() => void handleLoadSamples()}
+        onRefreshStudioAudit={
+          editOnlyMode
+            ? undefined
+            : () => {
+                void studio.ensureStudioLoaded().then(() => studio.handleRunAudit('draft'))
               }
-            }}
-          />
-        )}
-
-        {showTranscriptPanel && (
-          <TranscriptEditorPanel
-            open={showTranscriptPanel}
-            language={language}
-            project={project}
-            playhead={playheadRef.current}
-            onSeek={(t) => seekTo(t)}
-            onApplyRoomJson={(roomJson, toastMsg) => {
-              try {
-                const parsed = JSON.parse(roomJson) as { project?: Project }
-                const raw = (parsed.project ?? parsed) as Project
-                if (raw && Array.isArray(raw.clips)) {
-                  mutateProject(() => normalizeLoadedProject(raw))
-                  if (toastMsg) showToast(toastMsg, 2600)
-                }
-              } catch {
-                showToast(language === 'zh-CN' ? '应用脚本变更失败' : 'Failed to apply transcript edit', 2600)
-              }
-            }}
-            onToast={(msg, ms) => showToast(msg, ms ?? 2600)}
-            onClose={() => {
-              setShowTranscriptPanel(false)
-              if (activeSubMode === 'mode-edit-script') selectSubMode('mode-edit-timeline')
-            }}
-          />
-        )}
-
-        {showVersionsModal && (
-          <VersionHistoryModal
-            open={showVersionsModal}
-            language={language}
-            project={project}
-            projectPath={projectPath}
-            projectTitle={projectTitle}
-            onRestoreRoomJson={(roomJson, label) => {
-              try {
-                const parsed = JSON.parse(roomJson) as { project?: Project }
-                const raw = (parsed.project ?? parsed) as Project
-                if (raw && Array.isArray(raw.clips)) {
-                  mutateProject(() => normalizeLoadedProject(raw))
-                  showToast(label, 3000)
-                }
-              } catch {
-                showToast(language === 'zh-CN' ? '恢复快照失败' : 'Failed to parse snapshot', 2600)
-              }
-            }}
-            onToast={(msg, ms) => showToast(msg, ms ?? 2600)}
-            onClose={() => setShowVersionsModal(false)}
-          />
-        )}
-
-        {showGalleryModal && (
-          <VisualGalleryModal
-            open={showGalleryModal}
-            language={language}
-            project={project}
-            playhead={uiPlayhead}
-            selectedClip={selectedClip}
-            initialTab={galleryInitialTab}
-            onClose={() => {
-              setShowGalleryModal(false)
-              if (activeSubMode === 'mode-edit-gallery') selectSubMode('mode-edit-timeline')
-            }}
-            onApplyFx={handleApplyGalleryFx}
-            onApplyTransition={handleApplyGalleryTransition}
-            onApplyLook={handleApplyGalleryLook}
-            onApplyLayout={(layoutId) => void handleApplyNamedLayout(layoutId)}
-            onApplyTextAnimation={handleApplyGalleryTextAnimation}
-            onApplyMotion={(motion) => updateSelectedClip({ motion })}
-            onAddShape={(shapeKind) => handleAddShape(shapeKind)}
-            onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
-            onInsertSoundAsset={handleInsertSoundAsset}
-          />
-        )}
-
-        {showMulticamModal && (
-          <MulticamModal
-            open={showMulticamModal}
-            language={language}
-            project={project}
-            playhead={uiPlayhead}
-            thumbs={thumbs}
-            onClose={() => {
-              setShowMulticamModal(false)
-              if (activeSubMode === 'mode-edit-multicam') selectSubMode('mode-edit-timeline')
-            }}
-            onApplyProject={(nextProj) => mutateProject(() => normalizeLoadedProject(nextProj))}
-            onMutateProject={mutateProject}
-            onToast={(msg) => showToast(msg, 2600)}
-          />
-        )}
-      </Suspense>
-
-      {pendingCloseTab && (
-        <div
-          className="modal-backdrop"
-          data-shortcut-surface="modal"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) void confirmCloseTab('cancel')
-          }}
-        >
-          <div
-            className="modal-sheet unsaved-confirm-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={ex.unsavedCloseTitle}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') void confirmCloseTab('cancel')
-            }}
-          >
-            <div className="unsaved-confirm-title">{ex.unsavedCloseTitle}</div>
-            <div className="unsaved-confirm-body">
-              {ex.unsavedCloseBody}
-              <div className="unsaved-confirm-name mono">{pendingCloseTab.title}</div>
-            </div>
-            <div className="unsaved-confirm-actions">
-              <button type="button" className="pill-btn" onClick={() => void confirmCloseTab('cancel')}>
-                {ex.unsavedCancel}
-              </button>
-              <button type="button" className="pill-btn danger" onClick={() => void confirmCloseTab('discard')}>
-                {ex.unsavedDiscardClose}
-              </button>
-              <button type="button" autoFocus className="pill-btn prominent" onClick={() => void confirmCloseTab('save')}>
-                {ex.unsavedSaveAndClose}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {pendingDeleteMedia && (
-        <div
-          className="modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPendingDeleteMedia(null)
-          }}
-        >
-          <div
-            className="modal-sheet unsaved-confirm-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={language === 'zh-CN' ? '删除正在使用的素材？' : 'Delete media in use?'}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setPendingDeleteMedia(null)
-            }}
-          >
-            <div className="unsaved-confirm-title">
-              {language === 'zh-CN' ? '确认删除正在使用的素材？' : 'Delete media used on timeline?'}
-            </div>
-            <div className="unsaved-confirm-body">
-              {language === 'zh-CN'
-                ? `所选素材正在时间轴中被 ${pendingDeleteMedia.clipCount} 个片段使用。删除素材将同时移除这些片段（可撤销）。`
-                : `This media is referenced by ${pendingDeleteMedia.clipCount} clip(s) on the timeline. Removing it will also delete those clips (undoable).`}
-              <div className="unsaved-confirm-name mono">
-                {pendingDeleteMedia.assetNames.slice(0, 3).join(', ')}
-                {pendingDeleteMedia.assetNames.length > 3 ? ` (+${pendingDeleteMedia.assetNames.length - 3})` : ''}
-              </div>
-            </div>
-            <div className="unsaved-confirm-actions">
-              <button type="button" className="pill-btn" onClick={() => setPendingDeleteMedia(null)}>
-                {ex.unsavedCancel}
-              </button>
-              <button
-                type="button"
-                autoFocus
-                className="pill-btn danger"
-                onClick={() => {
-                  const ids = pendingDeleteMedia.assetIds
-                  setPendingDeleteMedia(null)
-                  handleDeleteMediaAssets(ids)
-                }}
-              >
-                {language === 'zh-CN' ? '删除素材及关联片段' : 'Delete Media & Clips'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+        }
+        onAutoEdit={() => void handleAutoEdit()}
+        onRecordMagicHistory={recordMagicHistory}
+        onMagicStageChange={handleMagicStageEvent}
+        onStartShowPlan={(plan) => triggerShowPlan(plan)}
+        onMagicNote={(note) => scheduleMagicNote(note, 350)}
+        onApplyGalleryFx={handleApplyGalleryFx}
+        onApplyGalleryTransition={handleApplyGalleryTransition}
+        onApplyGalleryLook={handleApplyGalleryLook}
+        onApplyNamedLayout={(layoutId) => void handleApplyNamedLayout(layoutId)}
+        onApplyGalleryTextAnimation={handleApplyGalleryTextAnimation}
+        onUpdateSelectedClipMotion={(motion) => updateSelectedClip({ motion })}
+        onAddShape={(shapeKind) => handleAddShape(shapeKind)}
+        onAddTransitionClip={(kind, dur) => handleAddTransitionClip(kind, dur)}
+        onInsertSoundAsset={handleInsertSoundAsset}
+      />
 
       {(magicStage !== 'idle' || magicGhostClips.length > 0) && (
         <Suspense fallback={null}>
