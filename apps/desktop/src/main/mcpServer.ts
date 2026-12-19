@@ -150,6 +150,7 @@ export interface DesktopMcpToolDelegate {
     args: Record<string, unknown>,
     ctx: { clientName: string; draftToken: string }
   ) => Promise<DesktopMcpToolResult | null>
+  shouldAugmentToolResult?: (toolName: string) => boolean
   augmentToolResult?: (
     toolName: string,
     args: Record<string, unknown>,
@@ -522,6 +523,8 @@ export class DesktopMcpServer {
     const groupsQuery = parsedUrl.searchParams.get('groups') || ''
     const incAliasesRaw = (parsedUrl.searchParams.get('include_aliases') || '').trim().toLowerCase()
     const includeAliasesQuery = incAliasesRaw === '1' || incAliasesRaw === 'true' || incAliasesRaw === 'yes'
+    const compactRaw = (parsedUrl.searchParams.get('compact') || '').trim().toLowerCase()
+    const compactQuery = compactRaw === '1' || compactRaw === 'true' || compactRaw === 'yes'
     const fromHeader = String(headers['x-directcut-from'] || headers['x-editroom-from'] || '')
       .trim()
       .toLowerCase()
@@ -643,11 +646,12 @@ export class DesktopMcpServer {
         groupsQuery || (typeof prevParams.groups === 'string' && prevParams.groups.trim().length > 0)
       )
       const shouldInjectEditOnlyGroups = this.editOnlyMode && !hasExplicitGroups
-      if (groupsQuery || includeAliasesQuery || shouldInjectEditOnlyGroups) {
+      if (groupsQuery || includeAliasesQuery || compactQuery || shouldInjectEditOnlyGroups) {
         const nextParams: Record<string, unknown> = { ...prevParams }
         if (groupsQuery && !nextParams.groups) nextParams.groups = groupsQuery
         else if (shouldInjectEditOnlyGroups) nextParams.groups = MCP_EDIT_ONLY_GROUPS
         if (includeAliasesQuery && nextParams.include_aliases === undefined) nextParams.include_aliases = true
+        if (compactQuery && nextParams.compact === undefined) nextParams.compact = true
         dispatchBodyStr = JSON.stringify({ ...parsed, params: nextParams })
       }
     }
@@ -875,7 +879,12 @@ export class DesktopMcpServer {
     }
 
     let payload = result.responseJson
-    if (method === 'tools/call' && toolName && this.toolDelegate?.augmentToolResult) {
+    const shouldAugment =
+      method === 'tools/call' &&
+      Boolean(toolName) &&
+      Boolean(this.toolDelegate?.augmentToolResult) &&
+      (!this.toolDelegate?.shouldAugmentToolResult || this.toolDelegate.shouldAugmentToolResult(toolName))
+    if (shouldAugment && this.toolDelegate?.augmentToolResult) {
       try {
         const respObj = JSON.parse(payload) as {
           result?: { isError?: boolean; content?: Array<{ type?: string; text?: string }> }

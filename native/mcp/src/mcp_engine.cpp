@@ -1024,6 +1024,10 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
         if (!inc_aliases && params.contains("include_aliases") && params["include_aliases"].is_boolean()) {
             inc_aliases = params["include_aliases"].get<bool>();
         }
+        bool compact = opts.compact;
+        if (!compact && params.contains("compact") && params["compact"].is_boolean()) {
+            compact = params["compact"].get<bool>();
+        }
         std::string eff_groups;
         {
             std::lock_guard<std::mutex> lk(mu_);
@@ -1032,7 +1036,7 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
         res.response = {
             {"jsonrpc", "2.0"},
             {"id", id},
-            {"result", {{"tools", tool_definitions_filtered(eff_groups, inc_aliases)}}}
+            {"result", {{"tools", tool_definitions_filtered(eff_groups, inc_aliases, compact)}}}
         };
         return res;
     }

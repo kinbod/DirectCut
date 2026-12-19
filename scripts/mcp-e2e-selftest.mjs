@@ -6780,6 +6780,38 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
       )
 
+      // 12m-1b: HTTP ?compact=1 & params.compact=true contract and payload reduction
+      const gAllFull = (await rpcQuery('groups=all', 'tools/list', {})).data?.result?.tools || []
+      const gAllCompactQ = (await rpcQuery('groups=all&compact=1', 'tools/list', {})).data?.result?.tools || []
+      const gAllCompactP = (await rpcQuery('groups=all', 'tools/list', { compact: true })).data?.result?.tools || []
+      const fullBytes = JSON.stringify(gAllFull).length
+      const compactBytes = JSON.stringify(gAllCompactQ).length
+      const compactMatch =
+        gAllCompactQ.length === 135 &&
+        gAllCompactP.length === 135 &&
+        JSON.stringify(gAllCompactQ) === JSON.stringify(gAllCompactP)
+      let compactSchemaOk = compactMatch
+      for (let i = 0; compactSchemaOk && i < gAllFull.length; i++) {
+        const f = gAllFull[i]
+        const c = gAllCompactQ[i]
+        if (f.name !== c.name || 'title' in c || 'annotations' in c) {
+          compactSchemaOk = false
+          break
+        }
+        const fProps = Object.keys(f.inputSchema?.properties || {}).sort()
+        const cProps = Object.keys(c.inputSchema?.properties || {}).sort()
+        if (JSON.stringify(fProps) !== JSON.stringify(cProps)) {
+          compactSchemaOk = false
+          break
+        }
+      }
+      const savedPct = fullBytes > 0 ? ((fullBytes - compactBytes) * 100) / fullBytes : 0
+      assertCheck(
+        'MCP_OPT.http_compact_tools_list',
+        compactSchemaOk && savedPct >= 35,
+        `fullB=${fullBytes} compactB=${compactBytes} saved=${savedPct.toFixed(1)}% match=${compactMatch}`
+      )
+
       // 12m-2: 9 MCP Resources (directcut://) + 7 legacy directstudio:// read compatibility
       const resListResp = await rpc('resources/list', {})
       const resItems = resListResp.data?.result?.resources || []
@@ -6808,8 +6840,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
       assertCheck(
         'MERGE_P2.resources_9_and_legacy_7_read',
-        all9Ok && all7LegacyOk && grpDoc.total_tools === 135 && grpDoc.total_aliases === 14,
-        `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases}`
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 135 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
+        `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases} compactUsage=${Boolean(grpDoc.usage?.compact_query)}`
       )
 
       // 12m-3: Prepare real local media from demo media (for Studio takes & assets)

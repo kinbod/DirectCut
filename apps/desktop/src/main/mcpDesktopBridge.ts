@@ -161,7 +161,16 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
     return cleared
   }
 
+  const augmentedTools = new Set([
+    'get_telemetry',
+    'export_status',
+    'organize_media',
+    'model_manager',
+    'set_ui_state'
+  ])
+
   const delegate: DesktopMcpToolDelegate = {
+    shouldAugmentToolResult: (toolName: string) => augmentedTools.has(toolName),
     async interceptToolCall(toolName, args): Promise<DesktopMcpToolResult | null> {
       // #135 manage_engine (+ legacy alias get_hardware_and_tela_status) -> Desktop TelaEngineManager
       if (toolName === 'manage_engine' || toolName === 'get_hardware_and_tela_status') {

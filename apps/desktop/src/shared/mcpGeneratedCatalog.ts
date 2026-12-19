@@ -15,7 +15,7 @@ export const MCP_SSOT_VERSION = '2.0.0' as const
 export const MCP_SSOT_TOOL_COUNT = 135 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '73b31812a110fe7a8f18795041908c256f89f9440320d90bb3191f5aeecd3bce' as const
+export const MCP_SSOT_SHA256 = '4541c141b1e83cd7f2a5bfa1938eaca9438a59f848e8c69eed3081bfcb50ea43' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',

@@ -37,23 +37,9 @@ bool is_tela_config_disabled_env() {
 }
 
 fs::path resolve_tela_config_file_path() {
-    const std::string env_p = trim_str(env_str_bridge("DIRECTCUT_TELA_CONFIG_PATH"));
-    if (!env_p.empty()) {
-        const std::string low = to_lower(env_p);
-        if (low == "none" || low == "disabled" || low == "off") return {};
-        return utf8_to_path(env_p);
-    }
-#ifdef _WIN32
-    const std::string appdata = trim_str(env_str_bridge("APPDATA"));
-    if (!appdata.empty()) {
-        return utf8_to_path(appdata) / "DirectCut" / "engines" / "tela.json";
-    }
-#endif
-    const std::string home = trim_str(env_str_bridge("HOME"));
-    if (!home.empty()) {
-        return utf8_to_path(home) / ".config" / "DirectCut" / "engines" / "tela.json";
-    }
-    return fs::temp_directory_path() / "DirectCut" / "engines" / "tela.json";
+    if (is_tela_config_disabled_env()) return {};
+    const std::string cfg = trim_str(directstudio::default_local_tela_config_path());
+    return cfg.empty() ? fs::path{} : utf8_to_path(cfg);
 }
 
 fs::path resolve_tela_catalog_file_path(const std::string& samples_dir) {

@@ -78,6 +78,7 @@ public:
     struct DispatchOptions {
         std::string groups_query;
         bool include_aliases = false;
+        bool compact = false;
     };
 
     McpEngine(DecoderPool& decoders, WgpuCompositor& gpu);
@@ -86,7 +87,11 @@ public:
     // Static handshake, 135-tool catalog & 9 MCP Resources (usable headless without opening the editor).
     static const std::string& instructions();
     static nlohmann::json tool_definitions();
-    static nlohmann::json tool_definitions_filtered(const std::string& groups_csv, bool include_aliases = false);
+    static nlohmann::json tool_definitions_filtered(
+        const std::string& groups_csv,
+        bool include_aliases = false,
+        bool compact = false
+    );
     static nlohmann::json resource_definitions();
     static nlohmann::json read_static_resource(const std::string& uri);
     static std::optional<nlohmann::json> handle_handshake(

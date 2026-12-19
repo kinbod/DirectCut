@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -82,8 +84,11 @@ nlohmann::json build_groups_resource_payload() {
         {"aliases", std::move(aliases_arr)},
         {"usage", {
             {"all_tools_query", "http://127.0.0.1:47920/mcp?groups=all"},
+            {"compact_query", "http://127.0.0.1:47920/mcp?groups=all&compact=1"},
             {"edit_only_query", "http://127.0.0.1:47920/mcp?groups=edit,media,export,system"},
+            {"edit_compact_query", "http://127.0.0.1:47920/mcp?groups=edit,media,export,system&compact=1"},
             {"studio_only_query", "http://127.0.0.1:47920/mcp?groups=studio"},
+            {"studio_compact_query", "http://127.0.0.1:47920/mcp?groups=studio&compact=1"},
             {"include_aliases_query", "http://127.0.0.1:47920/mcp?groups=all&include_aliases=true"},
             {"env_var", "DIRECTCUT_MCP_GROUPS"}
         }}
@@ -111,11 +116,94 @@ nlohmann::json McpEngine::tool_definitions() {
     return build_mcp_tool_schemas();
 }
 
-nlohmann::json McpEngine::tool_definitions_filtered(const std::string& groups_csv, bool include_aliases) {
-    const auto& all_defs = build_mcp_tool_schemas();
-    const std::string norm = lower_ascii_s(trim_ascii_s(groups_csv));
-    const bool allow_all = norm.empty() || norm == "all" || norm == "*";
+std::string compact_first_sentence_utf8(const std::string& raw, std::size_t max_bytes = 140) {
+    std::string s = trim_ascii_s(raw);
+    if (s.empty()) return s;
+    std::size_t cut = s.size();
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '.' || s[i] == '\n') {
+            if (s[i] == '.' && i + 1 < s.size() && s[i + 1] != ' ' && s[i + 1] != '\t' && s[i + 1] != '\n') {
+                continue;
+            }
+            cut = (s[i] == '.') ? (i + 1) : i;
+            break;
+        }
+    }
+    if (cut > max_bytes) {
+        cut = max_bytes;
+        while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) {
+            --cut;
+        }
+        if (cut > 3) {
+            const std::size_t sp = s.rfind(' ', cut);
+            if (sp != std::string::npos && sp >= max_bytes / 2) cut = sp;
+            return trim_ascii_s(s.substr(0, cut)) + "...";
+        }
+    }
+    return trim_ascii_s(s.substr(0, cut));
+}
 
+void strip_schema_descriptions(nlohmann::json& node) {
+    if (!node.is_object()) return;
+    if (node.contains("properties") && node["properties"].is_object()) {
+        for (auto it = node["properties"].begin(); it != node["properties"].end(); ++it) {
+            if (it.value().is_object()) {
+                it.value().erase("description");
+                strip_schema_descriptions(it.value());
+            }
+        }
+    }
+    if (node.contains("items")) {
+        if (node["items"].is_object()) {
+            node["items"].erase("description");
+            strip_schema_descriptions(node["items"]);
+        } else if (node["items"].is_array()) {
+            for (auto& el : node["items"]) {
+                if (el.is_object()) {
+                    el.erase("description");
+                    strip_schema_descriptions(el);
+                }
+            }
+        }
+    }
+    for (const char* kw : {"oneOf", "anyOf", "allOf"}) {
+        if (node.contains(kw) && node[kw].is_array()) {
+            for (auto& el : node[kw]) {
+                if (el.is_object()) {
+                    el.erase("description");
+                    strip_schema_descriptions(el);
+                }
+            }
+        }
+    }
+    if (node.contains("additionalProperties") && node["additionalProperties"].is_object()) {
+        node["additionalProperties"].erase("description");
+        strip_schema_descriptions(node["additionalProperties"]);
+    }
+}
+
+nlohmann::json compact_tool_def(const nlohmann::json& full) {
+    nlohmann::json out = nlohmann::json::object();
+    if (full.contains("name")) out["name"] = full["name"];
+    if (full.contains("description") && full["description"].is_string()) {
+        out["description"] = compact_first_sentence_utf8(full["description"].get<std::string>());
+    }
+    if (full.contains("inputSchema")) {
+        nlohmann::json schema = full["inputSchema"];
+        strip_schema_descriptions(schema);
+        out["inputSchema"] = std::move(schema);
+    }
+    return out;
+}
+
+nlohmann::json McpEngine::tool_definitions_filtered(
+    const std::string& groups_csv,
+    bool include_aliases,
+    bool compact
+) {
+    const std::string norm = lower_ascii_s(trim_ascii_s(groups_csv));
+    bool allow_all = norm.empty() || norm == "all" || norm == "*";
+    std::vector<std::string> sorted_groups;
     std::unordered_set<std::string> allowed_groups;
     if (!allow_all) {
         std::istringstream iss(norm);
@@ -124,19 +212,43 @@ nlohmann::json McpEngine::tool_definitions_filtered(const std::string& groups_cs
             tok = trim_ascii_s(tok);
             if (!tok.empty()) {
                 if (tok == "all" || tok == "*") {
+                    allow_all = true;
                     allowed_groups.clear();
+                    sorted_groups.clear();
                     break;
                 }
-                allowed_groups.insert(tok);
+                if (allowed_groups.insert(tok).second) {
+                    sorted_groups.push_back(tok);
+                }
             }
         }
+        std::sort(sorted_groups.begin(), sorted_groups.end());
     }
 
+    std::string cache_key = allow_all ? "all" : "";
+    if (!allow_all) {
+        for (std::size_t i = 0; i < sorted_groups.size(); ++i) {
+            if (i > 0) cache_key.push_back(',');
+            cache_key += sorted_groups[i];
+        }
+    }
+    cache_key += include_aliases ? "|a=1" : "|a=0";
+    cache_key += compact ? "|c=1" : "|c=0";
+
+    static std::mutex cache_mu;
+    static std::unordered_map<std::string, nlohmann::json> cache;
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        auto it = cache.find(cache_key);
+        if (it != cache.end()) return it->second;
+    }
+
+    const auto& all_defs = build_mcp_tool_schemas();
     nlohmann::json out = nlohmann::json::array();
     for (std::size_t i = 0; i < mcp_ssot::kSsotMcpToolCount && i < all_defs.size(); ++i) {
         const std::string grp(mcp_ssot::kSsotToolCatalog[i].group);
         if (allow_all || allowed_groups.empty() || allowed_groups.count(grp) > 0) {
-            out.push_back(all_defs[i]);
+            out.push_back(compact ? compact_tool_def(all_defs[i]) : all_defs[i]);
         }
     }
 
@@ -159,18 +271,24 @@ nlohmann::json McpEngine::tool_definitions_filtered(const std::string& groups_cs
                     break;
                 }
             }
-            out.push_back({
+            nlohmann::json alias_def = {
                 {"name", std::string(alias.old_name)},
                 {"title", "[Deprecated] " + std::string(alias.old_name)},
                 {"description", "[DEPRECATED in v2.0.0 -> renamed to " + std::string(alias.target_name) +
                                 ", removed in " + std::string(alias.remove_in) + "] " + std::string(alias.hint)},
                 {"inputSchema", std::move(target_schema)},
                 {"annotations", std::move(target_ann)}
-            });
+            };
+            out.push_back(compact ? compact_tool_def(alias_def) : std::move(alias_def));
         }
     }
 
-    return out;
+    {
+        std::lock_guard<std::mutex> lk(cache_mu);
+        if (cache.size() >= 64) cache.clear();
+        auto [it, _] = cache.emplace(std::move(cache_key), std::move(out));
+        return it->second;
+    }
 }
 
 nlohmann::json McpEngine::resource_definitions() {
@@ -391,7 +509,11 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         if (!inc_aliases && params.contains("include_aliases") && params["include_aliases"].is_boolean()) {
             inc_aliases = params["include_aliases"].get<bool>();
         }
-        return ok({{"tools", tool_definitions_filtered(groups_csv, inc_aliases)}});
+        bool compact = opts.compact;
+        if (!compact && params.contains("compact") && params["compact"].is_boolean()) {
+            compact = params["compact"].get<bool>();
+        }
+        return ok({{"tools", tool_definitions_filtered(groups_csv, inc_aliases, compact)}});
     }
     if (method == "resources/list") return ok({{"resources", resource_definitions()}});
     if (method == "resources/read") {

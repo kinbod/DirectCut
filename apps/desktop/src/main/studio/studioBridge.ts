@@ -223,7 +223,10 @@ export async function callStudioTool<T = Record<string, unknown>>(
     let isError = Boolean(parsed.result?.isError)
 
     // 5. 若有桌面后置增强器（augmentToolResult），同步叠加桌面队列/状态
-    if (delegate?.augmentToolResult) {
+    if (
+      delegate?.augmentToolResult &&
+      (!delegate.shouldAugmentToolResult || delegate.shouldAugmentToolResult(cleanName))
+    ) {
       try {
         const augmented = await delegate.augmentToolResult(cleanName, safeArgs, nativeObject, isError, callCtx)
         if (augmented) {

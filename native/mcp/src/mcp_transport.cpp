@@ -78,13 +78,16 @@ std::string extract_draft_query(const std::string& path) {
 void launch_detached(const std::string& command) {
     if (command.empty()) return;
 #ifdef _WIN32
-    STARTUPINFOA si{};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, command.c_str(), static_cast<int>(command.size()), nullptr, 0);
+    if (needed <= 0) return;
+    std::wstring wide_cmd(static_cast<size_t>(needed) + 1u, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, command.c_str(), static_cast<int>(command.size()), wide_cmd.data(), needed);
+    STARTUPINFOW si{};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESHOWWINDOW;
     si.wShowWindow = SW_SHOWNOACTIVATE;
     PROCESS_INFORMATION pi{};
-    std::string mutable_cmd = command;
-    if (CreateProcessA(nullptr, mutable_cmd.data(), nullptr, nullptr, FALSE,
+    if (CreateProcessW(nullptr, wide_cmd.data(), nullptr, nullptr, FALSE,
                        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi)) {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -325,6 +328,8 @@ void McpHttpServer::handle_client(intptr_t client_fd) {
     dispatch_opts.groups_query = extract_query_param(path, "groups");
     const std::string inc_a = to_lower_str(trim_ws(extract_query_param(path, "include_aliases")));
     dispatch_opts.include_aliases = (inc_a == "1" || inc_a == "true" || inc_a == "yes");
+    const std::string compact_q = to_lower_str(trim_ws(extract_query_param(path, "compact")));
+    dispatch_opts.compact = (compact_q == "1" || compact_q == "true" || compact_q == "yes");
     std::string session = headers["mcp-session-id"];
     std::string client_name = from_hdr.empty() ? "Agent" : display_client_name(from_hdr);
     if (req_json.value("method", "") == "initialize") {

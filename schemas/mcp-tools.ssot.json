@@ -223,8 +223,7 @@
         "type": "object",
         "properties": {
           "asset_id": {
-            "type": "string",
-            "description": "A library item's id."
+            "type": "string"
           },
           "moment_length": {
             "type": "number",
@@ -252,8 +251,7 @@
         "type": "object",
         "properties": {
           "asset_id": {
-            "type": "string",
-            "description": "A library item's id."
+            "type": "string"
           },
           "words": {
             "type": "boolean",
@@ -281,8 +279,7 @@
         "type": "object",
         "properties": {
           "asset_id": {
-            "type": "string",
-            "description": "A library item's id."
+            "type": "string"
           },
           "frames": {
             "type": "integer",
@@ -355,8 +352,7 @@
         "type": "object",
         "properties": {
           "asset_id": {
-            "type": "string",
-            "description": "A library item's id."
+            "type": "string"
           },
           "notes": {
             "type": "string",
@@ -408,8 +404,7 @@
         "type": "object",
         "properties": {
           "asset_id": {
-            "type": "string",
-            "description": "A library item's id."
+            "type": "string"
           },
           "clip_id": {
             "type": "string",
@@ -569,8 +564,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "start": {
             "type": "number",
@@ -603,8 +597,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "end": {
             "type": "number",
@@ -640,8 +633,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "preserve_pitch": {
             "type": "boolean",
@@ -678,8 +670,7 @@
             "description": "Speed before and after (default 1)."
           },
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "curve_points": {
             "type": "array",
@@ -951,8 +942,7 @@
             "description": "Timeline time inside the clip."
           },
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           }
         },
         "required": [
@@ -1146,8 +1136,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "fade_in": {
             "type": "number",
@@ -1916,8 +1905,7 @@
             ]
           },
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "flip_h": {
             "type": "boolean",
@@ -2242,8 +2230,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           }
         },
         "required": [
@@ -2292,8 +2279,7 @@
         "type": "object",
         "properties": {
           "clip_id": {
-            "type": "string",
-            "description": "A clip's id."
+            "type": "string"
           },
           "start": {
             "type": "number",
@@ -5146,8 +5132,7 @@
             "description": "When true, clears all In/Out/Loop animations on target clip(s)."
           },
           "clip_id": {
-            "type": "string",
-            "description": "Target visual clip id."
+            "type": "string"
           },
           "clip_ids": {
             "type": "array",
@@ -5189,7 +5174,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list",
               "add",
@@ -5259,7 +5243,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list",
               "insert",
@@ -5354,7 +5337,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list",
               "create",
@@ -5411,7 +5393,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "add",
               "update",
@@ -5427,8 +5408,7 @@
             "description": "ChromaKey V2 object: {on, blue, threshold, feather, auto_pick, key_color (#RRGGBB), spill, clip_black, clip_white, shadows, restore, view_matte}."
           },
           "clip_id": {
-            "type": "string",
-            "description": "Target visual clip id."
+            "type": "string"
           },
           "corners": {
             "type": "number",
@@ -5528,7 +5508,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "stabilize_analyze",
               "set_stabilize",
@@ -5573,7 +5552,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "set_mix",
               "export_stems",
@@ -5648,7 +5626,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list_voices",
               "synthesize"
@@ -5755,7 +5732,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list_devices",
               "start",
@@ -5821,7 +5797,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "set_enabled",
               "status",
@@ -5864,7 +5839,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "add_point",
               "remove_point",
@@ -5876,8 +5850,7 @@
             ]
           },
           "clip_id": {
-            "type": "string",
-            "description": "Target visual clip id."
+            "type": "string"
           },
           "enabled": {
             "type": "boolean",
@@ -6020,7 +5993,6 @@
         "properties": {
           "action": {
             "type": "string",
-            "description": "Operation to perform.",
             "enum": [
               "list",
               "inspect",
@@ -6701,8 +6673,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "patch": {
             "type": "object",
@@ -6787,8 +6758,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "firstFrameAssetId": {
             "type": "string",
@@ -6836,8 +6806,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "prompt": {
             "type": "string",
@@ -6874,8 +6843,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "action": {
             "type": "string",
@@ -6918,8 +6886,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "async": {
             "type": "boolean",
@@ -6934,8 +6901,7 @@
             "description": "Optional VRAM budget override (e.g. auto, 3gb, 6gb)."
           },
           "outPath": {
-            "type": "string",
-            "description": "Optional explicit output path."
+            "type": "string"
           }
         },
         "required": [
@@ -6959,8 +6925,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "tier": {
             "type": "string",
@@ -6984,8 +6949,7 @@
             "description": "Optional VRAM budget override."
           },
           "outPath": {
-            "type": "string",
-            "description": "Optional explicit output path."
+            "type": "string"
           }
         },
         "required": [
@@ -7098,8 +7062,7 @@
             "description": "Enqueue asynchronously (default false)."
           },
           "outPath": {
-            "type": "string",
-            "description": "Optional explicit output path."
+            "type": "string"
           }
         },
         "required": []
@@ -7324,8 +7287,7 @@
         "type": "object",
         "properties": {
           "shotId": {
-            "type": "string",
-            "description": "Shot ID."
+            "type": "string"
           },
           "leftTakeId": {
             "type": "string",

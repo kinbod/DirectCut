@@ -3259,6 +3259,11 @@ app.whenReady().then(() => {
       }
       return res
     },
+    shouldAugmentToolResult(toolName) {
+      return mcpDesktopBridge?.delegate.shouldAugmentToolResult
+        ? mcpDesktopBridge.delegate.shouldAugmentToolResult(toolName)
+        : false
+    },
     augmentToolResult(toolName, args, nativeData, nativeIsError, ctx) {
       return mcpDesktopBridge?.delegate.augmentToolResult
         ? mcpDesktopBridge.delegate.augmentToolResult(toolName, args, nativeData, nativeIsError, ctx)

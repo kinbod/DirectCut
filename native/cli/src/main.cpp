@@ -15237,6 +15237,64 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
               " groups=" + std::to_string(n_edit) + "/" + std::to_string(n_studio) + "/" +
               std::to_string(n_media) + "/" + std::to_string(n_export) + "/" + std::to_string(n_system) +
               " aliases=" + std::to_string(n_all_aliases));
+
+        // 2b. Compact schema mode, thread-safe cache determinism, and full contract preservation
+        McpEngine::DispatchOptions opts_full;
+        opts_full.groups_query = "all";
+        McpEngine::DispatchOptions opts_cmp;
+        opts_cmp.groups_query = "all";
+        opts_cmp.compact = true;
+        const auto r_full = rpc("tools/list", nlohmann::json::object(), opts_full);
+        const auto r_cmp1 = rpc("tools/list", nlohmann::json::object(), opts_cmp);
+        const auto r_cmp2 = rpc("tools/list", {{"compact", true}}, opts_full);
+        const auto r_rev = rpc("tools/list", nlohmann::json::object(), McpEngine::DispatchOptions{"studio,edit", false, true});
+        const auto r_fwd = rpc("tools/list", nlohmann::json::object(), McpEngine::DispatchOptions{"edit,studio", false, true});
+        const auto& arr_full = r_full["result"]["tools"];
+        const auto& arr_cmp = r_cmp1["result"]["tools"];
+        const size_t full_bytes = arr_full.dump().size();
+        const size_t cmp_bytes = arr_cmp.dump().size();
+        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 135 && arr_cmp.size() == 135 &&
+                           r_cmp1["result"] == r_cmp2["result"] && r_rev["result"] == r_fwd["result"];
+        for (size_t i = 0; contract_ok && i < arr_full.size(); ++i) {
+            const auto& tf = arr_full[i];
+            const auto& tc = arr_cmp[i];
+            if (tf["name"] != tc["name"] || tc.contains("title") || tc.contains("annotations")) {
+                contract_ok = false;
+                break;
+            }
+            const auto& sf = tf["inputSchema"];
+            const auto& sc = tc["inputSchema"];
+            if (sf.value("required", nlohmann::json::array()) != sc.value("required", nlohmann::json::array())) {
+                contract_ok = false;
+                break;
+            }
+            const auto& pf = sf.contains("properties") ? sf["properties"] : nlohmann::json::object();
+            const auto& pc = sc.contains("properties") ? sc["properties"] : nlohmann::json::object();
+            if (pf.size() != pc.size()) {
+                contract_ok = false;
+                break;
+            }
+            for (auto it = pf.begin(); it != pf.end(); ++it) {
+                if (!pc.contains(it.key()) || pc[it.key()].contains("description")) {
+                    contract_ok = false;
+                    break;
+                }
+                if (it.value().contains("type") && pc[it.key()].value("type", nlohmann::json()) != it.value()["type"]) {
+                    contract_ok = false;
+                    break;
+                }
+                if (it.value().contains("enum") && pc[it.key()].value("enum", nlohmann::json()) != it.value()["enum"]) {
+                    contract_ok = false;
+                    break;
+                }
+            }
+        }
+        const bool shrunk_ok = full_bytes > 0 && cmp_bytes * 100 <= full_bytes * 65;
+        check("MCP_OPT.compact_schema_cache_and_contract",
+              contract_ok && shrunk_ok,
+              "contract=" + std::to_string(contract_ok) + " fullB=" + std::to_string(full_bytes) +
+              " compactB=" + std::to_string(cmp_bytes) +
+              " savedPct=" + std::to_string(full_bytes > 0 ? (100.0 * (full_bytes - cmp_bytes) / full_bytes) : 0.0));
     }
 
     // 3. 9 MCP Resources (directcut:// primary + 7 directstudio:// legacy read compatibility)
@@ -15275,7 +15333,8 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         }
         const auto grp_rr = rpc("resources/read", {{"uri", "directcut://tools/groups"}});
         const auto grp_j = nlohmann::json::parse(grp_rr["result"]["contents"][0].value("text", "{}"));
-        const bool grp_json_ok = grp_j.value("total_tools", 0) == 135 && grp_j.value("total_aliases", 0) == 14;
+        const bool grp_json_ok = grp_j.value("total_tools", 0) == 135 && grp_j.value("total_aliases", 0) == 14 &&
+                                 grp_j.contains("usage") && grp_j["usage"].contains("compact_query");
         check("MERGE_P2.resources_9_and_legacy_uri_compat",
               caps_ok && all_9_read && all_legacy_read && grp_json_ok,
               "caps=" + std::to_string(caps_ok) + " r9=" + std::to_string(all_9_read) +
