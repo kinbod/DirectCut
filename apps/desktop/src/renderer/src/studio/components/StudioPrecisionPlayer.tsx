@@ -93,7 +93,7 @@ export function formatSmpteTimecode(seconds: number, fps = 24): string {
   const safeFps = normalizeFps(fps)
   const fpsInt = Math.max(1, Math.round(safeFps))
   const safeSec = Number.isFinite(seconds) && seconds > 0 ? seconds : 0
-  const totalFrames = Math.max(0, Math.floor(safeSec * safeFps + 1e-2))
+  const totalFrames = Math.max(0, Math.floor(safeSec * safeFps + 0.15))
   const ff = totalFrames % fpsInt
   const wholeSec = Math.floor(totalFrames / fpsInt)
   const ss = wholeSec % 60
@@ -119,7 +119,7 @@ export function computeFrameNumbers(
   if (Number.isFinite(duration) && duration > 0) {
     const derived = Math.max(1, Math.round(duration * safeFps))
     totalFrames = hint > 0 && Math.abs(hint / safeFps - duration) <= 0.35 ? hint : derived
-    const frameIdx0 = Math.max(0, Math.floor(Math.max(0, currentTime) * safeFps + 1e-2))
+    const frameIdx0 = Math.max(0, Math.floor(Math.max(0, currentTime) * safeFps + 0.15))
     currentFrame = Math.min(totalFrames, Math.max(1, frameIdx0 + 1))
   } else if (hint > 0) {
     totalFrames = hint

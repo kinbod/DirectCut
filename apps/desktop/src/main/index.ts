@@ -1527,16 +1527,53 @@ app.whenReady().then(() => {
     }
   })
 
+  const enrichDcutJsonWithStudio = (roomJson: string, filePath: string): string => {
+    if (!/\.dcut$/i.test(filePath)) return roomJson
+    const addon = getNativeAddon()
+    if (!addon?.exportStudioProjectJson) return roomJson
+    try {
+      const studioStr = addon.exportStudioProjectJson()
+      if (!studioStr) return roomJson
+      const doc = JSON.parse(roomJson) as Record<string, unknown>
+      const studioObj = JSON.parse(studioStr) as Record<string, unknown>
+      if (doc && typeof doc === 'object' && studioObj && typeof studioObj === 'object') {
+        doc.version = 2
+        doc.studio = studioObj
+        if (doc.project && typeof doc.project === 'object') {
+          delete (doc.project as Record<string, unknown>).studioProjectPath
+        }
+        return JSON.stringify(doc, null, 2) + '\n'
+      }
+    } catch {
+      // preserve original roomJson on any merge error
+    }
+    return roomJson
+  }
+
+  const syncOpenedDcutStudioToNative = (content: string, filePath: string): void => {
+    const addon = getNativeAddon()
+    if (!addon?.importStudioProjectJson) return
+    try {
+      const parsed = JSON.parse(content) as Record<string, unknown>
+      if (parsed && typeof parsed === 'object' && parsed.studio && typeof parsed.studio === 'object') {
+        addon.importStudioProjectJson(JSON.stringify(parsed.studio), filePath)
+      }
+    } catch {
+      // ignore non-unified or malformed json
+    }
+  }
+
   ipcMain.handle('project:open-dialog', async () => {
     const res = await dialog.showOpenDialog({
       title: 'Open DirectCut Project',
-      filters: [{ name: 'DirectCut / Editroom Project', extensions: ['room', 'dcut', 'cutplay'] }],
+      filters: [{ name: 'DirectCut Project (.dcut / .room)', extensions: ['dcut', 'room', 'cutplay'] }],
       properties: ['openFile']
     })
     if (res.canceled || res.filePaths.length === 0) return null
     const filePath = res.filePaths[0]
     try {
       const content = await fsp.readFile(filePath, 'utf-8')
+      syncOpenedDcutStudioToNative(content, filePath)
       recordRecentProject(filePath)
       return { ok: true as const, filePath, content }
     } catch (err) {
@@ -1560,6 +1597,7 @@ app.whenReady().then(() => {
         return { ok: false as const, filePath: abs, reason: 'missing' as const, error: 'Project file not found' }
       }
       const content = await fsp.readFile(abs, 'utf-8')
+      syncOpenedDcutStudioToNative(content, abs)
       recordRecentProject(abs)
       return { ok: true as const, filePath: abs, content }
     } catch (err) {
@@ -1742,9 +1780,10 @@ app.whenReady().then(() => {
       ]
     })
     if (res.canceled || !res.filePath) return null
+    const finalJson = enrichDcutJsonWithStudio(roomJson, res.filePath)
     const tmpPath = `${res.filePath}.${process.pid}.${Date.now()}.tmp`
     try {
-      writeFileSync(tmpPath, roomJson, 'utf-8')
+      writeFileSync(tmpPath, finalJson, 'utf-8')
       renameSync(tmpPath, res.filePath)
     } catch {
       try {
@@ -1752,7 +1791,7 @@ app.whenReady().then(() => {
       } catch {
         // ignore cleanup error
       }
-      writeFileSync(res.filePath, roomJson, 'utf-8')
+      writeFileSync(res.filePath, finalJson, 'utf-8')
     }
     recordRecentProject(res.filePath)
     return res.filePath
@@ -1765,9 +1804,10 @@ app.whenReady().then(() => {
     if (!isSupportedProjectFilePath(filePath)) {
       return { ok: false, error: 'Silent save only allows .room, .dcut or .cutplay files' }
     }
+    const finalJson = enrichDcutJsonWithStudio(roomJson, filePath)
     const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
     try {
-      await fsp.writeFile(tmpPath, roomJson, 'utf-8')
+      await fsp.writeFile(tmpPath, finalJson, 'utf-8')
       await fsp.rename(tmpPath, filePath)
       return { ok: true, savedAt: Date.now() }
     } catch (err) {

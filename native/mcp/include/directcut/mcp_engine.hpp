@@ -113,6 +113,8 @@ public:
     void load_project(Project p, const std::string& title = "Untitled", const std::string& file_path = "");
     Project snapshot_project() const;
     std::string serialize_project_json() const;
+    std::string export_studio_project_json() const;
+    bool import_studio_project_json(const std::string& studio_json, const std::string& file_path = "");
     std::string project_title() const;
     std::string project_file_path() const;
     bool set_playhead(double sec, bool playing = false);

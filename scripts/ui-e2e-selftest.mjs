@@ -1506,16 +1506,22 @@ async function runUiSuite(cdp) {
       await sleep(160)
     }
     if (!(await evalJson(`Boolean(document.querySelector('[data-testid="select-blend-mode"]'))`)) && tlRectForClick) {
-      await clickAt(tlRectForClick.x + 80, tlRectForClick.y + 36 + 56 * 2 + 28)
-      await sleep(180)
-      if (await getRect('[data-testid="inspector-tab-video"]')) {
-        await clickSelector('[data-testid="inspector-tab-video"]')
+      for (const row of [0, 1, 2, 3, 4]) {
+        await clickAt(tlRectForClick.x + 90, tlRectForClick.y + 36 + 56 * row + 24)
         await sleep(160)
+        const vTab = await getRect('[data-testid="inspector-tab-video"]')
+        if (vTab && vTab.width > 0) {
+          await clickSelector('[data-testid="inspector-tab-video"]')
+          await sleep(160)
+        }
+        if (await evalJson(`Boolean(document.querySelector('[data-testid="select-blend-mode"]'))`)) break
       }
     }
   }
 
-  const blendAndFlipAudit = await evalJson(`(() => {
+  const blendAndFlipAudit = await waitFor(
+    () =>
+      evalJson(`(() => {
     const sel = document.querySelector('[data-testid="select-blend-mode"]');
     const fh = document.querySelector('[data-testid="btn-flip-h"]');
     const fv = document.querySelector('[data-testid="btn-flip-v"]');
@@ -1534,7 +1540,10 @@ async function runUiSuite(cdp) {
       fvActive: fv.classList.contains('active'),
       noOverflow: sr.right <= ir.right + 1 && fhr.right <= ir.right + 1 && fvr.right <= ir.right + 1 && fhr.right <= fvr.left + 1
     };
-  })()`)
+  })()`),
+    'blend mode and flip controls rendered',
+    4000
+  ).catch(() => null)
 
   // Interact with Blend Mode select and Flip H/V buttons then restore
   let blendFlipInteractOk = false

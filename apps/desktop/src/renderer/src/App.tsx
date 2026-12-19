@@ -1170,6 +1170,8 @@ export function App(): React.ReactElement {
     },
     [editOnlyMode]
   )
+  const selectSubModeRef = useRef(selectSubMode)
+  selectSubModeRef.current = selectSubMode
 
   const selectStage = useCallback(
     (nextStage: ShellStageId) => {
@@ -1229,6 +1231,8 @@ export function App(): React.ReactElement {
     onNotify: (msg, level) => pushNotification(msg, level ?? 'info'),
     onNavigateSubMode: selectSubMode
   })
+  const studioRef = useRef(studio)
+  studioRef.current = studio
 
   const handleChangeLanguage = useCallback(
     (nextLang: AppLanguage, fromMcp = false) => {
@@ -1740,6 +1744,56 @@ export function App(): React.ReactElement {
         setShowGalleryModal(patch.modal === 'gallery')
         setShowMulticamModal(patch.modal === 'multicam')
       }
+      if (
+        patch.stage === 'start' ||
+        patch.stage === 'assets' ||
+        patch.stage === 'compose' ||
+        patch.stage === 'produce' ||
+        patch.stage === 'edit' ||
+        patch.stage === 'deliver' ||
+        typeof patch.subview === 'string'
+      ) {
+        const st =
+          patch.stage === 'start' ||
+          patch.stage === 'assets' ||
+          patch.stage === 'compose' ||
+          patch.stage === 'produce' ||
+          patch.stage === 'edit' ||
+          patch.stage === 'deliver'
+            ? patch.stage
+            : activeStageRef.current
+        const sv = typeof patch.subview === 'string' ? patch.subview : ''
+        let targetMode: ShellSubModeId | null = null
+        if (st === 'start') targetMode = sv === 'adapt' ? 'mode-adapt' : 'mode-home'
+        else if (st === 'assets') targetMode = 'mode-assets'
+        else if (st === 'compose') {
+          targetMode =
+            sv === 'stage3d' || sv === 'sculta'
+              ? 'mode-director3d'
+              : sv === 'interactive'
+                ? 'mode-interactive'
+                : 'mode-canvas'
+        } else if (st === 'produce') targetMode = 'mode-video'
+        else if (st === 'edit') targetMode = 'mode-edit-timeline'
+        else if (st === 'deliver') targetMode = sv === 'localize' ? 'mode-localization' : 'mode-export'
+
+        if (targetMode && !(editOnlyModeRef.current && (getStageDef(st).aiStage || isAiSubMode(targetMode)))) {
+          pendingMcpUiRef.current.set('stage', st)
+          selectSubModeRef.current(targetMode)
+          if (st === 'assets' || st === 'compose' || st === 'produce') {
+            void studioRef.current.ensureStudioLoaded().then(() => {
+              void studioRef.current.refreshState()
+              if (targetMode === 'mode-canvas') void studioRef.current.refreshCanvasGraph(false)
+            })
+          }
+        }
+      }
+      if (typeof patch.selected_shot_id === 'string' && patch.selected_shot_id) {
+        const sid = patch.selected_shot_id
+        void studioRef.current.ensureStudioLoaded().then(() => {
+          void studioRef.current.handleSelectShotById?.(sid)
+        })
+      }
       if (typeof patch.toast === 'string' && patch.toast.length > 0) {
         showToast(patch.toast, 3600)
       }
@@ -1887,7 +1941,7 @@ export function App(): React.ReactElement {
       magic_engine: magicEngine,
       magic_effort: magicEffort,
       edit_only: editOnlyMode,
-      stage: activeStage === 'start' ? 'edit' : activeStage
+      stage: activeStage
     }
     const prev = prevRenderedUiRef.current
     const delta: Record<string, unknown> = {}

@@ -288,6 +288,8 @@ interface CoreAddonModule {
   getBuiltInLooks: () => string[]
   mcpDispatch: (reqJson: string, clientName?: string, draftToken?: string) => NativeMcpDispatchResult
   mcpDispatchAsync?: (reqJson: string, clientName?: string, draftToken?: string) => Promise<NativeMcpDispatchResult>
+  exportStudioProjectJson?: () => string
+  importStudioProjectJson?: (studioJson: string, filePath?: string) => boolean
   mcpToolList: () => string
   syncUiState?: (uiStateJson: string) => boolean
   setSamplesDir?: (dir: string) => boolean

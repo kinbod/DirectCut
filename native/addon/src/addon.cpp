@@ -2068,6 +2068,18 @@ Napi::Value McpDispatchAsync(const Napi::CallbackInfo& info) {
     return p;
 }
 
+Napi::Value ExportStudioProjectJsonNative(const Napi::CallbackInfo& info) {
+    return Napi::String::New(info.Env(), state().mcp.export_studio_project_json());
+}
+
+Napi::Value ImportStudioProjectJsonNative(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+    if (info.Length() < 1 || !info[0].IsString()) return Napi::Boolean::New(env, false);
+    const std::string json = info[0].As<Napi::String>().Utf8Value();
+    const std::string fp = (info.Length() >= 2 && info[1].IsString()) ? info[1].As<Napi::String>().Utf8Value() : "";
+    return Napi::Boolean::New(env, state().mcp.import_studio_project_json(json, fp));
+}
+
 Napi::Value SyncUiStateNative(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     if (info.Length() < 1 || !info[0].IsString()) return Napi::Boolean::New(env, false);
@@ -3663,6 +3675,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("getBuiltInLooks", Napi::Function::New(env, GetBuiltInLooks));
     exports.Set("mcpDispatch", Napi::Function::New(env, McpDispatch));
     exports.Set("mcpDispatchAsync", Napi::Function::New(env, McpDispatchAsync));
+    exports.Set("exportStudioProjectJson", Napi::Function::New(env, ExportStudioProjectJsonNative));
+    exports.Set("importStudioProjectJson", Napi::Function::New(env, ImportStudioProjectJsonNative));
     exports.Set("mcpToolList", Napi::Function::New(env, McpToolList));
     exports.Set("syncUiState", Napi::Function::New(env, SyncUiStateNative));
     exports.Set("setSamplesDir", Napi::Function::New(env, SetSamplesDirNative));

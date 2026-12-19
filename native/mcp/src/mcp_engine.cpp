@@ -136,6 +136,32 @@ std::string McpEngine::serialize_project_json() const {
     return serialize_room(doc);
 }
 
+std::string McpEngine::export_studio_project_json() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!studio_mcp_ || !studio_mcp_->has_loaded_studio_content()) return "";
+    nlohmann::json sj = directstudio::to_json(studio_mcp_->snapshot_project());
+    if (sj.contains("telaConfig") && sj["telaConfig"].is_object()) {
+        sj["telaConfig"].erase("telaExe");
+        sj["telaConfig"].erase("modelsDir");
+        sj["telaConfig"].erase("extraModelDirs");
+    }
+    return sj.dump();
+}
+
+bool McpEngine::import_studio_project_json(const std::string& studio_json, const std::string& file_path) {
+    if (studio_json.empty()) return false;
+    try {
+        const auto sj = nlohmann::json::parse(studio_json);
+        if (!sj.is_object()) return false;
+        std::lock_guard<std::mutex> lk(mu_);
+        auto sproj = directstudio::project_from_json(sj);
+        ensure_studio_mcp_locked().load_project_snapshot(std::move(sproj), file_path);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool McpEngine::set_playhead(double sec, bool playing) {
     std::lock_guard<std::mutex> lk(mu_);
     playhead_ = std::max(0.0, sec);
@@ -1831,8 +1857,8 @@ nlohmann::json McpEngine::execute_tool_locked(
         nlohmann::json studio_ui_patch = nlohmann::json::object();
         if (args.contains("stage") && args["stage"].is_string()) {
             const std::string v = to_lower(trim_str(args["stage"].get<std::string>()));
-            if (v != "edit" && v != "assets" && v != "compose" && v != "produce" && v != "deliver") {
-                throw ToolError("stage is edit, assets, compose, produce or deliver.");
+            if (v != "start" && v != "edit" && v != "assets" && v != "compose" && v != "produce" && v != "deliver") {
+                throw ToolError("stage is start, edit, assets, compose, produce or deliver.");
             }
             patch["stage"] = v;
         }

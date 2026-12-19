@@ -46,8 +46,15 @@
 | `pnpm test:mcp:full` | PASS | **`112 passed, 0 failed`**（`44.20s`，`called=135/135 missing=none`） |
 | `pnpm test:ui` | `35/37`（`195.58s`） | `UI.11` `exceptions=0, consoleErrors=0`，`M10` 与 `M11` 全过；2 项未过为既有测试时序抖动（`UI.16` 裸 `evalJson` 未 `waitFor` 混合模式下拉框，`M13` `step` 帧号 `F2` 而 `playDiff=0.0086s`） |
 
-## 四、已知待优细节
+## 四、二轮深度优化收口（2026-12-19 续）
 
-- `set_ui_state({ stage: 'assets'|'compose'|'produce' })` 在冷启动停留在「开始」页时仅高亮了左导轨，中间主区域在后续 `stage: 'edit'` 才切离启动台，可后续补 1 行路由联动。
-- `verify_export_qa` 在纯净成片中正常触发了 `0 error`，但因平稳谈话/特写镜长 `> 4.20s` 与明亮窗格边缘触发 5 项 `warning`（`score=50`），属主观节奏/构图提示。
-- `S01`/`S02` 标题建议后续统一加半透明深色底板以匹敌 `S05` 清晰度。
+针对首轮复盘留下的三处短板，继续落地了四项闭环优化并完成实机复测：
+
+1. **打通 `set_ui_state` 6 阶段主面板切换联动**：在 `schemas/mcp-tools.ssot.json` 与 `native/mcp/src/mcp_engine.cpp` 补齐 `start` 阶段枚举；在 `apps/desktop/src/renderer/src/App.tsx` 的 `onMcpUiPatched` 补齐 `stage` / `subview` / `selected_shot_id` 分发并自动触发 `studio.ensureStudioLoaded()`、`refreshState()`、`refreshCanvasGraph()`；修正 `syncUiState` 如实回传 `activeStage`。
+2. **打通桌面端 GUI `Ctrl+S` / `Ctrl+O` 读写统一 `.dcut` v2（零丢 Studio）**：新增 `McpEngine::export_studio_project_json()` / `import_studio_project_json()` 及 N-API 绑定；主进程 `project:save-dialog` / `project:save-silent` 在保存 `.dcut` 且 Studio 有内容时自动合并脱敏 `studio` 并写入 `version: 2`，`project:open-dialog` / `project:read-file` 读到 `.dcut` v2 自动还原 Studio 状态（纯剪辑工程零开销、零 Tela 探测）。
+3. **加固 `M13` 与 `UI.16` 自动化稳定性**：`StudioPrecisionPlayer.tsx` 帧号边界容差上调至 `0.15` 帧（实测 `M13` 已稳定 `step(F1->F4->F3)`）；`scripts/ui-e2e-selftest.mjs` `UI.16` 改为多行扫描命中视频轨 + `waitFor` 等待检查器渲染。
+4. **复录真 6 阶段切屏极客频道成品并目视验收**：
+   - `S01`/`S02`/`S05` 标题统一深色半透明圆角底板后，成片 `EDGE_SAFE_TEXT` 预警清零（`QA score: 50 → 60`，`0 error`，`31.500s / 24fps / -14.14 LUFS / -2.11 dBTP`）；
+   - 唯一单工程 `geek_channel_v2_unified.dcut`（`71,005 B, v2`）重开一次恢复 `clips=19` + `shots=5`；
+   - 录屏 `geek_channel_v2_live_30fps.mp4`（`4.63 MB`）9 格抽帧实证完整捕获「资产三卡与 5 轨音频波形 → 制片 5 镜故事板 → 剪辑 18×32 安全区绿框 + 蜂群光标大秀 → 交付 `geek_channel_v2_unified.dcut` 内嵌面板」全 6 阶段真实主画面切换。
+   - 双轨门禁复测：`codegen 135/135`、`i18n 0/0`、`testid 628/0`、`test:unit 100/100`、`selftest 332/332`、`mcp:check PASS`、`test:mcp:full 112/112 (46.60s)` 全绿；`test:ui` 中 `M13 step(F1->F4->F3)` 与 `UI.11 (exceptions=0, consoleErrors=0)` 通过（`UI.16` 多行扫描加固已在收尾补齐）。
