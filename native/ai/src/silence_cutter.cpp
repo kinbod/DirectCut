@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/ai_engine.hpp"
+#include "clip_cut_util.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -341,47 +342,7 @@ SilenceCutReport remove_silences_in_project(
         // Collect all downstream clips strictly at/after cut_e before mutating group clips.
         std::set<std::string> downstream = collect_downstream_for_cut(project, task.affected_tracks, task.group_ids, cut_e);
 
-        std::vector<Clip> additions;
-        std::set<std::string> erase_ids;
-        std::unordered_map<std::string, std::string> right_link_map;
-
-        for (auto& c : project.clips) {
-            if (!task.group_ids.count(c.id)) continue;
-            if (cut_e <= c.start + kSilenceTouchEps || cut_s >= c.end() - kSilenceTouchEps) continue;
-
-            const bool keep_left = (cut_s - c.start) >= min_dur;
-            const bool keep_right = (c.end() - cut_e) >= min_dur;
-
-            if (keep_left && keep_right) {
-                Clip right = c;
-                right.id = generate_uuid();
-                if (c.link_id.has_value()) {
-                    auto& nl = right_link_map[*c.link_id];
-                    if (nl.empty()) nl = generate_uuid();
-                    right.link_id = nl;
-                }
-                right.trim_head_to(cut_e);
-                right.start = cut_s; // Pull right half flush against left half
-                right.transition_in.reset();
-                c.trim_tail_to(cut_s);
-                additions.push_back(std::move(right));
-            } else if (keep_left && !keep_right) {
-                c.trim_tail_to(cut_s);
-            } else if (!keep_left && keep_right) {
-                const double orig_start = c.start;
-                c.trim_head_to(cut_e);
-                c.start = std::max(0.0, orig_start);
-            } else {
-                erase_ids.insert(c.id);
-            }
-        }
-
-        if (!erase_ids.empty()) {
-            project.clips.erase(std::remove_if(project.clips.begin(), project.clips.end(), [&](const Clip& c) {
-                return erase_ids.count(c.id) > 0;
-            }), project.clips.end());
-        }
-        for (auto& r : additions) project.clips.push_back(std::move(r));
+        apply_interval_cut_to_clips(project, task.group_ids, cut_s, cut_e, min_dur, kSilenceTouchEps);
 
         if (!downstream.empty()) {
             const double safe_left = clamp_left_shift_safe(project, downstream, cut_dur);

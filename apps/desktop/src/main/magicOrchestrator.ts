@@ -23,6 +23,7 @@ import {
 import { writeFileAtomic } from '../shared/agentConfigHelpers'
 import { resolveCliExecutable } from './agentConnect'
 import { getNativeAddon, markNativeProjectTouched, type NativeMcpDispatchResult } from './nativeBridge'
+import type { MagicConfig, MagicEffort, MagicProviderKind } from '../shared/desktopContracts'
 import {
   normalizeSwarmEvent,
   resolveAgentColor,
@@ -36,30 +37,7 @@ import {
   type SwarmZone
 } from './mcpServer'
 
-export type MagicEffort = 'low' | 'medium' | 'high'
-
-export type MagicProviderKind =
-  | 'auto'
-  | 'fastpath'
-  | 'claude-cli'
-  | 'codex-cli'
-  | 'ollama'
-  | 'lmstudio'
-  | 'openai'
-
-export interface MagicConfig {
-  provider: MagicProviderKind
-  baseUrl: string
-  apiKey: string
-  model: string
-  previewInDraft: boolean
-  swarmEnabled: boolean
-  effort?: MagicEffort
-  /** Optional vision sidecar model for text-only primary models when inspecting frames */
-  visionModel?: string
-  visionBaseUrl?: string
-  visionApiKey?: string
-}
+export type { MagicConfig, MagicEffort, MagicProviderKind }
 
 export interface DetectedLocalModels {
   ollama: string[]
@@ -455,10 +433,6 @@ export async function detectLocalModels(): Promise<DetectedLocalModels> {
   return { ollama, lmstudio, claudeCli, codexCli, recommended }
 }
 
-function extractMcpToolText(responseJson: string): { ok: boolean; text: string; images: ExtractedMcpImage[] } {
-  return extractMcpToolPayload(responseJson)
-}
-
 let activeRunAbort: AbortController | null = null
 let activeCliChild: ChildProcess | null = null
 let activeRunDraftToken = ''
@@ -566,7 +540,7 @@ function callNativeMcpTool(
   const res = addon.mcpDispatch(reqBody, 'Magic AI', draftToken)
   if (res.liveProjectMutated) markNativeProjectTouched()
   const swarmEvent = applyNativeSideEffects(res, cb, fallbackZone, fallbackLabel)
-  return { ...extractMcpToolText(res.responseJson), swarmEvent }
+  return { ...extractMcpToolPayload(res.responseJson), swarmEvent }
 }
 
 async function describeImagesWithVisionSidecar(
@@ -755,7 +729,7 @@ function summarizeWorkspaceForPrompt(playhead: number, selectedClipId: string, r
       'Magic AI',
       ''
     )
-    const ext = extractMcpToolText(r.responseJson)
+    const ext = extractMcpToolPayload(r.responseJson)
     if (ext.ok) projSummary = ext.text.slice(0, 6000)
   }
   return [

@@ -5,46 +5,10 @@ import { app } from 'electron'
 import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
-import type { MagicGhostClip, MagicShowOp, MagicShowPlan } from './mcpServer'
+import type { CaseLibraryId, CaseLibraryItem, LoadCaseResult, MagicGhostClip, MagicShowOp, MagicShowPlan } from '../shared/desktopContracts'
 import { getNativeAddon, markNativeProjectTouched } from './nativeBridge'
 
-export type CaseLibraryId =
-  | 'case1_kiwi_vertical'
-  | 'case2_kobin_kintsugi'
-  | 'case3_birthday_montage'
-  | 'case4_podcast_greenscreen'
-  | 'case5_alpine_hdr_headless'
-
-export interface CaseLibraryItem {
-  id: CaseLibraryId
-  aspect: '9:16' | '16:9'
-  width: number
-  height: number
-  fps: number
-  durationSec: number
-  author: string
-  category: 'shorts' | 'cinema' | 'montage' | 'podcast' | 'hdr'
-  title: Record<string, string>
-  subtitle: Record<string, string>
-  prompt: string
-  highlights: string[]
-  thumbDataUrl: string
-  clipCount: number
-  assetCount: number
-  recommendedExport: string
-}
-
-export interface LoadCaseResult {
-  ok: boolean
-  caseId: string
-  title: string
-  mode: 'direct' | 'animated'
-  roomJson?: string
-  baseRoomJson?: string
-  showPlan?: MagicShowPlan
-  summary?: string
-  error?: string
-}
+export type { CaseLibraryId, CaseLibraryItem, LoadCaseResult }
 
 interface RawCatalogEntry {
   id: CaseLibraryId

@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/ai_engine.hpp"
+#include "directcut/base64.hpp"
 #include "directcut/room_io.hpp"
 #include "directcut/str_util.hpp"
 
@@ -550,20 +551,7 @@ std::string fnv1a_cache_key(const std::string& file_path) {
 }
 
 std::string base64_encode(const uint8_t* data, size_t len) {
-    static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve(((len + 2) / 3) * 4);
-    for (size_t i = 0; i < len; i += 3) {
-        const uint32_t v0 = data[i];
-        const uint32_t v1 = (i + 1 < len) ? data[i + 1] : 0;
-        const uint32_t v2 = (i + 2 < len) ? data[i + 2] : 0;
-        const uint32_t triple = (v0 << 16) | (v1 << 8) | v2;
-        out.push_back(kTab[(triple >> 18) & 0x3F]);
-        out.push_back(kTab[(triple >> 12) & 0x3F]);
-        out.push_back((i + 1 < len) ? kTab[(triple >> 6) & 0x3F] : '=');
-        out.push_back((i + 2 < len) ? kTab[triple & 0x3F] : '=');
-    }
-    return out;
+    return base64_encode_bytes(data, len);
 }
 
 std::vector<uint8_t> encode_rgba_to_jpeg(const uint8_t* rgba, uint32_t width, uint32_t height, int quality) {

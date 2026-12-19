@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directcut/media_engine.hpp"
+#include "directcut/audio_mastering.hpp"
 #include "directcut/color_grade.hpp"
 #include "directcut/room_io.hpp"
 
@@ -1523,99 +1524,7 @@ bool render_asset_frame_rgba(
 }
 
 std::vector<float> decode_audio_48k_stereo(const std::string& file_path, double max_seconds) {
-    std::vector<float> pcm;
-    AVFormatContext* fmt = open_fast_format(file_path);
-    if (!fmt) return pcm;
-    if (avformat_find_stream_info(fmt, nullptr) < 0) {
-        avformat_close_input(&fmt);
-        return pcm;
-    }
-
-    const int a_idx = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
-    if (a_idx < 0) {
-        avformat_close_input(&fmt);
-        return pcm;
-    }
-
-    AVStream* as = fmt->streams[a_idx];
-    const AVCodec* dec = avcodec_find_decoder(as->codecpar->codec_id);
-    if (!dec) {
-        avformat_close_input(&fmt);
-        return pcm;
-    }
-
-    AVCodecContext* ctx = avcodec_alloc_context3(dec);
-    if (!ctx || avcodec_parameters_to_context(ctx, as->codecpar) < 0 || avcodec_open2(ctx, dec, nullptr) < 0) {
-        if (ctx) avcodec_free_context(&ctx);
-        avformat_close_input(&fmt);
-        return pcm;
-    }
-
-    SwrContext* swr = nullptr;
-    AVChannelLayout out_ch = AV_CHANNEL_LAYOUT_STEREO;
-    AVChannelLayout in_ch = ctx->ch_layout;
-    if (in_ch.nb_channels <= 0) {
-        av_channel_layout_default(&in_ch, 2);
-    }
-
-    if (swr_alloc_set_opts2(&swr, &out_ch, AV_SAMPLE_FMT_FLT, 48000,
-                            &in_ch, ctx->sample_fmt, ctx->sample_rate, 0, nullptr) < 0 ||
-        swr_init(swr) < 0) {
-        if (swr) swr_free(&swr);
-        avcodec_free_context(&ctx);
-        avformat_close_input(&fmt);
-        return pcm;
-    }
-
-    const size_t max_frames = static_cast<size_t>(std::max(1.0, max_seconds) * 48000.0);
-    if (fmt->duration != AV_NOPTS_VALUE && fmt->duration > 0) {
-        const double est_sec = std::min(max_seconds, static_cast<double>(fmt->duration) / AV_TIME_BASE);
-        pcm.reserve(static_cast<size_t>(std::max(1.0, est_sec) * 48000.0) * 2 + 4096);
-    }
-
-    AVPacket* pkt = av_packet_alloc();
-    AVFrame* frame = av_frame_alloc();
-    std::vector<float> tmp;
-
-    auto drain_frame = [&](AVFrame* f) {
-        const int out_cap = swr_get_out_samples(swr, f ? f->nb_samples : 0) + 64;
-        if (out_cap <= 0) return;
-        tmp.resize(static_cast<size_t>(out_cap) * 2);
-        uint8_t* out_ptrs[1] = {reinterpret_cast<uint8_t*>(tmp.data())};
-        const uint8_t** in_ptrs = f ? const_cast<const uint8_t**>(f->extended_data) : nullptr;
-        const int got = swr_convert(swr, out_ptrs, out_cap, in_ptrs, f ? f->nb_samples : 0);
-        if (got > 0) {
-            const size_t cur_frames = pcm.size() / 2;
-            const size_t take = std::min(static_cast<size_t>(got), max_frames > cur_frames ? max_frames - cur_frames : 0);
-            pcm.insert(pcm.end(), tmp.begin(), tmp.begin() + static_cast<ptrdiff_t>(take * 2));
-        }
-    };
-
-    while (av_read_frame(fmt, pkt) >= 0) {
-        if (pkt->stream_index == a_idx) {
-            if (avcodec_send_packet(ctx, pkt) >= 0) {
-                while (avcodec_receive_frame(ctx, frame) >= 0) {
-                    drain_frame(frame);
-                    av_frame_unref(frame);
-                }
-            }
-        }
-        av_packet_unref(pkt);
-        if (pcm.size() / 2 >= max_frames) break;
-    }
-    avcodec_send_packet(ctx, nullptr);
-    while (avcodec_receive_frame(ctx, frame) >= 0) {
-        drain_frame(frame);
-        av_frame_unref(frame);
-    }
-    drain_frame(nullptr);
-
-    av_frame_free(&frame);
-    av_packet_free(&pkt);
-    swr_free(&swr);
-    avcodec_free_context(&ctx);
-    avformat_close_input(&fmt);
-    return pcm;
+    return decode_audio_file_48k_stereo(file_path, max_seconds);
 }
 
 WaveformData extract_waveform(const std::string& file_path, int peaks_per_sec, bool reversed) {

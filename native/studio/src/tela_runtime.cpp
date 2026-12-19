@@ -1,6 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectStudio
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
+#include "directcut/base64.hpp"
 #include "directstudio/tela_runtime.hpp"
 #include "directstudio/prompt_compiler.hpp"
 
@@ -259,26 +260,6 @@ std::string format_wall_sec_2(double v) {
     return oss.str();
 }
 
-std::string base64_encode_bytes(const std::string& raw) {
-    static constexpr char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve(((raw.size() + 2) / 3) * 4);
-    size_t i = 0;
-    while (i < raw.size()) {
-        const uint32_t a = static_cast<uint8_t>(raw[i++]);
-        const bool has_b = i < raw.size();
-        const uint32_t b = has_b ? static_cast<uint8_t>(raw[i++]) : 0;
-        const bool has_c = i < raw.size();
-        const uint32_t c = has_c ? static_cast<uint8_t>(raw[i++]) : 0;
-        const uint32_t triple = (a << 16) | (b << 8) | c;
-        out.push_back(kB64[(triple >> 18) & 0x3F]);
-        out.push_back(kB64[(triple >> 12) & 0x3F]);
-        out.push_back(has_b ? kB64[(triple >> 6) & 0x3F] : '=');
-        out.push_back(has_c ? kB64[triple & 0x3F] : '=');
-    }
-    return out;
-}
-
 std::string read_image_data_uri(const std::string& file_path) {
     if (file_path.empty()) return {};
     std::error_code ec;
@@ -292,7 +273,7 @@ std::string read_image_data_uri(const std::string& file_path) {
     for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     const std::string mime = (ext == ".jpg" || ext == ".jpeg") ? "image/jpeg"
         : (ext == ".webp") ? "image/webp" : "image/png";
-    return "data:" + mime + ";base64," + base64_encode_bytes(bytes);
+    return "data:" + mime + ";base64," + directcut::base64_encode_bytes(std::string_view(bytes));
 }
 
 bool write_binary_atomic(const std::string& utf8_path, const void* data, size_t size) {

@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { createRequire } from 'module'
 import { dirname, join, resolve } from 'path'
 import { getBrandEnv } from '../shared/brand'
+import { extractMcpToolPayload } from '../shared/magicLoopHelpers'
 
 export interface NativeEngineStatus {
   addonLoaded: boolean
@@ -1342,15 +1343,9 @@ export async function trackInteractiveMattePointsSafe(
       })
       const res = addon.mcpDispatch(req, 'DirectCutUI', '')
       if (res.liveProjectMutated) markNativeProjectTouched()
-      const outer = parseJsonOrObject(res.responseJson)
-      const resultObj = parseJsonOrObject(outer?.result)
-      const contentArr = Array.isArray(resultObj?.content) ? resultObj.content : []
-      const firstText =
-        contentArr.length > 0 && typeof (contentArr[0] as Record<string, unknown>)?.text === 'string'
-          ? String((contentArr[0] as Record<string, unknown>).text)
-          : ''
-      const payload = parseJsonOrObject(firstText)
-      const isError = Boolean(resultObj?.isError) || Boolean(outer?.error)
+      const extracted = extractMcpToolPayload(res.responseJson)
+      const payload = parseJsonOrObject(extracted.text)
+      const isError = !extracted.ok
       if (!isError && payload) {
         const pointTracks = normalizeTrackPointsList(payload.pointTracks ?? payload.point_tracks)
         const totalKeyframes =
@@ -1372,7 +1367,7 @@ export async function trackInteractiveMattePointsSafe(
       return {
         ok: false,
         clipId: cleanClipId,
-        error: firstText || 'Interactive matte point tracking failed'
+        error: extracted.text || 'Interactive matte point tracking failed'
       }
     } catch (err) {
       return {

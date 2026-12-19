@@ -2116,13 +2116,9 @@ app.whenReady().then(() => {
       })
       const res = addon.mcpDispatch(req, 'DirectCutUI', '')
       if (res.liveProjectMutated) markNativeProjectTouched()
-      const parsed = JSON.parse(res.responseJson) as {
-        error?: { message?: string }
-        result?: { isError?: boolean; content?: Array<{ type?: string; text?: string }> }
-      }
-      if (parsed.error) return { ok: false, error: parsed.error.message || 'MCP error' }
-      const text = parsed.result?.content?.find((c) => typeof c.text === 'string')?.text ?? '{}'
-      if (parsed.result?.isError) return { ok: false, error: text }
+      const extracted = extractMcpToolPayload(res.responseJson)
+      if (!extracted.ok) return { ok: false, error: extracted.text || 'MCP error' }
+      const text = extracted.text || '{}'
       let data: Record<string, unknown> = {}
       try {
         data = JSON.parse(text) as Record<string, unknown>

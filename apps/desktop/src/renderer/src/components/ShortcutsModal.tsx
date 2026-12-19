@@ -1,26 +1,14 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
-import { setShortcutRecordingActive } from '../hooks/useEditorShortcuts'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
-import {
-  eventToCombo,
-  formatComboDisplay,
-  getResolvedShortcuts,
-  getShortcutLabel,
-  rebindShortcut,
-  resetAllShortcuts,
-  resetOneShortcut,
-  SHORTCUT_DEFS,
-  subscribeShortcutChanges,
-  type ShortcutActionId,
-  type ShortcutGroupId
-} from '../utils/shortcuts'
+import { resetAllShortcuts } from '../utils/shortcuts'
 import { kbd } from '../shell/kbd'
+import { ShortcutEditableGroups, useShortcutBindings } from './ShortcutEditorPanel'
 
 interface ShortcutsModalProps {
   language: AppLanguage
@@ -64,47 +52,14 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
   const zh = language === 'zh-CN'
 
   const [query, setQuery] = useState('')
-  const [bindings, setBindings] = useState<Record<ShortcutActionId, string>>(() => getResolvedShortcuts())
-  const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null)
+  const {
+    bindings,
+    recordingId,
+    setRecordingId,
+    filteredGroups: filteredByGroup,
+    hasAnyCustom
+  } = useShortcutBindings(language, query, { prefixEditLabel: true, onToast })
   const dialogRef = useDialogA11y(true, onClose, { busy: recordingId !== null })
-
-  useEffect(() => {
-    return subscribeShortcutChanges(() => {
-      setBindings(getResolvedShortcuts())
-    })
-  }, [])
-
-  // Keep global recorder gate in sync & capture next key combination when recording
-  useEffect(() => {
-    setShortcutRecordingActive(recordingId !== null)
-    if (!recordingId) return
-    const onCapture = (e: KeyboardEvent): void => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.key === 'Escape') {
-        setRecordingId(null)
-        return
-      }
-      const combo = eventToCombo(e)
-      if (!combo) return
-      const res = rebindShortcut(recordingId, combo)
-      setRecordingId(null)
-      if (res.conflictActionId) {
-        onToast?.(`${wb.scConflictReplaced}: ${getShortcutLabel(res.conflictActionId, language)}`, 2600)
-      }
-    }
-    window.addEventListener('keydown', onCapture, true)
-    return () => {
-      setShortcutRecordingActive(false)
-      window.removeEventListener('keydown', onCapture, true)
-    }
-  }, [recordingId, language, onToast, wb.scConflictReplaced])
-
-  const groupMeta: Array<{ id: ShortcutGroupId; title: string }> = [
-    { id: 'playback', title: `${zh ? '剪辑 · ' : 'Edit · '}${ex.scGroupPlayback}` },
-    { id: 'timeline', title: `${zh ? '剪辑 · ' : 'Edit · '}${ex.scGroupTimeline}` },
-    { id: 'workspace', title: `${zh ? '剪辑 · ' : 'Edit · '}${ex.scGroupWorkspace}` }
-  ]
 
   const q = query.trim().toLowerCase()
 
@@ -123,21 +78,6 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
       return label.includes(q) || s.combo.toLowerCase().includes(q)
     })
   }, [q, zh])
-
-  const filteredByGroup = useMemo(() => {
-    return groupMeta.map((g) => ({
-      ...g,
-      items: SHORTCUT_DEFS.filter((def) => {
-        if (def.group !== g.id) return false
-        if (!q) return true
-        const label = getShortcutLabel(def.id, language).toLowerCase()
-        const keyStr = formatComboDisplay(bindings[def.id]).toLowerCase()
-        return label.includes(q) || keyStr.includes(q)
-      })
-    }))
-  }, [bindings, language, q, ex.scGroupPlayback, ex.scGroupTimeline, ex.scGroupWorkspace, zh])
-
-  const hasAnyCustom = SHORTCUT_DEFS.some((d) => bindings[d.id] !== d.defaultCombo)
 
   return (
     <div
@@ -230,43 +170,14 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({ language, onClos
             </div>
           )}
 
-          {filteredByGroup.map((g) => (
-            <div key={g.id} className="shortcuts-group">
-              <div className="section-label" style={{ marginBottom: 8 }}>{g.title}</div>
-              <div className="shortcuts-list">
-                {g.items.map((def) => {
-                  const curCombo = bindings[def.id]
-                  const isCustom = curCombo !== def.defaultCombo
-                  const isRecording = recordingId === def.id
-                  return (
-                    <div key={def.id} className="shortcut-row">
-                      <span className="shortcut-desc">{getShortcutLabel(def.id, language)}</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <button
-                          type="button"
-                          className={`shortcut-kbd-btn mono ${isRecording ? 'recording' : ''} ${isCustom ? 'custom' : ''}`}
-                          onClick={() => setRecordingId(isRecording ? null : def.id)}
-                          title={wb.scRecordPrompt}
-                        >
-                          {isRecording ? wb.scRecordPrompt : formatComboDisplay(curCombo)}
-                        </button>
-                        {isCustom && !isRecording && (
-                          <button
-                            type="button"
-                            className="shortcut-reset-btn"
-                            onClick={() => resetOneShortcut(def.id)}
-                            title={wb.scResetOne}
-                          >
-                            ↺
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
+          <ShortcutEditableGroups
+            groups={filteredByGroup}
+            bindings={bindings}
+            recordingId={recordingId}
+            setRecordingId={setRecordingId}
+            language={language}
+            headingMarginBottom={8}
+          />
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>

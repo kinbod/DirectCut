@@ -20,6 +20,7 @@
 #include <windows.h>
 #endif
 
+#include "directcut/base64.hpp"
 #include "directcut/room_io.hpp"
 #include "directstudio/tela_runtime.hpp"
 
@@ -98,49 +99,11 @@ std::vector<uint8_t> read_binary_file(const fs::path& p) {
 } // namespace
 
 std::string base64_encode(const std::vector<uint8_t>& bytes) {
-    static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve(((bytes.size() + 2) / 3) * 4);
-    for (size_t i = 0; i < bytes.size(); i += 3) {
-        const uint32_t b0 = bytes[i];
-        const uint32_t b1 = (i + 1 < bytes.size()) ? bytes[i + 1] : 0u;
-        const uint32_t b2 = (i + 2 < bytes.size()) ? bytes[i + 2] : 0u;
-        const uint32_t n = (b0 << 16) | (b1 << 8) | b2;
-        out.push_back(kTab[(n >> 18) & 0x3F]);
-        out.push_back(kTab[(n >> 12) & 0x3F]);
-        out.push_back((i + 1 < bytes.size()) ? kTab[(n >> 6) & 0x3F] : '=');
-        out.push_back((i + 2 < bytes.size()) ? kTab[n & 0x3F] : '=');
-    }
-    return out;
+    return directcut::base64_encode_bytes(bytes);
 }
 
 std::vector<uint8_t> base64_decode(std::string_view text) {
-    static const std::array<int, 256> kDec = []() {
-        std::array<int, 256> t{};
-        t.fill(-1);
-        const char* chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        for (int i = 0; i < 64; ++i) t[static_cast<unsigned char>(chars[i])] = i;
-        return t;
-    }();
-    std::vector<uint8_t> out;
-    out.reserve((text.size() * 3) / 4);
-    uint32_t val = 0;
-    int valb = -8;
-    for (unsigned char c : text) {
-        if (c == '=' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-            if (c == '=') break;
-            continue;
-        }
-        const int d = kDec[c];
-        if (d == -1) continue;
-        val = (val << 6) + static_cast<uint32_t>(d);
-        valb += 6;
-        if (valb >= 0) {
-            out.push_back(static_cast<uint8_t>((val >> valb) & 0xFF));
-            valb -= 8;
-        }
-    }
-    return out;
+    return directcut::base64_decode_bytes(text);
 }
 
 KittyEncodeResult encode_png_to_kitty_graphics(

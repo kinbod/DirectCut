@@ -21,22 +21,16 @@ import {
 } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'path'
+import type {
+  ModelBundleFileSpec,
+  ModelDownloadProgress,
+  ModelKind,
+  ModelMirrorMode
+} from '../shared/desktopContracts'
 import { getNativeAddon, getOnnxRuntimeStatusSafe } from './nativeBridge'
+import { computeFileSha256 } from './telaDownloadEngine'
 
-export type ModelKind =
-  | 'whisper'
-  | 'face_onnx'
-  | 'vision_onnx'
-  | 'aesthetic_onnx'
-  | 'vad_onnx'
-  | 'matting_onnx'
-  | 'interactive_matte_onnx'
-  | 'enhance_onnx'
-  | 'audio_sep_onnx'
-  | 'stem_onnx'
-  | 'tts_onnx'
-  | 'tts_clone_onnx'
-export type ModelMirrorMode = 'official' | 'hf-mirror'
+export type { ModelBundleFileSpec, ModelDownloadProgress, ModelKind, ModelMirrorMode }
 
 const ALL_MODEL_KINDS: readonly ModelKind[] = [
   'whisper',
@@ -52,13 +46,6 @@ const ALL_MODEL_KINDS: readonly ModelKind[] = [
   'tts_onnx',
   'tts_clone_onnx'
 ]
-
-export interface ModelBundleFileSpec {
-  filename: string
-  hfPath: string
-  approxBytes: number
-  sha256?: string
-}
 
 export interface ModelCatalogSpec {
   id: string
@@ -95,16 +82,6 @@ export interface ModelRegistryFile {
   mirror?: ModelMirrorMode
   active: Partial<Record<ModelKind, string>>
   installed: Record<string, InstalledModelRecord>
-}
-
-export interface ModelDownloadProgress {
-  id: string
-  state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'
-  downloadedBytes: number
-  totalBytes: number
-  speedBps: number
-  progress: number
-  error?: string
 }
 
 export interface ModelListItem extends ModelCatalogSpec {
@@ -811,16 +788,6 @@ export function writeModelRegistry(reg: ModelRegistryFile): void {
   }
   writeFileSync(tmpPath, JSON.stringify(payload, null, 2) + '\n', 'utf-8')
   renameSync(tmpPath, regPath)
-}
-
-async function computeFileSha256(filePath: string): Promise<string> {
-  return await new Promise((resolvePromise, reject) => {
-    const hash = createHash('sha256')
-    const rs = createReadStream(filePath)
-    rs.on('data', (chunk) => hash.update(chunk))
-    rs.on('error', reject)
-    rs.on('end', () => resolvePromise(hash.digest('hex')))
-  })
 }
 
 function isAllowedModelUrl(urlStr: string, hasCustomBase: boolean): boolean {

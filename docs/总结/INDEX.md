@@ -26,6 +26,7 @@
 - [23-DirectStudio-Tela新引擎与全栈扩展阶段总结.md](23-DirectStudio-Tela新引擎与全栈扩展阶段总结.md) — **`DirectStudio` 迁入 · Round-2 Tela 新引擎与全栈扩展阶段总结**：`pi-H3 1.5`、`Viggle-Remake NVFP4`、受控 `--spectral`、18 套模板、互动影游与离线 HTML、`Sculta .glb`、多语种 `.srt` 及 51 工具 MCP
 - [24-DirectStudio-UI效率改版P0至P2阶段总结.md](24-DirectStudio-UI效率改版P0至P2阶段总结.md) — **`DirectStudio` 迁入 · Round-3 UI 效率改版（P0–P2）阶段总结**：5 流程阶段左导轨、精简顶栏、共享组件去重、检视器四分页、`Ctrl+K` 命令面板与底部队列状态栏
 - [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md) — **`DirectCut v2.0.0` DirectStudio 单应用大合并工程总结**：全面复盘决策 D1–D8 与 A1–A3 落地、单进程唯一 `.node` 与双层懒加载双引擎合流、`:47920` 135 工具 5 分组 9 Resources 14 别名 SSOT 控制面、6 阶段壳层与 U0–U5 演进、外挂 Tela `v0.5.24` 零捆绑合规架构、5 类关键真机排雷实录与阶段 5 / `v2.1+` 后续演进路线
+- [26-DirectCut-v2.0.0-P0与P1代码复用重构总结.md](26-DirectCut-v2.0.0-P0与P1代码复用重构总结.md) — **`DirectCut v2.0.0` P0 + P1 代码复用重构总结**：落地 6 项跨模块单源化（TS 共享契约、MCP 解包与 SHA-256、C++ Base64 与回环 HTTP、FFmpeg 48kHz 解码、区间拆分裁切、快捷键编辑器），净减 311 行代码并顺手修复 `StudioPrecisionPlayer` 帧号浮点截断边界，全量双轨门禁全绿
 
 ## 未完成
 - `DirectCut v2.0.0` 单应用大合并阶段 0–4 工程复盘已全面收口归档；后续阶段 5 跨智能体技能同步与 `v2.0.0` 正式公开发版反馈将在下一里程碑继续沉淀。

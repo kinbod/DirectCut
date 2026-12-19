@@ -17,9 +17,9 @@ import type {
 } from '../../../preload/index.d'
 import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
 import type { UiDensity } from '../shell/stages'
+import { ShortcutEditableGroups, useShortcutBindings } from './ShortcutEditorPanel'
 import { TelaEngineSettingsTabs, type TelaSettingsSubTab } from './TelaEngineSettingsTabs'
 import { useDialogA11y } from '../hooks/useDialogA11y'
-import { setShortcutRecordingActive } from '../hooks/useEditorShortcuts'
 import {
   getTranslations,
   LANGUAGE_OPTIONS,
@@ -28,17 +28,8 @@ import {
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
 import {
-  eventToCombo,
   formatComboDisplay,
-  getResolvedShortcuts,
-  getShortcutLabel,
-  rebindShortcut,
-  resetAllShortcuts,
-  resetOneShortcut,
-  SHORTCUT_DEFS,
-  subscribeShortcutChanges,
-  type ShortcutActionId,
-  type ShortcutGroupId
+  resetAllShortcuts
 } from '../utils/shortcuts'
 import { saveShowPerfInfo, useShowPerfInfo } from '../utils/uiPrefs'
 
@@ -230,8 +221,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Shortcuts tab state
   const [scQuery, setScQuery] = useState('')
-  const [bindings, setBindings] = useState<Record<ShortcutActionId, string>>(() => getResolvedShortcuts())
-  const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null)
+  const {
+    bindings,
+    recordingId,
+    setRecordingId,
+    filteredGroups: filteredShortcuts,
+    hasAnyCustom: hasAnyCustomShortcut
+  } = useShortcutBindings(language, scQuery, { onToast })
 
   // AI & Agents tab state
   const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null)
@@ -283,39 +279,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (typeof prefs.whisperModel === 'string') setWhisperModel(prefs.whisperModel)
     })
   }, [])
-
-  // Subscribe to shortcut overrides
-  useEffect(() => {
-    return subscribeShortcutChanges(() => {
-      setBindings(getResolvedShortcuts())
-    })
-  }, [])
-
-  // Capture shortcut recording inside Settings -> Shortcuts tab
-  useEffect(() => {
-    setShortcutRecordingActive(recordingId !== null)
-    if (!recordingId) return
-    const onCapture = (e: KeyboardEvent): void => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.key === 'Escape') {
-        setRecordingId(null)
-        return
-      }
-      const combo = eventToCombo(e)
-      if (!combo) return
-      const res = rebindShortcut(recordingId, combo)
-      setRecordingId(null)
-      if (res.conflictActionId) {
-        onToast?.(`${wb.scConflictReplaced}: ${getShortcutLabel(res.conflictActionId, language)}`, 2600)
-      }
-    }
-    window.addEventListener('keydown', onCapture, true)
-    return () => {
-      setShortcutRecordingActive(false)
-      window.removeEventListener('keydown', onCapture, true)
-    }
-  }, [recordingId, language, onToast, wb.scConflictReplaced])
 
   // Load AI / MCP info when AI tab is opened
   useEffect(() => {
@@ -380,28 +343,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       saveWhisperPrefs(whisperBin, picked)
     }
   }
-
-  const groupMeta: Array<{ id: ShortcutGroupId; title: string }> = [
-    { id: 'playback', title: ex.scGroupPlayback },
-    { id: 'timeline', title: ex.scGroupTimeline },
-    { id: 'workspace', title: ex.scGroupWorkspace }
-  ]
-
-  const filteredShortcuts = useMemo(() => {
-    const q = scQuery.trim().toLowerCase()
-    return groupMeta.map((g) => ({
-      ...g,
-      items: SHORTCUT_DEFS.filter((def) => {
-        if (def.group !== g.id) return false
-        if (!q) return true
-        const label = getShortcutLabel(def.id, language).toLowerCase()
-        const keyStr = formatComboDisplay(bindings[def.id]).toLowerCase()
-        return label.includes(q) || keyStr.includes(q)
-      })
-    }))
-  }, [bindings, language, scQuery, ex.scGroupPlayback, ex.scGroupTimeline, ex.scGroupWorkspace])
-
-  const hasAnyCustomShortcut = SHORTCUT_DEFS.some((d) => bindings[d.id] !== d.defaultCombo)
 
   const handleToggleMcp = async (): Promise<void> => {
     const next = !(mcpStatus?.enabled ?? true)
@@ -1164,43 +1105,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
               <div className="settings-hint">{ex.shortcutsSubtitle}</div>
               <div className="shortcuts-grid settings-shortcuts-grid">
-                {filteredShortcuts.map((g) => (
-                  <div key={g.id} className="shortcuts-group">
-                    <div className="section-label" style={{ marginBottom: 6 }}>{g.title}</div>
-                    <div className="shortcuts-list">
-                      {g.items.map((def) => {
-                        const curCombo = bindings[def.id]
-                        const isCustom = curCombo !== def.defaultCombo
-                        const isRecording = recordingId === def.id
-                        return (
-                          <div key={def.id} className="shortcut-row">
-                            <span className="shortcut-desc">{getShortcutLabel(def.id, language)}</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                              <button
-                                type="button"
-                                className={`shortcut-kbd-btn mono ${isRecording ? 'recording' : ''} ${isCustom ? 'custom' : ''}`}
-                                onClick={() => setRecordingId(isRecording ? null : def.id)}
-                                title={wb.scRecordPrompt}
-                              >
-                                {isRecording ? wb.scRecordPrompt : formatComboDisplay(curCombo)}
-                              </button>
-                              {isCustom && !isRecording && (
-                                <button
-                                  type="button"
-                                  className="shortcut-reset-btn"
-                                  onClick={() => resetOneShortcut(def.id)}
-                                  title={wb.scResetOne}
-                                >
-                                  ↺
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+                <ShortcutEditableGroups
+                  groups={filteredShortcuts}
+                  bindings={bindings}
+                  recordingId={recordingId}
+                  setRecordingId={setRecordingId}
+                  language={language}
+                />
               </div>
             </div>
           )}

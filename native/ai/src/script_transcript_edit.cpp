@@ -3,6 +3,7 @@
 
 #include "directcut/script_edit.hpp"
 #include "directcut/str_util.hpp"
+#include "clip_cut_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -319,50 +320,8 @@ LinkedCutResult ripple_cut_linked_ranges(
         if (cut_dur < std::max(0.02, min_dur * 0.5)) continue;
 
         std::set<std::string> downstream = collect_downstream_linked(project, task.affected_tracks, task.group_ids, cut_e);
-        std::vector<Clip> additions;
-        std::set<std::string> erase_ids;
-        std::unordered_map<std::string, std::string> right_link_map;
-        bool task_applied = false;
-
-        for (auto& c : project.clips) {
-            if (!task.group_ids.count(c.id)) continue;
-            if (cut_e <= c.start + kEditEps || cut_s >= c.end() - kEditEps) continue;
-
-            const bool keep_left = (cut_s - c.start) >= min_dur;
-            const bool keep_right = (c.end() - cut_e) >= min_dur;
-            touched_clip_ids.insert(c.id);
-            task_applied = true;
-
-            if (keep_left && keep_right) {
-                Clip right = c;
-                right.id = generate_uuid();
-                if (c.link_id.has_value()) {
-                    auto& nl = right_link_map[*c.link_id];
-                    if (nl.empty()) nl = generate_uuid();
-                    right.link_id = nl;
-                }
-                right.trim_head_to(cut_e);
-                right.start = cut_s;
-                right.transition_in.reset();
-                c.trim_tail_to(cut_s);
-                additions.push_back(std::move(right));
-            } else if (keep_left && !keep_right) {
-                c.trim_tail_to(cut_s);
-            } else if (!keep_left && keep_right) {
-                const double orig_start = c.start;
-                c.trim_head_to(cut_e);
-                c.start = std::max(0.0, orig_start);
-            } else {
-                erase_ids.insert(c.id);
-            }
-        }
-
-        if (!erase_ids.empty()) {
-            project.clips.erase(std::remove_if(project.clips.begin(), project.clips.end(), [&](const Clip& c) {
-                return erase_ids.count(c.id) > 0;
-            }), project.clips.end());
-        }
-        for (auto& r : additions) project.clips.push_back(std::move(r));
+        const bool task_applied = apply_interval_cut_to_clips(
+            project, task.group_ids, cut_s, cut_e, min_dur, kEditEps, &touched_clip_ids);
 
         if (!downstream.empty() && task_applied) {
             const double safe_left = clamp_left_shift_safe_linked(project, downstream, cut_dur);

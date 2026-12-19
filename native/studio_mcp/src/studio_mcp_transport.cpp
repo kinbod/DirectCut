@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "directstudio/studio_mcp_engine.hpp"
+#include "directcut/loopback_http.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -12,117 +13,35 @@
 #include <thread>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-
 namespace directstudio {
 
 namespace {
 
-#ifdef _WIN32
-using SockType = SOCKET;
-constexpr SockType kInvalidSock = INVALID_SOCKET;
-void close_sock(SockType s) { if (s != INVALID_SOCKET) closesocket(s); }
-void set_sock_timeouts(SockType s, int recv_ms, int send_ms) {
-    DWORD r = static_cast<DWORD>(std::max(1000, recv_ms));
-    DWORD w = static_cast<DWORD>(std::max(1000, send_ms));
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&r), sizeof(r));
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&w), sizeof(w));
+using SockType = directcut::LoopbackSock;
+constexpr SockType kInvalidSock = directcut::kInvalidLoopbackSock;
+inline void close_sock(SockType s) { directcut::close_loopback_sock(s); }
+inline void set_sock_timeouts(SockType s, int recv_ms, int send_ms) {
+    directcut::set_loopback_sock_timeouts(s, recv_ms, send_ms);
 }
-void ensure_wsa() {
-    static const bool ok = []() {
-        WSADATA wsa{};
-        return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
-    }();
-    (void)ok;
-}
-#else
-using SockType = int;
-constexpr SockType kInvalidSock = -1;
-void close_sock(SockType s) { if (s >= 0) close(s); }
-void set_sock_timeouts(SockType s, int recv_ms, int send_ms) {
-    timeval r{std::max(1, recv_ms / 1000), (recv_ms % 1000) * 1000};
-    timeval w{std::max(1, send_ms / 1000), (send_ms % 1000) * 1000};
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &r, sizeof(r));
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &w, sizeof(w));
-}
-void ensure_wsa() {}
-#endif
-
-std::string to_lower_str(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-std::string trim_ws(std::string s) {
-    const auto a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return "";
-    const auto b = s.find_last_not_of(" \t\r\n");
-    return s.substr(a, b - a + 1);
-}
-
-void send_all(SockType fd, const std::string& data) {
-    size_t sent = 0;
-    while (sent < data.size()) {
-        const int n = static_cast<int>(send(fd, data.data() + sent, static_cast<int>(data.size() - sent), 0));
-        if (n <= 0) break;
-        sent += static_cast<size_t>(n);
-    }
-}
-
-void send_http(
+inline void ensure_wsa() { directcut::ensure_loopback_wsa(); }
+inline std::string to_lower_str(std::string s) { return directcut::to_lower_ascii(std::move(s)); }
+inline std::string trim_ws(std::string s) { return directcut::trim_ascii(s); }
+inline void send_http(
     SockType fd,
     const std::string& status,
     const std::string& body = "",
     const std::vector<std::pair<std::string, std::string>>& headers = {}) {
-    std::ostringstream oss;
-    oss << "HTTP/1.1 " << status << "\r\n"
-        << "Content-Length: " << body.size() << "\r\n"
-        << "Connection: close\r\n";
-    for (const auto& [k, v] : headers) oss << k << ": " << v << "\r\n";
-    oss << "\r\n" << body;
-    send_all(fd, oss.str());
+    directcut::send_loopback_http(fd, status, body, headers);
 }
 
 } // namespace
 
 bool StudioMcpHttpServer::is_loopback_host(const std::string& host_header) {
-    std::string h = trim_ws(to_lower_str(host_header));
-    if (h.empty()) return false;
-    if (h.front() == '[') {
-        const auto rb = h.find(']');
-        if (rb == std::string::npos) return false;
-        h = h.substr(0, rb + 1);
-    } else {
-        const auto colon = h.find(':');
-        if (colon != std::string::npos) h = h.substr(0, colon);
-    }
-    return h == "127.0.0.1" || h == "localhost" || h == "[::1]";
+    return directcut::is_loopback_http_host(host_header);
 }
 
 bool StudioMcpHttpServer::is_loopback_origin(const std::string& origin_header) {
-    if (origin_header.empty()) return true;
-    std::string s = to_lower_str(trim_ws(origin_header));
-    const auto scheme = s.find("://");
-    if (scheme == std::string::npos) return false;
-    s = s.substr(scheme + 3);
-    const auto slash = s.find('/');
-    if (slash != std::string::npos) s = s.substr(0, slash);
-    return is_loopback_host(s);
+    return directcut::is_loopback_http_origin(origin_header);
 }
 
 StudioMcpHttpServer::StudioMcpHttpServer(StudioMcpEngine& engine) : engine_(engine) {}

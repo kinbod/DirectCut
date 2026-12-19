@@ -4,8 +4,37 @@
 import http from 'http'
 import { randomUUID } from 'crypto'
 import { MCP_SSOT_TOOLS, MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
+import type {
+  MagicDagTask,
+  MagicGhostClip,
+  MagicShowOp,
+  MagicShowPlan,
+  MagicStageEvent,
+  MagicStageNote,
+  MagicStageState,
+  SwarmActionKind,
+  SwarmEvent,
+  SwarmGradeDelta,
+  SwarmPhase,
+  SwarmZone
+} from '../shared/desktopContracts'
 import { isClaudeAppDisconnected } from './agentConnect'
 import { ensureNativeAddonAsync, getLoadedNativeAddon, markNativeProjectTouched } from './nativeBridge'
+
+export type {
+  MagicDagTask,
+  MagicGhostClip,
+  MagicShowOp,
+  MagicShowPlan,
+  MagicStageEvent,
+  MagicStageNote,
+  MagicStageState,
+  SwarmActionKind,
+  SwarmEvent,
+  SwarmGradeDelta,
+  SwarmPhase,
+  SwarmZone
+}
 
 const MCP_EDIT_ONLY_GROUPS = 'edit,media,export,system'
 const MCP_EDIT_ONLY_TOOL_COUNT = MCP_SSOT_TOOLS.filter((t) => t.group !== 'studio').length
@@ -24,150 +53,6 @@ export interface McpActivityLog {
   method: string
   tool?: string
   ok: boolean
-}
-
-export type SwarmZone = 'media' | 'preview' | 'inspector' | 'timeline' | 'topbar'
-
-export type SwarmPhase = 'start' | 'thinking' | 'acting' | 'done' | 'error'
-
-export type SwarmActionKind =
-  | 'place'
-  | 'trim_head'
-  | 'trim_tail'
-  | 'move'
-  | 'blade'
-  | 'remove'
-  | 'grade'
-  | 'look'
-  | 'transition'
-  | 'fade_in'
-  | 'fade_out'
-  | 'gain'
-  | 'type'
-  | 'analyze'
-  | 'inspect'
-  | 'sequence'
-  | 'other'
-
-export interface SwarmGradeDelta {
-  look?: string
-  exposure?: number
-  contrast?: number
-  saturation?: number
-}
-
-export interface SwarmEvent {
-  id: string
-  timestamp: number
-  agent: string
-  color?: string
-  tool: string
-  zone: SwarmZone
-  icon: string
-  label: string
-  activityText?: string
-  draft?: boolean
-  phase?: SwarmPhase
-  actionKind?: SwarmActionKind
-  targetClipIds?: string[]
-  targetAssetId?: string
-  targetTrack?: string
-  fromTime?: number
-  toTime?: number
-  duration?: number
-  transitionKind?: string
-  gradeDelta?: SwarmGradeDelta
-  typedText?: string
-  gainDb?: number
-  fadeSec?: number
-}
-
-export interface MagicGhostClip {
-  id: string
-  trackID: string
-  trackName?: string
-  kind: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape'
-  start: number
-  duration: number
-  linkID?: string
-  assetID?: string
-  name?: string
-}
-
-export interface MagicShowOp {
-  id?: string
-  kind: SwarmActionKind
-  clipId?: string
-  targetClipIds?: string[]
-  assetId?: string
-  trackID?: string
-  trackName?: string
-  clipKind?: 'video' | 'audio' | 'image' | 'solid' | 'text' | 'shape' | 'transition'
-  name?: string
-  linkID?: string
-  fromTime?: number
-  toTime?: number
-  start?: number
-  duration?: number
-  sourceStart?: number
-  transitionKind?: string
-  gradeDelta?: SwarmGradeDelta
-  typedText?: string
-  gainDb?: number
-  fadeSec?: number
-  label?: string
-}
-
-export interface MagicDagTask {
-  id: string
-  after: string[]
-  wave: number
-  tool: string
-  args?: Record<string, unknown>
-  label?: string
-}
-
-export interface MagicShowPlan {
-  id: string
-  agent: string
-  color: string
-  summary: string
-  detail?: string
-  baseRoomJson: string
-  finalRoomJson: string
-  draftToken?: string
-  ops: MagicShowOp[]
-  ghostClips: MagicGhostClip[]
-  dag?: { tasks: MagicDagTask[] }
-  source?: 'magic' | 'auto_edit' | 'draft' | 'mcp'
-}
-
-export type MagicStageState =
-  | 'idle'
-  | 'looking'
-  | 'analyzing'
-  | 'thinking'
-  | 'editing'
-  | 'done'
-  | 'aborted'
-
-export interface MagicStageNote {
-  agent: string
-  text: string
-  detail: string
-  changed: boolean
-}
-
-export interface MagicStageEvent {
-  state: MagicStageState
-  worker: string
-  color: string
-  activity?: string
-  focusAssetId?: string
-  progress?: { done: number; total: number }
-  ghostClips?: MagicGhostClip[]
-  showPlan?: MagicShowPlan
-  note?: MagicStageNote
 }
 
 export function resolveAgentColor(name: string): string {
