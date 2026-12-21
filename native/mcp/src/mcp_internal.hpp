@@ -8,6 +8,7 @@
 #include "directcut/clip_motion.hpp"
 #include "directcut/color_grade.hpp"
 #include "directcut/fcpxml_exporter.hpp"
+#include "directcut/interchange_exporter.hpp"
 #include "directcut/ffmpeg_filter.hpp"
 #include "directcut/fx_package_loader.hpp"
 #include "directcut/keyframes.hpp"
@@ -98,6 +99,9 @@ inline double req_num(const nlohmann::json& args, const std::string& key) {
     if (auto v = opt_num(args, key)) return *v;
     throw ToolError(key + " is needed, in seconds.");
 }
+
+/// Throws ToolError when `url` fails SSRF checks (private/loopback/link-local/non-HTTP).
+void validate_public_url_ssrf_guard(const std::string& url, bool allow_local_loopback);
 
 inline double standard_fps(double fps) {
     static constexpr double kStd[] = {23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0, 100.0, 119.88, 120.0};

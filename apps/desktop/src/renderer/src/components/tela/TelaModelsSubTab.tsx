@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CapabilityId,
   DeletePackImpact,
+  DownloadQueueState,
+  DownloadTask,
   EngineStatusSnapshot,
   ModelCatalog,
   ModelPackCategory,
@@ -19,6 +21,8 @@ import {
   PACK_CATEGORIES,
   categoryLabel,
   formatBytesHuman,
+  formatEtaHuman,
+  formatSpeedHuman,
   packStatusMeta
 } from './telaSettingsHelpers'
 
@@ -26,10 +30,16 @@ export interface TelaModelsSubTabProps {
   isZh: boolean
   status: EngineStatusSnapshot | null
   catalog: ModelCatalog | null
+  queueState?: DownloadQueueState | null
   initialPackId?: string
   packBusyKey: string | null
   licenseConfirmNode: React.ReactNode
   onDownloadPacks: (req: TelaDownloadPacksRequest, busyKey: string) => void
+  onQueueAction?: (
+    action: 'pause' | 'resume' | 'cancel' | 'pause_all' | 'resume_all' | 'cancel_all' | 'clear_finished' | 'remove',
+    taskId?: string
+  ) => void
+  onJumpToStorageQueue?: () => void
   onReload: () => Promise<void>
   onToast?: (msg: string, ms?: number) => void
 }
@@ -38,10 +48,13 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
   isZh,
   status,
   catalog,
+  queueState,
   initialPackId,
   packBusyKey,
   licenseConfirmNode,
   onDownloadPacks,
+  onQueueAction,
+  onJumpToStorageQueue,
   onReload,
   onToast
 }) => {
@@ -294,8 +307,87 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
   )
   const totalCapCount = status?.capabilityList?.length ?? 0
 
+  const taskById = useMemo(() => {
+    const m = new Map<string, DownloadTask>()
+    for (const t of queueState?.tasks ?? []) {
+      m.set(t.id, t)
+    }
+    return m
+  }, [queueState?.tasks])
+
+  const hasQueueBanner = Boolean(
+    queueState &&
+      (queueState.activeCount > 0 ||
+        queueState.queuedCount > 0 ||
+        queueState.pausedCount > 0 ||
+        (queueState.failedCount ?? 0) > 0)
+  )
+
   return (
     <>
+      {hasQueueBanner && queueState && (
+        <div
+          data-testid="tela-models-live-queue-bar"
+          className="settings-section"
+          style={{ gap: 6, borderColor: 'var(--accent)', background: 'var(--sheet)' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, fontWeight: 600 }}>
+                {isZh ? '下载队列' : 'Download Queue'}
+              </span>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                {isZh
+                  ? `进行中 ${queueState.activeCount} · 排队 ${queueState.queuedCount} · 暂停 ${queueState.pausedCount} · 失败 ${queueState.failedCount ?? 0} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`
+                  : `Active ${queueState.activeCount} · Queued ${queueState.queuedCount} · Paused ${queueState.pausedCount} · Failed ${queueState.failedCount ?? 0} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {(queueState.activeCount > 0 || queueState.queuedCount > 0) && (
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={() => onQueueAction?.('pause_all')}
+                  style={{ height: 24, padding: '0 8px', gap: 4 }}
+                >
+                  <StudioIcon name="pause" size={10} />
+                  <span>{isZh ? '全部暂停' : 'Pause All'}</span>
+                </button>
+              )}
+              {(queueState.pausedCount > 0 || (queueState.failedCount ?? 0) > 0) && (
+                <button
+                  type="button"
+                  className="pill-btn active"
+                  onClick={() => onQueueAction?.('resume_all')}
+                >
+                  <StudioIcon name="play" size={10} />
+                  <span>{isZh ? '全部继续' : 'Resume All'}</span>
+                </button>
+              )}
+              {onJumpToStorageQueue && (
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={onJumpToStorageQueue}
+                  style={{ height: 24, padding: '0 8px' }}
+                >
+                  {isZh ? '查看队列详情' : 'Queue Details'}
+                </button>
+              )}
+            </div>
+          </div>
+          {queueState.totalBytes > 0 && (
+            <div className="export-progress-track">
+              <div
+                className="export-progress-fill"
+                style={{
+                  width: `${Math.max(2, Math.min(100, Math.round((queueState.downloadedBytes / queueState.totalBytes) * 100)))}%`
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
       {/* 3 档推荐配置 */}
       <div className="settings-section" style={{ gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -683,6 +775,21 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
               effectiveBusyKey === `inspect:${pack.id}`
 
             const isHighlighted = Boolean(highlightedPackId && highlightedPackId === pack.id)
+            const packTasks = (queueState?.tasks ?? []).filter(
+              (t) =>
+                (t.packIds?.includes(pack.id) || pack.files.some((pf) => pf.downloadTaskId === t.id)) &&
+                t.state !== 'completed' &&
+                t.state !== 'cancelled'
+            )
+            const packHasActive = packTasks.some(
+              (t) => t.state === 'downloading' || t.state === 'queued' || t.state === 'verifying' || t.state === 'extracting'
+            )
+            const packHasPausedOrFailed = packTasks.some((t) => t.state === 'paused' || t.state === 'failed')
+            const packDlBytes = packTasks.reduce((s, t) => s + t.downloadedBytes, 0)
+            const packTotalDlBytes = packTasks.reduce((s, t) => s + t.totalBytes, 0)
+            const packSpeed = packTasks.reduce((s, t) => s + t.speedBytesPerSec, 0)
+            const packPct = packTotalDlBytes > 0 ? Math.min(100, Math.round((packDlBytes / packTotalDlBytes) * 100)) : 0
+            const packEta = packSpeed > 0 && packTotalDlBytes > packDlBytes ? Math.ceil((packTotalDlBytes - packDlBytes) / packSpeed) : null
             return (
               <div
                 key={pack.id}
@@ -853,6 +960,50 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
                       </button>
                     )}
 
+                    {packHasActive && (
+                      <>
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          onClick={() => packTasks.forEach((t) => onQueueAction?.('pause', t.id))}
+                          style={{ height: 24, padding: '0 8px', gap: 4 }}
+                        >
+                          <StudioIcon name="pause" size={10} />
+                          <span>{isZh ? '暂停' : 'Pause'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          onClick={() => packTasks.forEach((t) => onQueueAction?.('cancel', t.id))}
+                          style={{ height: 24, padding: '0 8px', color: 'var(--red)' }}
+                        >
+                          <StudioIcon name="stop" size={10} />
+                          <span>{isZh ? '取消' : 'Cancel'}</span>
+                        </button>
+                      </>
+                    )}
+                    {!packHasActive && packHasPausedOrFailed && (
+                      <>
+                        <button
+                          type="button"
+                          className="pill-btn active"
+                          onClick={() => packTasks.forEach((t) => onQueueAction?.('resume', t.id))}
+                        >
+                          <StudioIcon name="play" size={10} />
+                          <span>{isZh ? '继续' : 'Resume'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          onClick={() => packTasks.forEach((t) => onQueueAction?.('cancel', t.id))}
+                          style={{ height: 24, padding: '0 8px', color: 'var(--red)' }}
+                        >
+                          <StudioIcon name="stop" size={10} />
+                          <span>{isZh ? '取消' : 'Cancel'}</span>
+                        </button>
+                      </>
+                    )}
+
                     <button
                       type="button"
                       className="tool-btn"
@@ -874,6 +1025,31 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
                     </button>
                   </div>
                 </div>
+
+                {packTasks.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div className="export-progress-track">
+                      <div
+                        className="export-progress-fill"
+                        style={{
+                          width: `${Math.max(3, packPct)}%`,
+                          background: packHasActive ? 'var(--accent)' : 'var(--amber)'
+                        }}
+                      />
+                    </div>
+                    <div className="mono" style={{ fontSize: 10, color: 'var(--text-dim)', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>
+                        {packHasActive ? (isZh ? '下载中' : 'Downloading') : isZh ? '已暂停/中断' : 'Paused/Failed'} ·{' '}
+                        {formatBytesHuman(packDlBytes)} / {formatBytesHuman(packTotalDlBytes)} ({packPct}%)
+                      </span>
+                      {packHasActive && packSpeed > 0 && (
+                        <span>
+                          {formatSpeedHuman(packSpeed)} · ETA {formatEtaHuman(packEta, isZh)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {expanded && (
                   <div
@@ -949,6 +1125,34 @@ export const TelaModelsSubTab: React.FC<TelaModelsSubTabProps> = React.memo(({
                                       ? '缺失'
                                       : 'Missing'}
                             </span>
+                            {f.downloadTaskId && taskById.get(f.downloadTaskId) && (() => {
+                              const ft = taskById.get(f.downloadTaskId)!
+                              if (ft.state === 'downloading' || ft.state === 'queued') {
+                                return (
+                                  <button
+                                    type="button"
+                                    className="tool-btn"
+                                    onClick={() => onQueueAction?.('pause', ft.id)}
+                                    style={{ height: 20, padding: '0 6px', fontSize: 10 }}
+                                  >
+                                    {isZh ? '暂停' : 'Pause'}
+                                  </button>
+                                )
+                              }
+                              if (ft.state === 'paused' || ft.state === 'failed') {
+                                return (
+                                  <button
+                                    type="button"
+                                    className="tool-btn"
+                                    onClick={() => onQueueAction?.('resume', ft.id)}
+                                    style={{ height: 20, padding: '0 6px', fontSize: 10, color: 'var(--accent)' }}
+                                  >
+                                    {isZh ? '继续' : 'Resume'}
+                                  </button>
+                                )
+                              }
+                              return null
+                            })()}
                           </div>
                         </div>
                       )

@@ -174,7 +174,12 @@ const EN = {
   settingsShortcutHint: 'Shortcut: Ctrl+, opens Settings anytime',
   close: 'Close',
 
-  languageSwitched: 'Language switched to English'
+  languageSwitched: 'Language switched to English',
+  autoMatchColor: 'Auto Match',
+  autoMatchColorDone: 'Timeline colors auto-matched',
+  toggleMatchedAsShot: 'Matched / As shot',
+  colorModeMatched: 'Color mode: Matched',
+  colorModeAsShot: 'Color mode: As shot'
 }
 
 export type TranslationDict = typeof EN
@@ -276,7 +281,12 @@ const ZH_CN: TranslationDict = mergeLang({
   settingsShortcutHint: '快捷键：随时按 Ctrl+, 打开偏好设置',
   close: '关闭',
 
-  languageSwitched: '界面语言已切换为简体中文'
+  languageSwitched: '界面语言已切换为简体中文',
+  autoMatchColor: '自动色彩匹配',
+  autoMatchColorDone: '已完成全轨中值色彩匹配',
+  toggleMatchedAsShot: '匹配 / 原始',
+  colorModeMatched: '当前色彩：已匹配',
+  colorModeAsShot: '当前色彩：原始实拍'
 })
 
 const JA: TranslationDict = mergeLang({
@@ -373,7 +383,12 @@ const JA: TranslationDict = mergeLang({
   settingsShortcutHint: 'ショートカット: Ctrl+, でいつでも設定を開けます',
   close: '閉じる',
 
-  languageSwitched: '表示言語を日本語に切り替えました'
+  languageSwitched: '表示言語を日本語に切り替えました',
+  autoMatchColor: '自動カラー一致',
+  autoMatchColorDone: 'タイムラインの色を自動一致させました',
+  toggleMatchedAsShot: '一致 / 撮影時',
+  colorModeMatched: 'カラーモード：一致',
+  colorModeAsShot: 'カラーモード：撮影時'
 })
 
 const FR: TranslationDict = mergeLang({
@@ -656,7 +671,12 @@ const KO: TranslationDict = mergeLang({
   settingsShortcutHint: '단축키: 언제든 Ctrl+, 로 설정 열기',
   close: '닫기',
 
-  languageSwitched: '인터페이스 언어가 한국어로 전환되었습니다'
+  languageSwitched: '인터페이스 언어가 한국어로 전환되었습니다',
+  autoMatchColor: '자동 컬러 매치',
+  autoMatchColorDone: '타임라인 색상을 자동 일치시켰습니다',
+  toggleMatchedAsShot: '매치 / 원본',
+  colorModeMatched: '컬러 모드: 매치',
+  colorModeAsShot: '컬러 모드: 원본'
 })
 
 export const TRANSLATIONS: Record<AppLanguage, TranslationDict> = {

@@ -3,6 +3,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import {
+  buildMediaUrl,
   VIDEO_ASPECT_RATIOS,
   type AdaptAnalysisResult,
   type AdaptDraftScript,
@@ -553,7 +554,19 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                     </span>
                     <div className="wb-section-sub">{analysis.logline}</div>
                   </div>
-                  <span className="wb-pill accent">{analysis.genre}</span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {analysis.analysisEngine && (
+                      <span
+                        className={`wb-pill ${analysis.analysisEngine.startsWith('provider_vlm') ? 'green' : ''}`}
+                        data-testid="adapt-engine-badge"
+                      >
+                        {analysis.analysisEngine.startsWith('provider_vlm')
+                          ? t('adaptEngineBadgeVlm')
+                          : t('adaptEngineBadgeOffline')}
+                      </span>
+                    )}
+                    <span className="wb-pill accent">{analysis.genre}</span>
+                  </div>
                 </div>
 
                 {analysis.videoMeta && (
@@ -564,6 +577,20 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
                       sec: analysis.videoMeta.durationSec.toFixed(2),
                       fps: analysis.videoMeta.fps
                     })}
+                  </div>
+                )}
+
+                {analysis.contactSheetPath && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-dim)', fontWeight: 600 }}>
+                      {t('adaptContactSheetTitle')}
+                    </div>
+                    <img
+                      src={buildMediaUrl(analysis.contactSheetPath)}
+                      alt={t('adaptContactSheetTitle')}
+                      data-testid="adapt-contact-sheet-img"
+                      style={{ maxWidth: 420, borderRadius: 8, border: '1px solid var(--stroke)' }}
+                    />
                   </div>
                 )}
 

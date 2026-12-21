@@ -47,6 +47,7 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
     status ? buildNetworkFormFromStatus(status) : null
   )
   const [savingNetwork, setSavingNetwork] = useState(false)
+  const [queueFilter, setQueueFilter] = useState<'all' | 'active' | 'paused' | 'completed' | 'failed'>('all')
 
   useEffect(() => {
     if (status) {
@@ -211,14 +212,21 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
   }, [isZh, networkForm, onApplyStatusSnapshot, onReload, onToast, savingNetwork])
 
   const handleQueueAction = useCallback(
-    async (action: 'pause' | 'resume' | 'cancel' | 'cancel_all', taskId?: string) => {
+    async (
+      action: 'pause' | 'resume' | 'cancel' | 'pause_all' | 'resume_all' | 'cancel_all' | 'clear_finished' | 'remove',
+      taskId?: string
+    ) => {
       const telaApi = window.directCut?.tela
       if (!telaApi) return
       try {
         if (action === 'pause' && taskId) await telaApi.pauseDownload?.(taskId)
+        else if (action === 'pause_all') await telaApi.pauseDownload?.()
         else if (action === 'resume' && taskId) await telaApi.resumeDownload?.(taskId)
+        else if (action === 'resume_all') await telaApi.resumeDownload?.()
         else if (action === 'cancel' && taskId) await telaApi.cancelDownload?.(taskId)
         else if (action === 'cancel_all') await telaApi.cancelDownload?.()
+        else if (action === 'clear_finished') await telaApi.clearFinishedDownloads?.()
+        else if (action === 'remove' && taskId) await telaApi.removeDownload?.(taskId)
         const next = await telaApi.getStatus?.()
         if (next) onApplyStatusSnapshot(next)
       } catch (err) {
@@ -694,22 +702,80 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
             {queueState && (
               <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
                 {isZh
-                  ? `进行中 ${queueState.activeCount} · 排队 ${queueState.queuedCount} · 暂停 ${queueState.pausedCount} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`
-                  : `Active ${queueState.activeCount} · Queued ${queueState.queuedCount} · Paused ${queueState.pausedCount} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`}
+                  ? `进行中 ${queueState.activeCount} · 排队 ${queueState.queuedCount} · 暂停 ${queueState.pausedCount} · 失败 ${queueState.failedCount ?? 0} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`
+                  : `Active ${queueState.activeCount} · Queued ${queueState.queuedCount} · Paused ${queueState.pausedCount} · Failed ${queueState.failedCount ?? 0} · ${formatSpeedHuman(queueState.aggregateSpeedBytesPerSec)}`}
               </span>
             )}
           </div>
 
-          {queueState && (queueState.activeCount > 0 || queueState.queuedCount > 0 || queueState.pausedCount > 0) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="pill-btn danger"
-              onClick={() => void handleQueueAction('cancel_all')}
+              data-testid="tela-queue-pause-all"
+              className="tool-btn"
+              disabled={!queueState || queueState.activeCount + queueState.queuedCount === 0}
+              onClick={() => void handleQueueAction('pause_all')}
+              style={{ height: 24, padding: '0 8px', gap: 4 }}
             >
-              <StudioIcon name="stop" size={10} />
-              <span>{isZh ? '全部取消' : 'Cancel All'}</span>
+              <StudioIcon name="pause" size={10} />
+              <span>{isZh ? '全部暂停' : 'Pause All'}</span>
             </button>
-          )}
+            <button
+              type="button"
+              data-testid="tela-queue-resume-all"
+              className="pill-btn active"
+              disabled={!queueState || queueState.pausedCount + (queueState.failedCount ?? 0) === 0}
+              onClick={() => void handleQueueAction('resume_all')}
+            >
+              <StudioIcon name="play" size={10} />
+              <span>{isZh ? '全部继续' : 'Resume All'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="tela-queue-clear-finished"
+              className="tool-btn"
+              disabled={
+                !queueState ||
+                !queueState.tasks.some((t) => t.state === 'completed' || t.state === 'cancelled' || t.state === 'failed')
+              }
+              onClick={() => void handleQueueAction('clear_finished')}
+              style={{ height: 24, padding: '0 8px' }}
+            >
+              {isZh ? '清除已完成' : 'Clear Done'}
+            </button>
+            {queueState && (queueState.activeCount > 0 || queueState.queuedCount > 0 || queueState.pausedCount > 0) && (
+              <button
+                type="button"
+                className="pill-btn danger"
+                onClick={() => void handleQueueAction('cancel_all')}
+              >
+                <StudioIcon name="stop" size={10} />
+                <span>{isZh ? '全部取消' : 'Cancel All'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          {(
+            [
+              { id: 'all', label: isZh ? '全部' : 'All' },
+              { id: 'active', label: isZh ? '进行中' : 'Active' },
+              { id: 'paused', label: isZh ? '已暂停' : 'Paused' },
+              { id: 'completed', label: isZh ? '已完成' : 'Completed' },
+              { id: 'failed', label: isZh ? '失败' : 'Failed' }
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`tool-btn ${queueFilter === f.id ? 'active' : ''}`}
+              onClick={() => setQueueFilter(f.id)}
+              style={{ height: 22, padding: '0 8px', fontSize: 10.5 }}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
 
         {!queueState || queueState.tasks.length === 0 ? (
@@ -720,7 +786,15 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            {queueState.tasks.map((task: DownloadTask) => {
+            {queueState.tasks
+              .filter((task: DownloadTask) => {
+                if (queueFilter === 'all') return true
+                if (queueFilter === 'active') {
+                  return task.state === 'downloading' || task.state === 'queued' || task.state === 'verifying' || task.state === 'extracting'
+                }
+                return task.state === queueFilter
+              })
+              .map((task: DownloadTask) => {
               const pct = Math.max(0, Math.min(100, Math.round((task.progress || 0) * 100)))
               const meta = taskStateMeta(task.state, isZh)
               const canPause = task.state === 'downloading' || task.state === 'queued'
@@ -729,6 +803,8 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
                 task.state === 'downloading' ||
                 task.state === 'queued' ||
                 task.state === 'paused'
+              const canReveal = task.state === 'completed' && Boolean(task.targetPath)
+              const canRemove = task.state === 'completed' || task.state === 'cancelled' || task.state === 'failed'
 
               return (
                 <div
@@ -760,6 +836,28 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
                           }}
                         >
                           {meta.label}
+                        </span>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: 9.5,
+                            padding: '1px 5px',
+                            borderRadius: 4,
+                            border: '1px solid var(--stroke)',
+                            color: 'var(--text-faint)'
+                          }}
+                        >
+                          {task.supportsRange
+                            ? task.chunks.length > 1
+                              ? isZh
+                                ? `Range ${task.chunks.length}块续传`
+                                : `Range ${task.chunks.length}x`
+                              : isZh
+                                ? 'Range 续传'
+                                : 'Range Resume'
+                            : isZh
+                              ? '单流'
+                              : 'Single'}
                         </span>
                       </div>
                       <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)', marginTop: 2 }}>
@@ -794,7 +892,7 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
                           onClick={() => void handleQueueAction('resume', task.id)}
                         >
                           <StudioIcon name="play" size={10} />
-                          <span>{isZh ? '继续' : 'Resume'}</span>
+                          <span>{task.state === 'failed' ? (isZh ? '重试' : 'Retry') : isZh ? '继续' : 'Resume'}</span>
                         </button>
                       )}
                       {canCancel && (
@@ -806,6 +904,26 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
                         >
                           <StudioIcon name="stop" size={10} />
                           <span>{isZh ? '取消' : 'Cancel'}</span>
+                        </button>
+                      )}
+                      {canReveal && (
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          onClick={() => void window.directCut?.showExportInFolder?.(task.targetPath)}
+                          style={{ height: 24, padding: '0 8px' }}
+                        >
+                          {isZh ? '定位' : 'Reveal'}
+                        </button>
+                      )}
+                      {canRemove && (
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          onClick={() => void handleQueueAction('remove', task.id)}
+                          style={{ height: 24, padding: '0 8px' }}
+                        >
+                          {isZh ? '移除' : 'Remove'}
                         </button>
                       )}
                     </div>

@@ -18,11 +18,15 @@ struct LintIssue {
     std::string rule;
     std::string message;
     std::string suggestion;
+    std::string fixed_prompt;
 };
 
 struct PromptLintResult {
     bool ok = true;
     std::vector<LintIssue> issues;
+    std::string fixed_prompt;
+    bool auto_fixable = false;
+    int recommended_frames = 0;
 };
 
 struct ServePayloadResult {
@@ -137,8 +141,20 @@ std::pair<int, int> compute_video_render_dims(const StudioShot& shot, QualityTie
 /// and aspect ratio ('1:1'|'16:9'|'9:16'|'3:4'|'4:3'|'2:3'|'3:2'|'21:9'). Defaults to 1024x1024.
 std::pair<int, int> resolve_image_preset_dims(const std::string& resolution, const std::string& aspect_ratio);
 
+/// Returns true when the shot has explicit spoken dialogue (and does not declare `silent_shot` dial).
+bool shot_has_spoken_dialogue(const StudioShot& shot);
+
 /// Runs deterministic H3/Tela static prompt checks (CFG=1.0 negative phrases, empty prompt, etc.).
 PromptLintResult lint_h3_prompt(const std::string& prompt, ShotMode mode, double cfg = 1.0);
+
+/// Extended H3/Tela prompt lint with dialogue pacing, LoRA face over-description checks, and auto-fix.
+PromptLintResult lint_h3_prompt(
+    const std::string& prompt,
+    ShotMode mode,
+    double cfg,
+    double duration_sec,
+    const std::string& dialogue,
+    bool has_identity_lora = false);
 
 /// Builds CLI arguments for `tela render` with empirical guardrails applied:
 /// - Never emits `--preset ideogram4.6`

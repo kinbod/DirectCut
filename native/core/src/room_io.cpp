@@ -1153,7 +1153,7 @@ Clip clip_from_json(const nlohmann::json& j) {
             for (char& ch : se) {
                 if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             }
-            if (se == "spleeter" || se == "dsp") {
+            if (VoiceIsolation::is_valid_stem_engine(se) && se != "auto") {
                 iso.stem_engine = se;
             }
         }
@@ -1933,7 +1933,7 @@ void sanitize_sequence_fields(
                 for (char& ch : se) {
                     if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
                 }
-                if (se == "spleeter" || se == "dsp") {
+                if (VoiceIsolation::is_valid_stem_engine(se) && se != "auto") {
                     vi.stem_engine = se;
                 } else {
                     vi.stem_engine.reset();

@@ -517,7 +517,7 @@ export interface EnhanceConfig {
   mode?: string
 }
 
-export type StemEngineKind = 'auto' | 'spleeter' | 'dsp'
+export type StemEngineKind = 'auto' | 'bsroformer' | 'htdemucs_6stems' | 'spleeter' | 'dsp'
 
 export interface VoiceIsolation {
   on: boolean
@@ -3803,7 +3803,9 @@ function normalizeLoadedClips(rawClips: Clip[]): Clip[] {
       const vir = nextVoiceIso as unknown as Record<string, unknown>
       const rawEng = nextVoiceIso.stemEngine ?? (typeof vir.stem_engine === 'string' ? vir.stem_engine : undefined)
       const normEng: StemEngineKind | undefined =
-        rawEng === 'spleeter' || rawEng === 'dsp' ? rawEng : undefined
+        rawEng === 'bsroformer' || rawEng === 'htdemucs_6stems' || rawEng === 'spleeter' || rawEng === 'dsp'
+          ? rawEng
+          : undefined
       if ('stem_engine' in vir || nextVoiceIso.stemEngine !== normEng) {
         nextVoiceIso = { ...nextVoiceIso }
         delete (nextVoiceIso as unknown as Record<string, unknown>).stem_engine

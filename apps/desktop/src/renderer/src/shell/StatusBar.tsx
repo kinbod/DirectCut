@@ -3,6 +3,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import type { EngineStatus, ExportQueueJob, McpServerStatus } from '../../../preload/index.d'
+import type { GpuLockSnapshot } from '../../../shared/agentCrewTypes'
 import type { DownloadQueueState, EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
 import { StudioIcon } from '../components/Icons'
 import { formatShortGpuName, type ResolvedTheme, type ThemeMode } from '../components/TopTitleBar'
@@ -24,6 +25,7 @@ export interface StatusBarProps {
   telaQueue: DownloadQueueState | null
   renderJobs: RenderJob[]
   exportJobs: ExportQueueJob[]
+  gpuLock?: GpuLockSnapshot | null
   byoaReadyCount: number
   byoaDrawerOpen: boolean
   notifBadgeCount: number
@@ -38,9 +40,12 @@ export interface StatusBarProps {
   onCancelExportJob: (jobId: string) => void
   onShowExportInFolder: (filePath: string) => void
   onClearFinishedExports: () => void
+  onClearFinishedDownloads?: () => void
   onPauseDownload: (id: string) => void
   onResumeDownload: (id: string) => void
   onCancelDownload: (id: string) => void
+  onPauseAllDownloads?: () => void
+  onResumeAllDownloads?: () => void
 }
 
 const THEME_DOTS: Record<ThemeMode, string> = {
@@ -63,6 +68,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   telaQueue,
   renderJobs,
   exportJobs,
+  gpuLock,
   byoaReadyCount,
   byoaDrawerOpen,
   notifBadgeCount,
@@ -77,9 +83,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onCancelExportJob,
   onShowExportInFolder,
   onClearFinishedExports,
+  onClearFinishedDownloads,
   onPauseDownload,
   onResumeDownload,
-  onCancelDownload
+  onCancelDownload,
+  onPauseAllDownloads,
+  onResumeAllDownloads
 }) => {
   const tr = getTranslations(language)
   const zh = language === 'zh-CN'
@@ -282,11 +291,33 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             onCancelExportJob={onCancelExportJob}
             onShowExportInFolder={onShowExportInFolder}
             onClearFinishedExports={onClearFinishedExports}
+            onClearFinishedDownloads={onClearFinishedDownloads}
             onPauseDownload={onPauseDownload}
             onResumeDownload={onResumeDownload}
             onCancelDownload={onCancelDownload}
+            onPauseAllDownloads={onPauseAllDownloads}
+            onResumeAllDownloads={onResumeAllDownloads}
           />
         </div>
+
+        {gpuLock && (gpuLock.active.length > 0 || gpuLock.queued.length > 0) && (
+          <div
+            className="dc-sb-chip mono active"
+            data-testid="statusbar-gpu-lock"
+            title={
+              zh
+                ? `单卡 GPU 串行锁：${gpuLock.active[0]?.holder || 'Idle'} (${gpuLock.active[0]?.tool || ''})，排队 ${gpuLock.queued.length}`
+                : `GPU Mutex: ${gpuLock.active[0]?.holder || 'Idle'} (${gpuLock.active[0]?.tool || ''}), queued ${gpuLock.queued.length}`
+            }
+          >
+            <span className="dc-mini-spinner" />
+            <span>
+              {zh
+                ? `GPU 锁${gpuLock.queued.length > 0 ? ` · 排队 ${gpuLock.queued.length}` : ''}`
+                : `GPU${gpuLock.queued.length > 0 ? ` · Q${gpuLock.queued.length}` : ''}`}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Right: MCP · BYOA · Language (6 langs + A1) · Theme (4 themes) · Notifications */}

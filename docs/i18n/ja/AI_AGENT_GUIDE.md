@@ -1,17 +1,23 @@
 > **言語 / Languages**: [English](../../AI_AGENT_GUIDE.md) · [简体中文](../zh-CN/AI_AGENT_GUIDE.md) · **日本語** · [한국어](../ko/AI_AGENT_GUIDE.md)
 
-# DirectCut AI エージェントガイド（`v2.0.0` · 135/135 統一 SSOT MCP）
+# DirectCut AI エージェントガイド（`v2.4.0` · 141/141 統一 SSOT MCP）
 
-> **目的**：外部 AI エージェント（**Claude Code、Codex CLI、Cursor、Antigravity、Windsurf、独自 MCP クライアント**）が単一 `:47920` エンドポイント経由で **DirectCut `v2.0.0`** の **AI 制作（キャンバス `v2.5`＆Tela `v0.5.25+`）** と **4K60 NLE 編集** を正確に操作するためのリファレンスです。
+> **目的**：外部 AI エージェント（**Claude Code、Codex CLI、Cursor、Antigravity、Windsurf、独自 MCP クライアント**）が単一 `:47920` エンドポイント経由で **DirectCut `v2.4.0`** の **2D 俯瞰ブロッキング＆12 種カバレッジ（`#127`）・Overnight Batch Hunt 夜間バッチ選定＆晨報（`#117`）・カラー自動一致／BGM 小節ループ／FCP7・EDL・ZIP 交換出力（`#19`/`#27`/`#29`）・ワンクリック Website Sizzle（`#141`）・5 プリセット（`#136`）**、**タイムライン上インプレイス生成編集（`#140`）・6 次元 Take ランク＆自動修正 Lint・Spend Desk 予算熔断／ローカル ETA 予測／平易エラー解説**・**マルチ Agent クルー（`#138`）・監督注釈（`#139`）**・**AI 制作（キャンバス `v2.5`、デュアルトラック算力ゲートウェイ、シリーズ聖書、24 テンプレート Remix＆Tela `v0.5.25+`）** と **4K60 NLE 編集** を正確に操作するためのリファレンスです。
 > **詳細実践ガイド（編集コア）**：[docs/i18n/ja/guides/04-mcp-83-tools-agent-guide.md](guides/04-mcp-83-tools-agent-guide.md)
 
 ---
 
-## 1. メンタルモデルと DirectCut `v2.0.0` の強み
+## 1. メンタルモデルと DirectCut `v2.4.0` の強み
 
-**DirectCut `v2.0.0`** はローカルファーストの **C++20 + WebGPU（`wgpu-native`）+ FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 統合アプリであり、**全 135 機能**（5 グループ / 9 Resources / 14 互換エイリアス）が単一ポートで公開されます：
+**DirectCut `v2.4.0`** はローカルファーストの **C++20 + WebGPU（`wgpu-native`）+ FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 統合アプリであり、**全 141 機能**（5 グループ `edit[61]/studio[38]/media[12]/export[7]/system[23]` / 9 Resources / 14 互換エイリアス）が単一ポートで公開されます：
 
-- **AI プリプロダクション（`studio` 34 ツール ＋ 外部 Tela `v0.5.25+`）**：3 カード参照アセット、MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev ネイティブ Inpaint、`TaoMate-RefVSR` 2× 超解像、**ストリーミングキャンバス `v2.5`**（双方向切断解除、カスケード `stale`、`alignNodes`/`branchAb`/`fanoutStage3dCameras`、`historyAction: undo|redo`、`assignCanvasPage`）、6 新動画エンジン＆1,433f 長尺スライディングウィンドウ、同プロセス **`studio_shots_to_timeline`**。
+- **フィナーレ 4 モジュール（`v2.4.0`）**：`manage_stage3d`（#127：2D ブロッキング・12 種カバレッジ）、`batch_render_shots`（#117：夜間バッチ選定＆デイリーズ）、`set_grade(auto_match_timeline|toggle_as_shot)`・`auto_edit(fit_bgm_bars)`・`export(fcp7_xml|edl|interchange_zip)`、`build_website_sizzle`（#141：SSRF 防御＋5 幕自動組版）＆ `manage_providers(list_presets)`（5 プリセット）。
+
+- **現場スマートループ 3 点セット（`v2.3.0`）**：`timeline_generative_edit`（#140：`bridge_gap` / `extend_clip` / `dub_or_retake` / `apply_take` / `list_ops`）、6 次元 Take ランク＆自動修正 Lint（`#114` / `#122` / `#134 use_clean_stretch`）、Spend Desk 予算熔断・ローカル ETA 予測・平易エラー解説（`#135` / `#136`）。
+
+- **マルチ Agent 制作クルー＆単一 GPU 直列ロック（`system` 23 ツール）**：`manage_agent_crew`（#138：最大 4 並行 CLI デスク、`pinned` `?draft=` 分離、マージ前自動スナップショット、FIFO 単一 GPU ロック）、`manage_director_notes`（#139：`Shift+C` タイムコード/ショット/Diff 注釈）。
+
+- **AI プリプロダクション（`studio` 36 ツール ＋ 外部 Tela `v0.5.25+` ＋ デュアルトラック算力ゲートウェイ）**：`manage_providers`（#136：`tela_remote` / `openai_compatible` / `ollama_local` / `rest_video_async`、API Key マスク保存）、`manage_series_bible`（#137：複数話共有のキャラ/衣装/声紋/スタイルロック＋`SERIES_BIBLE.md` 出力）、**24 テンプレート + Remix + フィード同期（`manage_templates`）**＆FFmpeg 接触シート VLM 分析（`adapt_short_drama`）、3 カード参照アセット、MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev ネイティブ Inpaint、`TaoMate-RefVSR` 2× 超解像、**ストリーミングキャンバス `v2.5`**（双方向切断解除、カスケード `stale`、`alignNodes`/`branchAb`/`fanoutStage3dCameras`、`historyAction: undo|redo`、`assignCanvasPage`）、6 新動画エンジン＆1,433f 長尺スライディングウィンドウ、同プロセス **`studio_shots_to_timeline`**。
 - **4K60 NLE 編集（`edit` 61 / `media` 12 / `export` 7 / `system` 21）**：台本/文字起こし編集、左右比較/PiP、9:16 顔回避リフレーム、32³ `.cube` LUT、44 WGSL FX、32 GPU トランジション、12 宣言的 FX/トランジションパッケージ、12 文字アニメ、DirectWrite 15 言語、DirectML ONNX（SlimSAM-77 / Spleeter / Kokoro / Chatterbox・Pocket / SenseVoice / Silero-VAD / MODNet）、`-14.0 LUFS` マスタリング、**統合単一 `.dcut` v2 コンテナ**（`.room` / `.dstudio` 無損失互換）。
 - **外部 Tela 安全ゲート（`manage_engine`）**：インストーラーは Tela/モデル非同梱。**5 GB** 超または未承認ライセンス時は `PENDING_USER_CONFIRMATION` を返し、未構成時は `ENGINE_NOT_CONFIGURED` を返します。
 

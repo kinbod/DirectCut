@@ -174,27 +174,6 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   return (
     <StudioI18nProvider lang={language}>
       <div className="dc-stage-page" data-testid="stage-view-produce">
-      {studio.showTelaUnconfiguredBanner && (
-        <div className="dc-tela-banner">
-          <div className="dc-tela-banner-main">
-            <StudioIcon name="alert" size={13} />
-            <span>
-              {zh
-                ? '尚未安装或接管 Tela 引擎；分镜与资产编排可用，启动渲染前请配置 AI 引擎。'
-                : 'Tela engine not configured yet. Configure Tela before rendering shots.'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
-              {zh ? '打开四步引导' : 'Setup Wizard'}
-            </button>
-            <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
-              {zh ? 'AI 引擎设置' : 'AI Engine'}
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Unified Produce StageToolbar (P1 #9 / #7 / #8) */}
       <StageToolbar
         testId="produce-stage-toolbar"
@@ -323,6 +302,27 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
           </div>
         }
       />
+
+      {studio.showTelaUnconfiguredBanner && (
+        <div className="dc-tela-banner">
+          <div className="dc-tela-banner-main">
+            <StudioIcon name="alert" size={13} />
+            <span>
+              {zh
+                ? '尚未安装或接管 Tela 引擎；分镜与资产编排可用，启动渲染前请配置 AI 引擎。'
+                : 'Tela engine not configured yet. Configure Tela before rendering shots.'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
+              {zh ? '打开四步引导' : 'Setup Wizard'}
+            </button>
+            <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
+              {zh ? 'AI 引擎设置' : 'AI Engine'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {showPresetStrip && (
         <div style={{ padding: '6px 10px', borderBottom: '1px solid var(--stroke)', background: 'var(--panel)' }}>

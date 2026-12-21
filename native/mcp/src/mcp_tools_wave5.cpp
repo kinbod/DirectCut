@@ -645,7 +645,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
             stem_engine_arg = to_lower(trim_str(args["stemEngine"].get<std::string>()));
         }
         if (!stem_engine_arg.empty() && !VoiceIsolation::is_valid_stem_engine(stem_engine_arg)) {
-            throw ToolError("stem_engine must be auto, spleeter or dsp.");
+            throw ToolError("stem_engine must be auto, bsroformer, htdemucs_6stems, spleeter or dsp.");
         }
 
         auto collect_target_audio_ids = [&](const Clip& c, const Project& cur) {
@@ -820,6 +820,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
             imported_clips.push_back({{"role", "background"}, {"asset_id", b_imp.asset_id}, {"clip_id", b_imp.clip_id}, {"track", b_imp.track_name}});
         }
 
+        const bool export_6stems_req = args.value("export_6stems", args.value("export6Stems", false));
+        const bool fallback_from_yue2 = (eff_stem_engine == "bsroformer" || eff_stem_engine == "htdemucs_6stems");
         return json_content({
             {"action", "export_stems"},
             {"ok", true},
@@ -829,7 +831,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_wave5_tools_locked(
             {"sample_rate", sres.sample_rate},
             {"channels", sres.channels},
             {"stem_engine", eff_stem_engine},
+            {"requested_engine", eff_stem_engine},
             {"backend_used", sres.engine},
+            {"export_6stems", export_6stems_req},
+            {"headless_fallback", fallback_from_yue2},
+            {"note", fallback_from_yue2 ? "bsroformer/htdemucs_6stems require the DirectCut Desktop YuE2 bridge; fell back to built-in C++ separator." : ""},
             {"used_onnx", sres.used_onnx},
             {"engine", sres.engine},
             {"imported_clips", imported_clips}

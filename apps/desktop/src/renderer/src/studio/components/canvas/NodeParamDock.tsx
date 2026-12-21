@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   buildMediaUrl,
   isVideoPath,
@@ -112,6 +112,7 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
   const [presetPickerOpen, setPresetPickerOpen] = useState(false)
   const [presetCategory, setPresetCategory] = useState<'camera' | 'lighting' | 'look'>('camera')
 
+  const dockRef = useRef<HTMLDivElement | null>(null)
   const dirtyRef = useRef(false)
   const debounceRef = useRef<number | null>(null)
   const activeNodeIdRef = useRef(node.id)
@@ -209,6 +210,31 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
     return { left, top, width }
   }, [node.height, node.kind, node.width, node.x, node.y, pan.x, pan.y, viewportHeight, viewportWidth, zoom])
 
+  // Hard clamp against actual rendered window bounds so tall docks/popovers never clip outside viewport
+  useLayoutEffect(() => {
+    const el = dockRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth || viewportWidth || 960
+    const vh = window.innerHeight || viewportHeight || 620
+    const minLeft = 8
+    const maxRight = vw - 8
+    const minTop = 44
+    const maxBottom = vh - 34
+    const curLeft = parseFloat(el.style.left || '0') || 0
+    const curTop = parseFloat(el.style.top || '0') || 0
+    if (rect.right > maxRight) {
+      el.style.left = `${Math.max(0, Math.round(curLeft - (rect.right - maxRight)))}px`
+    } else if (rect.left < minLeft) {
+      el.style.left = `${Math.round(curLeft + (minLeft - rect.left))}px`
+    }
+    if (rect.bottom > maxBottom) {
+      el.style.top = `${Math.max(0, Math.round(curTop - (rect.bottom - maxBottom)))}px`
+    } else if (rect.top < minTop) {
+      el.style.top = `${Math.round(curTop + (minTop - rect.top))}px`
+    }
+  }, [posStyle, node.id, viewportWidth, viewportHeight, presetPickerOpen, refPickerOpen, upstreamMentions.length])
+
   const durationSec = useMemo(() => {
     if (shot?.durationSec && shot.durationSec > 0) {
       return DURATION_OPTIONS.reduce((best, cur) =>
@@ -224,6 +250,7 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
 
   return (
     <div
+      ref={dockRef}
       className="dc-canvas-param-dock"
       data-testid="canvas-floating-param-dock"
       style={posStyle}

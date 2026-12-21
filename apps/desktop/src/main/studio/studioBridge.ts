@@ -14,6 +14,11 @@
 import { MCP_SSOT_TOOL_COUNT } from '../../shared/mcpGeneratedCatalog'
 import type { StudioMcpStatus, StudioToolCallResult } from '../../shared/telaIpcTypes'
 import { locateCliBinary } from '../agentConnect'
+import {
+  getSharedGpuSerialMutex,
+  shouldAcquireLocalGpuLock,
+  waitForNativeRenderIdleIfNeeded
+} from '../gpuSerialMutex'
 import type { DesktopMcpToolDelegate, McpServerStatus } from '../mcpServer'
 import { ensureNativeAddonAsync, markNativeProjectTouched } from '../nativeBridge'
 
@@ -159,9 +164,46 @@ export async function callStudioTool<T = Record<string, unknown>>(
       method: 'tools/call',
       params: { name: cleanName, arguments: safeArgs }
     })
-    const res = addon.mcpDispatchAsync
-      ? await addon.mcpDispatchAsync(reqBody, 'DirectCut-UI', '')
-      : addon.mcpDispatch(reqBody, 'DirectCut-UI', '')
+    const runNative = async () =>
+      addon.mcpDispatchAsync
+        ? await addon.mcpDispatchAsync(reqBody, 'DirectCut-UI', '')
+        : addon.mcpDispatch(reqBody, 'DirectCut-UI', '')
+    const needsGpuLock = shouldAcquireLocalGpuLock(cleanName, safeArgs)
+    const res = needsGpuLock
+      ? await getSharedGpuSerialMutex().runExclusive(
+          { holder: 'DirectCut-UI', tool: cleanName },
+          async () => {
+            const disp = await runNative()
+            try {
+              const pRpc = JSON.parse(disp.responseJson) as ParsedRpcResponse
+              const txt = pRpc.result?.content?.[0]?.text
+              const parsedObj = txt ? (JSON.parse(txt) as Record<string, unknown>) : null
+              await waitForNativeRenderIdleIfNeeded(
+                cleanName,
+                safeArgs,
+                pRpc.result?.isError ? null : parsedObj,
+                async () => {
+                  const qReq = JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 0,
+                    method: 'tools/call',
+                    params: { name: 'get_job_queue', arguments: {} }
+                  })
+                  const qRes = addon.mcpDispatchAsync
+                    ? await addon.mcpDispatchAsync(qReq, 'GpuMutexPoll', '')
+                    : addon.mcpDispatch(qReq, 'GpuMutexPoll', '')
+                  const qRpc = JSON.parse(qRes.responseJson) as ParsedRpcResponse
+                  const qt = qRpc.result?.content?.[0]?.text
+                  return qt ? (JSON.parse(qt) as { jobs?: Array<{ status?: string }> }) : null
+                }
+              )
+            } catch {
+              // ignore poll parse error
+            }
+            return disp
+          }
+        )
+      : await runNative()
     if (res.liveProjectMutated) markNativeProjectTouched()
 
     // 3. 将原生引擎的时间线/工程变更同步给主窗口（与 mcpServer.ts 保持一致）

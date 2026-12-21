@@ -248,6 +248,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Models tab state
   const [modelsSnap, setModelsSnap] = useState<ModelManagerSnapshot | null>(null)
   const [modelProgressMap, setModelProgressMap] = useState<Record<string, ModelDownloadProgress>>({})
+  const [modelQueue, setModelQueue] = useState<import('../../../shared/telaEngineTypes').DownloadQueueState | null>(null)
   const [modelBusyId, setModelBusyId] = useState<string | null>(null)
   const [onnxEpStatus, setOnnxEpStatus] = useState<OnnxRuntimeEpStatus | null>(null)
   const [onnxEpBusy, setOnnxEpBusy] = useState(false)
@@ -293,20 +294,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (activeTab !== 'models') return
     void window.directCut?.listModels?.().then((snap) => {
-      if (snap) setModelsSnap(snap)
+      if (snap) {
+        setModelsSnap(snap)
+        if (snap.queue) setModelQueue(snap.queue)
+      }
     })
     void window.directCut?.getOnnxRuntimeStatus?.().then((st) => {
       if (st) setOnnxEpStatus(st)
     })
     const off = window.directCut?.onModelProgress?.((ev) => {
-      setModelProgressMap((prev) => ({ ...prev, [ev.id]: ev }))
-      if (ev.state === 'done' || ev.state === 'cancelled' || ev.state === 'error') {
+      setModelProgressMap((prev) => {
+        if (ev.state === 'done' || ev.state === 'cancelled') {
+          const next = { ...prev }
+          delete next[ev.id]
+          return next
+        }
+        return { ...prev, [ev.id]: ev }
+      })
+      if (ev.state === 'done' || ev.state === 'cancelled' || ev.state === 'error' || ev.state === 'paused') {
         void window.directCut?.listModels?.().then((snap) => {
-          if (snap) setModelsSnap(snap)
+          if (snap) {
+            setModelsSnap(snap)
+            if (snap.queue) setModelQueue(snap.queue)
+          }
         })
       }
     })
-    return () => off?.()
+    const offQueue = window.directCut?.onModelQueue?.((q) => {
+      if (q) setModelQueue(q)
+    })
+    return () => {
+      off?.()
+      offQueue?.()
+    }
   }, [activeTab])
 
   // Load & subscribe updater status when Updates tab is opened
@@ -434,8 +454,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setModelBusyId(id)
     try {
       const res = await window.directCut?.downloadModel?.(id)
-      if (res?.snapshot) setModelsSnap(res.snapshot)
-      if (res && !res.ok && res.error && res.error !== 'Download cancelled') {
+      if (res?.snapshot) {
+        setModelsSnap(res.snapshot)
+        if (res.snapshot.queue) setModelQueue(res.snapshot.queue)
+      }
+      if (res?.paused) {
+        onToast?.(zh ? `模型 ${id} 已暂停，下次可断点续传` : `Model ${id} paused (resume ready)`, 2200)
+      } else if (res && !res.ok && res.error && res.error !== 'Download cancelled') {
         onToast?.(res.error, 3200)
       } else if (res?.ok) {
         onToast?.(zh ? `模型 ${id} 已下载并验证` : `Model ${id} installed`, 2400)
@@ -445,8 +470,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }
 
+  const handleModelPause = async (id?: string): Promise<void> => {
+    const res = await window.directCut?.pauseModelDownload?.(id)
+    if (res?.snapshot) {
+      setModelsSnap(res.snapshot)
+      if (res.snapshot.queue) setModelQueue(res.snapshot.queue)
+    }
+  }
+
+  const handleModelResume = async (id?: string): Promise<void> => {
+    const res = await window.directCut?.resumeModelDownload?.(id)
+    if (res?.snapshot) {
+      setModelsSnap(res.snapshot)
+      if (res.snapshot.queue) setModelQueue(res.snapshot.queue)
+    }
+    if (res && !res.ok && res.error) onToast?.(res.error, 3000)
+  }
+
   const handleModelCancel = async (id: string): Promise<void> => {
     await window.directCut?.cancelModelDownload?.(id)
+    const snap = await window.directCut?.listModels?.()
+    if (snap) {
+      setModelsSnap(snap)
+      if (snap.queue) setModelQueue(snap.queue)
+    }
+  }
+
+  const handleModelCancelAll = async (): Promise<void> => {
+    await window.directCut?.cancelAllModelDownloads?.()
+    const snap = await window.directCut?.listModels?.()
+    if (snap) {
+      setModelsSnap(snap)
+      if (snap.queue) setModelQueue(snap.queue)
+    }
+  }
+
+  const handleModelClearFinished = async (): Promise<void> => {
+    const res = await window.directCut?.clearFinishedModelDownloads?.()
+    if (res?.snapshot) {
+      setModelsSnap(res.snapshot)
+      if (res.snapshot.queue) setModelQueue(res.snapshot.queue)
+    }
   }
 
   const handleModelActivate = async (id: string): Promise<void> => {
@@ -544,7 +608,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const renderModelCard = (item: ModelListItem): React.ReactElement => {
     const liveProg = modelProgressMap[item.id] ?? item.downloading
-    const isDownloading = liveProg?.state === 'downloading' || liveProg?.state === 'verifying'
+    const isQueued = liveProg?.state === 'queued'
+    const isDownloading = liveProg?.state === 'downloading' || liveProg?.state === 'verifying' || isQueued
+    const isPaused = liveProg?.state === 'paused'
+    const isError = liveProg?.state === 'error'
     const pct = Math.max(0, Math.min(100, Math.round((liveProg?.progress ?? 0) * 100)))
     const sizeText = item.installed && item.bytesOnDisk ? formatBytesHuman(item.bytesOnDisk) : `~${formatBytesHuman(item.approxBytes)}`
 
@@ -570,6 +637,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
               {item.installed && !item.active && (
                 <span className="model-badge is-installed">{zh ? '已安装' : ja ? '導入済み' : ko ? '설치됨' : 'Installed'}</span>
+              )}
+              {isPaused && (
+                <span className="model-badge" style={{ color: 'var(--amber)', borderColor: 'var(--amber)' }}>
+                  {zh ? `已暂停 ${pct}%` : `Paused ${pct}%`}
+                </span>
               )}
               {item.license && (
                 <span
@@ -597,9 +669,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           <div className="model-card-actions">
             {isDownloading ? (
-              <button type="button" className="tool-btn" onClick={() => void handleModelCancel(item.id)}>
-                {zh ? '取消' : 'Cancel'}
-              </button>
+              <>
+                <button type="button" className="tool-btn" onClick={() => void handleModelPause(item.id)}>
+                  {zh ? '暂停' : 'Pause'}
+                </button>
+                <button type="button" className="tool-btn" onClick={() => void handleModelCancel(item.id)}>
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+              </>
+            ) : isPaused ? (
+              <>
+                <button type="button" className="pill-btn active" onClick={() => void handleModelResume(item.id)}>
+                  {zh ? '继续' : 'Resume'}
+                </button>
+                <button type="button" className="tool-btn" onClick={() => void handleModelCancel(item.id)}>
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+              </>
+            ) : isError && !item.installed ? (
+              <>
+                <button type="button" className="pill-btn prominent" onClick={() => void handleModelResume(item.id)}>
+                  {zh ? '重试续传' : 'Retry'}
+                </button>
+                <button type="button" className="tool-btn" onClick={() => void handleModelCancel(item.id)}>
+                  {zh ? '取消' : 'Cancel'}
+                </button>
+              </>
             ) : item.installed ? (
               <>
                 {!item.active && (
@@ -642,10 +737,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
         </div>
-        {isDownloading && liveProg && (
+        {(isDownloading || isPaused) && liveProg && (
           <div className="model-progress-wrap">
             <div className="export-progress-track">
-              <div className="export-progress-fill" style={{ width: `${Math.max(3, pct)}%` }} />
+              <div
+                className="export-progress-fill"
+                style={{
+                  width: `${Math.max(3, pct)}%`,
+                  background: isPaused ? 'var(--amber)' : undefined
+                }}
+              />
             </div>
             <div className="model-progress-meta mono">
               <span>
@@ -653,9 +754,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ? zh
                     ? '校验 SHA-256 中…'
                     : 'Verifying SHA-256…'
-                  : `${pct}% · ${formatBytesHuman(liveProg.downloadedBytes)} / ${formatBytesHuman(liveProg.totalBytes)}`}
+                  : liveProg.state === 'queued'
+                    ? zh
+                      ? '排队等待中…'
+                      : 'Queued…'
+                    : isPaused
+                      ? zh
+                        ? `已暂停 · ${pct}% · ${formatBytesHuman(liveProg.downloadedBytes)} / ${formatBytesHuman(liveProg.totalBytes)}`
+                        : `Paused · ${pct}% · ${formatBytesHuman(liveProg.downloadedBytes)} / ${formatBytesHuman(liveProg.totalBytes)}`
+                      : `${pct}% · ${formatBytesHuman(liveProg.downloadedBytes)} / ${formatBytesHuman(liveProg.totalBytes)}`}
               </span>
-              {liveProg.speedBps > 0 && <span>{formatBytesHuman(liveProg.speedBps)}/s</span>}
+              {!isPaused && liveProg.speedBps > 0 && (
+                <span>
+                  {formatBytesHuman(liveProg.speedBps)}/s
+                  {liveProg.etaSec && liveProg.etaSec > 0 ? ` · ETA ${liveProg.etaSec}s` : ''}
+                </span>
+              )}
             </div>
           </div>
         )}
@@ -1485,6 +1599,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       : ko
                         ? '라이선스 분리 고지: 설치 파일에는 AI 모델 가중치 및 ONNX Runtime이 포함되지 않습니다. 아래 모델은 필요 시 사용자가 온디맨드로 내려받으며, DirectCut 소프트웨어 라이선스와 독립된 각 상류 라이선스를 따릅니다.'
                         : 'License Separation: Installers bundle zero AI weights or ONNX Runtime binaries. Models below are downloaded on demand and remain governed by their respective upstream licenses, separate from DirectCut.'}
+                </div>
+              </div>
+
+              <div className="settings-section" data-testid="local-models-download-manager">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div className="section-label" style={{ margin: 0 }}>
+                      {zh ? '本地模型下载管理' : 'Model Download Manager'}
+                    </div>
+                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-dim)' }}>
+                      {zh
+                        ? `进行中 ${modelQueue?.activeCount ?? 0} · 排队 ${modelQueue?.queuedCount ?? 0} · 已暂停 ${modelQueue?.pausedCount ?? 0} · 失败 ${modelQueue?.failedCount ?? 0}`
+                        : `Active ${modelQueue?.activeCount ?? 0} · Queued ${modelQueue?.queuedCount ?? 0} · Paused ${modelQueue?.pausedCount ?? 0} · Failed ${modelQueue?.failedCount ?? 0}`}
+                      {(modelQueue?.aggregateSpeedBytesPerSec ?? 0) > 0
+                        ? ` · ${formatBytesHuman(modelQueue!.aggregateSpeedBytesPerSec)}/s`
+                        : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      data-testid="btn-models-pause-all"
+                      className="tool-btn"
+                      disabled={((modelQueue?.activeCount ?? 0) + (modelQueue?.queuedCount ?? 0)) === 0}
+                      onClick={() => void handleModelPause()}
+                    >
+                      {zh ? '全部暂停' : 'Pause All'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-models-resume-all"
+                      className="tool-btn"
+                      disabled={((modelQueue?.pausedCount ?? 0) + (modelQueue?.failedCount ?? 0)) === 0}
+                      onClick={() => void handleModelResume()}
+                    >
+                      {zh ? '全部继续' : 'Resume All'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-models-cancel-all"
+                      className="tool-btn"
+                      disabled={
+                        ((modelQueue?.activeCount ?? 0) +
+                          (modelQueue?.queuedCount ?? 0) +
+                          (modelQueue?.pausedCount ?? 0)) === 0
+                      }
+                      onClick={() => void handleModelCancelAll()}
+                    >
+                      {zh ? '全部取消' : 'Cancel All'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="btn-models-clear-finished"
+                      className="tool-btn"
+                      disabled={
+                        !(modelQueue?.tasks ?? []).some(
+                          (t) => t.state === 'completed' || t.state === 'cancelled' || t.state === 'failed'
+                        )
+                      }
+                      onClick={() => void handleModelClearFinished()}
+                    >
+                      {zh ? '清除已完成' : 'Clear Done'}
+                    </button>
+                  </div>
+                </div>
+                <div className="settings-hint" style={{ marginTop: 4 }}>
+                  {zh
+                    ? '已启用 HTTP Range 分块并发与 .part 断点续传：暂停、切换官方/HF-Mirror 镜像源或重启软件后均可直接续传，SHA-256 校验失败自动清理损坏临时文件。'
+                    : 'HTTP Range chunked resume enabled: pause, switch Official/HF-Mirror, or restart to resume from .part files; corrupted partials are purged on SHA-256 mismatch.'}
                 </div>
               </div>
 

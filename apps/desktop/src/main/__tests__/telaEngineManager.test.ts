@@ -55,6 +55,7 @@ const {
   TelaEngineManager,
   compareSemver,
   extractZipSafe,
+  parseCudaVariantFromNvidiaSmiOutput,
   recommendQuantVariantForGpu,
   selectPackVariant
 } = mgrMod
@@ -185,7 +186,7 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
     assert.ok(raw.catalogVersion.length > 0)
     assert.ok(raw.updatedAt.length > 0)
     assert.equal(raw.minTelaVersion, '0.5.23')
-    assert.equal(raw.recommendedTelaVersion, '0.5.25')
+    assert.equal(raw.recommendedTelaVersion, '0.5.26')
     assert.equal(raw.telaLicense.id, 'BUSL-1.1')
 
     // 校验下载镜像模板
@@ -194,15 +195,15 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
     assert.equal(raw.downloadMirrors.huggingface.official.baseUrl, 'https://huggingface.co')
     assert.ok(raw.downloadMirrors.huggingface.mirrors.some((m) => m.baseUrl === 'https://hf-mirror.com'))
 
-    // 校验 4 个内置稳定版 Tela 元数据（v0.5.25 置顶推荐，保留 v0.5.24/v0.5.23/v0.5.22）
+    // 校验 5 个内置稳定版 Tela 元数据（v0.5.26 置顶推荐，保留 v0.5.25/v0.5.24/v0.5.23/v0.5.22）
     const releaseVers = raw.telaReleases.map((r) => r.version)
-    assert.deepEqual(releaseVers, ['0.5.25', '0.5.24', '0.5.23', '0.5.22'])
+    assert.deepEqual(releaseVers, ['0.5.26', '0.5.25', '0.5.24', '0.5.23', '0.5.22'])
     assert.equal(raw.telaReleases[0]?.recommended, true)
     assert.equal(raw.telaReleases[1]?.recommended, false)
-    assert.equal(raw.telaReleases[0]?.assets.cu128?.approxBytes, 607675862)
-    assert.equal(raw.telaReleases[0]?.assets.cu128?.w4a4ApproxBytes, 46635520)
-    assert.equal(raw.telaReleases[0]?.assets.cu134?.approxBytes, 482604509)
-    assert.equal(raw.telaReleases[0]?.assets.cu134?.w4a4ApproxBytes, 37342208)
+    assert.equal(raw.telaReleases[0]?.assets.cu128?.approxBytes, 610860259)
+    assert.equal(raw.telaReleases[0]?.assets.cu128?.w4a4ApproxBytes, 46647808)
+    assert.equal(raw.telaReleases[0]?.assets.cu134?.approxBytes, 485257715)
+    assert.equal(raw.telaReleases[0]?.assets.cu134?.w4a4ApproxBytes, 37351424)
     for (const rel of raw.telaReleases) {
       assert.equal(rel.license.id, 'BUSL-1.1')
       assert.equal(rel.checksumsAsset, 'SHA256SUMS.txt')
@@ -1251,10 +1252,10 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
         res.end(
           JSON.stringify([
             {
-              tag_name: 'v0.5.26',
-              published_at: '2026-12-20T00:00:00Z',
-              html_url: 'https://github.com/sfumato-ai/tela/releases/tag/v0.5.26',
-              body: 'v0.5.26 maintenance release',
+              tag_name: 'v0.5.27',
+              published_at: '2026-12-22T00:00:00Z',
+              html_url: 'https://github.com/sfumato-ai/tela/releases/tag/v0.5.27',
+              body: 'v0.5.27 maintenance release',
               draft: false,
               prerelease: false,
               assets: [
@@ -1315,11 +1316,11 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
       assert.ok(refreshed.updatedModelFiles >= 1)
 
       const versions = await mgr.listTelaVersions({ refreshRemote: false })
-      assert.equal(versions[0]?.version, '0.5.26')
+      assert.equal(versions[0]?.version, '0.5.27')
       assert.equal(versions[0]?.recommended, true)
 
       const cat = mgr.getCatalog()
-      assert.equal(cat.recommendedTelaVersion, '0.5.26')
+      assert.equal(cat.recommendedTelaVersion, '0.5.27')
       const taehPack = cat.modelPacks.find((p) => p.id === 'taeh3_preview')!
       assert.equal(taehPack.variants.default.files[0]?.sha256, taeh3LfsSha)
       assert.equal(taehPack.variants.default.files[0]?.approxBytes, 10999888)
@@ -1508,5 +1509,15 @@ describe('DirectCut v2.0.0 阶段 1.7：Tela 引擎与模型管理下载引擎',
     } finally {
       sandbox.cleanup()
     }
+  })
+
+  it('14) parseCudaVariantFromNvidiaSmiOutput 准确识别 R616/CUDA UMD 13.4 与旧驱动 CUDA 12.8', () => {
+    const r616Out = '| NVIDIA-SMI 616.64  KMD Version: 616.64  CUDA UMD Version: 13.4 |'
+    assert.equal(parseCudaVariantFromNvidiaSmiOutput(r616Out), 'cu134')
+    const r580Out = '| NVIDIA-SMI 580.12  Driver Version: 580.12  CUDA Version: 13.0 |'
+    assert.equal(parseCudaVariantFromNvidiaSmiOutput(r580Out), 'cu134')
+    const r572Out = '| NVIDIA-SMI 572.16  Driver Version: 572.16  CUDA Version: 12.8 |'
+    assert.equal(parseCudaVariantFromNvidiaSmiOutput(r572Out), 'cu128')
+    assert.equal(parseCudaVariantFromNvidiaSmiOutput(''), null)
   })
 })

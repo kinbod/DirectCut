@@ -8,6 +8,7 @@ add_library(directcut_core_lib STATIC
     src/keyframes.cpp
     src/clip_motion.cpp
     src/fcpxml_exporter.cpp
+    src/interchange_exporter.cpp
     src/project_health.cpp
 )
 

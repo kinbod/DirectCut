@@ -2,7 +2,7 @@
 // Author: 方知微 (Fang Zhiwei) (@superfang119) | GPL-3.0-or-later OR Commercial
 
 /**
- * DirectCut v2.0.0 Tela 高可靠下载引擎。
+ * DirectCut v2.3.0 Tela 高可靠下载引擎。
  *
  * 核心能力：
  * 1. HTTP Range 探测 + 可配置分块并发 + `.part` 随机写断点续传（不支持 Range 自动降级单流）；
@@ -47,7 +47,7 @@ import {
   type TelaModelSubdir
 } from '../shared/telaEngineTypes'
 
-const DEFAULT_USER_AGENT = 'DirectCut/2.0.0 (TelaEngineManager)'
+const DEFAULT_USER_AGENT = 'DirectCut/2.4.0 (TelaEngineManager)'
 const DEFAULT_DISK_RESERVE_BYTES = 64 * 1024 * 1024 // 64 MiB 临时与元数据安全余量
 const MAX_REDIRECTS = 10
 const MAX_CHUNKS_PER_FILE = 32
@@ -75,6 +75,7 @@ export interface EnqueueDownloadSpec {
   targetPath: string
   filename: string
   targetSubdir?: TelaModelSubdir
+  modelId?: string
   packIds?: string[]
   repo?: string
   remotePath?: string
@@ -106,6 +107,8 @@ export interface TelaDownloadEngineOptions {
   onTaskCompleted?: (task: DownloadTask) => void | Promise<void>
   /** 单个任务失败回调 */
   onTaskFailed?: (task: DownloadTask) => void | Promise<void>
+  /** 运行/续传前动态解析最新下载 URL（支持暂停后切换镜像源直接续传已有 .part） */
+  resolveTaskUrl?: (task: DownloadTask) => { url: string; allowLocalhost?: boolean } | null
   /** 是否在构造时自动从磁盘载入历史队列（不自动开始，除非显式 restoreQueue({ autoResume: true })） */
   loadPersistedOnInit?: boolean
 }
@@ -912,6 +915,7 @@ export class TelaDownloadEngine {
   private readonly onProgress?: (event: DownloadProgressEvent) => void
   private readonly onTaskCompleted?: (task: DownloadTask) => void | Promise<void>
   private readonly onTaskFailed?: (task: DownloadTask) => void | Promise<void>
+  private readonly resolveTaskUrl?: (task: DownloadTask) => { url: string; allowLocalhost?: boolean } | null
   private readonly limiter: TokenBucketLimiter
 
   private tasks = new Map<string, DownloadTask>()
@@ -931,6 +935,7 @@ export class TelaDownloadEngine {
     this.onProgress = options.onProgress
     this.onTaskCompleted = options.onTaskCompleted
     this.onTaskFailed = options.onTaskFailed
+    this.resolveTaskUrl = options.resolveTaskUrl
     this.limiter = new TokenBucketLimiter(this.network.maxBytesPerSec)
 
     if (options.loadPersistedOnInit !== false) {
@@ -950,18 +955,69 @@ export class TelaDownloadEngine {
     return { ...this.network }
   }
 
-  /** 将下载任务加入队列并立即触发调度 */
+  /** 将下载任务加入队列并立即触发调度（若存在同 ID/同目标路径的暂停或失败 .part，自动断点复用续传） */
   enqueue(spec: EnqueueDownloadSpec): DownloadTask {
     const id = spec.id || `dl_${randomUUID().slice(0, 12)}`
-    const existing = this.tasks.get(id)
-    if (existing && (existing.state === 'queued' || existing.state === 'downloading' || existing.state === 'verifying')) {
-      return this.cloneTask(existing)
-    }
-
-    const now = new Date().toISOString()
     const targetPath = resolve(spec.targetPath)
     const partPath = `${targetPath}.part`
     const allowLocalhost = spec.allowLocalhost ?? isLocalhostUrlString(spec.url)
+    const now = new Date().toISOString()
+
+    // 优先匹配同 ID；若未指定固定 ID，也复用同 targetPath 的活跃/可续传任务，避免重复覆盖 .part
+    let existing = this.tasks.get(id)
+    if (!existing && !spec.id) {
+      const targetNorm = process.platform === 'win32' ? targetPath.toLowerCase() : targetPath
+      for (const candidate of this.tasks.values()) {
+        const candNorm = process.platform === 'win32' ? candidate.targetPath.toLowerCase() : candidate.targetPath
+        if (candNorm === targetNorm && candidate.state !== 'completed' && candidate.state !== 'cancelled') {
+          existing = candidate
+          break
+        }
+      }
+    }
+
+    if (existing) {
+      if (existing.state === 'queued' || existing.state === 'downloading' || existing.state === 'verifying' || existing.state === 'extracting') {
+        if (this.active.has(existing.id) || existing.state === 'queued') {
+          return this.cloneTask(existing)
+        }
+      }
+      if (existing.state === 'paused' || existing.state === 'failed' || (!this.active.has(existing.id) && existing.state !== 'completed' && existing.state !== 'cancelled')) {
+        const hasPart = existsSync(existing.partPath) && (() => {
+          try { return statSync(existing.partPath).size > 0 } catch { return false }
+        })()
+        existing.url = spec.url
+        existing.allowLocalhost = allowLocalhost
+        existing.label = spec.label
+        existing.filename = spec.filename
+        if (spec.targetSubdir) existing.targetSubdir = spec.targetSubdir
+        if (spec.modelId) existing.modelId = spec.modelId
+        if (spec.packIds) existing.packIds = [...spec.packIds]
+        if (spec.repo) existing.repo = spec.repo
+        if (spec.remotePath) existing.remotePath = spec.remotePath
+        if (spec.revision) existing.revision = spec.revision
+        if (spec.expectedSha256) existing.expectedSha256 = spec.expectedSha256.toLowerCase()
+        if (spec.extraRequiredBytes !== undefined) existing.extraRequiredBytes = spec.extraRequiredBytes
+        if (spec.approxBytes && existing.totalBytes <= 0) existing.totalBytes = Math.max(0, spec.approxBytes)
+        if (!hasPart) {
+          existing.downloadedBytes = 0
+          existing.progress = 0
+          existing.chunks = []
+        }
+        existing.state = 'queued'
+        existing.speedBytesPerSec = 0
+        existing.etaSec = null
+        existing.errorCode = undefined
+        existing.errorMessage = undefined
+        existing.errorDetails = undefined
+        existing.updatedAt = now
+        this.taskSendHfToken.set(existing.id, spec.sendHfToken ?? (spec.kind === 'model_file' || spec.kind === 'custom_file' || spec.kind === 'local_ai_model'))
+        this.persistQueueState()
+        this.emitProgress(existing)
+        this.pumpQueue()
+        return this.cloneTask(existing)
+      }
+    }
 
     const task: DownloadTask = {
       id,
@@ -972,6 +1028,7 @@ export class TelaDownloadEngine {
       partPath,
       filename: spec.filename,
       ...(spec.targetSubdir ? { targetSubdir: spec.targetSubdir } : {}),
+      ...(spec.modelId ? { modelId: spec.modelId } : {}),
       ...(spec.packIds ? { packIds: [...spec.packIds] } : {}),
       ...(spec.repo ? { repo: spec.repo } : {}),
       ...(spec.remotePath ? { remotePath: spec.remotePath } : {}),
@@ -995,7 +1052,7 @@ export class TelaDownloadEngine {
     if (!this.taskOrder.includes(id)) {
       this.taskOrder.push(id)
     }
-    this.taskSendHfToken.set(id, spec.sendHfToken ?? (spec.kind === 'model_file' || spec.kind === 'custom_file'))
+    this.taskSendHfToken.set(id, spec.sendHfToken ?? (spec.kind === 'model_file' || spec.kind === 'custom_file' || spec.kind === 'local_ai_model'))
     this.persistQueueState()
     this.emitProgress(task)
     this.pumpQueue()
@@ -1012,6 +1069,8 @@ export class TelaDownloadEngine {
     let activeCount = 0
     let queuedCount = 0
     let pausedCount = 0
+    let failedCount = 0
+    let completedCount = 0
     let totalBytes = 0
     let downloadedBytes = 0
     let aggregateSpeedBytesPerSec = 0
@@ -1024,6 +1083,10 @@ export class TelaDownloadEngine {
         queuedCount++
       } else if (t.state === 'paused') {
         pausedCount++
+      } else if (t.state === 'failed') {
+        failedCount++
+      } else if (t.state === 'completed') {
+        completedCount++
       }
       if (t.state !== 'cancelled' && t.state !== 'failed') {
         totalBytes += t.totalBytes
@@ -1037,6 +1100,8 @@ export class TelaDownloadEngine {
       activeCount,
       queuedCount,
       pausedCount,
+      failedCount,
+      completedCount,
       totalBytes,
       downloadedBytes,
       aggregateSpeedBytesPerSec,
@@ -1063,7 +1128,7 @@ export class TelaDownloadEngine {
       return true
     }
 
-    if (task.state === 'queued') {
+    if (task.state === 'queued' || (!this.active.has(taskId) && (task.state === 'downloading' || task.state === 'verifying' || task.state === 'extracting'))) {
       task.state = 'paused'
       task.speedBytesPerSec = 0
       task.etaSec = null
@@ -1075,11 +1140,14 @@ export class TelaDownloadEngine {
     return false
   }
 
-  /** 继续已暂停或失败的任务（从 `.part` 断点继续下载） */
+  /** 继续已暂停、失败或孤儿中断的任务（从 `.part` 断点继续下载） */
   resumeTask(taskId: string): boolean {
     const task = this.tasks.get(taskId)
     if (!task) return false
-    if (task.state !== 'paused' && task.state !== 'failed') return false
+    const isOrphanActive =
+      !this.active.has(taskId) &&
+      (task.state === 'downloading' || task.state === 'verifying' || task.state === 'extracting')
+    if (task.state !== 'paused' && task.state !== 'failed' && !isOrphanActive) return false
 
     task.state = 'queued'
     task.errorCode = undefined
@@ -1089,6 +1157,56 @@ export class TelaDownloadEngine {
     this.persistQueueState()
     this.emitProgress(task)
     this.pumpQueue()
+    return true
+  }
+
+  /** 批量暂停所有进行中或排队中的任务（保留 .part 供断点续传） */
+  pauseAll(): number {
+    let count = 0
+    for (const id of [...this.taskOrder]) {
+      const t = this.tasks.get(id)
+      if (!t) continue
+      if (t.state === 'downloading' || t.state === 'queued' || t.state === 'verifying' || t.state === 'extracting') {
+        if (this.pauseTask(id)) count++
+      }
+    }
+    return count
+  }
+
+  /** 批量继续所有已暂停、失败或孤儿中断的任务 */
+  resumeAll(): number {
+    let count = 0
+    for (const id of [...this.taskOrder]) {
+      const t = this.tasks.get(id)
+      if (!t) continue
+      const isOrphanActive =
+        !this.active.has(id) &&
+        (t.state === 'downloading' || t.state === 'verifying' || t.state === 'extracting')
+      if (t.state === 'paused' || t.state === 'failed' || isOrphanActive) {
+        if (this.resumeTask(id)) count++
+      }
+    }
+    return count
+  }
+
+  /** 移除指定任务记录（运行中先取消；默认同时删除残留 .part 文件） */
+  removeTask(taskId: string, opts?: { deletePart?: boolean }): boolean {
+    const task = this.tasks.get(taskId)
+    if (!task) return false
+    const deletePart = opts?.deletePart !== false
+    if (this.active.has(taskId) || task.state === 'queued') {
+      this.cancelTask(taskId)
+    }
+    if (deletePart && task.state !== 'completed') {
+      this.safeDeletePart(task.partPath)
+    }
+    const snapshot = this.cloneTask(task)
+    this.tasks.delete(taskId)
+    this.taskSendHfToken.delete(taskId)
+    this.taskOrder = this.taskOrder.filter((x) => x !== taskId)
+    this.persistQueueState()
+    this.emitProgress(snapshot)
+    this.checkIdle()
     return true
   }
 
@@ -1139,16 +1257,21 @@ export class TelaDownloadEngine {
   /** 清理已完成/已取消/已失败的历史记录 */
   clearFinishedTasks(): number {
     let removed = 0
+    let lastRemoved: DownloadTask | null = null
     for (const id of [...this.taskOrder]) {
       const t = this.tasks.get(id)
       if (t && (t.state === 'completed' || t.state === 'cancelled' || t.state === 'failed')) {
+        lastRemoved = this.cloneTask(t)
         this.tasks.delete(id)
         this.taskSendHfToken.delete(id)
         this.taskOrder = this.taskOrder.filter((x) => x !== id)
         removed++
       }
     }
-    if (removed > 0) this.persistQueueState()
+    if (removed > 0) {
+      this.persistQueueState()
+      if (lastRemoved) this.emitProgress(lastRemoved)
+    }
     return removed
   }
 
@@ -1276,16 +1399,25 @@ export class TelaDownloadEngine {
           continue
         }
         if (this.tasks.has(item.id)) continue
+        const partPath = item.partPath || `${item.targetPath}.part`
+        const partExistsWithData = existsSync(partPath) && (() => {
+          try { return statSync(partPath).size > 0 } catch { return false }
+        })()
         const cloned: DownloadTask = {
           ...item,
-          partPath: item.partPath || `${item.targetPath}.part`,
+          partPath,
           chunks: Array.isArray(item.chunks) ? item.chunks.map((c) => ({ ...c })) : [],
           speedBytesPerSec: 0,
           etaSec: null
         }
+        if (cloned.state !== 'completed' && !partExistsWithData) {
+          cloned.downloadedBytes = 0
+          cloned.progress = 0
+          cloned.chunks = []
+        }
         this.tasks.set(cloned.id, cloned)
         this.taskOrder.push(cloned.id)
-        this.taskSendHfToken.set(cloned.id, cloned.kind === 'model_file' || cloned.kind === 'custom_file')
+        this.taskSendHfToken.set(cloned.id, cloned.kind === 'model_file' || cloned.kind === 'custom_file' || cloned.kind === 'local_ai_model')
       }
     } catch {
       // 忽略损坏的队列缓存文件，避免阻塞启动
@@ -1356,6 +1488,21 @@ export class TelaDownloadEngine {
         task.updatedAt = new Date().toISOString()
         this.persistQueueState()
         this.emitProgress(task)
+
+        // 支持暂停后切换镜像源直接对旧 .part 发起续传
+        if (this.resolveTaskUrl) {
+          try {
+            const refreshed = this.resolveTaskUrl(this.cloneTask(task))
+            if (refreshed?.url) {
+              task.url = refreshed.url
+              if (refreshed.allowLocalhost !== undefined) {
+                task.allowLocalhost = refreshed.allowLocalhost
+              }
+            }
+          } catch {
+            // 解析异常时沿用任务记录中的原 URL
+          }
+        }
 
         const allowLocalhost = Boolean(task.allowLocalhost || isLocalhostUrlString(task.url))
         const reqHeaders: Record<string, string> = {}
@@ -1886,6 +2033,21 @@ export class TelaDownloadEngine {
     }
 
     const appendMode = resumeOffset > 0 && status === 206
+    if (status === 416 && resumeOffset > 0) {
+      res.resume()
+      opened.destroy()
+      if (task.totalBytes > 0 && resumeOffset === task.totalBytes) {
+        task.downloadedBytes = resumeOffset
+        return
+      }
+      // 远端文件已变化或本地 .part 越界，清理后归零重下一次
+      this.safeDeletePart(task.partPath)
+      task.downloadedBytes = 0
+      task.progress = 0
+      task.chunks = []
+      await this.downloadSingleStreamOnce(task, ctrl, baseHeaders, allowLocalhost)
+      return
+    }
     if (status !== 200 && status !== 206) {
       res.resume()
       opened.destroy()

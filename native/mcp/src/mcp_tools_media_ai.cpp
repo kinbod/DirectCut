@@ -244,6 +244,14 @@ ValidatedDownloadTarget validate_download_url_ssrf(const std::string& url, bool 
     return t;
 }
 
+} // anonymous namespace (temporary break)
+namespace mcp_detail {
+void validate_public_url_ssrf_guard(const std::string& url, bool allow_local_loopback) {
+    (void)validate_download_url_ssrf(url, allow_local_loopback);
+}
+}
+namespace {
+
 std::string resolve_redirect_url(const std::string& base_url, const std::string& location) {
     const std::string loc = trim_str(location);
     if (loc.empty()) return "";
@@ -1016,6 +1024,159 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
 
     // ---- 30. auto_edit ----
     if (name == "auto_edit") {
+        const std::string ae_action = to_lower(trim_str(args.value("action", "auto_edit")));
+        if (ae_action == "fit_bgm_bars") {
+            const std::string req_cid = trim_str(args.value("audio_clip_id", args.value("clip_id", "")));
+            const std::string req_aid = trim_str(args.value("asset_id", ""));
+            const Clip* bgm_clip = nullptr;
+            if (!req_cid.empty()) {
+                const std::string qu = to_upper(req_cid);
+                for (const auto& c : p.clips) {
+                    if (to_upper(c.id) == qu && c.kind == ClipKind::Audio) { bgm_clip = &c; break; }
+                }
+                if (!bgm_clip) throw ToolError("No audio clip with id " + req_cid + ".");
+            } else if (!req_aid.empty()) {
+                const std::string qu = to_upper(req_aid);
+                for (const auto& c : p.clips) {
+                    if (c.kind == ClipKind::Audio && c.asset_id.has_value() && to_upper(*c.asset_id) == qu) {
+                        bgm_clip = &c; break;
+                    }
+                }
+                if (!bgm_clip) {
+                    const MediaAsset* found_asset = nullptr;
+                    for (const auto& a : p.assets) {
+                        if (to_upper(a.id) == qu && (a.kind == MediaKind::Audio || a.has_audio)) { found_asset = &a; break; }
+                    }
+                    if (!found_asset) throw ToolError("No audio asset or clip with id " + req_aid + ".");
+                    std::string src_track_id;
+                    for (const auto& tr : p.audio_tracks) {
+                        if (!tr.locked) { src_track_id = tr.id; break; }
+                    }
+                    if (src_track_id.empty()) {
+                        mutate([&](Project& q) {
+                            Track t;
+                            t.id = generate_uuid();
+                            t.kind = TrackKind::Audio;
+                            src_track_id = t.id;
+                            q.audio_tracks.push_back(t);
+                        });
+                    }
+                    const std::string new_id = generate_uuid();
+                    mutate([&](Project& q) {
+                        Clip nc;
+                        nc.id = new_id;
+                        nc.track_id = src_track_id;
+                        nc.kind = ClipKind::Audio;
+                        nc.asset_id = found_asset->id;
+                        nc.start = 0.0;
+                        nc.duration = std::max(0.5, found_asset->duration);
+                        nc.source_start = 0.0;
+                        nc.speed = 1.0;
+                        q.clips.push_back(nc);
+                    });
+                    bgm_clip = active.project().find_clip(new_id);
+                }
+            } else {
+                for (const auto& tr : p.audio_tracks) {
+                    if (tr.locked) continue;
+                    for (const auto& c : p.clips) {
+                        if (c.track_id == tr.id && c.kind == ClipKind::Audio) {
+                            if (!bgm_clip || c.start < bgm_clip->start) bgm_clip = &c;
+                        }
+                    }
+                    if (bgm_clip) break;
+                }
+            }
+            if (!bgm_clip) throw ToolError("No audio clip found on an unlocked audio track to fit.");
+
+            const Project& curp = active.project();
+            const std::string bgm_track_id = bgm_clip->track_id;
+            const std::string bgm_asset_id = bgm_clip->asset_id.value_or("");
+            const double bgm_gain_db = bgm_clip->gain_db;
+            const double bgm_start = bgm_clip->start;
+            const std::string bgm_src_id = bgm_clip->id;
+            const MediaAsset* bgm_asset = bgm_asset_id.empty() ? nullptr : curp.find_asset(bgm_asset_id);
+            const double src_dur = bgm_asset ? std::max(0.5, bgm_asset->duration) : std::max(0.5, bgm_clip->duration);
+
+            double bpm = opt_num(args, "bpm").value_or(0.0);
+            double first_downbeat = 0.0;
+            if (bpm <= 0.0 && bgm_asset) {
+                const std::string src_path = bgm_asset->playable_path.value_or(bgm_asset->path);
+                if (!src_path.empty()) {
+                    if (auto ma = analyze_music_file(src_path, true)) {
+                        if (ma->bpm > 20.0) bpm = ma->bpm;
+                        if (!ma->beats.empty()) first_downbeat = ma->beats.front();
+                    }
+                }
+            }
+            if (bpm <= 0.0 || !std::isfinite(bpm)) bpm = 120.0;
+
+            double target_dur = opt_num(args, "target_duration").value_or(0.0);
+            if (target_dur <= 0.0) {
+                for (const auto& tr : curp.video_tracks) {
+                    if (tr.hidden) continue;
+                    for (const auto& c : curp.clips) {
+                        if (c.track_id == tr.id) target_dur = std::max(target_dur, c.end());
+                    }
+                }
+            }
+            if (target_dur <= 0.0) target_dur = std::max(src_dur, curp.duration());
+
+            const int beats_per_bar = std::clamp(args.value("beats_per_bar", 4), 1, 16);
+            const double crossfade_sec = std::clamp(opt_num(args, "crossfade_sec").value_or(0.12), 0.0, 2.0);
+            const double outro_fade_sec = std::clamp(opt_num(args, "outro_fade_sec").value_or(1.5), 0.0, 10.0);
+            const auto fit = plan_bar_aligned_bgm_segments(
+                src_dur, target_dur, bpm, beats_per_bar, first_downbeat, crossfade_sec, outro_fade_sec);
+
+            std::vector<std::string> created_ids;
+            nlohmann::json segs_json = nlohmann::json::array();
+            mutate([&](Project& q) {
+                q.clips.erase(std::remove_if(q.clips.begin(), q.clips.end(), [&](const Clip& c) {
+                    if (!req_cid.empty()) return c.id == bgm_src_id;
+                    return c.track_id == bgm_track_id && c.kind == ClipKind::Audio &&
+                           (bgm_asset_id.empty() || c.asset_id.value_or("") == bgm_asset_id);
+                }), q.clips.end());
+                for (const auto& seg : fit.segments) {
+                    Clip nc;
+                    nc.id = generate_uuid();
+                    nc.track_id = bgm_track_id;
+                    nc.kind = ClipKind::Audio;
+                    if (!bgm_asset_id.empty()) nc.asset_id = bgm_asset_id;
+                    nc.start = bgm_start + seg.timeline_start;
+                    nc.duration = seg.duration;
+                    nc.source_start = seg.source_start;
+                    nc.speed = 1.0;
+                    nc.gain_db = bgm_gain_db;
+                    nc.fade_in = seg.fade_in;
+                    nc.fade_out = seg.fade_out;
+                    nc.clamp_fades();
+                    created_ids.push_back(nc.id);
+                    segs_json.push_back({
+                        {"clip_id", nc.id},
+                        {"timeline_start", round3(nc.start)},
+                        {"duration", round3(nc.duration)},
+                        {"source_start", round3(nc.source_start)},
+                        {"fade_in", round3(nc.fade_in)},
+                        {"fade_out", round3(nc.fade_out)},
+                        {"bars", seg.bars}
+                    });
+                    q.clips.push_back(std::move(nc));
+                }
+            });
+
+            return json_content({
+                {"ok", true},
+                {"action", "fit_bgm_bars"},
+                {"bpm", round3(fit.bpm)},
+                {"beats_per_bar", fit.beats_per_bar},
+                {"bar_duration_sec", round3(fit.bar_duration_sec)},
+                {"target_duration_sec", round3(fit.target_duration_sec)},
+                {"loop_count", fit.loop_count},
+                {"clip_ids", created_ids},
+                {"segments", segs_json}
+            });
+        }
+
         std::vector<std::pair<MediaAsset, ClipAnalysis>> visual_clips;
         std::optional<std::pair<MediaAsset, MusicAnalysis>> music_track;
         for (const auto& a : p.assets) {
@@ -2047,7 +2208,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
     if (name == "model_manager") {
         const std::string action = to_lower(trim_str(args.value("action", "")));
         if (action.empty()) {
-            throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
+            throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, list_downloads, pause_download, resume_download, cancel_download, clear_downloads, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
         }
 
         auto build_status_json = []() -> nlohmann::json {
@@ -2315,6 +2476,126 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             return json_content(resp);
         }
 
+        if (action == "list_downloads" || action == "pause_download" || action == "resume_download" ||
+            action == "cancel_download" || action == "clear_downloads") {
+            const fs::path mdir = utf8_to_path(models_cache_dir());
+            const fs::path qpath = mdir / "download-queue.json";
+            nlohmann::json queue = {
+                {"schemaVersion", 1},
+                {"activeCount", 0},
+                {"queuedCount", 0},
+                {"pausedCount", 0},
+                {"failedCount", 0},
+                {"completedCount", 0},
+                {"totalBytes", 0},
+                {"downloadedBytes", 0},
+                {"aggregateSpeedBytesPerSec", 0},
+                {"tasks", nlohmann::json::array()}
+            };
+            std::error_code ec;
+            if (fs::exists(qpath, ec)) {
+                std::ifstream ifs(qpath, std::ios::binary);
+                if (ifs) {
+                    try {
+                        nlohmann::json loaded = nlohmann::json::parse(ifs);
+                        if (loaded.is_object() && loaded.contains("tasks") && loaded["tasks"].is_array()) {
+                            queue = std::move(loaded);
+                        }
+                    } catch (...) {
+                    }
+                }
+            }
+            const std::string target_id = trim_str(args.value("task_id", args.value("model_id", "")));
+            int affected = 0;
+            if (action == "pause_download" || action == "resume_download" || action == "cancel_download" || action == "clear_downloads") {
+                nlohmann::json next_tasks = nlohmann::json::array();
+                for (auto& t : queue["tasks"]) {
+                    if (!t.is_object()) continue;
+                    const std::string tid = t.value("id", "");
+                    const std::string mid = t.value("modelId", "");
+                    const std::string st = t.value("state", "");
+                    const bool match = target_id.empty() || tid == target_id || mid == target_id || tid == ("local_model:" + target_id);
+                    if (action == "clear_downloads") {
+                        if (st == "completed" || st == "cancelled" || st == "failed") {
+                            ++affected;
+                            continue;
+                        }
+                        next_tasks.push_back(t);
+                        continue;
+                    }
+                    if (match) {
+                        if (action == "pause_download" && (st == "downloading" || st == "queued" || st == "verifying")) {
+                            t["state"] = "paused";
+                            t["speedBytesPerSec"] = 0;
+                            ++affected;
+                        } else if (action == "resume_download" && (st == "paused" || st == "failed")) {
+                            t["state"] = "queued";
+                            ++affected;
+                        } else if (action == "cancel_download" && st != "completed" && st != "cancelled") {
+                            t["state"] = "cancelled";
+                            t["speedBytesPerSec"] = 0;
+                            const std::string part_s = t.value("partPath", "");
+                            if (!part_s.empty()) {
+                                const fs::path part_p = fs::weakly_canonical(utf8_to_path(part_s), ec);
+                                const fs::path root_p = fs::weakly_canonical(mdir, ec);
+                                if (!ec && !part_p.empty() && !root_p.empty()) {
+                                    const fs::path rel = fs::relative(part_p, root_p, ec);
+                                    const std::string rel_s = path_to_generic_utf8(rel);
+                                    if (!ec && !rel.empty() && !rel.is_absolute() && rel_s.rfind("..", 0) != 0 &&
+                                        fs::is_regular_file(part_p, ec)) {
+                                        fs::remove(part_p, ec);
+                                    }
+                                }
+                            }
+                            ++affected;
+                        }
+                    }
+                    next_tasks.push_back(t);
+                }
+                if (action == "clear_downloads") queue["tasks"] = std::move(next_tasks);
+                int act_c = 0, q_c = 0, p_c = 0, f_c = 0, ok_c = 0;
+                for (const auto& t : queue["tasks"]) {
+                    const std::string st = t.value("state", "");
+                    if (st == "downloading" || st == "verifying" || st == "extracting") ++act_c;
+                    else if (st == "queued") ++q_c;
+                    else if (st == "paused") ++p_c;
+                    else if (st == "failed") ++f_c;
+                    else if (st == "completed") ++ok_c;
+                }
+                queue["activeCount"] = act_c;
+                queue["queuedCount"] = q_c;
+                queue["pausedCount"] = p_c;
+                queue["failedCount"] = f_c;
+                queue["completedCount"] = ok_c;
+                if (affected > 0 && fs::exists(mdir, ec)) {
+                    const fs::path tmp_q = qpath.string() + ".tmp";
+                    std::ofstream ofs(tmp_q, std::ios::binary | std::ios::trunc);
+                    if (ofs) {
+                        const std::string dump = queue.dump(2) + "\n";
+                        ofs.write(dump.data(), static_cast<std::streamsize>(dump.size()));
+                        ofs.flush();
+                        ofs.close();
+                        std::error_code re_ec;
+                        fs::remove(qpath, re_ec);
+                        re_ec.clear();
+                        fs::rename(tmp_q, qpath, re_ec);
+                    }
+                }
+            }
+            nlohmann::json resp = {
+                {"ok", true},
+                {"action", action},
+                {"mode", "headless"},
+                {"task_id", target_id},
+                {"queue", std::move(queue)}
+            };
+            if (action == "pause_download") resp["paused"] = affected;
+            if (action == "resume_download") resp["resumed"] = affected;
+            if (action == "cancel_download") resp["canceled"] = affected;
+            if (action == "clear_downloads") resp["cleared"] = affected;
+            return json_content(resp);
+        }
+
         const std::string model_id = trim_str(args.value("model_id", ""));
         if (model_id.empty()) throw ToolError("model_id is required for action " + action + ".");
 
@@ -2362,7 +2643,8 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
                 ? trim_str(args["mirror"].get<std::string>()) : "";
             const std::string exp_sha = trim_str(args.value("expected_sha256", ""));
             const bool do_act = args.value("activate", true);
-            const auto r = download_builtin_model(model_id, mirror, exp_sha, do_act);
+            const bool do_resume = args.value("resume", true);
+            const auto r = download_builtin_model(model_id, mirror, exp_sha, do_act, do_resume);
             if (!r.ok) throw ToolError(r.error);
             nlohmann::json resp = build_status_json();
             resp["action"] = action;
@@ -2372,10 +2654,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             resp["bytes"] = r.bytes;
             resp["sha256"] = r.sha256;
             resp["url"] = r.url;
+            resp["resume"] = do_resume;
             return json_content(resp);
         }
 
-        throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
+        throw ToolError("action is list, status, activate, register_local, delete, download, download_bundle, list_downloads, pause_download, resume_download, cancel_download, clear_downloads, set_ep, set_mirror, set_onnx_runtime, set_sherpa_onnx_runtime or open_folder.");
     }
 
     return std::nullopt;

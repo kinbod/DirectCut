@@ -1,17 +1,17 @@
 ---
 name: directcut-editor
-description: Control the local-first unified AI production & 4K60 video editor DirectCut v2.0.0 over its 135-tool Streamable HTTP (http://127.0.0.1:47920/mcp) or stdio (directcut-cli --mcp) MCP interface across 5 groups (edit 61 / studio 34 / media 12 / export 7 / system 21), 9 resources, and 14 v2.x aliases. Covers 6-stage unified workflows (Start/Assets/Compose/Produce/Edit/Deliver), in-process studio_shots_to_timeline bridging, external Tela v0.5.24+ engine/model management (manage_engine), edit-only mode (DIRECTCUT_EDIT_ONLY=1, zero Tela probe), frame-accurate magnetic timelines, WGSL & declarative FX/transition packs, DirectML ONNX (SlimSAM/Spleeter/Kokoro/SenseVoice/MODNet), 12 pro text animations, 9:16 face-safe Auto-Reframe, -14 LUFS mastering, lossless .room/.dcut/.dstudio + MP4/MOV/AV1/ProRes/HLG/WAV/FCPXML export, and quantitative + visual dual-review QA. Activate when editing, trimming, assembling, bridging AI studio shots, color-grading, captioning, reframing, exporting, or QA-reviewing videos with DirectCut; do NOT use for pure CAD/3D modeling tasks.
+description: Control the local-first unified AI production & 4K60 video editor DirectCut v2.4.0 over its 141-tool Streamable HTTP (http://127.0.0.1:47920/mcp) or stdio (directcut-cli --mcp) MCP interface across 5 groups (edit 61 / studio 38 / media 12 / export 7 / system 23), 9 resources, and 14 v2.x aliases. Covers 6-stage unified workflows (Start/Assets/Compose/Produce/Edit/Deliver), 2D top-down blocking & 12 coverage plans, Overnight Batch Hunt & morning dailies, cross-model color auto-match / bar-aligned BGM / FCP7·EDL·ZIP interchange, one-click Website Sizzle (build_website_sizzle), 5 provider presets, in-place timeline generative editing (timeline_generative_edit), 6D take ranking & auto-fix prompt lint, Spend Desk budget guardrails & local ETA predictor / plain-language failure explainer, Multi-Agent Crew Desks (manage_agent_crew), Director Notes (manage_director_notes), single-GPU serial mutex, dual-track AI providers (manage_providers), cross-episode Series Bible (manage_series_bible), 24 templates + Agent-Remix + static feed sync, keyframe contact-sheet VLM breakdown, in-process studio_shots_to_timeline bridging, external Tela v0.5.25+ engine/model management (manage_engine), edit-only mode (DIRECTCUT_EDIT_ONLY=1, zero Tela probe), frame-accurate magnetic timelines, WGSL & declarative FX/transition packs, DirectML ONNX, 12 pro text animations, 9:16 face-safe Auto-Reframe, -14 LUFS mastering, lossless .room/.dcut/.dstudio + MP4/MOV/AV1/ProRes/HLG/WAV/FCPXML export, and dual-review QA. Activate when editing, trimming, assembling, bridging AI studio shots, color-grading, captioning, reframing, exporting, or QA-reviewing videos with DirectCut; do NOT use for pure CAD/3D modeling tasks.
 license: GPL-3.0-or-later OR Commercial
 metadata:
   author: Fang Zhiwei (@superfang119)
-  version: "2.0.0"
-  mcp_tools: "135"
+  version: "2.4.0"
+  mcp_tools: "141"
   platforms: "Windows, macOS, Linux"
 ---
 
-# DirectCut Editor (`directcut-editor` · `v2.0.0`)
+# DirectCut Editor (`directcut-editor` · `v2.4.0`)
 
-Drive **DirectCut `v2.0.0`**—a local-first C++20 + WebGPU + FFmpeg 9.1 (LGPL) + DirectML ONNX unified single app combining **AI pre-production** and **4K60 professional NLE** across a **6-stage workbench** (`Ctrl+1–6`: Start / Assets / Compose / Produce / Edit / Deliver), where **100% of software capabilities (135 SSOT MCP tools, 5 groups, 9 resources, 14 v2.x compatibility aliases)** are exposed on a single unified MCP endpoint (`:47920`)—safely, deterministically, and without blind cuts.
+Drive **DirectCut `v2.4.0`**—a local-first C++20 + WebGPU + FFmpeg 9.1 (LGPL) + DirectML ONNX unified single app combining **AI pre-production**, **2D blocking / 12 coverage plans / Overnight Batch Hunt / Website Sizzle (`#141`) / FCP7·EDL·ZIP interchange**, **in-place timeline generative editing (`#140`), 6D take ranking & Spend Desk / ETA guardrails**, **Multi-Agent Crew orchestration with single-GPU serial mutex**, and **4K60 professional NLE** across a **6-stage workbench** (`Ctrl+1–6`: Start / Assets / Compose / Produce / Edit / Deliver), where **100% of software capabilities (141 SSOT MCP tools, 5 groups, 9 resources, 14 v2.x compatibility aliases)** are exposed on a single unified MCP endpoint (`:47920`)—safely, deterministically, and without blind cuts.
 
 ---
 

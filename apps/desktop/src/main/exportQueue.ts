@@ -4,6 +4,7 @@
 import { randomUUID } from 'crypto'
 import { shell } from 'electron'
 import { basename } from 'path'
+import { getSharedGpuSerialMutex } from './gpuSerialMutex'
 import { getNativeAddon } from './nativeBridge'
 
 export type ExportJobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -41,6 +42,7 @@ export class DesktopExportQueue {
   private payloads = new Map<string, QueuedPayload>()
   private runningJobId: string | null = null
   private cancelledIds = new Set<string>()
+  private jobAborts = new Map<string, AbortController>()
   private lastEmitTs = 0
 
   constructor(private readonly onQueueUpdated: (jobs: ExportQueueJob[]) => void) {}
@@ -100,6 +102,8 @@ export class DesktopExportQueue {
     if (job.status === 'queued') {
       this.cancelledIds.add(jobId)
       this.payloads.delete(jobId)
+      this.jobAborts.get(jobId)?.abort()
+      this.jobAborts.delete(jobId)
       job.status = 'cancelled'
       job.stage = 'cancelled'
       job.finishedAt = Date.now()
@@ -108,6 +112,7 @@ export class DesktopExportQueue {
     }
     if (job.status === 'running') {
       this.cancelledIds.add(jobId)
+      this.jobAborts.get(jobId)?.abort()
       const addon = getNativeAddon()
       const canceledNative = Boolean(addon?.cancelExport?.(jobId))
       job.stage = 'cancelling'
@@ -170,11 +175,26 @@ export class DesktopExportQueue {
 
     job.status = 'running'
     job.progress = 0.01
-    job.stage = 'preparing'
+    job.stage = 'waiting_gpu'
     const startedAt = Date.now()
+    const abortCtrl = new AbortController()
+    this.jobAborts.set(job.jobId, abortCtrl)
+    let releaseGpu: (() => void) | null = null
     this.emit(true)
 
     try {
+      releaseGpu = await getSharedGpuSerialMutex().acquire({
+        holder: 'ExportQueue',
+        tool: 'export',
+        signal: abortCtrl.signal
+      })
+      if (this.cancelledIds.has(job.jobId)) {
+        job.status = 'cancelled'
+        job.stage = 'cancelled'
+        return
+      }
+      job.stage = 'preparing'
+      this.emit(true)
       if (addon.exportProjectWithProgress) {
         const optsPayload = JSON.stringify({
           ...payload.nativeOpts,
@@ -263,6 +283,8 @@ export class DesktopExportQueue {
         job.error = err instanceof Error ? err.message : String(err)
       }
     } finally {
+      releaseGpu?.()
+      this.jobAborts.delete(job.jobId)
       this.cancelledIds.delete(job.jobId)
       job.finishedAt = Date.now()
       this.runningJobId = null

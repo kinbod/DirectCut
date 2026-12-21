@@ -1,17 +1,35 @@
 > **语言 / Languages**: [English](../../AI_AGENT_GUIDE.md) · **简体中文** · [日本語](../ja/AI_AGENT_GUIDE.md) · [한국어](../ko/AI_AGENT_GUIDE.md)
 
-# DirectCut AI 智能体指南（`v2.0.0` · 135/135 统一 SSOT MCP）
+# DirectCut AI 智能体指南（`v2.4.0` · 141/141 统一 SSOT MCP）
 
-> **编写目的**：本文档专为外部 AI 智能体（**Claude Code、Codex CLI、Cursor、Antigravity、Windsurf 或自研 MCP 客户端**）编写，帮助你在单一 `:47920` 入口上一次性准确驱动 **DirectCut `v2.0.0`**——覆盖 **AI 制片（创作画布 `v2.5` & Tela `v0.5.25+`）** 与 **4K60 专业非编剪辑**，彻底避开盲剪与 Schema 错配。
+> **编写目的**：本文档专为外部 AI 智能体（**Claude Code、Codex CLI、Cursor、Antigravity、Windsurf 或自研 MCP 客户端**）编写，帮助你在单一 `:47920` 入口上一次性准确驱动 **DirectCut `v2.4.0`**——覆盖 **2D 俯视走位与 12 套经典场记机位覆盖（`#127`）、Overnight Batch Hunt 夜间挂机选片与晨报（`#117`）、跨模型色彩中值拉齐 / BGM 小节对齐循环 / FCP7·EDL·ZIP 交换导出（`#19`/`#27`/`#29`）、一键 Website Sizzle 宣传片（`#141`）与 5 套算力预设（`#136`）**、**时间轴原地生成（`#140 timeline_generative_edit`）、6 维 Take 排分与自动修复 Lint、Spend Desk 预算熔断 / 本地 ETA 预测 / 白话报错解释**、**多 Agent 剧组指挥舱（`#138`）与导演批注闭环（`#139`）**、**AI 制片（创作画布 `v2.5`、双轨算力网关、跨集剧集圣经、24 套模板 Remix 与 Tela `v0.5.25+`）** 与 **4K60 专业非编剪辑**，彻底避开盲剪与 Schema 错配。
 > **中文完整实战手册（剪辑核心）**：[docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md](../../培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md)
 
 ---
 
-## 1. 心智模型与 DirectCut `v2.0.0` 核心优势
+## 1. 心智模型与 DirectCut `v2.4.0` 核心优势
 
-**DirectCut `v2.0.0`** 是一款本地优先的 **C++20 + WebGPU（`wgpu-native`）+ FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 一体化桌面单应用，**全部 135 项能力**（5 分组 / 9 Resources / 14 个 v2.x 兼容别名）统一暴露在同一 MCP 端口：
+**DirectCut `v2.4.0`** 是一款本地优先的 **C++20 + WebGPU（`wgpu-native`）+ FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 一体化桌面单应用，**全部 141 项能力**（5 分组 `edit[61]/studio[38]/media[12]/export[7]/system[23]` / 9 Resources / 14 个 v2.x 兼容别名）统一暴露在同一 MCP 端口：
 
-- **AI 前期制片（`studio` 34 工具 + 外挂 Tela `v0.5.25+`）**：
+- **四大片场与破圈收官模块（`v2.4.0`）**：
+  - **`manage_stage3d`（#127）**：`compile_blocking_2d`（8m×8m 俯视几何→`screen-left`/`center`/`screen-right` 与景深层次正向提示词 + 180° 轴线检测）、`list_coverage_plans`（12 套经典场记机位覆盖）、`apply_coverage_plan`（一键扇出分镜/`cutToNext`/画布边）及 `sync_blocking_2d`。
+  - **`batch_render_shots`（#117）**：`plan_overnight`、`start_overnight`（支持 `powerSaveBlocker` 与 `dryRun`）、`overnight_status`、`cancel_overnight`、`dailies_report`（Top-3 6 维晨报）与 `apply_dailies_winners`。
+  - **交换导出、色彩拉齐与 BGM 小节对齐（`#19`/`#27`/`#29`）**：`set_grade(action="auto_match_timeline"|"toggle_as_shot")`、`auto_edit(action="fit_bgm_bars")`、`export(format="fcp7_xml"|"edl"|"interchange_zip")`。
+  - **`build_website_sizzle`（#141）与 `manage_providers(action="list_presets")`（#136）**：SSRF 防护的真实 HTML 卖点与 `#RRGGBB` 提取（零虚构）→ 五幕宣传片分镜与一键多轨成片，以及 5 套零捆绑权重远程/云端算力预设。
+
+- **片场智能闭环三件套（`v2.3.0`）**：
+  - **`timeline_generative_edit`（#140）**：时间轴原地 `bridge_gap` / `extend_clip` / `dub_or_retake` / `apply_take`（单 Undo 事务与可选波纹顺延）/ `list_ops`，自动继承上游分镜血缘并支持无 GPU 预演计划。
+  - **6 维 Take 排分、静默镜头清洗与自动修复 Lint（`#114 manage_takes`、`#122 lint_h3_prompt`、`#134 studio_shots_to_timeline`）**：支持 `rank`（6 维分数 + `cleanStretch`）、`record_pick` 自适应权重更新、`review_memory` 重复缺陷策略升级、`apply_fix: true` 自动修复（含 `17k+5` `recommendedFrames`）及 `use_clean_stretch` 入轨。
+  - **Spend Desk 预算熔断、本地 ETA 预测与白话报错解释（`#135 manage_engine`、`#136 manage_providers`）**：远端付费调用前 `checkAndReserve` 硬熔断（返回 `SPEND_CONFIRMATION_REQUIRED` 并置工位 `needs_you`）；200 条 FIFO 本地耗时预测；8 类常见报错白话翻译与修复按钮。
+
+- **多 Agent 剧组指挥舱与单卡 GPU 串行锁（`system` 23 工具）**：
+  - **`manage_agent_crew`（#138）**：支持最多 4 个并发本地 CLI 工位，自动注入最小权限 `?groups=...&compact=1&client=<deskId>&draft=<tok>`、C++ `pinned` 防淘汰草稿沙盒（`kMaxDrafts=32`）、赛马对比与合并前自动快照保护，以及跨全入口的 FIFO 单卡 GPU 串行锁（`gpu_lock_status`）。
+  - **`manage_director_notes`（#139）**：支持时间码/镜头/Diff 三类锚点批注（界面 `Shift+C`），完整管理 `open → dispatched → resolved` 生命周期。
+
+- **AI 前期制片（`studio` 36 工具 + 外挂 Tela `v0.5.25+` + 双轨算力网关）**：
+  - **双轨算力网关（`manage_providers`, #136）**：支持局域网远程 `tela_remote`、`openai_compatible`（生图/VLM/TTS）、`ollama_local`、`rest_video_async`，API Key 脱敏仅存本机 `providers.json`。
+  - **跨集剧集资产圣经（`manage_series_bible`, #137）**：跨多集共享角色母卡、衣橱换装、固定声纹、场景/道具锚点与全剧光学风格锁，支持幂等挂载、漂移检测与 `SERIES_BIBLE.md` 导出。
+  - **24 套内置模板 + `Agent-Remix` + 静态源订阅（`manage_templates`）** 及 **参考视频 FFmpeg 关键帧接触表 + VLM 拉片（`adapt_short_drama`）**。
   - 角色/道具/场景三卡资产、MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev 原生局部重绘（Inpaint）、`TaoMate-RefVSR` 2× 潜空间超分 / RelayVSR / SeedVR2。
   - **新一代流式创作画布 `v2.5`**：`get_canvas_graph` / `mutate_canvas_graph`（断线反向解绑、级联 `stale` BFS、`alignNodes`、`branchAb`、`fanoutStage3dCameras`、`historyAction: "undo"|"redo"` 与 `assignCanvasPage`）。
   - 多 Take 分镜渲染（T2VA / I2VA·FL2VA / Ref2VA / Motion2VA、`pi-H3 1.5`、Viggle-Remake、`v0.5.25` 6 大新视频引擎、1,433f 长视频滑窗），以及同进程 **`studio_shots_to_timeline`** 推轨上时间线。

@@ -2,17 +2,23 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "mcp_internal.hpp"
+#include "directcut/ai_engine.hpp"
 #include "directcut/mcp_generated_catalog.hpp"
+#include "directstudio/blocking_and_sizzle.hpp"
 #include "directstudio/directcut_bridge.hpp"
 #include "directstudio/studio_audit.hpp"
 #include "directstudio/studio_mcp_engine.hpp"
+#include "directstudio/studio_providers.hpp"
 #include "directstudio/tela_runtime.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -27,8 +33,7 @@ using namespace mcp_detail;
 namespace {
 
 std::string env_str_bridge(const char* name) {
-    const char* v = std::getenv(name);
-    return v ? std::string(v) : std::string();
+    return get_env_utf8(name);
 }
 
 bool is_tela_config_disabled_env() {
@@ -102,6 +107,251 @@ bool write_json_file_atomic(const fs::path& p, const nlohmann::json& j) {
         fs::rename(tmp, p, ec);
     }
     return !ec;
+}
+
+std::string today_ymd_local_bridge() {
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_buf{};
+#ifdef _WIN32
+    localtime_s(&tm_buf, &tt);
+#else
+    localtime_r(&tt, &tm_buf);
+#endif
+    std::ostringstream oss;
+    oss << std::put_time(&tm_buf, "%Y-%m-%d");
+    return oss.str();
+}
+
+fs::path resolve_engines_json_path_bridge(const char* env_override_name, const char* filename) {
+    const std::string env_p = trim_str(env_str_bridge(env_override_name));
+    if (!env_p.empty()) return utf8_to_path(env_p);
+#ifdef _WIN32
+    const std::string appdata = trim_str(env_str_bridge("APPDATA"));
+    if (!appdata.empty()) {
+        return utf8_to_path(appdata) / "DirectCut" / "engines" / filename;
+    }
+#else
+    const std::string xdg = trim_str(env_str_bridge("XDG_CONFIG_HOME"));
+    if (!xdg.empty()) {
+        return utf8_to_path(xdg) / "DirectCut" / "engines" / filename;
+    }
+    const std::string home = trim_str(env_str_bridge("HOME"));
+    if (!home.empty()) {
+        return utf8_to_path(home) / ".config" / "DirectCut" / "engines" / filename;
+    }
+#endif
+    return fs::temp_directory_path() / "DirectCut" / "engines" / filename;
+}
+
+double compute_eta_work_units_bridge(const std::string& kind, double mp, int frames, int steps) {
+    const double eff_mp = std::max(0.1, mp);
+    const double eff_steps = static_cast<double>(std::max(1, steps));
+    const double eff_frames = (kind == "image") ? 1.0 : static_cast<double>(std::max(1, frames));
+    return eff_mp * eff_frames * eff_steps;
+}
+
+nlohmann::json estimate_eta_headless_bridge(const nlohmann::json& args) {
+    const std::string mode = to_lower(trim_str(args.value("mode", "t2va")));
+    const std::string kind = to_lower(trim_str(args.value("kind", (mode == "image") ? "image" : "video")));
+    const double mp = std::max(0.1, opt_num(args, "megapixels").value_or((kind == "image") ? 1.0 : 0.5));
+    const int frames = (kind == "image") ? 1 : std::max(1, args.value("frames", 73));
+    const int takes = std::max(1, args.value("takes", 1));
+    const int steps = std::max(1, args.value("steps", (kind == "image") ? 8 : 4));
+    const double target_wu = compute_eta_work_units_bridge(kind, mp, frames, steps);
+
+    const fs::path p = resolve_engines_json_path_bridge("DIRECTCUT_RENDER_TIMING_PATH", "render-timing.json");
+    const nlohmann::json store = read_json_file_or_empty(p);
+    std::vector<double> exact_walls;
+    std::vector<double> ratios;
+    if (store.contains("samples") && store["samples"].is_array()) {
+        for (const auto& s : store["samples"]) {
+            if (!s.is_object()) continue;
+            const std::string sk = to_lower(s.value("kind", "video"));
+            const std::string sm = to_lower(s.value("mode", ""));
+            const double sw = s.value("wallSec", 0.0);
+            if (sw <= 0.0 || sk != kind) continue;
+            const double smp = std::max(0.1, s.value("megapixels", mp));
+            const int sfr = (kind == "image") ? 1 : std::max(1, s.value("frames", frames));
+            const int sst = std::max(1, s.value("steps", steps));
+            const double swu = compute_eta_work_units_bridge(sk, smp, sfr, sst);
+            if (swu > 0.0) ratios.push_back(sw / swu);
+            if (sm == mode && std::abs(smp - mp) <= 0.15 && std::abs(sfr - frames) <= 12 && std::abs(sst - steps) <= 2) {
+                exact_walls.push_back(sw);
+            }
+        }
+    }
+    auto median_of = [](std::vector<double>& v) -> double {
+        std::sort(v.begin(), v.end());
+        const size_t n = v.size();
+        return (n % 2 == 1) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+    };
+    double per_take = 0.0;
+    std::string source = "reference_fallback";
+    int sample_count = 0;
+    if (!exact_walls.empty()) {
+        per_take = median_of(exact_walls);
+        source = "exact_median";
+        sample_count = static_cast<int>(exact_walls.size());
+    } else if (!ratios.empty()) {
+        per_take = median_of(ratios) * target_wu;
+        source = "work_scaled";
+        sample_count = static_cast<int>(ratios.size());
+    } else {
+        if (kind == "image") per_take = std::max(2.0, target_wu * 0.65);
+        else if (kind == "upscale") per_take = std::max(3.0, target_wu * 0.08);
+        else if (kind == "lipsync") per_take = std::max(4.0, target_wu * 0.12);
+        else per_take = std::max(6.0, target_wu * 0.22);
+    }
+    per_take = std::round(per_take * 100.0) / 100.0;
+    const double total = std::round(per_take * static_cast<double>(takes) * 100.0) / 100.0;
+    return {
+        {"ok", true},
+        {"mode", mode},
+        {"kind", kind},
+        {"megapixels", mp},
+        {"frames", frames},
+        {"takes", takes},
+        {"steps", steps},
+        {"perTakeSec", per_take},
+        {"estimatedSec", total},
+        {"estimatedTotalSec", total},
+        {"source", source},
+        {"sampleCount", sample_count},
+        {"storagePath", path_to_generic_utf8(p)}
+    };
+}
+
+nlohmann::json explain_failure_headless_bridge(const std::string& raw_error, const std::string& lang) {
+    const std::string low = to_lower(raw_error);
+    const bool zh = to_lower(lang).rfind("zh", 0) == 0 || lang.empty();
+    std::string category = "unknown";
+    std::string title = zh ? "执行失败" : "Execution failed";
+    std::string reason = zh ? "引擎返回了未分类错误，可展开原始详情查看。" : "Engine returned an unclassified error; inspect raw detail.";
+    nlohmann::json fixes = nlohmann::json::array({
+        {{"actionId", "retry"}, {"label", zh ? "重试" : "Retry"}}
+    });
+    if (low.find("spend_confirmation_required") != std::string::npos || low.find("budget") != std::string::npos) {
+        category = "spend_limit_blocked";
+        title = zh ? "已触发预算确认熔断" : "Spend confirmation required";
+        reason = zh ? "本次远端付费调用需要审批或已超出预算上限。" : "This remote paid call requires approval or exceeds budget.";
+        fixes = nlohmann::json::array({{{"actionId", "open_spend_desk"}, {"label", zh ? "审批预算" : "Review budget"}}});
+    } else if (low.find("out of memory") != std::string::npos || low.find("cuda oom") != std::string::npos || low.find("vram") != std::string::npos) {
+        category = "oom_vram";
+        title = zh ? "显存不足 (VRAM OOM)" : "Out of GPU memory (VRAM)";
+        reason = zh ? "当前分辨率或帧数超出显卡可用显存，建议降为 draft 或减少候选数。" : "Resolution or frame count exceeded available VRAM.";
+        fixes = nlohmann::json::array({{{"actionId", "switch_draft"}, {"label", zh ? "切到快速预览" : "Switch to draft"}}});
+    } else if (low.find("engine_not_configured") != std::string::npos || low.find("tela") != std::string::npos && low.find("not installed") != std::string::npos) {
+        category = "engine_not_configured";
+        title = zh ? "尚未配置本地 AI 引擎" : "Local AI engine not configured";
+        reason = zh ? "请先在设置中安装或接管本机 Tela 可执行文件。" : "Install or adopt a local Tela executable in Settings.";
+        fixes = nlohmann::json::array({{{"actionId", "open_engine_settings"}, {"label", zh ? "打开引擎设置" : "Open engine settings"}}});
+    } else if (low.find("missing") != std::string::npos && (low.find("model") != std::string::npos || low.find("safetensors") != std::string::npos)) {
+        category = "missing_model_weights";
+        title = zh ? "缺少模型权重文件" : "Missing model weights";
+        reason = zh ? "当前任务依赖的模型权重尚未下载或路径不正确。" : "Required model weights are missing or misconfigured.";
+        fixes = nlohmann::json::array({{{"actionId", "open_models"}, {"label", zh ? "管理模型包" : "Manage models"}}});
+    } else if (low.find("disk") != std::string::npos || low.find("enospc") != std::string::npos) {
+        category = "disk_full";
+        title = zh ? "磁盘空间不足" : "Insufficient disk space";
+        reason = zh ? "输出盘可用空间不足以写入渲染结果。" : "Output drive does not have enough free space.";
+    }
+    return {
+        {"category", category},
+        {"title", title},
+        {"plainReason", reason},
+        {"fixes", std::move(fixes)},
+        {"rawDetail", raw_error}
+    };
+}
+
+struct SpendPolicyStateBridge {
+    bool enabled = true;
+    double daily_limit_usd = 5.0;
+    double per_call_confirm_usd = 0.5;
+    bool auto_approve_within_budget = false;
+};
+
+nlohmann::json load_spend_store_bridge(const fs::path& p) {
+    nlohmann::json s = read_json_file_or_empty(p);
+    if (!s.contains("policy") || !s["policy"].is_object()) {
+        s["policy"] = {
+            {"enabled", true},
+            {"autoApproveWithinBudget", false},
+            {"perStepLimitUsd", 0.5},
+            {"dailyBudgetUsd", 5.0},
+            {"dailyLimitUsd", 5.0},
+            {"perCallConfirmUsd", 0.5},
+            {"providerRates", nlohmann::json::object()}
+        };
+    }
+    const std::string today = today_ymd_local_bridge();
+    if (s.value("dayKey", "") != today) {
+        s["dayKey"] = today;
+        s["spentTodayUsd"] = 0.0;
+        s["ledger"] = nlohmann::json::array();
+    }
+    if (!s.contains("pending") || !s["pending"].is_array()) s["pending"] = nlohmann::json::array();
+    if (!s.contains("ledger") || !s["ledger"].is_array()) s["ledger"] = nlohmann::json::array();
+    return s;
+}
+
+double estimate_spend_usd_bridge(const nlohmann::json& args) {
+    const std::string tool = to_lower(trim_str(args.value("tool_name", args.value("toolName", "render_shot_draft"))));
+    const double dur = std::max(0.0, opt_num(args, "duration_sec").value_or(opt_num(args, "durationSec").value_or(5.0)));
+    const int cands = std::max(1, args.value("candidates", args.value("count", 1)));
+    const int chars = std::max(0, args.value("chars", 0));
+    if (tool.find("speech") != std::string::npos || tool.find("tts") != std::string::npos) {
+        return std::round((static_cast<double>(std::max(100, chars)) / 1000.0) * 0.015 * 10000.0) / 10000.0;
+    }
+    if (tool.find("image") != std::string::npos) {
+        return std::round(0.04 * static_cast<double>(cands) * 10000.0) / 10000.0;
+    }
+    if (tool.find("upscale") != std::string::npos) {
+        return std::round(0.02 * dur * static_cast<double>(cands) * 10000.0) / 10000.0;
+    }
+    return std::round(0.06 * std::max(1.0, dur) * static_cast<double>(cands) * 10000.0) / 10000.0;
+}
+
+std::string resolve_studio_gen_png_path(directstudio::StudioMcpEngine& sm, const std::string& tag) {
+    fs::path dir = utf8_to_path(sm.workspace_dir()) / "timeline_gen";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    return path_to_generic_utf8(dir / (tag + "_" + generate_uuid().substr(0, 8) + ".png"));
+}
+
+bool write_binary_file_bridge(const std::string& path, const std::vector<uint8_t>& bytes) {
+    if (path.empty() || bytes.empty()) return false;
+    const fs::path p = utf8_to_path(path);
+    std::error_code ec;
+    if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
+    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    ofs.flush();
+    return ofs.good();
+}
+
+int parse_video_track_idx_bridge(const std::string& label) {
+    const std::string up = to_upper(trim_str(label));
+    if (up.size() >= 2 && up[0] == 'V') {
+        try {
+            const int n = std::stoi(up.substr(1));
+            if (n >= 1 && n <= 32) return n - 1;
+        } catch (...) {}
+    }
+    return 0;
+}
+
+nlohmann::json extract_clean_stretch_json(const directstudio::ShotTake* tk) {
+    if (!tk || !tk->extra_fields.is_object() || !tk->extra_fields.contains("cleanStretch")) return nullptr;
+    const auto& cs = tk->extra_fields.at("cleanStretch");
+    if (!cs.is_object()) return nullptr;
+    const double in_s = cs.value("inSec", cs.value("in_sec", 0.0));
+    const double out_s = cs.value("outSec", cs.value("out_sec", 0.0));
+    const double dur_s = cs.value("durationSec", cs.value("duration_sec", out_s - in_s));
+    if (dur_s < 0.5 || out_s <= in_s) return nullptr;
+    return {{"inSec", std::max(0.0, in_s)}, {"outSec", out_s}, {"durationSec", dur_s}};
 }
 
 struct TelaLocalConfigSummary {
@@ -349,7 +599,28 @@ nlohmann::json normalize_studio_args(const nlohmann::json& raw) {
         {"kitty_rows", "kittyRows"},
         {"kitty_scale", "kittyScale"},
         {"show_speaker_prefix", "showSpeakerPrefix"},
-        {"srt_path", "srtPath"}
+        {"srt_path", "srtPath"},
+        {"provider_id", "providerId"},
+        {"timeout_ms", "timeoutMs"},
+        {"bible_id", "bibleId"},
+        {"visual_style_lock", "visualStyleLock"},
+        {"wardrobe_overrides", "wardrobeOverrides"},
+        {"apply_style_lock", "applyStyleLock"},
+        {"output_path", "outputPath"},
+        {"bundle_json", "bundleJson"},
+        {"remix_premise", "remixPremise"},
+        {"character_overrides", "characterOverrides"},
+        {"use_provider_vlm", "useProviderVlm"},
+        {"feed_url_or_path", "feedUrlOrPath"},
+        {"use_vlm", "useVlm"},
+        {"frame_count", "frameCount"},
+        {"take_ids", "takeIds"},
+        {"weights_path", "weightsPath"},
+        {"strategy_hint", "strategyHint"},
+        {"has_identity_lora", "hasIdentityLora"},
+        {"apply_fix", "applyFix"},
+        {"use_clean_stretch", "useCleanStretch"},
+        {"extra_fields", "extraFields"}
     };
 
     nlohmann::json out = raw;
@@ -421,7 +692,9 @@ const std::unordered_set<std::string>& studio_unique_tool_set() {
         "manage_sculta_3d",
         "manage_localization",
         "list_recent_projects",
-        "manage_tela_workers"
+        "manage_tela_workers",
+        "manage_providers",
+        "manage_series_bible"
     };
     return kSet;
 }
@@ -464,6 +737,8 @@ const std::unordered_set<std::string>& pure_studio_lockfree_tool_set() {
         "manage_localization",
         "list_recent_projects",
         "manage_tela_workers",
+        "manage_providers",
+        "manage_series_bible",
         "get_hardware_and_tela_status"
     };
     return kSet;
@@ -671,10 +946,109 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
         const std::string action = to_lower(trim_str(args.value("action", "status")));
         static const std::unordered_set<std::string> kValidActions = {
             "status", "list_tela_versions", "install_tela", "activate_tela",
-            "list_models", "download_models", "cancel_download", "adopt", "set_config"
+            "list_models", "download_models",
+            "list_downloads", "pause_download", "resume_download", "retry_download", "cancel_download", "clear_downloads",
+            "adopt", "set_config",
+            "estimate_eta", "record_render_sample", "explain_failure",
+            "list_recipes", "verify_recipe"
         };
         if (!kValidActions.count(action)) {
-            throw ToolError("action must be status, list_tela_versions, install_tela, activate_tela, list_models, download_models, cancel_download, adopt or set_config.");
+            throw ToolError("action must be status, list_tela_versions, install_tela, activate_tela, list_models, download_models, list_downloads, pause_download, resume_download, retry_download, cancel_download, clear_downloads, adopt, set_config, estimate_eta, record_render_sample, explain_failure, list_recipes or verify_recipe.");
+        }
+
+        if (action == "list_recipes" || action == "verify_recipe") {
+            const std::string tela_exe = directstudio::resolve_tela_executable();
+            if (tela_exe.empty()) {
+                return json_content({
+                    {"ok", false},
+                    {"action", action},
+                    {"code", "ENGINE_NOT_CONFIGURED"},
+                    {"error", "Tela engine is not configured. Install or adopt Tela v0.5.26+ first."}
+                });
+            }
+            const auto local_cfg = directstudio::load_local_tela_config();
+            std::map<std::string, std::string> env_ov;
+            if (!local_cfg.models_dir.empty()) env_ov["TELA_MODELS"] = local_cfg.models_dir;
+            if (!local_cfg.extra_model_dirs.empty()) env_ov["COMFYUI_MODELS"] = local_cfg.extra_model_dirs.front();
+            if (!local_cfg.hf_endpoint.empty()) env_ov["HF_ENDPOINT"] = local_cfg.hf_endpoint;
+            if (!local_cfg.hf_token.empty()) env_ov["HF_TOKEN"] = local_cfg.hf_token;
+
+            if (action == "list_recipes") {
+                const auto r = directstudio::run_external_process(tela_exe, {"pull", "--list"}, env_ov, {}, 20, nullptr);
+                return json_content({
+                    {"ok", r.exit_code == 0},
+                    {"action", "list_recipes"},
+                    {"exitCode", r.exit_code},
+                    {"output", r.output}
+                });
+            }
+            const std::string recipe = trim_str(args.value("recipe", "ref2va"));
+            if (recipe.empty() || recipe.size() > 64) {
+                throw ToolError("verify_recipe requires a valid recipe name.");
+            }
+            for (unsigned char ch : recipe) {
+                if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.')) {
+                    throw ToolError("verify_recipe recipe name contains unsupported characters.");
+                }
+            }
+            const auto r = directstudio::run_external_process(tela_exe, {"pull", recipe, "--offline"}, env_ov, {}, 30, nullptr);
+            return json_content({
+                {"ok", true},
+                {"action", "verify_recipe"},
+                {"recipe", recipe},
+                {"verified", r.exit_code == 0},
+                {"exitCode", r.exit_code},
+                {"output", r.output}
+            });
+        }
+
+        if (action == "estimate_eta") {
+            return json_content(estimate_eta_headless_bridge(args));
+        }
+
+        if (action == "record_render_sample") {
+            const std::string mode = to_lower(trim_str(args.value("mode", "t2va")));
+            const std::string kind = to_lower(trim_str(args.value("kind", (mode == "image") ? "image" : "video")));
+            const double mp = std::max(0.1, opt_num(args, "megapixels").value_or((kind == "image") ? 1.0 : 0.5));
+            const int frames = (kind == "image") ? 1 : std::max(1, args.value("frames", 73));
+            const int steps = std::max(1, args.value("steps", (kind == "image") ? 8 : 4));
+            const double wall_sec = opt_num(args, "wall_sec").value_or(opt_num(args, "wallSec").value_or(0.0));
+            if (wall_sec <= 0.0) throw ToolError("record_render_sample requires positive wall_sec.");
+            const fs::path p = resolve_engines_json_path_bridge("DIRECTCUT_RENDER_TIMING_PATH", "render-timing.json");
+            nlohmann::json store = read_json_file_or_empty(p);
+            if (!store.contains("samples") || !store["samples"].is_array()) store["samples"] = nlohmann::json::array();
+            nlohmann::json entry = {
+                {"mode", mode},
+                {"kind", kind},
+                {"megapixels", mp},
+                {"frames", frames},
+                {"steps", steps},
+                {"wallSec", wall_sec},
+                {"recordedAt", std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count()}
+            };
+            store["samples"].push_back(entry);
+            while (store["samples"].size() > 200) {
+                store["samples"].erase(store["samples"].begin());
+            }
+            write_json_file_atomic(p, store);
+            return json_content({
+                {"ok", true},
+                {"action", "record_render_sample"},
+                {"sample", std::move(entry)},
+                {"sampleCount", store["samples"].size()},
+                {"storagePath", path_to_generic_utf8(p)}
+            });
+        }
+
+        if (action == "explain_failure") {
+            const std::string raw_err = args.value("raw_error", args.value("rawError", ""));
+            const std::string lang = args.value("lang", "zh");
+            return json_content({
+                {"ok", true},
+                {"action", "explain_failure"},
+                {"failure", explain_failure_headless_bridge(raw_err, lang)}
+            });
         }
 
         const fs::path cfg_path = resolve_tela_config_file_path();
@@ -933,14 +1307,96 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
             throw ToolError("Tela version '" + ver + "' is not installed locally.");
         }
 
-        if (action == "cancel_download") {
-            return json_content({
+        if (action == "list_downloads" || action == "pause_download" || action == "resume_download" ||
+            action == "retry_download" || action == "cancel_download" || action == "clear_downloads") {
+            const fs::path qpath = resolve_engines_json_path_bridge("DIRECTCUT_TELA_QUEUE_PATH", "download-queue.json");
+            nlohmann::json queue = {
+                {"schemaVersion", 1},
+                {"activeCount", 0},
+                {"queuedCount", 0},
+                {"pausedCount", 0},
+                {"failedCount", 0},
+                {"completedCount", 0},
+                {"totalBytes", 0},
+                {"downloadedBytes", 0},
+                {"aggregateSpeedBytesPerSec", 0},
+                {"tasks", nlohmann::json::array()}
+            };
+            std::error_code ec;
+            if (fs::exists(qpath, ec)) {
+                std::ifstream ifs(qpath, std::ios::binary);
+                if (ifs) {
+                    try {
+                        nlohmann::json loaded = nlohmann::json::parse(ifs);
+                        if (loaded.is_object() && loaded.contains("tasks") && loaded["tasks"].is_array()) {
+                            queue = std::move(loaded);
+                        }
+                    } catch (...) {
+                    }
+                }
+            }
+            const std::string target_id = trim_str(args.value("task_id", ""));
+            int affected = 0;
+            if (action != "list_downloads") {
+                nlohmann::json next_tasks = nlohmann::json::array();
+                for (auto& t : queue["tasks"]) {
+                    if (!t.is_object()) continue;
+                    const std::string tid = t.value("id", "");
+                    const std::string st = t.value("state", "");
+                    const bool match = target_id.empty() || tid == target_id;
+                    if (action == "clear_downloads") {
+                        if (st == "completed" || st == "cancelled" || st == "failed") {
+                            ++affected;
+                            continue;
+                        }
+                        next_tasks.push_back(t);
+                        continue;
+                    }
+                    if (match) {
+                        if (action == "pause_download" && (st == "downloading" || st == "queued" || st == "verifying")) {
+                            t["state"] = "paused";
+                            t["speedBytesPerSec"] = 0;
+                            ++affected;
+                        } else if ((action == "resume_download" || action == "retry_download") && (st == "paused" || st == "failed")) {
+                            t["state"] = "queued";
+                            ++affected;
+                        } else if (action == "cancel_download" && st != "completed" && st != "cancelled") {
+                            t["state"] = "cancelled";
+                            t["speedBytesPerSec"] = 0;
+                            ++affected;
+                        }
+                    }
+                    next_tasks.push_back(t);
+                }
+                if (action == "clear_downloads") queue["tasks"] = std::move(next_tasks);
+                int act_c = 0, q_c = 0, p_c = 0, f_c = 0, ok_c = 0;
+                for (const auto& t : queue["tasks"]) {
+                    const std::string st = t.value("state", "");
+                    if (st == "downloading" || st == "verifying" || st == "extracting") ++act_c;
+                    else if (st == "queued") ++q_c;
+                    else if (st == "paused") ++p_c;
+                    else if (st == "failed") ++f_c;
+                    else if (st == "completed") ++ok_c;
+                }
+                queue["activeCount"] = act_c;
+                queue["queuedCount"] = q_c;
+                queue["pausedCount"] = p_c;
+                queue["failedCount"] = f_c;
+                queue["completedCount"] = ok_c;
+                if (affected > 0) write_json_file_atomic(qpath, queue);
+            }
+            nlohmann::json resp = {
                 {"ok", true},
-                {"action", "cancel_download"},
-                {"task_id", trim_str(args.value("task_id", ""))},
-                {"canceled", 0},
-                {"mode", "headless"}
-            });
+                {"action", action},
+                {"task_id", target_id},
+                {"mode", "headless"},
+                {"queue", std::move(queue)}
+            };
+            if (action == "pause_download") resp["paused"] = affected;
+            if (action == "resume_download" || action == "retry_download") resp["resumed"] = affected;
+            if (action == "cancel_download") resp["canceled"] = affected;
+            if (action == "clear_downloads") resp["cleared"] = affected;
+            return json_content(resp);
         }
 
         // install_tela / download_models: enforce mandatory user-confirmation gate (> thresholdGb or unaccepted license)
@@ -1353,8 +1809,11 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
             const directstudio::ShotTake* take = nullptr;
             std::string canon_path;
             MediaAsset probed_asset;
+            double source_start = 0.0;
             double duration = 0.0;
+            bool used_clean_stretch = false;
         };
+        const bool use_clean_stretch = args.value("use_clean_stretch", args.value("useCleanStretch", false));
         std::vector<ShotPlacementPlan> placements;
         std::error_code ec;
         for (const auto* s : ordered_shots) {
@@ -1380,11 +1839,26 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
                 ma.fps = s->fps > 0.0 ? s->fps : 24.0;
                 ma.has_audio = !is_img && tk->has_audio;
             }
+            double src_start = 0.0;
             double dur = (ma.kind == MediaKind::Image)
                 ? (tk->duration_sec > 0.05 ? tk->duration_sec : (static_cast<double>(std::max(1, s->frames)) / std::max(1.0, s->fps)))
                 : (ma.duration > 0.05 ? ma.duration : (tk->duration_sec > 0.05 ? tk->duration_sec : 3.0));
+            bool used_cs = false;
+            if (use_clean_stretch && ma.kind != MediaKind::Image) {
+                const nlohmann::json cs = extract_clean_stretch_json(tk);
+                if (cs.is_object()) {
+                    const double cs_in = cs.value("inSec", 0.0);
+                    const double cs_dur = cs.value("durationSec", 0.0);
+                    const double max_dur = ma.duration > 0.05 ? ma.duration : (tk->duration_sec > 0.05 ? tk->duration_sec : cs_in + cs_dur);
+                    if (cs_in < max_dur - 0.1 && cs_dur >= 0.5) {
+                        src_start = cs_in;
+                        dur = std::min(cs_dur, std::max(0.5, max_dur - cs_in));
+                        used_cs = true;
+                    }
+                }
+            }
             dur = std::max(0.1, dur);
-            placements.push_back({s, tk, cpath, std::move(ma), dur});
+            placements.push_back({s, tk, cpath, std::move(ma), src_start, dur, used_cs});
         }
 
         if (placements.empty()) {
@@ -1483,7 +1957,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
                 vc.track_id = vid_track_id;
                 vc.start = cursor;
                 vc.duration = pl.duration;
-                vc.source_start = 0.0;
+                vc.source_start = pl.source_start;
                 vc.asset_id = aid;
                 if (!link_id.empty()) vc.link_id = link_id;
                 vc.studio_shot_id = pl.shot->id;
@@ -1499,7 +1973,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
                     ac.track_id = aud_track_id;
                     ac.start = cursor;
                     ac.duration = pl.duration;
-                    ac.source_start = 0.0;
+                    ac.source_start = pl.source_start;
                     ac.asset_id = aid;
                     ac.link_id = link_id;
                     ac.studio_shot_id = pl.shot->id;
@@ -1570,24 +2044,1239 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
         });
     }
 
-    // ---- 36 Unique DirectStudio Tools ----
+    // ---- #136 manage_providers Spend Desk headless fallback ----
+    if (name == "manage_providers") {
+        const std::string action = to_lower(trim_str(args.value("action", "list")));
+        if (action == "get_budget" || action == "set_budget" || action == "estimate_cost" ||
+            action == "approve_spend" || action == "reject_spend") {
+            const fs::path sp_path = resolve_engines_json_path_bridge("DIRECTCUT_SPENDING_CONFIG_PATH", "spending.json");
+            nlohmann::json store = load_spend_store_bridge(sp_path);
+            if (action == "get_budget") {
+                return json_content({
+                    {"ok", true},
+                    {"action", action},
+                    {"mode", "headless"},
+                    {"policy", store["policy"]},
+                    {"dayKey", store.value("dayKey", today_ymd_local_bridge())},
+                    {"spentTodayUsd", store.value("spentTodayUsd", 0.0)},
+                    {"pending", store["pending"]},
+                    {"ledger", store["ledger"]},
+                    {"storagePath", path_to_generic_utf8(sp_path)}
+                });
+            }
+            if (action == "set_budget") {
+                if (args.contains("policy") && args["policy"].is_object()) {
+                    for (auto it = args["policy"].begin(); it != args["policy"].end(); ++it) {
+                        store["policy"][it.key()] = it.value();
+                    }
+                    if (args["policy"].contains("dailyLimitUsd") && !args["policy"].contains("dailyBudgetUsd")) {
+                        store["policy"]["dailyBudgetUsd"] = args["policy"]["dailyLimitUsd"];
+                    } else if (args["policy"].contains("dailyBudgetUsd") && !args["policy"].contains("dailyLimitUsd")) {
+                        store["policy"]["dailyLimitUsd"] = args["policy"]["dailyBudgetUsd"];
+                    }
+                    if (args["policy"].contains("perCallConfirmUsd") && !args["policy"].contains("perStepLimitUsd")) {
+                        store["policy"]["perStepLimitUsd"] = args["policy"]["perCallConfirmUsd"];
+                    } else if (args["policy"].contains("perStepLimitUsd") && !args["policy"].contains("perCallConfirmUsd")) {
+                        store["policy"]["perCallConfirmUsd"] = args["policy"]["perStepLimitUsd"];
+                    }
+                }
+                write_json_file_atomic(sp_path, store);
+                return json_content({
+                    {"ok", true},
+                    {"action", action},
+                    {"mode", "headless"},
+                    {"policy", store["policy"]},
+                    {"storagePath", path_to_generic_utf8(sp_path)}
+                });
+            }
+            if (action == "estimate_cost") {
+                const double est = estimate_spend_usd_bridge(args);
+                const std::string pv = trim_str(args.value("provider_id", args.value("providerId", "")));
+                const bool is_local = pv.empty() || to_lower(pv) == "local" || to_lower(pv) == "tela" || to_lower(pv) == "ollama_local";
+                return json_content({
+                    {"ok", true},
+                    {"action", action},
+                    {"mode", "headless"},
+                    {"providerId", pv},
+                    {"estimatedUsd", is_local ? 0.0 : est},
+                    {"exempt", is_local},
+                    {"currency", "USD"}
+                });
+            }
+            if (action == "approve_spend" || action == "reject_spend") {
+                const std::string aid = trim_str(args.value("approval_id", args.value("approvalId", "")));
+                if (aid.empty()) throw ToolError(action + " requires approval_id.");
+                const std::string note = trim_str(args.value("note", ""));
+                bool found = false;
+                std::string token;
+                for (auto& pitem : store["pending"]) {
+                    if (pitem.is_object() && pitem.value("approvalId", "") == aid) {
+                        found = true;
+                        pitem["status"] = (action == "approve_spend") ? "approved" : "rejected";
+                        pitem["note"] = note;
+                        if (action == "approve_spend") {
+                            token = "tok_" + generate_uuid().substr(0, 16);
+                            pitem["approvalToken"] = token;
+                        }
+                        break;
+                    }
+                }
+                if (!found) throw ToolError("Unknown spend approval_id: " + aid);
+                write_json_file_atomic(sp_path, store);
+                return json_content({
+                    {"ok", true},
+                    {"action", action},
+                    {"mode", "headless"},
+                    {"approvalId", aid},
+                    {"approvalToken", token},
+                    {"status", (action == "approve_spend") ? "approved" : "rejected"}
+                });
+            }
+        }
+    }
+
+    // ---- NEW #140: timeline_generative_edit (In-Place Bridge / Extend / Dub-Retake / Apply Take) ----
+    if (name == "timeline_generative_edit") {
+        const std::string action = to_lower(trim_str(args.value("action", "list_ops")));
+        if (action != "bridge_gap" && action != "extend_clip" && action != "dub_or_retake" &&
+            action != "apply_take" && action != "list_ops") {
+            throw ToolError("action must be bridge_gap, extend_clip, dub_or_retake, apply_take or list_ops.");
+        }
+        auto& sm = ensure_studio_mcp_locked();
+
+        auto parse_ds_obj = [](const nlohmann::json& ds_res) -> nlohmann::json {
+            if (ds_res.value("isError", false)) return nlohmann::json::object();
+            if (ds_res.contains("content") && ds_res["content"].is_array() && !ds_res["content"].empty()) {
+                try {
+                    return nlohmann::json::parse(ds_res["content"][0].value("text", "{}"));
+                } catch (...) {}
+            }
+            return nlohmann::json::object();
+        };
+
+        auto render_and_import_png = [&](double time_sec, const std::string& label) -> std::pair<std::string, std::string> {
+            const Project& cur = active.project();
+            const double aspect = static_cast<double>(std::max(1, cur.width)) / static_cast<double>(std::max(1, cur.height));
+            uint32_t out_w = 640;
+            uint32_t out_h = 360;
+            if (aspect >= 1.0) {
+                out_w = 640;
+                out_h = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 / aspect)) / 2) * 2);
+            } else {
+                out_h = 640;
+                out_w = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 * aspect)) / 2) * 2);
+            }
+            std::vector<uint8_t> rgba;
+            try {
+                rgba = render_project_frame(cur, std::max(0.0, time_sec), out_w, out_h, decoders_, gpu_);
+            } catch (...) {}
+            if (rgba.size() != static_cast<size_t>(out_w) * out_h * 4) {
+                rgba.assign(static_cast<size_t>(out_w) * out_h * 4, 24);
+                for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 255;
+            }
+            const auto png = encode_rgba_to_png(rgba.data(), out_w, out_h);
+            const std::string png_path = resolve_studio_gen_png_path(sm, label);
+            if (!write_binary_file_bridge(png_path, png)) {
+                return {"", ""};
+            }
+            const nlohmann::json imp = parse_ds_obj(sm.call_tool("import_asset", {
+                {"kind", "scene"},
+                {"name", label},
+                {"filePath", png_path}
+            }));
+            std::string aid;
+            if (imp.contains("asset") && imp["asset"].is_object()) aid = imp["asset"].value("id", "");
+            if (aid.empty()) aid = imp.value("assetId", imp.value("id", ""));
+            return {aid, png_path};
+        };
+
+        auto copy_lineage_into_shot_args = [&](const Clip* src_clip, nlohmann::json& shot_args,
+                                               std::string& lineage_shot_id, std::string& lineage_shot_code,
+                                               nlohmann::json& lineage_labels) {
+            lineage_labels = nlohmann::json::array();
+            if (!src_clip || !src_clip->studio_shot_id.has_value() || src_clip->studio_shot_id->empty()) return;
+            const auto sproj = sm.snapshot_project();
+            const auto* src_shot = sproj.find_shot(*src_clip->studio_shot_id);
+            if (!src_shot) return;
+            lineage_shot_id = src_shot->id;
+            lineage_shot_code = src_shot->code;
+            if (!src_shot->video_aspect_ratio.empty()) shot_args["aspectRatio"] = src_shot->video_aspect_ratio;
+            if (!src_shot->video_resolution.empty()) shot_args["resolution"] = src_shot->video_resolution;
+            if (!src_shot->scene_tag.empty()) {
+                shot_args["sceneTag"] = src_shot->scene_tag;
+                lineage_labels.push_back(src_shot->scene_tag);
+            }
+            if (!src_shot->video_engine.empty() && src_shot->video_engine != "auto") shot_args["videoEngine"] = src_shot->video_engine;
+            if (!src_shot->lora_path.empty()) {
+                lineage_labels.push_back("LoRA");
+            }
+            if (!src_shot->refs.empty()) {
+                lineage_labels.push_back("refs:" + std::to_string(src_shot->refs.size()));
+            }
+        };
+
+        auto apply_lineage_patch = [&](const std::string& new_shot_id, const std::string& lineage_shot_id,
+                                       const nlohmann::json& op_meta, const std::string& first_aid, const std::string& last_aid) {
+            nlohmann::json patch = {{"extraFields", {{"timelineGenOp", op_meta}}}};
+            if (!lineage_shot_id.empty()) {
+                const auto sproj = sm.snapshot_project();
+                if (const auto* src = sproj.find_shot(lineage_shot_id)) {
+                    if (!src->lora_path.empty()) {
+                        patch["loraPath"] = src->lora_path;
+                        patch["loraStrength"] = src->lora_strength;
+                    }
+                    if (!src->scene_tag.empty()) patch["sceneTag"] = src->scene_tag;
+                    if (!src->refs.empty()) {
+                        nlohmann::json refs_arr = nlohmann::json::array();
+                        for (const auto& rb : src->refs) {
+                            refs_arr.push_back({
+                                {"assetId", rb.asset_id},
+                                {"role", rb.role},
+                                {"sizeMode", rb.size_mode},
+                                {"strength", rb.strength}
+                            });
+                        }
+                        nlohmann::json bind_args = {{"shotId", new_shot_id}, {"refs", refs_arr}};
+                        if (!first_aid.empty()) bind_args["firstFrameAssetId"] = first_aid;
+                        if (!last_aid.empty()) bind_args["lastFrameAssetId"] = last_aid;
+                        (void)sm.call_tool("bind_shot_refs", bind_args);
+                    }
+                }
+            }
+            if (!first_aid.empty() || !last_aid.empty()) {
+                nlohmann::json bind_args = {{"shotId", new_shot_id}};
+                if (!first_aid.empty()) bind_args["firstFrameAssetId"] = first_aid;
+                if (!last_aid.empty()) bind_args["lastFrameAssetId"] = last_aid;
+                (void)sm.call_tool("bind_shot_refs", bind_args);
+            }
+            (void)sm.call_tool("update_shot", {{"shotId", new_shot_id}, {"patch", patch}});
+        };
+
+        if (action == "list_ops") {
+            const auto sproj = sm.snapshot_project();
+            nlohmann::json ops = nlohmann::json::array();
+            for (const auto& s : sproj.shots) {
+                if (!s.extra_fields.is_object() || !s.extra_fields.contains("timelineGenOp")) continue;
+                const auto& meta_op = s.extra_fields.at("timelineGenOp");
+                if (!meta_op.is_object()) continue;
+                nlohmann::json takes_arr = nlohmann::json::array();
+                for (const auto& tk : s.takes) {
+                    takes_arr.push_back({
+                        {"id", tk.id},
+                        {"tier", directstudio::to_string(tk.tier)},
+                        {"outputPath", tk.output_path},
+                        {"durationSec", tk.duration_sec}
+                    });
+                }
+                ops.push_back({
+                    {"opId", meta_op.value("opId", "")},
+                    {"shotId", s.id},
+                    {"shotCode", s.code},
+                    {"action", meta_op.value("action", "")},
+                    {"applied", meta_op.value("applied", false)},
+                    {"appliedTakeId", meta_op.value("appliedTakeId", "")},
+                    {"appliedClipId", meta_op.value("appliedClipId", "")},
+                    {"activeTakeId", s.active_take_id.value_or("")},
+                    {"takes", std::move(takes_arr)},
+                    {"timelineGenOp", meta_op}
+                });
+            }
+            return json_content({{"ok", true}, {"action", "list_ops"}, {"count", ops.size()}, {"ops", std::move(ops)}});
+        }
+
+        if (action == "bridge_gap" || action == "extend_clip" || action == "dub_or_retake") {
+            const Project& cur = active.project();
+            const bool dry_run = args.value("dry_run", args.value("dryRun", false));
+            const bool plan_only = args.value("plan_only", args.value("planOnly", false));
+            const bool ripple = args.value("ripple", true);
+            const int candidates = std::clamp(args.value("candidates", 1), 1, 8);
+            const std::string op_id = "tgo_" + generate_uuid().substr(0, 10);
+            const std::string user_prompt = trim_str(args.value("prompt", ""));
+
+            const std::string raw_track = trim_str(args.value("track", "V1"));
+            const int v_idx = parse_video_track_idx_bridge(raw_track);
+            std::string target_track_id;
+            std::string track_label = "V" + std::to_string(v_idx + 1);
+            if (!cur.video_tracks.empty()) {
+                bool matched_id = false;
+                for (size_t i = 0; i < cur.video_tracks.size(); ++i) {
+                    if (cur.video_tracks[i].id == raw_track) {
+                        target_track_id = cur.video_tracks[i].id;
+                        track_label = "V" + std::to_string(i + 1);
+                        matched_id = true;
+                        break;
+                    }
+                }
+                if (!matched_id) {
+                    const size_t safe_idx = std::min(static_cast<size_t>(v_idx), cur.video_tracks.size() - 1);
+                    target_track_id = cur.video_tracks[safe_idx].id;
+                    track_label = "V" + std::to_string(safe_idx + 1);
+                }
+            }
+
+            std::string mode_str = "fl2va";
+            double dur_sec = 3.0;
+            double insert_at = 0.0;
+            double range_start = 0.0;
+            double range_end = 0.0;
+            std::string retake_mode = to_lower(trim_str(args.value("retake_mode", args.value("retakeMode", "retake_both"))));
+            const std::string dialogue = trim_str(args.value("dialogue", ""));
+            const std::string speaker = trim_str(args.value("speaker", ""));
+            const Clip* lineage_clip = nullptr;
+            std::string left_id;
+            std::string right_id;
+            std::string clip_id;
+            std::string first_aid, first_png;
+            std::string last_aid, last_png;
+
+            if (action == "bridge_gap") {
+                mode_str = "fl2va";
+                const std::string req_left = trim_str(args.value("left_clip_id", args.value("leftClipId", "")));
+                const std::string req_right = trim_str(args.value("right_clip_id", args.value("rightClipId", "")));
+                const Clip* left_c = !req_left.empty() ? cur.find_clip(req_left) : nullptr;
+                const Clip* right_c = !req_right.empty() ? cur.find_clip(req_right) : nullptr;
+                if (left_c && !left_c->track_id.empty()) target_track_id = left_c->track_id;
+                else if (right_c && !right_c->track_id.empty()) target_track_id = right_c->track_id;
+
+                if (!left_c || !right_c) {
+                    const double gap_t = opt_num(args, "gap_time").value_or(opt_num(args, "gapTime").value_or(playhead_load()));
+                    std::vector<const Clip*> track_clips;
+                    for (const auto& c : cur.clips) {
+                        if (c.kind != ClipKind::Audio && c.track_id == target_track_id) track_clips.push_back(&c);
+                    }
+                    std::sort(track_clips.begin(), track_clips.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
+                    for (const auto* c : track_clips) {
+                        if (c->end() <= gap_t + 0.05) left_c = c;
+                        if (!right_c && c->start >= gap_t - 0.05) right_c = c;
+                    }
+                }
+                if (left_c) left_id = left_c->id;
+                if (right_c) right_id = right_c->id;
+                lineage_clip = left_c ? left_c : right_c;
+                const double left_end = left_c ? left_c->end() : 0.0;
+                const double right_start = right_c ? right_c->start : (left_end + 3.0);
+                const double gap_dur = std::max(0.0, right_start - left_end);
+                const double req_dur = opt_num(args, "duration_sec").value_or(opt_num(args, "durationSec").value_or(gap_dur >= 2.0 ? gap_dur : 3.0));
+                dur_sec = std::clamp(req_dur, 2.0, 15.0);
+                insert_at = left_end;
+                auto f1 = render_and_import_png(std::max(0.0, left_end - 0.04), "bridge_first");
+                auto f2 = render_and_import_png(std::max(0.0, right_start), "bridge_last");
+                first_aid = f1.first; first_png = f1.second;
+                last_aid = f2.first; last_png = f2.second;
+            } else if (action == "extend_clip") {
+                mode_str = "i2va";
+                clip_id = trim_str(args.value("clip_id", args.value("clipId", "")));
+                const Clip* c = !clip_id.empty() ? cur.find_clip(clip_id) : nullptr;
+                if (!c) throw ToolError("extend_clip requires a valid clip_id.");
+                target_track_id = c->track_id;
+                lineage_clip = c;
+                dur_sec = std::clamp(opt_num(args, "extend_sec").value_or(opt_num(args, "extendSec").value_or(
+                    opt_num(args, "duration_sec").value_or(5.0))), 1.0, 15.0);
+                insert_at = c->end();
+                auto f1 = render_and_import_png(std::max(0.0, c->end() - 0.04), "extend_tail");
+                first_aid = f1.first; first_png = f1.second;
+            } else {
+                mode_str = (retake_mode == "dub_lipsync") ? "ref2va" : "i2va";
+                clip_id = trim_str(args.value("clip_id", args.value("clipId", "")));
+                const Clip* c = !clip_id.empty() ? cur.find_clip(clip_id) : nullptr;
+                if (c) {
+                    target_track_id = c->track_id;
+                    lineage_clip = c;
+                    range_start = opt_num(args, "range_start").value_or(opt_num(args, "rangeStart").value_or(c->start));
+                    range_end = opt_num(args, "range_end").value_or(opt_num(args, "rangeEnd").value_or(c->end()));
+                } else {
+                    range_start = std::max(0.0, opt_num(args, "range_start").value_or(opt_num(args, "rangeStart").value_or(0.0)));
+                    range_end = std::max(range_start + 1.0, opt_num(args, "range_end").value_or(opt_num(args, "rangeEnd").value_or(range_start + 3.0)));
+                }
+                if (range_end <= range_start) range_end = range_start + 2.0;
+                dur_sec = std::clamp(range_end - range_start, 1.0, 15.0);
+                insert_at = range_start;
+                auto f1 = render_and_import_png(range_start, "retake_start");
+                first_aid = f1.first; first_png = f1.second;
+            }
+
+            nlohmann::json shot_args = {
+                {"title", "GenEdit " + action},
+                {"mode", mode_str},
+                {"durationSec", dur_sec},
+                {"prompt", user_prompt.empty() ? ("Smooth cinematic transition for " + action) : user_prompt}
+            };
+            if (!dialogue.empty()) shot_args["dialogue"] = dialogue;
+            if (!speaker.empty()) shot_args["speaker"] = speaker;
+
+            std::string lineage_shot_id, lineage_shot_code;
+            nlohmann::json lineage_labels;
+            copy_lineage_into_shot_args(lineage_clip, shot_args, lineage_shot_id, lineage_shot_code, lineage_labels);
+
+            const nlohmann::json add_res = parse_ds_obj(sm.call_tool("add_shot", shot_args));
+            std::string new_shot_id;
+            std::string new_shot_code;
+            if (add_res.contains("shot") && add_res["shot"].is_object()) {
+                new_shot_id = add_res["shot"].value("id", "");
+                new_shot_code = add_res["shot"].value("code", "");
+            }
+            if (new_shot_id.empty()) new_shot_id = add_res.value("shotId", add_res.value("id", ""));
+
+            nlohmann::json op_meta = {
+                {"opId", op_id},
+                {"action", action},
+                {"track", track_label},
+                {"trackId", target_track_id},
+                {"leftClipId", left_id},
+                {"rightClipId", right_id},
+                {"clipId", clip_id},
+                {"insertAt", round3(insert_at)},
+                {"rangeStart", round3(range_start)},
+                {"rangeEnd", round3(range_end)},
+                {"durationSec", round3(dur_sec)},
+                {"retakeMode", retake_mode},
+                {"ripple", ripple},
+                {"candidates", candidates},
+                {"firstFrameAssetId", first_aid},
+                {"lastFrameAssetId", last_aid},
+                {"firstFramePath", first_png},
+                {"lastFramePath", last_png},
+                {"lineageShotId", lineage_shot_id},
+                {"lineageShotCode", lineage_shot_code},
+                {"lineageLabels", lineage_labels},
+                {"applied", false}
+            };
+            if (!new_shot_id.empty()) {
+                apply_lineage_patch(new_shot_id, lineage_shot_id, op_meta, first_aid, last_aid);
+            }
+
+            const auto eta = estimate_eta_headless_bridge({
+                {"mode", mode_str},
+                {"kind", "video"},
+                {"frames", static_cast<int>(std::lround(dur_sec * 24.0))},
+                {"takes", candidates},
+                {"steps", 4}
+            });
+            const bool local_tela_ok = is_tela_configured_for_bridge(sm.configured_tela_exe());
+            const bool is_planned = dry_run || plan_only || !local_tela_ok;
+            return json_content({
+                {"ok", true},
+                {"action", action},
+                {"status", (dry_run || plan_only) ? "planned" : (local_tela_ok ? "ready" : "planned_engine_not_configured")},
+                {"opId", op_id},
+                {"shotId", new_shot_id},
+                {"shotCode", new_shot_code},
+                {"mode", mode_str},
+                {"durationSec", round3(dur_sec)},
+                {"insertAt", round3(insert_at)},
+                {"ripple", ripple},
+                {"candidates", candidates},
+                {"lineageShotId", lineage_shot_id},
+                {"lineageShotCode", lineage_shot_code},
+                {"lineageLabels", lineage_labels},
+                {"firstFrameAssetId", first_aid},
+                {"lastFrameAssetId", last_aid},
+                {"eta", eta},
+                {"dryRun", is_planned},
+                {"timelineGenOp", op_meta}
+            });
+        }
+
+        // apply_take
+        const std::string req_shot_id = trim_str(args.value("shot_id", args.value("shotId", "")));
+        const std::string req_op_id = trim_str(args.value("op_id", args.value("opId", "")));
+        const std::string req_take_id = trim_str(args.value("take_id", args.value("takeId", "")));
+        const std::string req_media_path = trim_str(args.value("media_path", args.value("mediaPath", "")));
+
+        const auto sproj_before = sm.snapshot_project();
+        const directstudio::StudioShot* target_shot = nullptr;
+        for (const auto& s : sproj_before.shots) {
+            if (!req_shot_id.empty() && s.id == req_shot_id) { target_shot = &s; break; }
+            if (!req_op_id.empty() && s.extra_fields.is_object() && s.extra_fields.contains("timelineGenOp")) {
+                if (s.extra_fields["timelineGenOp"].value("opId", "") == req_op_id) { target_shot = &s; break; }
+            }
+        }
+        if (!target_shot) throw ToolError("apply_take could not locate matching timelineGenOp shot (provide shot_id or op_id).");
+        const std::string shot_id = target_shot->id;
+        nlohmann::json op_meta = (target_shot->extra_fields.is_object() && target_shot->extra_fields.contains("timelineGenOp"))
+            ? target_shot->extra_fields["timelineGenOp"] : nlohmann::json::object();
+
+        std::string take_id = req_take_id;
+        std::string media_path;
+        std::error_code ec;
+        if (!req_media_path.empty() && fs::exists(utf8_to_path(req_media_path), ec)) {
+            const std::string cpath = canonical_generic_path_str(req_media_path);
+            const auto add_tk = parse_ds_obj(sm.call_tool("manage_takes", {
+                {"shotId", shot_id},
+                {"action", "add"},
+                {"take", {
+                    {"tier", "draft"},
+                    {"outputPath", cpath},
+                    {"durationSec", op_meta.value("durationSec", 3.0)}
+                }}
+            }));
+            if (add_tk.contains("take") && add_tk["take"].is_object()) {
+                take_id = add_tk["take"].value("id", "");
+            } else {
+                take_id = add_tk.value("takeId", "");
+            }
+            if (!take_id.empty()) {
+                (void)sm.call_tool("manage_takes", {{"shotId", shot_id}, {"action", "set_active"}, {"takeId", take_id}});
+            }
+            media_path = cpath;
+        } else {
+            const directstudio::ShotTake* tk = !take_id.empty() ? target_shot->find_take(take_id) : resolve_shot_take(*target_shot);
+            if (!tk || tk->output_path.empty()) throw ToolError("apply_take found no take with output media (pass media_path or render first).");
+            take_id = tk->id;
+            media_path = canonical_generic_path_str(tk->output_path);
+        }
+
+        const auto pr = probe_media_file(media_path);
+        MediaAsset ma;
+        if (pr.ok) {
+            ma = pr.asset;
+        } else {
+            ma.id = generate_uuid();
+            ma.name = path_to_utf8(utf8_to_path(media_path).filename());
+            ma.path = media_path;
+            ma.kind = MediaKind::Video;
+            ma.duration = op_meta.value("durationSec", 3.0);
+            ma.width = target_shot->width > 0 ? target_shot->width : 1280;
+            ma.height = target_shot->height > 0 ? target_shot->height : 720;
+            ma.fps = target_shot->fps > 0.0 ? target_shot->fps : 24.0;
+        }
+        const double clip_dur = std::max(0.2, op_meta.value("durationSec", ma.duration > 0.1 ? ma.duration : 3.0));
+        const double insert_at = std::max(0.0, op_meta.value("insertAt", 0.0));
+        const bool ripple = args.contains("ripple") ? args.value("ripple", true) : op_meta.value("ripple", true);
+        const std::string op_action = op_meta.value("action", "bridge_gap");
+        std::string applied_clip_id;
+
+        const bool changed = active.mutate([&](Project& q) {
+            if (q.video_tracks.empty()) {
+                Track vt;
+                vt.id = generate_uuid();
+                vt.kind = TrackKind::Video;
+                q.video_tracks.push_back(std::move(vt));
+            }
+            std::string tid = op_meta.value("trackId", "");
+            bool tid_valid = false;
+            for (const auto& t : q.video_tracks) if (t.id == tid) { tid_valid = true; break; }
+            if (!tid_valid) tid = q.video_tracks[0].id;
+
+            std::string aid;
+            for (const auto& existing : q.assets) {
+                if (canonical_generic_path_str(existing.path) == media_path) {
+                    aid = existing.id;
+                    break;
+                }
+            }
+            if (aid.empty()) {
+                aid = ma.id.empty() ? generate_uuid() : ma.id;
+                ma.id = aid;
+                ma.path = media_path;
+                q.assets.push_back(ma);
+            }
+
+            if (op_action == "dub_or_retake") {
+                const double rs = std::max(0.0, op_meta.value("rangeStart", insert_at));
+                const double re = std::max(rs + 0.2, op_meta.value("rangeEnd", rs + clip_dur));
+                const std::string src_cid = op_meta.value("clipId", "");
+                // Remove or trim overlapping portion on target track
+                std::vector<Clip> extras;
+                for (auto it = q.clips.begin(); it != q.clips.end();) {
+                    const bool match_clip = (!src_cid.empty() && it->id == src_cid) ||
+                                            (it->kind != ClipKind::Audio && it->track_id == tid && it->end() > rs + 0.01 && it->start < re - 0.01);
+                    if (!match_clip) { ++it; continue; }
+                    if (it->start >= rs - 0.01 && it->end() <= re + 0.01) {
+                        it = q.clips.erase(it);
+                    } else if (it->start < rs && it->end() > re) {
+                        Clip right_part = *it;
+                        right_part.id = generate_uuid();
+                        const double cut_off = re - it->start;
+                        right_part.start = re;
+                        right_part.duration = it->end() - re;
+                        right_part.source_start += cut_off;
+                        it->duration = rs - it->start;
+                        extras.push_back(std::move(right_part));
+                        ++it;
+                    } else if (it->start < rs) {
+                        it->duration = rs - it->start;
+                        ++it;
+                    } else {
+                        const double cut_off = re - it->start;
+                        it->duration = it->end() - re;
+                        it->start = re;
+                        it->source_start += cut_off;
+                        ++it;
+                    }
+                }
+                for (auto& ex : extras) q.clips.push_back(std::move(ex));
+                Clip nc;
+                nc.id = generate_uuid();
+                nc.kind = ClipKind::Video;
+                nc.track_id = tid;
+                nc.start = rs;
+                nc.duration = re - rs;
+                nc.source_start = 0.0;
+                nc.asset_id = aid;
+                nc.studio_shot_id = shot_id;
+                nc.studio_take_id = take_id;
+                applied_clip_id = nc.id;
+                q.clips.push_back(std::move(nc));
+            } else {
+                if (ripple) {
+                    for (auto& c : q.clips) {
+                        if (c.start >= insert_at - 0.01) {
+                            c.start += clip_dur;
+                        }
+                    }
+                }
+                Clip nc;
+                nc.id = generate_uuid();
+                nc.kind = ClipKind::Video;
+                nc.track_id = tid;
+                nc.start = insert_at;
+                nc.duration = clip_dur;
+                nc.source_start = 0.0;
+                nc.asset_id = aid;
+                nc.studio_shot_id = shot_id;
+                nc.studio_take_id = take_id;
+                applied_clip_id = nc.id;
+                q.clips.push_back(std::move(nc));
+            }
+        });
+        if (changed && !draft) meta.live_project_mutated = true;
+
+        op_meta["applied"] = true;
+        op_meta["appliedTakeId"] = take_id;
+        op_meta["appliedClipId"] = applied_clip_id;
+        (void)sm.call_tool("update_shot", {{"shotId", shot_id}, {"patch", {{"extraFields", {{"timelineGenOp", op_meta}}}}}});
+
+        return json_content({
+            {"ok", true},
+            {"action", "apply_take"},
+            {"opId", op_meta.value("opId", "")},
+            {"shotId", shot_id},
+            {"takeId", take_id},
+            {"clipId", applied_clip_id},
+            {"insertAt", round3(insert_at)},
+            {"durationSec", round3(clip_dur)},
+            {"ripple", ripple},
+            {"mediaPath", media_path}
+        });
+    }
+
+    // ---- NEW #141: build_website_sizzle (Real-Claim Website / Product Sizzle Reel) ----
+    if (name == "build_website_sizzle") {
+        const std::string action = to_lower(trim_str(args.value("action", "analyze_and_plan")));
+        if (action != "analyze_and_plan" && action != "assemble_cut" && action != "one_click") {
+            throw ToolError("action must be analyze_and_plan, assemble_cut or one_click.");
+        }
+
+        const std::string raw_url = trim_str(args.value("url", ""));
+        const std::string raw_html = args.value("html", "");
+        const std::string raw_html_path = trim_str(args.value("html_path", args.value("htmlPath", "")));
+        const bool allow_loopback_arg = args.value("allow_loopback", args.value("allowLoopback", false));
+        const bool env_allow_lb = (trim_str(env_str_bridge("DIRECTCUT_ALLOW_LOOPBACK_SIZZLE")) == "1");
+        const bool allow_lb = allow_loopback_arg && env_allow_lb;
+
+        if (!raw_url.empty() && raw_html.empty() && raw_html_path.empty()) {
+            // SSRF defense: block private, link-local, loopback (unless explicitly enabled for tests).
+            validate_public_url_ssrf_guard(raw_url, allow_lb);
+        }
+
+        nlohmann::json src_args = nlohmann::json::object();
+        if (!raw_url.empty()) src_args["url"] = raw_url;
+        if (!raw_html.empty()) src_args["html"] = raw_html;
+        if (!raw_html_path.empty()) {
+            const fs::path hp = utf8_to_path(raw_html_path);
+            std::error_code ec;
+            if (!fs::exists(hp, ec)) throw ToolError("html_path not found: " + raw_html_path);
+            std::ifstream ifs(hp, std::ios::binary);
+            std::string file_html((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (file_html.size() > 512 * 1024) file_html.resize(512 * 1024);
+            src_args["html"] = std::move(file_html);
+        }
+        if (args.contains("product_name")) src_args["productName"] = args["product_name"];
+        else if (args.contains("productName")) src_args["productName"] = args["productName"];
+        if (args.contains("tagline")) src_args["tagline"] = args["tagline"];
+        if (args.contains("highlights")) src_args["highlights"] = args["highlights"];
+        if (args.contains("brand_color")) src_args["brandColor"] = args["brand_color"];
+        else if (args.contains("brandColor")) src_args["brandColor"] = args["brandColor"];
+        if (args.contains("screenshot_paths")) src_args["screenshotPaths"] = args["screenshot_paths"];
+        else if (args.contains("screenshotPaths")) src_args["screenshotPaths"] = args["screenshotPaths"];
+
+        const std::string aspect = trim_str(args.value("aspect_ratio", args.value("aspectRatio", "16:9")));
+        const double duration_sec = std::clamp(opt_num(args, "duration_sec").value_or(opt_num(args, "durationSec").value_or(15.0)), 15.0, 60.0);
+        src_args["aspectRatio"] = (aspect == "9:16" || aspect == "1:1") ? aspect : "16:9";
+        src_args["durationSec"] = duration_sec;
+
+        std::string a_err;
+        nlohmann::json analysis = directstudio::analyze_website_sizzle_source(src_args, &a_err);
+        if (!a_err.empty() || !analysis.value("ok", false)) {
+            throw ToolError(a_err.empty() ? "Failed to analyze website sizzle source." : a_err);
+        }
+
+        // Merge request presentation fields so blueprint preserves overrides.
+        nlohmann::json bp_in = analysis;
+        bp_in["aspectRatio"] = src_args["aspectRatio"];
+        bp_in["durationSec"] = duration_sec;
+        if (src_args.contains("brandColor")) bp_in["brandColor"] = src_args["brandColor"];
+        if (src_args.contains("productName")) bp_in["productName"] = src_args["productName"];
+        if (src_args.contains("tagline")) bp_in["tagline"] = src_args["tagline"];
+        if (src_args.contains("highlights")) bp_in["highlights"] = src_args["highlights"];
+
+        const bool populate_studio = args.value("populate_studio", args.value("populateStudio", false));
+        std::string bp_err;
+        nlohmann::json blueprint;
+        if (populate_studio) {
+            auto& sm = ensure_studio_mcp_locked();
+            directstudio::StudioProject sp = sm.snapshot_project();
+            blueprint = directstudio::build_sizzle_storyboard_and_timeline_spec(&sp, bp_in, &bp_err);
+            if (!bp_err.empty() || !blueprint.value("ok", false)) {
+                throw ToolError(bp_err.empty() ? "Failed to build sizzle storyboard." : bp_err);
+            }
+            for (const auto& shot_j : blueprint.value("shots", nlohmann::json::array())) {
+                if (shot_j.is_object()) (void)sm.call_tool("add_shot", shot_j);
+            }
+        } else {
+            blueprint = directstudio::build_sizzle_storyboard_and_timeline_spec(nullptr, bp_in, &bp_err);
+            if (!bp_err.empty() || !blueprint.value("ok", false)) {
+                throw ToolError(bp_err.empty() ? "Failed to build sizzle blueprint." : bp_err);
+            }
+        }
+
+        if (action == "analyze_and_plan") {
+            return json_content({
+                {"ok", true},
+                {"action", action},
+                {"analysis", analysis},
+                {"blueprint", blueprint},
+                {"assembled", false}
+            });
+        }
+
+        // Assemble multi-track timeline cut directly inside `active` (supports live & ?draft=)
+        const std::string eff_aspect = src_args["aspectRatio"].get<std::string>();
+        int out_w = 1920, out_h = 1080;
+        if (eff_aspect == "9:16") { out_w = 1080; out_h = 1920; }
+        else if (eff_aspect == "1:1") { out_w = 1080; out_h = 1080; }
+
+        RGBA accent{0.15, 0.39, 0.92, 1.0};
+        const std::string hex_c = trim_str(analysis.value("brandColor", src_args.value("brandColor", "#2563EB")));
+        try {
+            if (auto pc = parse_hex_color(hex_c)) accent = *pc;
+        } catch (...) {}
+
+        std::vector<std::string> shots_paths;
+        if (args.contains("screenshot_paths") && args["screenshot_paths"].is_array()) {
+            for (const auto& sp : args["screenshot_paths"]) if (sp.is_string() && !sp.get<std::string>().empty()) shots_paths.push_back(sp.get<std::string>());
+        }
+        const std::string bgm_path = trim_str(args.value("bgm_path", args.value("bgmPath", "")));
+        const std::string bgm_asset_req = trim_str(args.value("bgm_asset_id", args.value("bgmAssetId", "")));
+
+        nlohmann::json acts = blueprint.value("acts", nlohmann::json::array());
+        if (acts.empty() && blueprint.contains("timelineSpec") && blueprint["timelineSpec"].is_object()) {
+            acts = blueprint["timelineSpec"].value("segments", nlohmann::json::array());
+        }
+        if (acts.empty()) {
+            acts = nlohmann::json::array({
+                {{"title", analysis.value("productName", "Product")}, {"subtitle", analysis.value("tagline", "")}, {"durationSec", duration_sec / 5.0}},
+                {{"title", "Key Benefit 1"}, {"subtitle", ""}, {"durationSec", duration_sec / 5.0}},
+                {{"title", "Key Benefit 2"}, {"subtitle", ""}, {"durationSec", duration_sec / 5.0}},
+                {{"title", "In Action"}, {"subtitle", ""}, {"durationSec", duration_sec / 5.0}},
+                {{"title", analysis.value("productName", "Try It Today")}, {"subtitle", raw_url}, {"durationSec", duration_sec / 5.0}}
+            });
+        }
+
+        int created_video_clips = 0;
+        int created_shape_clips = 0;
+        int created_title_clips = 0;
+        int created_bgm_clips = 0;
+        double total_built_dur = 0.0;
+
+        active.mutate([&](Project& q) {
+            q.width = out_w;
+            q.height = out_h;
+            q.fps = 30.0;
+
+            auto ensure_track = [&](TrackKind kind, size_t min_index) -> std::string {
+                auto& list = (kind == TrackKind::Audio) ? q.audio_tracks : q.video_tracks;
+                while (list.size() <= min_index) {
+                    Track nt;
+                    nt.id = generate_uuid();
+                    nt.kind = kind;
+                    list.push_back(nt);
+                }
+                return list[min_index].id;
+            };
+
+            const std::string v1 = ensure_track(TrackKind::Video, 0);
+            const std::string v2 = ensure_track(TrackKind::Video, 1);
+            const std::string v3 = ensure_track(TrackKind::Video, 2);
+            const std::string a1 = ensure_track(TrackKind::Audio, 0);
+
+            std::vector<std::string> imported_img_ids;
+            for (const auto& img_p : shots_paths) {
+                std::error_code ec;
+                if (!fs::exists(utf8_to_path(img_p), ec)) continue;
+                MediaAsset ma;
+                ma.id = generate_uuid();
+                ma.path = img_p;
+                ma.name = path_to_utf8(utf8_to_path(img_p).filename());
+                ma.kind = MediaKind::Image;
+                ma.duration = 5.0;
+                ma.width = out_w;
+                ma.height = out_h;
+                imported_img_ids.push_back(ma.id);
+                q.assets.push_back(std::move(ma));
+            }
+
+            double cursor = 0.0;
+            const size_t n_acts = acts.size();
+            for (size_t i = 0; i < n_acts; ++i) {
+                const auto& act = acts[i];
+                const double act_dur = std::max(1.0, act.value("durationSec", act.value("duration", duration_sec / static_cast<double>(std::max<size_t>(1, n_acts)))));
+                const std::string headline = act.value("headline", act.value("title", analysis.value("productName", "Product")));
+                const std::string subline = act.value("subheadline", act.value("subtitle", act.value("caption", "")));
+
+                // V1: Background solid or screenshot with Ken Burns motion + transition
+                Clip bg;
+                bg.id = generate_uuid();
+                bg.track_id = v1;
+                bg.start = cursor;
+                bg.duration = act_dur;
+                if (!imported_img_ids.empty()) {
+                    bg.kind = ClipKind::Image;
+                    bg.asset_id = imported_img_ids[i % imported_img_ids.size()];
+                } else {
+                    bg.kind = ClipKind::Solid;
+                    const double shade = (i % 2 == 0) ? 0.08 : 0.13;
+                    bg.color = RGBA{shade + accent.r * 0.08, shade + accent.g * 0.08, shade + accent.b * 0.12, 1.0};
+                }
+                ClipMotion cm;
+                cm.loop = MotionSlot{"ken_burns_in", 0.45, 0.35, 1.0};
+                bg.motion = cm;
+                if (i > 0) {
+                    bg.transition_in = Transition{TransitionKind::Dissolve, std::min(0.45, act_dur * 0.25)};
+                }
+                q.clips.push_back(std::move(bg));
+                ++created_video_clips;
+
+                // V2: Brand accent lower bar Shape
+                Clip bar;
+                bar.id = generate_uuid();
+                bar.track_id = v2;
+                bar.kind = ClipKind::Shape;
+                bar.start = cursor;
+                bar.duration = act_dur;
+                ShapeStyle sh;
+                sh.kind = "rounded_rect";
+                sh.x = 0.5;
+                sh.y = (eff_aspect == "9:16") ? 0.72 : 0.80;
+                sh.width = (eff_aspect == "9:16") ? 0.78 : 0.56;
+                sh.height = 0.012;
+                sh.corner_radius = 0.5;
+                sh.fill = accent;
+                bar.shape = sh;
+                q.clips.push_back(std::move(bar));
+                ++created_shape_clips;
+
+                // V3: Dynamic Title card
+                Clip tt;
+                tt.id = generate_uuid();
+                tt.track_id = v3;
+                tt.kind = ClipKind::Text;
+                tt.start = cursor + 0.08;
+                tt.duration = std::max(0.6, act_dur - 0.16);
+                tt.text.text = headline;
+                if (!subline.empty()) tt.text.secondary_text = subline;
+                tt.text.size = (eff_aspect == "9:16") ? 76.0 : 92.0;
+                tt.text.bold = true;
+                tt.text.x = 0.5;
+                tt.text.y = 0.48;
+                tt.text.color = RGBA::white();
+                tt.text.animation = "slide_up";
+                tt.text.animation_duration = 0.42;
+                tt.text.animation_accent = accent;
+                q.clips.push_back(std::move(tt));
+                ++created_title_clips;
+
+                cursor += act_dur;
+            }
+            total_built_dur = cursor;
+
+            // Optional BGM aligned to bars on A1
+            std::string bgm_aid;
+            double bgm_src_dur = 0.0;
+            if (!bgm_asset_req.empty()) {
+                if (const auto* ea = q.find_asset(bgm_asset_req)) {
+                    bgm_aid = ea->id;
+                    bgm_src_dur = std::max(0.5, ea->duration);
+                }
+            } else if (!bgm_path.empty()) {
+                std::error_code ec;
+                if (fs::exists(utf8_to_path(bgm_path), ec)) {
+                    MediaAsset bm;
+                    bm.id = generate_uuid();
+                    bm.path = bgm_path;
+                    bm.name = path_to_utf8(utf8_to_path(bgm_path).filename());
+                    bm.kind = MediaKind::Audio;
+                    bm.has_audio = true;
+                    bm.duration = 8.0;
+                    if (auto ma = analyze_music_file(bgm_path, true)) {
+                        if (ma->duration > 0.5) bm.duration = ma->duration;
+                    }
+                    bgm_aid = bm.id;
+                    bgm_src_dur = bm.duration;
+                    q.assets.push_back(std::move(bm));
+                }
+            }
+            if (!bgm_aid.empty() && total_built_dur > 0.5) {
+                const auto fit = plan_bar_aligned_bgm_segments(bgm_src_dur, total_built_dur, 120.0, 4, 0.0, 0.12, 1.5);
+                for (const auto& seg : fit.segments) {
+                    Clip ac;
+                    ac.id = generate_uuid();
+                    ac.track_id = a1;
+                    ac.kind = ClipKind::Audio;
+                    ac.asset_id = bgm_aid;
+                    ac.start = seg.timeline_start;
+                    ac.duration = seg.duration;
+                    ac.source_start = seg.source_start;
+                    ac.gain_db = -8.0;
+                    ac.fade_in = seg.fade_in;
+                    ac.fade_out = seg.fade_out;
+                    ac.clamp_fades();
+                    q.clips.push_back(std::move(ac));
+                    ++created_bgm_clips;
+                }
+            }
+        });
+        if (!draft) meta.live_project_mutated = true;
+
+        return json_content({
+            {"ok", true},
+            {"action", action},
+            {"assembled", true},
+            {"aspect_ratio", eff_aspect},
+            {"width", out_w},
+            {"height", out_h},
+            {"duration_sec", round3(total_built_dur)},
+            {"brand_color", hex_c},
+            {"created_video_clips", created_video_clips},
+            {"created_shape_clips", created_shape_clips},
+            {"created_title_clips", created_title_clips},
+            {"created_bgm_clips", created_bgm_clips},
+            {"analysis", analysis},
+            {"blueprint", blueprint}
+        });
+    }
+
+    // ---- NEW #142: manage_music_studio (Zero-bundle YuE2 Studio bridge) ----
+    if (name == "manage_music_studio") {
+        const std::string action = to_lower(trim_str(args.value("action", "status")));
+        static const std::unordered_set<std::string> kValidMusicActions = {
+            "status", "configure", "engine_pause", "engine_resume", "list_loras",
+            "compile_style", "abc_inspect", "abc_compare", "abc_strip_chords",
+            "abc_compile", "abc_instrumentalize", "compose_score", "transcribe_score",
+            "create_song", "split_stems", "slice_vocals_for_shots",
+            "align_karaoke_to_captions", "restore_audio",
+            "list_music_engines", "install_music_recipe", "music_pair_unload",
+            "raw_mcp"
+        };
+        if (kValidMusicActions.count(action) == 0) {
+            throw ToolError("Invalid action for manage_music_studio: " + action);
+        }
+
+        const std::string yue2_cfg_env = to_lower(trim_str(env_str_bridge("DIRECTCUT_YUE2_CONFIG_PATH")));
+        const bool yue2_isolated = is_tela_config_disabled_env() ||
+                                   yue2_cfg_env == "none" || yue2_cfg_env == "off" || yue2_cfg_env == "disabled";
+
+        if (action == "status") {
+            const directstudio::LocalTelaConfig cfg = directstudio::load_local_tela_config();
+            const std::string install_dir = trim_str(cfg.yue2_dir);
+            const std::string mcp_url = trim_str(cfg.yue2_mcp_url).empty()
+                ? std::string("http://127.0.0.1:8791/mcp")
+                : trim_str(cfg.yue2_mcp_url);
+            bool exe_found = false;
+            if (!yue2_isolated && !install_dir.empty()) {
+                std::error_code ec;
+                const fs::path exe_p = utf8_to_path(install_dir) / "YuE2-Studio.exe";
+                exe_found = fs::exists(exe_p, ec) && fs::is_regular_file(exe_p, ec);
+            }
+            const bool configured = !install_dir.empty() || !trim_str(cfg.yue2_mcp_url).empty();
+            return json_content({
+                {"ok", true},
+                {"action", "status"},
+                {"configured", configured},
+                {"isolated", yue2_isolated},
+                {"install_dir", install_dir},
+                {"mcp_url", mcp_url},
+                {"auto_pause_vram", cfg.yue2_auto_pause_vram},
+                {"exe_found", exe_found},
+                {"online", false},
+                {"zero_bundled_weights", true},
+                {"headless_mode", true}
+            });
+        }
+
+        if (action == "configure") {
+            const directstudio::LocalTelaConfig cur = directstudio::load_local_tela_config();
+            std::string install_dir = cur.yue2_dir;
+            if (args.contains("install_dir") && args["install_dir"].is_string()) {
+                install_dir = trim_str(args["install_dir"].get<std::string>());
+            } else if (args.contains("installDir") && args["installDir"].is_string()) {
+                install_dir = trim_str(args["installDir"].get<std::string>());
+            }
+            std::string mcp_url = cur.yue2_mcp_url.empty() ? std::string("http://127.0.0.1:8791/mcp") : cur.yue2_mcp_url;
+            if (args.contains("mcp_url") && args["mcp_url"].is_string()) {
+                const std::string v = trim_str(args["mcp_url"].get<std::string>());
+                if (!v.empty()) mcp_url = v;
+            } else if (args.contains("mcpUrl") && args["mcpUrl"].is_string()) {
+                const std::string v = trim_str(args["mcpUrl"].get<std::string>());
+                if (!v.empty()) mcp_url = v;
+            }
+            bool auto_pause = cur.yue2_auto_pause_vram;
+            if (args.contains("auto_pause_vram") && args["auto_pause_vram"].is_boolean()) {
+                auto_pause = args["auto_pause_vram"].get<bool>();
+            } else if (args.contains("autoPauseVram") && args["autoPauseVram"].is_boolean()) {
+                auto_pause = args["autoPauseVram"].get<bool>();
+            }
+
+            if (yue2_isolated) {
+                return json_content({
+                    {"ok", true},
+                    {"action", "configure"},
+                    {"persisted", false},
+                    {"isolated", true},
+                    {"install_dir", install_dir},
+                    {"mcp_url", mcp_url},
+                    {"auto_pause_vram", auto_pause}
+                });
+            }
+
+            const fs::path cfg_path = resolve_tela_config_file_path();
+            if (cfg_path.empty()) {
+                return json_content({
+                    {"ok", false},
+                    {"action", "configure"},
+                    {"persisted", false},
+                    {"error", "No writable tela.json config path available."}
+                });
+            }
+            nlohmann::json root = read_json_file_or_empty(cfg_path);
+            root["yue2"] = {
+                {"installDir", install_dir},
+                {"mcpUrl", mcp_url},
+                {"autoPauseVram", auto_pause}
+            };
+            const bool saved = write_json_file_atomic(cfg_path, root);
+            return json_content({
+                {"ok", saved},
+                {"action", "configure"},
+                {"persisted", saved},
+                {"install_dir", install_dir},
+                {"mcp_url", mcp_url},
+                {"auto_pause_vram", auto_pause},
+                {"config_path", path_to_generic_utf8(cfg_path)}
+            });
+        }
+
+        if (action == "compile_style") {
+            const nlohmann::json spec = (args.contains("style_spec") && args["style_spec"].is_object())
+                ? args["style_spec"]
+                : ((args.contains("styleSpec") && args["styleSpec"].is_object()) ? args["styleSpec"] : nlohmann::json::object());
+
+            auto read_str_spec = [&](const char* k1, const char* k2 = nullptr) -> std::string {
+                if (spec.contains(k1) && spec[k1].is_string()) return trim_str(spec[k1].get<std::string>());
+                if (k2 && spec.contains(k2) && spec[k2].is_string()) return trim_str(spec[k2].get<std::string>());
+                if (args.contains(k1) && args[k1].is_string()) return trim_str(args[k1].get<std::string>());
+                if (k2 && args.contains(k2) && args[k2].is_string()) return trim_str(args[k2].get<std::string>());
+                return {};
+            };
+
+            std::string lang = read_str_spec("language", "lang");
+            std::string genre = read_str_spec("genre");
+            std::string vocal = read_str_spec("vocal", "vocals");
+            std::string mood = read_str_spec("mood");
+            std::string instruments;
+            auto read_instruments = [&](const nlohmann::json& obj) {
+                if (!obj.contains("instruments")) return;
+                const auto& iv = obj["instruments"];
+                if (iv.is_string()) {
+                    instruments = trim_str(iv.get<std::string>());
+                } else if (iv.is_array()) {
+                    std::string joined;
+                    for (const auto& el : iv) {
+                        if (el.is_string()) {
+                            const std::string t = trim_str(el.get<std::string>());
+                            if (!t.empty()) {
+                                if (!joined.empty()) joined += ", ";
+                                joined += t;
+                            }
+                        }
+                    }
+                    instruments = std::move(joined);
+                }
+            };
+            read_instruments(spec);
+            if (instruments.empty()) read_instruments(args);
+
+            std::string bpm_str;
+            auto read_bpm = [&](const nlohmann::json& obj) {
+                if (!obj.contains("bpm")) return;
+                if (obj["bpm"].is_number()) {
+                    const int b = std::max(1, static_cast<int>(std::lround(obj["bpm"].get<double>())));
+                    bpm_str = std::to_string(b) + " BPM";
+                } else if (obj["bpm"].is_string()) {
+                    std::string t = trim_str(obj["bpm"].get<std::string>());
+                    if (!t.empty()) {
+                        const std::string low = to_lower(t);
+                        bpm_str = (low.find("bpm") != std::string::npos) ? t : (t + " BPM");
+                    }
+                }
+            };
+            read_bpm(spec);
+            if (bpm_str.empty()) read_bpm(args);
+
+            bool instrumental = args.value("instrumental", false) || spec.value("instrumental", false);
+            const std::string lang_low = to_lower(lang);
+            if (lang_low == "instrumental" || lang_low == "none") instrumental = true;
+
+            const std::string raw_style = trim_str(args.value("style", ""));
+            std::string compiled_style;
+            nlohmann::json parts = nlohmann::json::array();
+            if (!raw_style.empty() && spec.empty()) {
+                compiled_style = raw_style;
+            } else {
+                const std::string p_lang = instrumental ? "Instrumental" : (lang.empty() ? "Mandarin" : lang);
+                const std::string p_genre = genre.empty() ? "Cinematic Pop" : genre;
+                const std::string p_vocal = instrumental ? "pure instrumental" : (vocal.empty() ? "warm expressive vocal" : vocal);
+                const std::string p_inst = instruments.empty() ? "piano, strings, soft drums" : instruments;
+                const std::string p_mood = mood.empty() ? "uplifting" : mood;
+                const std::string p_bpm = bpm_str.empty() ? "96 BPM" : bpm_str;
+                parts = nlohmann::json::array({p_lang, p_genre, p_vocal, p_inst, p_mood, p_bpm});
+                compiled_style = p_lang + ", " + p_genre + ", " + p_vocal + ", " + p_inst + ", " + p_mood + ", " + p_bpm;
+            }
+
+            if (instrumental) {
+                const std::string low_st = to_lower(compiled_style);
+                if (low_st.rfind("instrumental", 0) != 0) {
+                    compiled_style = "Instrumental, " + compiled_style;
+                }
+                const std::string guard_suffix = "no vocals, no singing, no choir, no spoken words.";
+                if (to_lower(compiled_style).find("no vocals") == std::string::npos) {
+                    while (!compiled_style.empty() && (compiled_style.back() == ' ' || compiled_style.back() == ',' || compiled_style.back() == '.')) {
+                        compiled_style.pop_back();
+                    }
+                    compiled_style += ", " + guard_suffix;
+                }
+            }
+
+            std::string out_lyrics = args.value("lyrics", "");
+            if (instrumental && trim_str(out_lyrics).empty()) {
+                const nlohmann::json* secs = nullptr;
+                if (spec.contains("sections") && spec["sections"].is_array()) secs = &spec["sections"];
+                else if (args.contains("sections") && args["sections"].is_array()) secs = &args["sections"];
+                if (secs && !secs->empty()) {
+                    std::string buf;
+                    for (const auto& s : *secs) {
+                        if (!s.is_string()) continue;
+                        std::string tag = trim_str(s.get<std::string>());
+                        if (tag.empty()) continue;
+                        if (tag.front() != '[') tag = "[" + tag + "]";
+                        if (!buf.empty()) buf += "\n\n";
+                        buf += tag;
+                    }
+                    out_lyrics = std::move(buf);
+                } else {
+                    out_lyrics = "[Intro]\n\n[Verse]\n\n[Chorus]\n\n[Outro]";
+                }
+            }
+
+            return json_content({
+                {"ok", true},
+                {"action", "compile_style"},
+                {"style", compiled_style},
+                {"instrumental", instrumental},
+                {"lyrics", out_lyrics},
+                {"parts", std::move(parts)}
+            });
+        }
+
+        if (action == "list_music_engines") {
+            nlohmann::json presets = nlohmann::json::array({
+                {{"id", "ace_compose_yue2_render"}, {"title", "ACE Compose + YuE2 Render"}, {"ready", false}, {"combo", true}},
+                {{"id", "ace_flash"}, {"title", "ACE Music V1 Flash"}, {"ready", false}, {"defaultLoopDepth", 3}},
+                {{"id", "yue2"}, {"title", "YuE2 Clean Vocal"}, {"ready", false}},
+                {{"id", "minimax_music3"}, {"title", "MiniMax-Music3"}, {"ready", false}},
+                {{"id", "acestep_1_5"}, {"title", "ACE-Step 1.5 (MIT)"}, {"ready", false}}
+            });
+            return json_content({
+                {"ok", true},
+                {"action", "list_music_engines"},
+                {"online", false},
+                {"isolated", yue2_isolated},
+                {"headless_mode", true},
+                {"presets", std::move(presets)},
+                {"profiles", nlohmann::json::array()}
+            });
+        }
+
+        if (action == "install_music_recipe") {
+            const bool confirmed = args.value("confirm_install", args.value("confirmInstall", false));
+            const std::string engine = trim_str(args.value("recipe_engine", args.value("recipeEngine", std::string("acemusic-cpp"))));
+            const std::string model = trim_str(args.value("recipe_model", args.value("recipeModel", std::string("acemusic-flash-bf16"))));
+            if (!confirmed) {
+                return json_content({
+                    {"ok", true},
+                    {"action", "install_music_recipe"},
+                    {"status", "PENDING_USER_CONFIRMATION"},
+                    {"engine", engine},
+                    {"model", model},
+                    {"message", "Confirm recipe license and download size with confirm_install=true before installing via Desktop Music Studio bridge."}
+                });
+            }
+            return json_content({
+                {"ok", false},
+                {"action", "install_music_recipe"},
+                {"headless_unsupported", true},
+                {"code", "DESKTOP_BRIDGE_REQUIRED"},
+                {"engine", engine},
+                {"model", model},
+                {"message", "Recipe installation must run through the DirectCut Desktop Music Studio bridge."}
+            });
+        }
+
+        return json_content({
+            {"ok", false},
+            {"action", action},
+            {"headless_unsupported", true},
+            {"code", "DESKTOP_BRIDGE_REQUIRED"},
+            {"message", "Action '" + action + "' is executed by the DirectCut Desktop Music Studio bridge (YuE2-Studio external process / pure TS ABC engine). Run via DirectCut Desktop or the Desktop HTTP MCP server."}
+        });
+    }
+
+    // ---- 38 Unique DirectStudio Tools ----
     if (studio_unique_tool_set().count(name) > 0) {
         const nlohmann::json ds_args = normalize_studio_args(args);
         // Check Tela availability gate for Tela-dependent tools before invoking StudioMcpEngine
         const bool is_dry_run = ds_args.value("dryRun", false);
+        const std::string br_action_lc = to_lower(trim_str(ds_args.value("action", "")));
+        const bool batch_needs_tela =
+            name == "batch_render_shots" &&
+            !is_dry_run &&
+            (br_action_lc.empty() || br_action_lc == "run" || br_action_lc == "start_overnight");
         const bool needs_tela =
             name == "render_shot_draft" ||
             name == "refine_shot" ||
             name == "upscale_media" ||
             name == "generate_asset_image" ||
             name == "bake_refmod" ||
-            (name == "manage_tela_workers" && to_lower(ds_args.value("action", "")) == "start") ||
-            (name == "batch_render_shots" && !is_dry_run) ||
+            (name == "manage_tela_workers" && br_action_lc == "start") ||
+            batch_needs_tela ||
             (name == "apply_lip_sync" && !is_dry_run);
 
         if (needs_tela) {
             const std::string studio_exe = studio_mcp_ ? studio_mcp_->configured_tela_exe() : "";
-            if (!is_tela_configured_for_bridge(studio_exe)) {
+            const bool local_ok = is_tela_configured_for_bridge(studio_exe);
+            const bool remote_ok = directstudio::can_satisfy_tool_via_remote_provider(name, ds_args);
+            if (!local_ok && !remote_ok) {
                 throw_engine_not_configured(name);
             }
         }

@@ -676,14 +676,15 @@ ModelOperationResult delete_installed_model(const std::string& model_id, bool re
 /// Persists the preferred HuggingFace download mirror ("official" | "hf-mirror") in shared `registry.json`.
 ModelOperationResult set_model_registry_mirror(const std::string& mirror);
 
-/// Downloads a built-in model to `<Models>/<filename>` via safe curl subprocess (honors `DIRECTCUT_MODEL_BASE_URL`
-/// and `mirror`; empty mirror falls back to the persisted mirror in `registry.json`), verifies optional SHA-256,
-/// cleans `.part` on failure, and registers into `registry.json`.
+/// Downloads a built-in model to `<Models>/<filename>` via safe curl subprocess (honors `DIRECTCUT_MODEL_BASE_URL`,
+/// `mirror`, and HTTP Range `.part` resume; empty mirror falls back to the persisted mirror in `registry.json`),
+/// verifies optional SHA-256, cleans `.part` on hash/HTML/4xx failure, and registers into `registry.json`.
 ModelOperationResult download_builtin_model(
     const std::string& model_id,
     const std::string& mirror = "",
     const std::string& expected_sha256 = "",
-    bool activate = true
+    bool activate = true,
+    bool resume = true
 );
 
 /// Probes registered active ONNX vision/face/aesthetic models and optional ONNX Runtime session capability.

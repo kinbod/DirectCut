@@ -209,10 +209,35 @@ bool url_is_safe_http(const std::string& url) {
     return false;
 }
 
-int run_curl_download(const std::string& url, const fs::path& dst_part, const fs::path& hdr_path, int timeout_sec = 600) {
+int last_http_status_from_headers(const fs::path& hdr_path) {
+    std::ifstream ifs(hdr_path, std::ios::binary);
+    if (!ifs) return 0;
+    std::string line;
+    int last_status = 0;
+    while (std::getline(ifs, line)) {
+        const std::string t = trim_ascii(line);
+        if (t.rfind("HTTP/", 0) == 0) {
+            const size_t sp = t.find(' ');
+            if (sp != std::string::npos && sp + 4 <= t.size()) {
+                int code = 0;
+                bool ok = true;
+                for (size_t i = 1; i <= 3; ++i) {
+                    const char ch = t[sp + i];
+                    if (ch < '0' || ch > '9') { ok = false; break; }
+                    code = code * 10 + (ch - '0');
+                }
+                if (ok) last_status = code;
+            }
+        }
+    }
+    return last_status;
+}
+
+int run_curl_download(const std::string& url, const fs::path& dst_part, const fs::path& hdr_path, int timeout_sec = 600, bool allow_resume = false) {
     if (!url_is_safe_http(url)) return -1;
     const bool require_https_redir = (to_lower_ascii(url).rfind("https://", 0) == 0);
     std::error_code ec;
+    const bool use_resume = allow_resume && fs::exists(dst_part, ec) && fs::file_size(dst_part, ec) > 0;
     int rc = -1;
 #ifdef _WIN32
     auto quote_warg = [](const std::wstring& s) -> std::wstring {
@@ -250,12 +275,18 @@ int run_curl_download(const std::string& url, const fs::path& dst_part, const fs
         L"--proto-redir", require_https_redir ? L"=https" : L"=http,https",
         L"--retry", L"2",
         L"--connect-timeout", L"15",
-        L"--max-time", max_t,
-        L"-D", hdr_path.wstring(),
-        L"-o", dst_part.wstring(),
-        L"--",
-        utf8_to_wide(url)
+        L"--max-time", max_t
     };
+    if (use_resume) {
+        wargs.push_back(L"-C");
+        wargs.push_back(L"-");
+    }
+    wargs.push_back(L"-D");
+    wargs.push_back(hdr_path.wstring());
+    wargs.push_back(L"-o");
+    wargs.push_back(dst_part.wstring());
+    wargs.push_back(L"--");
+    wargs.push_back(utf8_to_wide(url));
 
     std::wstring cmdline;
     for (size_t i = 0; i < wargs.size(); ++i) {
@@ -289,10 +320,18 @@ int run_curl_download(const std::string& url, const fs::path& dst_part, const fs
         "--proto", "=http,https",
         "--proto-redir", require_https_redir ? "=https" : "=http,https",
         "--retry", "2", "--connect-timeout", "15",
-        "--max-time", max_t, "-D", hdr_path.string(),
-        "-o", dst_part.string(),
-        "--", url
+        "--max-time", max_t
     };
+    if (use_resume) {
+        sargs.push_back("-C");
+        sargs.push_back("-");
+    }
+    sargs.push_back("-D");
+    sargs.push_back(hdr_path.string());
+    sargs.push_back("-o");
+    sargs.push_back(dst_part.string());
+    sargs.push_back("--");
+    sargs.push_back(url);
 
     std::vector<char*> argv;
     argv.reserve(sargs.size() + 1);
@@ -304,6 +343,12 @@ int run_curl_download(const std::string& url, const fs::path& dst_part, const fs
         if (waitpid(pid, &status, 0) >= 0 && WIFEXITED(status)) rc = WEXITSTATUS(status);
     }
 #endif
+    // If resumed request returned HTTP 416 (Range Not Satisfiable), discard stale .part and restart cleanly once.
+    if (use_resume && rc != 0 && last_http_status_from_headers(hdr_path) == 416) {
+        fs::remove(dst_part, ec);
+        fs::remove(hdr_path, ec);
+        return run_curl_download(url, dst_part, hdr_path, timeout_sec, false);
+    }
     return rc;
 }
 
@@ -1086,8 +1131,12 @@ ModelOperationResult download_builtin_model(
     const std::string& model_id,
     const std::string& mirror,
     const std::string& expected_sha256,
-    bool activate
+    bool activate,
+    bool resume
 ) {
+    static std::mutex dl_mutex;
+    std::lock_guard<std::mutex> dl_lock(dl_mutex);
+
     ModelOperationResult res;
     res.model_id = model_id;
     const auto* spec = find_builtin_model_spec(model_id);
@@ -1137,11 +1186,10 @@ ModelOperationResult download_builtin_model(
 
     std::error_code ec;
     const fs::path mdir = utf8_to_path(models_cache_dir());
-    static std::atomic<uint64_t> dl_seq{0};
+    fs::create_directories(mdir, ec);
 
     // Multi-file atomic bundle download path (<Models>/<spec->id>/<file.filename>).
     if (!spec->bundle_files.empty()) {
-        const std::string seq_s = std::to_string(dl_seq.fetch_add(1, std::memory_order_relaxed));
         struct StagedBundleFile {
             std::string filename;
             fs::path part_path;
@@ -1155,14 +1203,15 @@ ModelOperationResult download_builtin_model(
         struct BundleCleanup {
             std::vector<StagedBundleFile>& files;
             bool committed = false;
+            bool preserve_parts = false;
             ~BundleCleanup() {
                 std::error_code e;
                 for (const auto& sf : files) {
-                    if (!committed && !sf.part_path.empty()) fs::remove(sf.part_path, e);
+                    if (!committed && !preserve_parts && !sf.part_path.empty()) fs::remove(sf.part_path, e);
                     if (!sf.hdr_path.empty()) fs::remove(sf.hdr_path, e);
                 }
             }
-        } bguard{staged, false};
+        } bguard{staged, false, false};
 
         std::string first_url;
         uint64_t total_bytes = 0;
@@ -1179,40 +1228,64 @@ ModelOperationResult download_builtin_model(
             const std::string tag = spec->id + "." + std::to_string(idx);
             StagedBundleFile sf;
             sf.filename = bf.filename;
-            sf.part_path = mdir / utf8_to_path(tag + ".part." + seq_s);
-            sf.hdr_path = mdir / utf8_to_path(tag + ".hdr." + seq_s);
+            sf.part_path = mdir / utf8_to_path(tag + ".part");
+            sf.hdr_path = mdir / utf8_to_path(tag + ".hdr");
             staged.push_back(sf);
             auto& cur = staged.back();
+            const std::string exp_file_sha = to_lower_ascii(trim_ascii(bf.sha256));
 
             bool downloaded = false;
             bool had_safe_url = false;
+            bool preserve_for_resume = false;
             std::string used_url;
-            for (const auto& u : urls) {
-                if (!url_is_safe_http(u)) continue;
-                had_safe_url = true;
+
+            if (!resume) {
                 fs::remove(cur.part_path, ec);
-                fs::remove(cur.hdr_path, ec);
-                const int rc = run_curl_download(u, cur.part_path, cur.hdr_path, 600);
-                if (rc == 0 && fs::exists(cur.part_path, ec) && fs::file_size(cur.part_path, ec) > 0 &&
-                    !headers_indicate_html_error(cur.hdr_path)) {
+            } else if (!exp_file_sha.empty() && fs::exists(cur.part_path, ec) && fs::file_size(cur.part_path, ec) > 0) {
+                const std::string existing_sha = compute_file_sha256_hex(path_to_generic_utf8(cur.part_path));
+                if (existing_sha == exp_file_sha) {
                     downloaded = true;
-                    used_url = u;
-                    break;
+                    cur.sha256 = existing_sha;
                 }
-                fs::remove(cur.part_path, ec);
-                fs::remove(cur.hdr_path, ec);
+            }
+
+            if (!downloaded) {
+                for (const auto& u : urls) {
+                    if (!url_is_safe_http(u)) continue;
+                    had_safe_url = true;
+                    fs::remove(cur.hdr_path, ec);
+                    const int rc = run_curl_download(u, cur.part_path, cur.hdr_path, 600, resume);
+                    const int status = last_http_status_from_headers(cur.hdr_path);
+                    const bool is_html = headers_indicate_html_error(cur.hdr_path);
+                    if (rc == 0 && fs::exists(cur.part_path, ec) && fs::file_size(cur.part_path, ec) > 0 && !is_html) {
+                        downloaded = true;
+                        used_url = u;
+                        break;
+                    }
+                    if (resume && !is_html && !(status >= 400 && status < 500) &&
+                        fs::exists(cur.part_path, ec) && fs::file_size(cur.part_path, ec) > 0) {
+                        preserve_for_resume = true;
+                    } else {
+                        fs::remove(cur.part_path, ec);
+                    }
+                    fs::remove(cur.hdr_path, ec);
+                }
             }
             if (first_url.empty() && !used_url.empty()) first_url = used_url;
             res.url = first_url;
             if (!downloaded) {
+                bguard.preserve_parts = preserve_for_resume;
                 res.error = had_safe_url
-                    ? ("Failed to download bundle file " + bf.filename + " for " + model_id + " (cleaned up .part files).")
+                    ? (preserve_for_resume
+                        ? ("Interrupted downloading bundle file " + bf.filename + " for " + model_id + " (partial .part retained for resume).")
+                        : ("Failed to download bundle file " + bf.filename + " for " + model_id + " (cleaned up .part files)."))
                     : ("Rejected unsafe model download URL for " + model_id + "/" + bf.filename + " (HTTPS or strict loopback HTTP required).");
                 return res;
             }
 
-            cur.sha256 = compute_file_sha256_hex(path_to_generic_utf8(cur.part_path));
-            const std::string exp_file_sha = to_lower_ascii(trim_ascii(bf.sha256));
+            if (cur.sha256.empty()) {
+                cur.sha256 = compute_file_sha256_hex(path_to_generic_utf8(cur.part_path));
+            }
             if (!exp_file_sha.empty() && cur.sha256 != exp_file_sha) {
                 res.error = "SHA-256 mismatch for " + model_id + "/" + bf.filename +
                             " (expected " + exp_file_sha + ", got " + cur.sha256 + ").";
@@ -1298,10 +1371,9 @@ ModelOperationResult download_builtin_model(
     const std::vector<std::string> candidate_urls = build_candidate_urls(spec->filename, spec->hf_path, "");
     const fs::path final_dst = mdir / utf8_to_path(spec->filename);
     fs::create_directories(final_dst.parent_path(), ec);
-    const std::string seq_s = std::to_string(dl_seq.fetch_add(1, std::memory_order_relaxed));
     const std::string safe_tag = spec->id;
-    const fs::path part_dst = mdir / utf8_to_path(safe_tag + ".part." + seq_s);
-    const fs::path hdr_dst = mdir / utf8_to_path(safe_tag + ".hdr." + seq_s);
+    const fs::path part_dst = mdir / utf8_to_path(safe_tag + ".part");
+    const fs::path hdr_dst = mdir / utf8_to_path(safe_tag + ".hdr");
 
     struct PartCleanup {
         fs::path p;
@@ -1314,27 +1386,41 @@ ModelOperationResult download_builtin_model(
         }
     } guard{part_dst, hdr_dst, false};
 
+    if (!resume) {
+        fs::remove(part_dst, ec);
+    }
+
     bool downloaded = false;
     bool had_safe_url = false;
+    bool preserve_for_resume = false;
     std::string used_url;
     for (const auto& u : candidate_urls) {
         if (!url_is_safe_http(u)) continue;
         had_safe_url = true;
-        fs::remove(part_dst, ec);
         fs::remove(hdr_dst, ec);
-        const int rc = run_curl_download(u, part_dst, hdr_dst, 600);
-        if (rc == 0 && fs::exists(part_dst, ec) && fs::file_size(part_dst, ec) > 0 && !headers_indicate_html_error(hdr_dst)) {
+        const int rc = run_curl_download(u, part_dst, hdr_dst, 600, resume);
+        const int status = last_http_status_from_headers(hdr_dst);
+        const bool is_html = headers_indicate_html_error(hdr_dst);
+        if (rc == 0 && fs::exists(part_dst, ec) && fs::file_size(part_dst, ec) > 0 && !is_html) {
             downloaded = true;
             used_url = u;
             break;
         }
-        fs::remove(part_dst, ec);
+        if (resume && !is_html && !(status >= 400 && status < 500) &&
+            fs::exists(part_dst, ec) && fs::file_size(part_dst, ec) > 0) {
+            preserve_for_resume = true;
+        } else {
+            fs::remove(part_dst, ec);
+        }
         fs::remove(hdr_dst, ec);
     }
     res.url = used_url;
     if (!downloaded) {
+        if (preserve_for_resume) guard.keep = true;
         res.error = had_safe_url
-            ? ("Failed to download model " + model_id + " (cleaned up .part file).")
+            ? (preserve_for_resume
+                ? ("Interrupted downloading model " + model_id + " (partial .part retained for resume).")
+                : ("Failed to download model " + model_id + " (cleaned up .part file)."))
             : ("Rejected unsafe model download URL for " + model_id + " (HTTPS or strict loopback HTTP required).");
         return res;
     }

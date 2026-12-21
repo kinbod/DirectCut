@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { StudioIcon } from '../../../components/Icons'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../../i18nStudio'
 import type { CanvasRunBlockReason, CanvasRunReviewRow } from './canvasPortsAndLayout'
@@ -49,6 +49,18 @@ export const CanvasRunReviewModal: React.FC<CanvasRunReviewModalProps> = ({
   const { t } = useStudioI18n(lang)
   const [selectedFixes, setSelectedFixes] = useState<Record<string, string>>({})
   const [forceRerun, setForceRerun] = useState<Record<string, boolean>>({})
+  const [etaLabel, setEtaLabel] = useState<string>('')
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onCancel()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onCancel])
 
   const summary = useMemo(() => {
     let runCount = 0
@@ -68,6 +80,27 @@ export const CanvasRunReviewModal: React.FC<CanvasRunReviewModalProps> = ({
     }
     return { runCount, reuseCount, blockedCount }
   }, [forceRerun, rows, selectedFixes])
+
+  useEffect(() => {
+    const fn = window.directCut?.estimateRenderEta
+    if (!fn || summary.runCount <= 0) {
+      setEtaLabel('')
+      return
+    }
+    let cancelled = false
+    void fn({ kind: 'video', mode: 't2va', frames: 73, takes: summary.runCount, steps: 4 })
+      .then((res) => {
+        if (!cancelled && res && typeof res.estimatedSec === 'number' && res.estimatedSec > 0) {
+          setEtaLabel(`~${Math.round(res.estimatedSec)}s`)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setEtaLabel('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [summary.runCount])
 
   const handleAutoFixAll = () => {
     const next: Record<string, string> = { ...selectedFixes }
@@ -118,7 +151,7 @@ export const CanvasRunReviewModal: React.FC<CanvasRunReviewModalProps> = ({
             <div className="dc-canvas-review-title">{t('canvasReviewTitle')}</div>
             <div className="dc-canvas-review-subtitle">{t('canvasReviewSubtitle')}</div>
           </div>
-          <button type="button" className="btn btn-xs" onClick={onCancel} aria-label={t('canvasReviewCancel')}>
+          <button type="button" className="btn btn-xs" data-testid="btn-run-review-close" onClick={onCancel} aria-label={t('canvasReviewCancel')}>
             ×
           </button>
         </div>
@@ -129,6 +162,11 @@ export const CanvasRunReviewModal: React.FC<CanvasRunReviewModalProps> = ({
           <span className={`dc-canvas-review-pill ${summary.blockedCount > 0 ? 'is-blocked' : ''}`}>
             {t('canvasReviewSummaryBlocked', { n: summary.blockedCount })}
           </span>
+          {etaLabel && (
+            <span className="dc-canvas-review-pill" data-testid="badge-v23-review-eta">
+              {`${t('v23GenEtaPrefix')} ${etaLabel}`}
+            </span>
+          )}
           {summary.blockedCount > 0 && (
             <button
               type="button"

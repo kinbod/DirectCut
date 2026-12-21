@@ -19,6 +19,11 @@ import type {
   SwarmZone
 } from '../shared/desktopContracts'
 import { isClaudeAppDisconnected } from './agentConnect'
+import {
+  getSharedGpuSerialMutex,
+  shouldAcquireLocalGpuLock,
+  waitForNativeRenderIdleIfNeeded
+} from './gpuSerialMutex'
 import { ensureNativeAddonAsync, getLoadedNativeAddon, markNativeProjectTouched } from './nativeBridge'
 
 export type {
@@ -582,8 +587,20 @@ export class DesktopMcpServer {
       toolArgs = (params.arguments as Record<string, unknown>) || {}
     }
 
-    // Desktop-exclusive / bidirectional Electron tool interception (tabs, shortcuts, updater, magic config)
-    if (method === 'tools/call' && toolName && !draftToken && this.toolDelegate?.interceptToolCall) {
+    // Desktop-exclusive / bidirectional Electron tool interception (tabs, shortcuts, updater, magic config, crew/notes, spend/eta)
+    const toolActionLow = typeof toolArgs.action === 'string' ? toolArgs.action.trim().toLowerCase() : ''
+    const allowDraftIntercept =
+      toolName === 'manage_agent_crew' ||
+      toolName === 'manage_director_notes' ||
+      (toolName === 'manage_providers' && (toolActionLow === 'get_budget' || toolActionLow === 'estimate_cost')) ||
+      (toolName === 'model_manager' && toolActionLow === 'list_downloads') ||
+      (toolName === 'manage_engine' &&
+        (toolActionLow === 'estimate_eta' ||
+          toolActionLow === 'explain_failure' ||
+          toolActionLow === 'list_recipes' ||
+          toolActionLow === 'verify_recipe' ||
+          toolActionLow === 'list_downloads'))
+    if (method === 'tools/call' && toolName && (!draftToken || allowDraftIntercept) && this.toolDelegate?.interceptToolCall) {
       let intercepted: DesktopMcpToolResult | null = null
       try {
         intercepted = await this.toolDelegate.interceptToolCall(toolName, toolArgs, { clientName, draftToken })
@@ -636,7 +653,16 @@ export class DesktopMcpServer {
     }
 
     // Forward HTTP query ?groups=, ?include_aliases=, and editOnlyMode default filter into JSON-RPC params for tools/list
+    // Also re-serialize tools/call when interceptToolCall enriched/mutated toolArgs in-place before returning null
+    // (e.g. build_website_sizzle injecting live SSRF-guarded HTML snapshots into args.html).
     let dispatchBodyStr = body
+    if (method === 'tools/call' && parsed && toolArgs && typeof parsed.params === 'object' && parsed.params !== null) {
+      const nextParams: Record<string, unknown> = { ...(parsed.params as Record<string, unknown>), arguments: toolArgs }
+      const nextBodyStr = JSON.stringify({ ...parsed, params: nextParams })
+      if (nextBodyStr !== body) {
+        dispatchBodyStr = nextBodyStr
+      }
+    }
     if (method === 'tools/list' && parsed) {
       const prevParams =
         parsed.params && typeof parsed.params === 'object' && !Array.isArray(parsed.params)
@@ -656,9 +682,52 @@ export class DesktopMcpServer {
       }
     }
 
-    const result = addon.mcpDispatchAsync
-      ? await addon.mcpDispatchAsync(dispatchBodyStr, clientName, draftToken)
-      : addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
+    const execDispatch = async () =>
+      addon.mcpDispatchAsync
+        ? await addon.mcpDispatchAsync(dispatchBodyStr, clientName, draftToken)
+        : addon.mcpDispatch(dispatchBodyStr, clientName, draftToken)
+
+    // Single-GPU serial mutex gate (applies to live AND ?draft= requests; exempts dry-run & remote providers)
+    const needsGpuLock = method === 'tools/call' && toolName && shouldAcquireLocalGpuLock(toolName, toolArgs)
+    const result = needsGpuLock
+      ? await getSharedGpuSerialMutex().runExclusive(
+          { holder: clientName, tool: toolName, deskId: clientName },
+          async () => {
+            const disp = await execDispatch()
+            try {
+              const parsedResp = JSON.parse(disp.responseJson) as {
+                result?: { isError?: boolean; content?: Array<{ text?: string }> }
+              }
+              const txt = parsedResp.result?.content?.[0]?.text
+              const parsedPayload = txt ? (JSON.parse(txt) as Record<string, unknown>) : null
+              await waitForNativeRenderIdleIfNeeded(
+                toolName,
+                toolArgs,
+                parsedResp.result?.isError ? null : parsedPayload,
+                async () => {
+                  const qReq = JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 0,
+                    method: 'tools/call',
+                    params: { name: 'get_job_queue', arguments: {} }
+                  })
+                  const qRes = addon.mcpDispatchAsync
+                    ? await addon.mcpDispatchAsync(qReq, 'GpuMutexPoll', '')
+                    : addon.mcpDispatch(qReq, 'GpuMutexPoll', '')
+                  const qRpc = JSON.parse(qRes.responseJson) as {
+                    result?: { content?: Array<{ text?: string }> }
+                  }
+                  const qt = qRpc.result?.content?.[0]?.text
+                  return qt ? (JSON.parse(qt) as { jobs?: Array<{ status?: string }> }) : null
+                }
+              )
+            } catch {
+              // ignore queue poll parse errors; lock releases in finally
+            }
+            return disp
+          }
+        )
+      : await execDispatch()
     if (result.liveProjectMutated) markNativeProjectTouched()
 
     if (method === 'tools/call') {

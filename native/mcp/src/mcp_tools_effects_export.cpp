@@ -21,16 +21,16 @@ namespace {
 std::string resolve_export_default_dir_utf8() {
     std::error_code ec;
 #ifdef _WIN32
-    if (const char* up = std::getenv("USERPROFILE"); up && *up) {
-        return directcut::path_to_generic_utf8(fs::path(up) / "Videos" / "DirectCut");
+    if (const std::string up = directcut::get_env_utf8("USERPROFILE"); !up.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(up) / "Videos" / "DirectCut");
     }
 #elif defined(__APPLE__)
-    if (const char* hm = std::getenv("HOME"); hm && *hm) {
-        return directcut::path_to_generic_utf8(fs::path(hm) / "Movies" / "DirectCut");
+    if (const std::string hm = directcut::get_env_utf8("HOME"); !hm.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(hm) / "Movies" / "DirectCut");
     }
 #else
-    if (const char* hm = std::getenv("HOME"); hm && *hm) {
-        return directcut::path_to_generic_utf8(fs::path(hm) / "Videos" / "DirectCut");
+    if (const std::string hm = directcut::get_env_utf8("HOME"); !hm.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(hm) / "Videos" / "DirectCut");
     }
 #endif
     return directcut::path_to_generic_utf8(fs::temp_directory_path(ec) / "DirectCutExports");
@@ -480,11 +480,60 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
 
     // ---- 22. set_grade ----
     if (name == "set_grade") {
+        auto serialize_grade_simple = [](const ColorGrade& g) -> nlohmann::json {
+            nlohmann::json j = {
+                {"lookIntensity", g.look_intensity},
+                {"exposure", g.exposure},
+                {"contrast", g.contrast},
+                {"saturation", g.saturation},
+                {"temperature", g.temperature},
+                {"tint", g.tint},
+                {"shadows", {{"x", g.shadows.x}, {"y", g.shadows.y}}},
+                {"midtones", {{"x", g.midtones.x}, {"y", g.midtones.y}}},
+                {"highlights", {{"x", g.highlights.x}, {"y", g.highlights.y}}},
+                {"shadowsLevel", g.shadows_level},
+                {"midtonesLevel", g.midtones_level},
+                {"highlightsLevel", g.highlights_level},
+                {"off", g.off}
+            };
+            if (g.look.has_value()) j["look"] = *g.look;
+            return j;
+        };
+        auto deserialize_grade_simple = [](const nlohmann::json& j) -> ColorGrade {
+            ColorGrade g;
+            if (!j.is_object()) return g;
+            if (j.contains("look") && j["look"].is_string()) g.look = j["look"].get<std::string>();
+            g.look_intensity = j.value("lookIntensity", 1.0);
+            g.exposure = j.value("exposure", 0.0);
+            g.contrast = j.value("contrast", 0.0);
+            g.saturation = j.value("saturation", 0.0);
+            g.temperature = j.value("temperature", 0.0);
+            g.tint = j.value("tint", 0.0);
+            if (j.contains("shadows") && j["shadows"].is_object()) {
+                g.shadows = {j["shadows"].value("x", 0.0), j["shadows"].value("y", 0.0)};
+            }
+            if (j.contains("midtones") && j["midtones"].is_object()) {
+                g.midtones = {j["midtones"].value("x", 0.0), j["midtones"].value("y", 0.0)};
+            }
+            if (j.contains("highlights") && j["highlights"].is_object()) {
+                g.highlights = {j["highlights"].value("x", 0.0), j["highlights"].value("y", 0.0)};
+            }
+            g.shadows_level = j.value("shadowsLevel", 0.0);
+            g.midtones_level = j.value("midtonesLevel", 0.0);
+            g.highlights_level = j.value("highlightsLevel", 0.0);
+            g.off = j.value("off", false);
+            return g;
+        };
+
+        const std::string sg_action = to_lower(trim_str(args.value("action", "set")));
         std::vector<std::string> raw;
         if (args.contains("clip_ids") && args["clip_ids"].is_array()) {
             for (const auto& x : args["clip_ids"]) if (x.is_string()) raw.push_back(x.get<std::string>());
         } else if (args.contains("clip_id") && args["clip_id"].is_string()) {
             raw.push_back(args["clip_id"].get<std::string>());
+        }
+        if (raw.empty() && (sg_action == "auto_match_timeline" || sg_action == "toggle_as_shot")) {
+            raw.push_back("*");
         }
         if (raw.empty()) throw ToolError("Give clip_ids and at least one grade setting.");
 
@@ -510,6 +559,133 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
             if (seen_targets.insert(found->id).second) targets.push_back(found->id);
         }
         if (targets.empty()) throw ToolError("No unlocked video or image clips on the timeline to grade.");
+
+        if (sg_action == "auto_match_timeline") {
+            const double strength = std::clamp(opt_num(args, "strength").value_or(0.75), 0.0, 1.0);
+            const std::string ref_id_req = trim_str(args.value("reference_clip_id", ""));
+            std::string resolved_ref_id;
+            if (!ref_id_req.empty()) {
+                const std::string ru = to_upper(ref_id_req);
+                for (const auto& c : p.clips) {
+                    if (to_upper(c.id) == ru) { resolved_ref_id = c.id; break; }
+                }
+                if (resolved_ref_id.empty()) throw ToolError("Reference clip not found: " + ref_id_req);
+            }
+
+            std::vector<ClipColorSample> samples;
+            samples.reserve(targets.size());
+            std::unordered_map<std::string, ColorGrade> as_shot_map;
+
+            for (const auto& tid : targets) {
+                const Clip* c = p.find_clip(tid);
+                if (!c) continue;
+                const bool was_matched = c->extra_fields.is_object() && c->extra_fields.value("colorMatched", false);
+                ColorGrade base_grade = c->grade.value_or(ColorGrade{});
+                if (was_matched && c->extra_fields.is_object() && c->extra_fields.contains("asShotGrade") &&
+                    c->extra_fields["asShotGrade"].is_object()) {
+                    base_grade = deserialize_grade_simple(c->extra_fields["asShotGrade"]);
+                }
+                as_shot_map[tid] = base_grade;
+
+                Project sample_proj = p;
+                sample_proj.clips.clear();
+                Clip single = *c;
+                single.start = 0.0;
+                if (base_grade.is_neutral()) single.grade.reset();
+                else single.grade = base_grade;
+                sample_proj.clips.push_back(single);
+
+                const double sample_t = std::max(0.0, single.duration * 0.5);
+                const uint32_t sw = 160;
+                const uint32_t sh = 90;
+                std::vector<uint8_t> rgba;
+                try {
+                    rgba = render_project_frame(sample_proj, sample_t, sw, sh, decoders_, gpu_);
+                } catch (...) {}
+                if (rgba.size() != static_cast<size_t>(sw) * sh * 4) {
+                    rgba.assign(static_cast<size_t>(sw) * sh * 4, 128);
+                    for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 255;
+                }
+                samples.push_back(measure_rgba_color_sample(tid, rgba.data(), sw, sh));
+            }
+
+            const auto plans = compute_color_match_grades(samples, resolved_ref_id, strength);
+            nlohmann::json plans_json = nlohmann::json::array();
+            mutate([&](Project& q) {
+                for (const auto& pl : plans) {
+                    auto* cm = q.find_clip_mut(pl.clip_id);
+                    if (!cm) continue;
+                    const ColorGrade base_g = as_shot_map[pl.clip_id];
+                    ColorGrade merged = base_g;
+                    merged.exposure = std::clamp(merged.exposure + pl.matched_grade.exposure, -2.0, 2.0);
+                    merged.contrast = std::clamp(merged.contrast + pl.matched_grade.contrast, -50.0, 50.0);
+                    merged.saturation = std::clamp(merged.saturation + pl.matched_grade.saturation, -100.0, 100.0);
+                    merged.temperature = std::clamp(merged.temperature + pl.matched_grade.temperature, -50.0, 50.0);
+                    merged.tint = std::clamp(merged.tint + pl.matched_grade.tint, -50.0, 50.0);
+                    merged.off = false;
+                    if (!cm->extra_fields.is_object()) cm->extra_fields = nlohmann::json::object();
+                    cm->extra_fields["asShotGrade"] = serialize_grade_simple(base_g);
+                    cm->extra_fields["matchedGrade"] = serialize_grade_simple(merged);
+                    cm->extra_fields["colorMatched"] = true;
+                    cm->extra_fields["colorMatchMode"] = "matched";
+                    if (merged.is_neutral()) cm->grade.reset();
+                    else cm->grade = merged;
+
+                    plans_json.push_back({
+                        {"clip_id", pl.clip_id},
+                        {"delta_luma", round3(pl.delta_luma)},
+                        {"delta_contrast", round3(pl.delta_contrast)},
+                        {"delta_sat", round3(pl.delta_sat)},
+                        {"delta_temp", round3(pl.delta_temp)},
+                        {"matched_grade", serialize_grade_simple(merged)}
+                    });
+                }
+            });
+
+            return json_content({
+                {"action", "auto_match_timeline"},
+                {"matched_count", plans.size()},
+                {"reference_clip_id", resolved_ref_id},
+                {"strength", round3(strength)},
+                {"clips", clips_json_by_ids(targets)},
+                {"plans", plans_json}
+            });
+        }
+
+        if (sg_action == "toggle_as_shot") {
+            const std::string mode_req = to_lower(trim_str(args.value("mode", "toggle")));
+            if (mode_req != "matched" && mode_req != "as_shot" && mode_req != "toggle") {
+                throw ToolError("mode must be matched, as_shot or toggle.");
+            }
+            int toggled_count = 0;
+            std::string applied_mode = mode_req;
+            mutate([&](Project& q) {
+                for (const auto& tid : targets) {
+                    auto* cm = q.find_clip_mut(tid);
+                    if (!cm || !cm->extra_fields.is_object()) continue;
+                    const bool has_pair = cm->extra_fields.contains("asShotGrade") && cm->extra_fields["asShotGrade"].is_object() &&
+                                          cm->extra_fields.contains("matchedGrade") && cm->extra_fields["matchedGrade"].is_object();
+                    if (!has_pair) continue;
+                    const std::string cur_mode = cm->extra_fields.value("colorMatchMode", std::string("matched"));
+                    const std::string next_mode = (mode_req == "toggle")
+                        ? (cur_mode == "as_shot" ? "matched" : "as_shot")
+                        : mode_req;
+                    const ColorGrade next_g = deserialize_grade_simple(
+                        next_mode == "as_shot" ? cm->extra_fields["asShotGrade"] : cm->extra_fields["matchedGrade"]);
+                    cm->extra_fields["colorMatchMode"] = next_mode;
+                    if (next_g.is_neutral()) cm->grade.reset();
+                    else cm->grade = next_g;
+                    applied_mode = next_mode;
+                    ++toggled_count;
+                }
+            });
+            return json_content({
+                {"action", "toggle_as_shot"},
+                {"mode", applied_mode},
+                {"toggled_count", toggled_count},
+                {"clips", clips_json_by_ids(targets)}
+            });
+        }
 
         if (args.contains("look") && args["look"].is_string()) {
             const std::string lk = args["look"].get<std::string>();
@@ -737,6 +913,80 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
             }
             if (!ok) throw ToolError("FCPXML export failed: " + err);
             return json_content({{"job_id", rec.job_id}, {"file", out_path}, {"format", "fcpxml"}, {"status", "done"}});
+        }
+
+        if (fmt == "fcp7_xml" || fmt == "fcp7" || fmt == "xmeml") {
+            const std::string out_path = resolve_export_file(".xml");
+            const std::string base = trim_str(args.value("name", project_title_));
+            std::string err;
+            const bool ok = export_fcp7_xmeml(p, base.empty() ? "DirectCut" : base, out_path, &err);
+            ExportJobRecord rec;
+            rec.job_id = generate_uuid();
+            rec.output_path = out_path;
+            rec.size_label = "fcp7-xmeml-4";
+            rec.status = ok ? "done" : "failed";
+            rec.stage = ok ? "Done" : "Failed";
+            rec.error = err;
+            rec.progress = ok ? 1.0 : 0.0;
+            {
+                std::lock_guard<std::mutex> elk(exports_mu_);
+                exports_.push_back(rec);
+            }
+            if (!ok) throw ToolError("FCP 7 XML export failed: " + err);
+            return json_content({{"job_id", rec.job_id}, {"file", out_path}, {"format", "fcp7_xml"}, {"status", "done"}});
+        }
+
+        if (fmt == "edl" || fmt == "cmx3600") {
+            const std::string out_path = resolve_export_file(".edl");
+            const std::string base = trim_str(args.value("name", project_title_));
+            std::string err;
+            const bool ok = export_cmx3600_edl(p, base.empty() ? "DirectCut" : base, out_path, &err);
+            ExportJobRecord rec;
+            rec.job_id = generate_uuid();
+            rec.output_path = out_path;
+            rec.size_label = "cmx3600-edl";
+            rec.status = ok ? "done" : "failed";
+            rec.stage = ok ? "Done" : "Failed";
+            rec.error = err;
+            rec.progress = ok ? 1.0 : 0.0;
+            {
+                std::lock_guard<std::mutex> elk(exports_mu_);
+                exports_.push_back(rec);
+            }
+            if (!ok) throw ToolError("CMX3600 EDL export failed: " + err);
+            return json_content({{"job_id", rec.job_id}, {"file", out_path}, {"format", "edl"}, {"status", "done"}});
+        }
+
+        if (fmt == "interchange_zip" || fmt == "interchange") {
+            const std::string out_path = resolve_export_file(".zip");
+            const std::string base = trim_str(args.value("name", project_title_));
+            const bool copy_media = args.value("copy_media", args.value("copyMedia", true));
+            const auto br = export_interchange_bundle_zip(p, base.empty() ? "DirectCut" : base, out_path, copy_media);
+            ExportJobRecord rec;
+            rec.job_id = generate_uuid();
+            rec.output_path = br.zip_path.empty() ? out_path : br.zip_path;
+            rec.size_label = "interchange-zip";
+            rec.status = br.ok ? "done" : "failed";
+            rec.stage = br.ok ? "Done" : "Failed";
+            rec.error = br.error;
+            rec.progress = br.ok ? 1.0 : 0.0;
+            {
+                std::lock_guard<std::mutex> elk(exports_mu_);
+                exports_.push_back(rec);
+            }
+            if (!br.ok) throw ToolError("Interchange ZIP export failed: " + br.error);
+            return json_content({
+                {"job_id", rec.job_id},
+                {"file", rec.output_path},
+                {"format", "interchange_zip"},
+                {"status", "done"},
+                {"copy_media", copy_media},
+                {"copied_media_count", br.copied_media_count},
+                {"zip_bytes", br.zip_bytes},
+                {"fcpxml_name", br.fcpxml_name},
+                {"fcp7_xml_name", br.fcp7_xml_name},
+                {"edl_name", br.edl_name}
+            });
         }
 
         ExportOptions opts;

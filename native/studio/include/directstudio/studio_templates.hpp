@@ -36,7 +36,7 @@ struct StudioTemplateInfo {
 nlohmann::json to_json(const StudioTemplateInfo& info);
 StudioTemplateInfo template_info_from_json(const nlohmann::json& j);
 
-/// Lists all 18 built-in local Tela production templates.
+/// Lists all 24 built-in local production templates.
 std::vector<StudioTemplateInfo> list_studio_templates();
 
 /// Lists all built-in + user custom templates under <workspaceDir>/templates/*.dstudio-template.json.
@@ -91,6 +91,22 @@ std::optional<StudioTemplateInfo> import_custom_template_json(
     const std::string& workspace_dir,
     const nlohmann::json& bundle_or_raw,
     std::string* out_file_path = nullptr,
+    std::string* err_out = nullptr);
+
+/// Remixes any template with a new premise and optional character replacements (LLM/VLM when enabled, else deterministic offline rewrite).
+std::optional<StudioProject> remix_studio_template(
+    const std::string& workspace_dir,
+    const std::string& template_id,
+    const std::string& remix_premise,
+    const nlohmann::json& character_overrides,
+    bool use_provider_vlm,
+    std::string* out_engine_used = nullptr,
+    std::string* err_out = nullptr);
+
+/// Syncs a static template feed JSON (local path or http(s) URL) into <workspaceDir>/templates/.
+nlohmann::json sync_template_feed(
+    const std::string& workspace_dir,
+    const std::string& feed_url_or_path,
     std::string* err_out = nullptr);
 
 } // namespace directstudio

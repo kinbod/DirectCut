@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.0.0' as const
-export const MCP_SSOT_TOOL_COUNT = 135 as const
+export const MCP_SSOT_VERSION = '2.4.0' as const
+export const MCP_SSOT_TOOL_COUNT = 142 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '4bbab86319455365bca62b00fea589fa623b94c35a9e31915efd2b627f09e496' as const
+export const MCP_SSOT_SHA256 = '66dbc8eaa8ac700796c07fce1fadfedfb5a0219b0355b1f1d059356a2ef0d9b2' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -179,6 +179,13 @@ export type McpToolName =
   | 'list_recent_projects'
   | 'manage_tela_workers'
   | 'manage_engine'
+  | 'manage_providers'
+  | 'manage_series_bible'
+  | 'manage_agent_crew'
+  | 'manage_director_notes'
+  | 'timeline_generative_edit'
+  | 'build_website_sizzle'
+  | 'manage_music_studio'
 
 export interface McpSsotToolMeta {
   readonly index: number
@@ -404,10 +411,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Color',
     category: 'color',
     group: 'edit',
-    description: 'Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels and tonal levels) for video/image clips.',
+    description: 'Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels, tonal levels) or auto-matches timeline clips and toggles Matched vs As-shot grades.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['clip_id', 'clip_ids', 'contrast', 'enabled', 'exposure', 'highlights', 'highlights_level', 'look', 'look_intensity', 'midtones', 'midtones_level', 'reset', 'saturation', 'shadows', 'shadows_level', 'temperature', 'tint']
+    paramNames: ['clip_id', 'clip_ids', 'contrast', 'enabled', 'exposure', 'highlights', 'highlights_level', 'look', 'look_intensity', 'midtones', 'midtones_level', 'reset', 'saturation', 'shadows', 'shadows_level', 'temperature', 'tint', 'action', 'reference_clip_id', 'strength', 'mode']
   },
   {
     index: 20,
@@ -492,10 +499,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Auto edit',
     category: 'ai',
     group: 'edit',
-    description: 'Builds a whole cut automatically from library media: best moments, exposure matched, cut to song beats if present.',
+    description: 'Builds a whole cut automatically from library media, or fits a short BGM clip seamlessly onto timeline bars (action=fit_bgm_bars).',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['target_seconds']
+    paramNames: ['target_seconds', 'action', 'audio_clip_id', 'target_duration', 'bpm', 'beats_per_bar', 'crossfade_sec', 'outro_fade_sec']
   },
   {
     index: 28,
@@ -514,10 +521,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Export',
     category: 'export',
     group: 'export',
-    description: 'Exports the edit timeline (MP4/MOV/WAV/FCPXML) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).',
+    description: 'Exports the edit timeline (MP4/MOV/WAV/FCPXML/FCP7 XML/CMX3600 EDL/Interchange ZIP) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['codec', 'color_space', 'format', 'height', 'include_audio', 'loudness', 'mastering_engine', 'name', 'no_audio', 'output_path', 'quality', 'range_only', 'reframe_x', 'reframe_y', 'shape', 'subtitle_engine', 'upscale_fsr1', 'wait', 'source', 'bgm_path', 'bgm_volume', 'normalize_loudness', 'burn_subtitles', 'embed_subtitles', 'srt_path', 'subtitles', 'subtitle_font', 'subtitle_font_size', 'verify_roundtrip']
+    paramNames: ['codec', 'color_space', 'format', 'height', 'include_audio', 'loudness', 'mastering_engine', 'name', 'no_audio', 'output_path', 'quality', 'range_only', 'reframe_x', 'reframe_y', 'shape', 'subtitle_engine', 'upscale_fsr1', 'wait', 'source', 'bgm_path', 'bgm_volume', 'normalize_loudness', 'burn_subtitles', 'embed_subtitles', 'srt_path', 'subtitles', 'subtitle_font', 'subtitle_font_size', 'verify_roundtrip', 'copy_media']
   },
   {
     index: 30,
@@ -781,7 +788,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Opens, inspects semantic diff, commits, discards or lists isolated Magic AI draft sandboxes for safe speculative edits.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'token']
+    paramNames: ['action', 'token', 'pin', 'owner']
   },
   {
     index: 54,
@@ -924,7 +931,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Lists, checks status, downloads single models or multi-file bundles (including .tar.bz2 auto-extract, mirror & DIRECTCUT_MODEL_BASE_URL support and SHA-256 verification), registers local files/folders, activates, deletes local AI models, configures mirror or ONNX ExecutionProvider (auto/directml/cuda/cpu), or hot-switches the ONNX Runtime / sherpa-onnx C-API library paths.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'activate', 'copy', 'dll_path', 'dry_run', 'execution_provider', 'expected_sha256', 'mirror', 'model_id', 'open_os', 'path', 'remove_file']
+    paramNames: ['action', 'async_enqueue', 'resume', 'task_id', 'activate', 'copy', 'dll_path', 'dry_run', 'execution_provider', 'expected_sha256', 'mirror', 'model_id', 'open_os', 'path', 'remove_file']
   },
   {
     index: 67,
@@ -1207,10 +1214,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Dual-track vocal/accompaniment separation & stem export',
     category: 'audio',
     group: 'edit',
-    description: 'Configures independent vocal (0..200%) & accompaniment (0..200%) gain mix with vocals_only/remove_vocals/custom modes and selectable stem_engine (auto/spleeter ONNX/C++20 dsp), clears isolation, or exports 48kHz stereo vocals & background stem WAV files (optionally importing onto the timeline).',
+    description: 'Configures independent vocal (0..200%) & accompaniment (0..200%) gain mix with vocals_only/remove_vocals/custom modes and selectable stem_engine (auto/bsroformer/htdemucs_6stems/spleeter ONNX/C++20 dsp), clears isolation, or exports 48kHz stereo vocals & background (or 6-stem) WAV files (optionally importing onto the timeline).',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'amount', 'background_gain', 'clip_id', 'import_to_timeline', 'out_background_path', 'out_vocals_path', 'sep_mode', 'stem_engine', 'vocal_gain']
+    paramNames: ['action', 'amount', 'background_gain', 'clip_id', 'export_6stems', 'import_to_timeline', 'out_background_path', 'out_vocals_path', 'sep_mode', 'stem_engine', 'vocal_gain']
   },
   {
     index: 93,
@@ -1427,10 +1434,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Manage shot takes',
     category: 'studio',
     group: 'studio',
-    description: 'Lists, adds, switches active, or deletes rendered Takes for a storyboard shot.',
+    description: 'Lists, adds, switches active, deletes, ranks (6D), records picks, or reviews memory for rendered Takes.',
     readOnlyHint: false,
     requiredParams: ['shotId', 'action'],
-    paramNames: ['shotId', 'action', 'takeId', 'take']
+    paramNames: ['shotId', 'action', 'takeId', 'take_ids', 'take', 'issues', 'strategy_hint', 'weights_path']
   },
   {
     index: 113,
@@ -1471,10 +1478,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Batch render shots',
     category: 'studio',
     group: 'studio',
-    description: 'Enqueues draft or refine renders for multiple shots into RenderJobQueue with SHA-256 fingerprint reuse (supports dryRun planning).',
+    description: 'Enqueues draft/refine batch renders with SHA-256 fingerprint reuse, or manages Overnight Batch Hunt plans, sleep-guarded queues, and 6-dim morning dailies reports.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['shotIds', 'tier', 'reuseUnchanged', 'forceRerun', 'dryRun', 'wait']
+    paramNames: ['shotIds', 'tier', 'reuseUnchanged', 'forceRerun', 'dryRun', 'wait', 'action', 'variantsPerShot', 'variationStrategy', 'preventSleep', 'batchId']
   },
   {
     index: 117,
@@ -1518,7 +1525,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Validates an H3/Ideogram prompt against CFG=1.0 pitfalls, or runs the 5-dimension Pre-Flight Audit (scope="project").',
     readOnlyHint: true,
     requiredParams: [],
-    paramNames: ['scope', 'auditProject', 'tier', 'prompt', 'mode', 'durationSec', 'frames', 'width', 'height', 'cfg']
+    paramNames: ['scope', 'auditProject', 'tier', 'prompt', 'mode', 'durationSec', 'duration_sec', 'dialogue', 'has_identity_lora', 'apply_fix', 'audit_project', 'frames', 'width', 'height', 'cfg']
   },
   {
     index: 121,
@@ -1581,10 +1588,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Manage studio templates',
     category: 'studio',
     group: 'studio',
-    description: 'Lists, inspects, saves current project as custom template, instantiates, deletes, exports, or imports .dstudio-template.json templates.',
+    description: 'Lists, inspects, saves current project as custom template, instantiates, deletes, exports, imports, remixes with a new premise, or syncs static template feeds.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'templateId', 'name', 'category', 'description', 'badge', 'tags', 'projectName', 'templateJson']
+    paramNames: ['action', 'templateId', 'name', 'category', 'description', 'badge', 'tags', 'projectName', 'templateJson', 'remixPremise', 'characterOverrides', 'useProviderVlm', 'feedUrlOrPath']
   },
   {
     index: 127,
@@ -1592,10 +1599,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Manage Stage3D blocking',
     category: 'studio',
     group: 'studio',
-    description: 'Reads, updates, loads built-in 3D blocking presets, or captures a 3D viewport frame directly into a storyboard shot.',
+    description: 'Reads/updates 3D blocking presets, compiles 8m x 8m 2D top-down blocking with 180-degree axis checking, lists/applies 12 classic coverage plans, or captures 3D viewport frames.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'presetId', 'stage3d', 'cameraId', 'shotId', 'createNewShot', 'capturedImagePath', 'compiledPrompt']
+    paramNames: ['action', 'presetId', 'stage3d', 'cameraId', 'shotId', 'createNewShot', 'capturedImagePath', 'compiledPrompt', 'blocking2d', 'planId', 'actorA', 'actorB', 'actorC', 'sceneContext', 'aspectRatio']
   },
   {
     index: 128,
@@ -1606,7 +1613,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Offline deterministic short-drama adaptation engine: list samples, analyze story/video, draft script, and build full StudioProject + subtitles + canvas DAG.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'sampleId', 'storyText', 'referenceVideoPath', 'title', 'aspectRatio', 'style', 'directionId', 'customDirection', 'shotCount', 'shots', 'characters', 'scenes', 'projectName']
+    paramNames: ['action', 'sampleId', 'storyText', 'referenceVideoPath', 'title', 'aspectRatio', 'style', 'directionId', 'customDirection', 'shotCount', 'shots', 'characters', 'scenes', 'projectName', 'useVlm', 'providerId', 'frameCount']
   },
   {
     index: 129,
@@ -1639,7 +1646,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Bridges AI Studio storyboard shots directly onto the DirectCut editing timeline in-process with lineage tracking (studio_shot_id/studio_take_id), markers, subtitles, and atomic Undo.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['action', 'shot_ids', 'video_track', 'audio_track', 'insert_at', 'add_markers', 'sync_subtitles']
+    paramNames: ['action', 'shot_ids', 'video_track', 'audio_track', 'insert_at', 'add_markers', 'sync_subtitles', 'use_clean_stretch']
   },
   {
     index: 132,
@@ -1669,10 +1676,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Manage Tela serve workers',
     category: 'workspace',
     group: 'system',
-    description: 'Starts, stops, or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom).',
+    description: 'Starts, stops, parks/unloads VRAM (/free), or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom) with Tela v0.5.26 --start-free and --idle-unload-seconds support.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'workerId', 'preset', 'port', 'serveArgs']
+    paramNames: ['action', 'workerId', 'preset', 'port', 'serveArgs', 'startFree', 'idleUnloadSeconds', 'allowLocalPaths']
   },
   {
     index: 135,
@@ -1683,7 +1690,84 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Inspects and manages external Tela AI engine & model packs (status/versions/install/activate/models/download/cancel/adopt/set_config) with mandatory user-confirmation gates for downloads > threshold or unaccepted third-party licenses.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'version', 'pack_ids', 'preset', 'tela_exe_path', 'model_dir', 'model_dirs', 'hf_mirror', 'hf_mirror_custom_url', 'hf_token', 'proxy_url', 'agent_confirm_threshold_gb', 'task_id', 'run_doctor']
+    paramNames: ['action', 'version', 'cuda_variant', 'include_w4a4', 'recipe', 'pack_ids', 'preset', 'tela_exe_path', 'model_dir', 'model_dirs', 'hf_mirror', 'hf_mirror_custom_url', 'hf_token', 'proxy_url', 'agent_confirm_threshold_gb', 'task_id', 'run_doctor', 'mode', 'kind', 'megapixels', 'frames', 'takes', 'steps', 'wall_sec', 'raw_error', 'lang']
+  },
+  {
+    index: 136,
+    name: 'manage_providers',
+    title: 'Manage AI compute providers',
+    category: 'studio',
+    group: 'studio',
+    description: 'Configures dual-track local/LAN/BYOK AI providers (tela_remote, openai_compatible, ollama_local, rest_video_async) with masked API keys and task routing.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'providerId', 'provider', 'routing', 'timeoutMs', 'policy', 'approval_id', 'approval_token', 'note', 'tool_name', 'duration_sec', 'candidates', 'chars', 'count']
+  },
+  {
+    index: 137,
+    name: 'manage_series_bible',
+    title: 'Manage series asset bible',
+    category: 'studio',
+    group: 'studio',
+    description: 'Manages cross-episode Series Bible assets (characters with wardrobes, voice profiles, scenes, props, optical style lock) with idempotent mount/sync.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'bibleId', 'title', 'genre', 'aspectRatio', 'visualStyleLock', 'characters', 'scenes', 'props', 'wardrobeOverrides', 'applyStyleLock', 'outputPath', 'bundleJson']
+  },
+  {
+    index: 138,
+    name: 'manage_agent_crew',
+    title: 'Manage multi-agent crew desks, draft race & GPU mutex',
+    category: 'workspace',
+    group: 'system',
+    description: 'Manages parallel local coding-agent crew desks (storyboard, producer, editor, race, qa) with isolated ?draft= sandboxes, draft A/B comparison, pre-snapshot merge, and single-GPU serial mutex queue inspection.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'desk_id', 'desk_id_b', 'title', 'role', 'agent_id', 'model', 'isolation_mode', 'mcp_groups', 'prompt', 'approved', 'save_snapshot', 'discard_loser_desk_id']
+  },
+  {
+    index: 139,
+    name: 'manage_director_notes',
+    title: 'Manage frame/shot/diff director annotations & dispatch',
+    category: 'workspace',
+    group: 'system',
+    description: 'Creates, lists, updates, dispatches, and resolves timestamped timeline, shot-card, or draft-diff director review annotations for targeted crew desk revisions.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'note_id', 'note_ids', 'desk_id', 'status', 'anchor_kind', 'stage', 'timecode_sec', 'clip_id', 'track', 'shot_id', 'take_id', 'node_id', 'draft_token', 'comment', 'frame_data_url']
+  },
+  {
+    index: 140,
+    name: 'timeline_generative_edit',
+    title: 'Timeline in-place generative edit',
+    category: 'studio',
+    group: 'studio',
+    description: 'Performs in-place generative timeline edits: bridge gaps (FL2VA), extend clips (I2VA), dub/retake ranges, apply generated takes with optional ripple in one Undo, and list ops.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'track', 'gap_time', 'left_clip_id', 'right_clip_id', 'clip_id', 'duration_sec', 'extend_sec', 'range_start', 'range_end', 'retake_mode', 'prompt', 'dialogue', 'speaker', 'candidates', 'ripple', 'dry_run', 'plan_only', 'shot_id', 'op_id', 'take_id', 'media_path']
+  },
+  {
+    index: 141,
+    name: 'build_website_sizzle',
+    title: 'Build website sizzle reel',
+    category: 'studio',
+    group: 'studio',
+    description: 'Extracts real product selling points from a public URL (SSRF-guarded) or offline HTML/claims, plans a 5-act sizzle storyboard, and optionally assembles a complete multi-track timeline cut.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'url', 'html', 'html_path', 'product_name', 'tagline', 'highlights', 'brand_color', 'screenshot_paths', 'bgm_path', 'bgm_asset_id', 'aspect_ratio', 'duration_sec', 'populate_studio', 'allow_loopback']
+  },
+  {
+    index: 142,
+    name: 'manage_music_studio',
+    title: 'Manage YuE2 Music Studio (compose, ABC, stems, karaoke, restore)',
+    category: 'audio',
+    group: 'studio',
+    description: 'Zero-bundle local YuE2 Studio bridge for 6-part style compilation, ABC score inspection/comparison/compile/instrumentalize, AI song & score creation, BS-RoFormer/HT-Demucs 6-stem separation, per-shot vocal slicing, CJK-safe karaoke caption alignment, audio restoration, VRAM pause/resume, and raw MCP passthrough.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install']
   }
 ] as const
 

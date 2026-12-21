@@ -112,6 +112,47 @@ export const InspectorColorGradeSection: React.FC<InspectorColorGradeSectionProp
                 ×
               </button>
             )}
+            <button
+              type="button"
+              data-testid="btn-v24-auto-match-color"
+              className="tool-btn"
+              style={{ height: 18, fontSize: 10, padding: '0 6px' }}
+              title={tr.autoMatchColor}
+              onClick={async () => {
+                const res = await window.directCut?.callMcpTool?.('set_grade', {
+                  action: 'auto_match_timeline',
+                  strength: 0.75
+                })
+                if (res?.ok) {
+                  onToast?.(tr.autoMatchColorDone)
+                } else if (res?.error) {
+                  onToast?.(res.error)
+                }
+              }}
+            >
+              {tr.autoMatchColor}
+            </button>
+            <button
+              type="button"
+              data-testid="btn-v24-toggle-as-shot"
+              className="tool-btn"
+              style={{ height: 18, fontSize: 10, padding: '0 6px' }}
+              title={tr.toggleMatchedAsShot}
+              onClick={async () => {
+                const res = await window.directCut?.callMcpTool?.('set_grade', {
+                  action: 'toggle_as_shot',
+                  mode: 'toggle'
+                })
+                if (res?.ok) {
+                  const m = String((res.data as Record<string, unknown> | undefined)?.mode ?? 'matched')
+                  onToast?.(m === 'as_shot' ? tr.colorModeAsShot : tr.colorModeMatched)
+                } else if (res?.error) {
+                  onToast?.(res.error)
+                }
+              }}
+            >
+              {tr.toggleMatchedAsShot}
+            </button>
             <button type="button" className="tool-btn" style={{ height: 18, fontSize: 10, padding: '0 6px' }} onClick={() => void handlePickCube()}>
               +.cube
             </button>

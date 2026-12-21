@@ -1149,7 +1149,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"2.0.0\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"2.4.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1338,7 +1338,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
           ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
-          ws_j.value("version", "") == "2.0.0");
+          ws_j.value("version", "") == "2.4.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1995,7 +1995,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "2.0.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.4.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -5065,7 +5065,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "2.0.0") version_131_ok = true;
+                if (wj.value("version", "") == "2.4.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -7126,7 +7126,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_200",
               names.size() == mcp_ssot::kSsotMcpToolCount && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "2.0.0" && inst.find("135 MCP tools") != std::string::npos && has_new6,
+              ver == "2.4.0" && inst.find("142 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7364,9 +7364,9 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "2.0.0" &&
+              u1_j.value("current_version", "") == "2.4.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "2.0.0" &&
+              u6_j.value("version", "") == "2.4.0" &&
               u6_j.value("mcp_tools", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
@@ -7655,8 +7655,8 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
         const bool has_sherpa_slot = mm_ok && mm_j.contains("active") && mm_j["active"].contains("sherpa_asr") &&
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
-              names.size() >= 101 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.0.0" &&
+              names.size() >= 103 && has_new5 &&
+              init["result"]["serverInfo"].value("version", "") == "2.4.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
               mm_ok && mm_j["models"].size() == 23 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
@@ -8427,10 +8427,10 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                              parsed_rich.project.captions == rich_doc.project.captions;
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
-              names.size() >= 101 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.0.0" &&
+              names.size() >= 103 && has_new5 &&
+              init["result"]["serverInfo"].value("version", "") == "2.4.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "2.0.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.4.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -12340,10 +12340,14 @@ void test_wave4_phase_c_suite(WgpuCompositor& gpu) {
               " mcp=" + std::to_string(mcp_shape_ok));
     }
 
-    // 5. Generate 3 visual QA verification PNG artifacts in brain scratch/artifact dir
+    // 5. Generate 3 visual QA verification PNG artifacts (env-configurable; auto-cleaned temp dir otherwise)
     {
         std::error_code ec;
-        const fs::path out_dir = utf8_to_path("C:/Users/admin/.gemini/antigravity/brain/ad484bfc-ffa4-48a9-ad10-a3aad1376544");
+        const char* qa_env = std::getenv("DIRECTCUT_VISUAL_QA_DIR");
+        const bool keep_qa = (qa_env != nullptr && qa_env[0] != '\0');
+        const fs::path out_dir = keep_qa
+            ? utf8_to_path(qa_env)
+            : (fs::temp_directory_path() / "directcut_wave4_visual_qa");
         if (fs::exists(out_dir, ec) || fs::create_directories(out_dir, ec)) {
             auto save_png_file = [&](const fs::path& p, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
                 const auto png = encode_rgba_to_png(rgba.data(), w, h);
@@ -12511,6 +12515,9 @@ void test_wave4_phase_c_suite(WgpuCompositor& gpu) {
 
                 const auto frame = gpu.compose_frame(layers, W, H, false);
                 save_png_file(out_dir / "wave4_verify_shape_star_grad.png", frame, W, H);
+            }
+            if (!keep_qa) {
+                fs::remove_all(out_dir, ec);
             }
         }
     }
@@ -13366,18 +13373,23 @@ void test_wave5_suite(WgpuCompositor& gpu, const fs::path& self_exe_path) {
         bool cli_rpc_ok = false;
         std::string rpc_stdout;
 #ifdef _WIN32
+        std::string rpc_diag;
         if (!self_exe_path.empty() && fs::exists(self_exe_path, ec)) {
             SECURITY_ATTRIBUTES sa{};
             sa.nLength = sizeof(sa);
             sa.bInheritHandle = TRUE;
             HANDLE hRead = nullptr, hWrite = nullptr;
+            HANDLE hNul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (CreatePipe(&hRead, &hWrite, &sa, 0)) {
                 SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
                 STARTUPINFOW si{};
                 si.cb = sizeof(si);
                 si.dwFlags = STARTF_USESTDHANDLES;
+                si.hStdInput = (hNul != INVALID_HANDLE_VALUE) ? hNul : nullptr;
                 si.hStdOutput = hWrite;
-                si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+                si.hStdError = (hNul != INVALID_HANDLE_VALUE) ? hNul : nullptr;
                 PROCESS_INFORMATION pi{};
                 std::wstring cmd = L"\"" + self_exe_path.wstring() + L"\" rpc \"" + req_path.wstring() + L"\" --project \"" + dcut_path.wstring() + L"\"";
                 std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
@@ -13385,6 +13397,10 @@ void test_wave5_suite(WgpuCompositor& gpu, const fs::path& self_exe_path) {
                 if (CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
                     CloseHandle(hWrite);
                     hWrite = nullptr;
+                    if (hNul != INVALID_HANDLE_VALUE) {
+                        CloseHandle(hNul);
+                        hNul = INVALID_HANDLE_VALUE;
+                    }
                     char buf[4096];
                     DWORD nread = 0;
                     while (ReadFile(hRead, buf, sizeof(buf), &nread, nullptr) && nread > 0) {
@@ -13397,20 +13413,38 @@ void test_wave5_suite(WgpuCompositor& gpu, const fs::path& self_exe_path) {
                     CloseHandle(pi.hThread);
                     if (exit_code == 0) {
                         try {
-                            const auto rarr = nlohmann::json::parse(rpc_stdout);
+                            const auto pos = rpc_stdout.find('[');
+                            const auto rarr = nlohmann::json::parse(pos != std::string::npos ? rpc_stdout.substr(pos) : rpc_stdout);
                             const auto proj_j = parse_tool_json(rarr.at(1).at("result"));
                             const SavedDocument reloaded = load_room_file(path_to_utf8(dcut_path));
                             cli_rpc_ok = rarr.is_array() && rarr.size() == 2 &&
                                          proj_j.value("proxy_enabled", false) &&
                                          reloaded.project.is_proxy_enabled();
-                        } catch (...) {}
+                            if (!cli_rpc_ok) {
+                                rpc_diag = "arr=" + std::to_string(rarr.size()) +
+                                           " pe=" + std::to_string(proj_j.value("proxy_enabled", false)) +
+                                           " rl=" + std::to_string(reloaded.project.is_proxy_enabled());
+                            }
+                        } catch (const std::exception& ex) {
+                            rpc_diag = std::string("parse_err=") + ex.what();
+                        }
+                    } else {
+                        rpc_diag = "exit=" + std::to_string(exit_code);
                     }
+                } else {
+                    rpc_diag = "create_proc_err=" + std::to_string(GetLastError());
                 }
                 if (hWrite) CloseHandle(hWrite);
                 CloseHandle(hRead);
+            } else {
+                rpc_diag = "pipe_err=" + std::to_string(GetLastError());
             }
+            if (hNul != INVALID_HANDLE_VALUE) CloseHandle(hNul);
+        } else {
+            rpc_diag = "exe_missing";
         }
 #else
+        std::string rpc_diag;
         if (!self_exe_path.empty()) {
             const std::string cmd = "\"" + path_to_utf8(self_exe_path) + "\" rpc \"" + path_to_utf8(req_path) + "\" --project \"" + path_to_utf8(dcut_path) + "\"";
             if (FILE* fp = popen(cmd.c_str(), "r")) {
@@ -13419,18 +13453,25 @@ void test_wave5_suite(WgpuCompositor& gpu, const fs::path& self_exe_path) {
                 const int rc = pclose(fp);
                 if (rc == 0) {
                     try {
-                        const auto rarr = nlohmann::json::parse(rpc_stdout);
+                        const auto pos = rpc_stdout.find('[');
+                        const auto rarr = nlohmann::json::parse(pos != std::string::npos ? rpc_stdout.substr(pos) : rpc_stdout);
                         const auto proj_j = parse_tool_json(rarr.at(1).at("result"));
                         const SavedDocument reloaded = load_room_file(path_to_utf8(dcut_path));
                         cli_rpc_ok = rarr.is_array() && rarr.size() == 2 &&
                                      proj_j.value("proxy_enabled", false) &&
                                      reloaded.project.is_proxy_enabled();
-                    } catch (...) {}
+                    } catch (const std::exception& ex) {
+                        rpc_diag = std::string("parse_err=") + ex.what();
+                    }
+                } else {
+                    rpc_diag = "exit=" + std::to_string(rc);
                 }
             }
         }
 #endif
-        check("WAVE5.CLI_RPC_AND_ROOM_ROUNDTRIP", zero_pollution && cli_rpc_ok);
+        check("WAVE5.CLI_RPC_AND_ROOM_ROUNDTRIP", zero_pollution && cli_rpc_ok,
+              "zp=" + std::to_string(zero_pollution) + " rpc=" + std::to_string(cli_rpc_ok) +
+              (rpc_diag.empty() ? "" : (" " + rpc_diag)));
     }
 
     if (shared_voiceover_recorder().get_meter().active) {
@@ -15199,7 +15240,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto ws_j = parse_text(ws_res);
         const bool after_edit_only = !engine.is_studio_engine_initialized() &&
             !ws_res.value("isError", true) &&
-            ws_j.value("tool_count", 0) == 135 &&
+            ws_j.value("tool_count", 0) == 142 &&
             ws_j.value("alias_count", 0) == 14 &&
             ws_j.value("resource_count", 0) == 9 &&
             ws_j["studio"].value("initialized", true) == false;
@@ -15229,10 +15270,10 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const size_t n_all_aliases = count_tools("all", true);
         const auto st_call = call_raw("get_studio_state");
         const bool lazy_now_init = !st_call.value("isError", true) && engine.is_studio_engine_initialized();
-        check("MERGE_P2.tools_135_and_5_groups_filter",
-              n_default == 101 && n_all == 135 && n_edit_pack == 101 &&
-              n_edit == 61 && n_studio == 34 && n_media == 12 && n_export == 7 && n_system == 21 &&
-              n_all_aliases == 149 && lazy_now_init,
+        check("MERGE_P2.tools_142_and_5_groups_filter",
+              n_default == 103 && n_all == 142 && n_edit_pack == 103 &&
+              n_edit == 61 && n_studio == 39 && n_media == 12 && n_export == 7 && n_system == 23 &&
+              n_all_aliases == 156 && lazy_now_init,
               "def=" + std::to_string(n_default) + " all=" + std::to_string(n_all) +
               " groups=" + std::to_string(n_edit) + "/" + std::to_string(n_studio) + "/" +
               std::to_string(n_media) + "/" + std::to_string(n_export) + "/" + std::to_string(n_system) +
@@ -15253,7 +15294,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto& arr_cmp = r_cmp1["result"]["tools"];
         const size_t full_bytes = arr_full.dump().size();
         const size_t cmp_bytes = arr_cmp.dump().size();
-        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 135 && arr_cmp.size() == 135 &&
+        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 142 && arr_cmp.size() == 142 &&
                            r_cmp1["result"] == r_cmp2["result"] && r_rev["result"] == r_fwd["result"];
         for (size_t i = 0; contract_ok && i < arr_full.size(); ++i) {
             const auto& tf = arr_full[i];
@@ -15333,7 +15374,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         }
         const auto grp_rr = rpc("resources/read", {{"uri", "directcut://tools/groups"}});
         const auto grp_j = nlohmann::json::parse(grp_rr["result"]["contents"][0].value("text", "{}"));
-        const bool grp_json_ok = grp_j.value("total_tools", 0) == 135 && grp_j.value("total_aliases", 0) == 14 &&
+        const bool grp_json_ok = grp_j.value("total_tools", 0) == 142 && grp_j.value("total_aliases", 0) == 14 &&
                                  grp_j.contains("usage") && grp_j["usage"].contains("compact_query");
         check("MERGE_P2.resources_9_and_legacy_uri_compat",
               caps_ok && all_9_read && all_legacy_read && grp_json_ok,
@@ -15575,6 +15616,390 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
               " enc=" + std::to_string(all_enc));
     }
 
+    // 7. v2.1.0 OpenTV+ (#136 manage_providers masked key isolation & #137 manage_series_bible mount/sync)
+    {
+        const std::string iso_prov = path_to_generic_utf8(tmp_dir / "providers_selftest.json");
+        const std::string prev_prov = []() {
+            const char* p = std::getenv("DIRECTCUT_PROVIDERS_CONFIG_PATH");
+            return p ? std::string(p) : std::string();
+        }();
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_PROVIDERS_CONFIG_PATH", iso_prov.c_str());
+#else
+        setenv("DIRECTCUT_PROVIDERS_CONFIG_PATH", iso_prov.c_str(), 1);
+#endif
+        const std::string secret_key = "sk-test-secret-987654321";
+        const auto up_r = call_raw("manage_providers", {
+            {"action", "upsert"},
+            {"provider", {
+                {"id", "mock-vlm"},
+                {"name", "Mock VLM"},
+                {"kind", "openai_compatible"},
+                {"baseUrl", "http://127.0.0.1:19999"},
+                {"apiKey", secret_key},
+                {"defaultVlmModel", "demo-vlm"},
+                {"capabilities", {"vlm", "image"}}
+            }}
+        });
+        const auto up_j = parse_text(up_r);
+        const auto ls_r = call_raw("manage_providers", {{"action", "list"}});
+        const std::string ls_txt = ls_r.contains("content") ? ls_r["content"][0].value("text", "") : "";
+        const auto ls_j = parse_text(ls_r);
+        const bool masked_ok = !up_r.value("isError", true) && !ls_r.value("isError", true) &&
+                               up_j["provider"].value("hasApiKey", false) == true &&
+                               up_j["provider"].value("apiKeyMasked", "") == "****4321" &&
+                               ls_txt.find(secret_key) == std::string::npos &&
+                               ls_j["providers"].is_array() && ls_j["providers"].size() == 1;
+        const auto del_r = call_raw("manage_providers", {{"action", "delete"}, {"providerId", "mock-vlm"}});
+        const bool prov_ok = masked_ok && !del_r.value("isError", true);
+
+        const auto sb_cr = parse_text(call_raw("manage_series_bible", {
+            {"action", "create"},
+            {"bibleId", "selftest-series"},
+            {"title", "SelfTest Series"},
+            {"visualStyleLock", "natural daylight 5600K matte skin"},
+            {"characters", nlohmann::json::array({{
+                {"id", "hero"},
+                {"name", "Lin"},
+                {"basePrompt", "East Asian detective"},
+                {"wardrobes", nlohmann::json::array({
+                    {{"id", "coat"}, {"label", "Coat"}, {"promptFragment", "charcoal coat"}, {"isDefault", true}},
+                    {{"id", "suit"}, {"label", "Suit"}, {"promptFragment", "navy suit"}, {"isDefault", false}}
+                })}
+            }})}
+        }));
+        const auto sb_mt1 = parse_text(call_raw("manage_series_bible", {
+            {"action", "mount_to_project"},
+            {"bibleId", "selftest-series"},
+            {"applyStyleLock", true}
+        }));
+        const auto sb_mt2 = parse_text(call_raw("manage_series_bible", {
+            {"action", "mount_to_project"},
+            {"bibleId", "selftest-series"},
+            {"wardrobeOverrides", {{"hero", "suit"}}},
+            {"applyStyleLock", true}
+        }));
+        const auto sb_chk = parse_text(call_raw("manage_series_bible", {{"action", "check_sync"}}));
+        const bool sb_ok = sb_cr.value("ok", false) &&
+                           sb_mt1.value("addedCount", 0) == 1 &&
+                           sb_mt2.value("addedCount", -1) == 0 &&
+                           sb_mt2.value("updatedCount", 0) == 1 &&
+                           sb_chk.value("inSync", false) == true;
+        check("V210_OPENTV_PLUS.providers_masked_and_series_bible_sync",
+              prov_ok && sb_ok,
+              "prov=" + std::to_string(prov_ok) + " sb=" + std::to_string(sb_ok));
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_PROVIDERS_CONFIG_PATH", prev_prov.c_str());
+#else
+        if (prev_prov.empty()) unsetenv("DIRECTCUT_PROVIDERS_CONFIG_PATH");
+        else setenv("DIRECTCUT_PROVIDERS_CONFIG_PATH", prev_prov.c_str(), 1);
+#endif
+    }
+
+    // 8. v2.2.0 Multi-Agent Crew Desks, Pinned Draft Exhaustion Guard & Director Notes
+    {
+        std::vector<std::string> pinned_toks;
+        bool exhaust_guard_ok = false;
+        for (size_t i = 0; i < McpEngine::kMaxDrafts; ++i) {
+            const auto dr = call_raw("draft_session", {{"action", "open"}, {"pin", true}, {"owner", "desk-pin-" + std::to_string(i)}});
+            const auto dj = parse_text(dr);
+            if (!dr.value("isError", true) && dj.contains("token")) pinned_toks.push_back(dj["token"].get<std::string>());
+        }
+        const auto overflow_r = call_raw("draft_session", {{"action", "open"}});
+        const std::string overflow_txt = overflow_r.contains("content") ? overflow_r["content"][0].value("text", "") : "";
+        exhaust_guard_ok = (pinned_toks.size() == McpEngine::kMaxDrafts && overflow_r.value("isError", false) &&
+                            overflow_txt.find("DRAFT_SLOTS_EXHAUSTED") != std::string::npos);
+        for (const auto& t : pinned_toks) {
+            (void)call_raw("draft_session", {{"action", "unpin"}, {"token", t}});
+            (void)call_raw("draft_session", {{"action", "discard"}, {"token", t}});
+        }
+
+        const auto sp_a = parse_text(call_raw("manage_agent_crew", {{"action", "spawn_desk"}, {"desk_id", "d-race-a"}, {"role", "editor"}, {"title", "Race A"}}));
+        const auto sp_b = parse_text(call_raw("manage_agent_crew", {{"action", "spawn_desk"}, {"desk_id", "d-race-b"}, {"role", "race"}, {"title", "Race B"}}));
+        const std::string tok_a = sp_a["desk"].value("draftToken", "");
+        const auto cmp_r = parse_text(call_raw("manage_agent_crew", {{"action", "compare_drafts"}, {"desk_id", "d-race-a"}, {"desk_id_b", "d-race-b"}}));
+        const auto mrg_r = parse_text(call_raw("manage_agent_crew", {{"action", "merge_draft"}, {"desk_id", "d-race-a"}, {"discard_loser_desk_id", "d-race-b"}}));
+        (void)call_raw("manage_agent_crew", {{"action", "close_desk"}, {"desk_id", "d-race-a"}});
+        (void)call_raw("manage_agent_crew", {{"action", "close_desk"}, {"desk_id", "d-race-b"}});
+
+        const auto n_add = parse_text(call_raw("manage_director_notes", {{"action", "add"}, {"anchor_kind", "timeline_frame"}, {"timecode_sec", 2.5}, {"comment", "Tighten cut"}}));
+        const std::string nid = n_add["note"].value("noteId", "");
+        const auto n_disp = parse_text(call_raw("manage_director_notes", {{"action", "dispatch"}, {"note_ids", nlohmann::json::array({nid})}, {"desk_id", "d-race-a"}}));
+        const auto n_res = parse_text(call_raw("manage_director_notes", {{"action", "resolve"}, {"note_id", nid}}));
+        const auto n_clr = parse_text(call_raw("manage_director_notes", {{"action", "clear_resolved"}}));
+        const bool v220_ok = exhaust_guard_ok && !tok_a.empty() && cmp_r.value("ok", false) && mrg_r.value("merged", false) &&
+                             !nid.empty() && n_disp.value("count", 0) == 1 && n_res.value("count", 0) == 1 && n_clr.value("removed", 0) == 1;
+        check("V220_AGENT_CREW.pinned_drafts_crew_race_and_director_notes", v220_ok,
+              "exhaust=" + std::to_string(exhaust_guard_ok) + " tokA=" + std::to_string(!tok_a.empty()) +
+              " merge=" + std::to_string(mrg_r.value("merged", false)) + " notes=" + std::to_string(n_clr.value("removed", 0)));
+    }
+
+    // 9. v2.3.0 Smart Set: timeline_generative_edit, 6D take ranker, quiet shot / lint auto-fix, spend desk & ETA predictor
+    {
+        const std::string eta_tmp = path_to_generic_utf8(tmp_dir / "render-timing-v230.json");
+        const std::string spend_tmp = path_to_generic_utf8(tmp_dir / "spending-v230.json");
+        const std::string wt_tmp = path_to_generic_utf8(tmp_dir / "rank-weights-v230.json");
+        const std::string prev_eta = std::getenv("DIRECTCUT_RENDER_TIMING_PATH") ? std::getenv("DIRECTCUT_RENDER_TIMING_PATH") : "";
+        const std::string prev_spend = std::getenv("DIRECTCUT_SPENDING_CONFIG_PATH") ? std::getenv("DIRECTCUT_SPENDING_CONFIG_PATH") : "";
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_RENDER_TIMING_PATH", eta_tmp.c_str());
+        _putenv_s("DIRECTCUT_SPENDING_CONFIG_PATH", spend_tmp.c_str());
+#else
+        setenv("DIRECTCUT_RENDER_TIMING_PATH", eta_tmp.c_str(), 1);
+        setenv("DIRECTCUT_SPENDING_CONFIG_PATH", spend_tmp.c_str(), 1);
+#endif
+        const auto rec_r = parse_text(call_raw("manage_engine", {
+            {"action", "record_render_sample"}, {"mode", "fl2va"}, {"kind", "video"},
+            {"megapixels", 0.5}, {"frames", 73}, {"steps", 4}, {"wall_sec", 14.5}
+        }));
+        const auto eta_r = parse_text(call_raw("manage_engine", {
+            {"action", "estimate_eta"}, {"mode", "fl2va"}, {"kind", "video"},
+            {"megapixels", 0.5}, {"frames", 73}, {"steps", 4}, {"takes", 2}
+        }));
+        const auto exp_r = parse_text(call_raw("manage_engine", {
+            {"action", "explain_failure"}, {"raw_error", "CUDA out of memory allocating 12GB"}, {"lang", "zh"}
+        }));
+        const bool eta_ok = rec_r.value("ok", false) && eta_r.value("source", "") == "exact_median" &&
+                            std::abs(eta_r.value("estimatedTotalSec", 0.0) - 29.0) < 0.05 &&
+                            exp_r.contains("failure") && exp_r["failure"].value("category", "") == "oom_vram";
+
+        const auto sp_set = parse_text(call_raw("manage_providers", {
+            {"action", "set_budget"}, {"policy", {{"dailyLimitUsd", 2.5}, {"perCallConfirmUsd", 0.25}}}
+        }));
+        const auto sp_get = parse_text(call_raw("manage_providers", {{"action", "get_budget"}}));
+        const auto sp_est = parse_text(call_raw("manage_providers", {
+            {"action", "estimate_cost"}, {"provider_id", "remote_api"}, {"tool_name", "render_shot_draft"}, {"duration_sec", 5.0}, {"candidates", 2}
+        }));
+        const bool spend_ok = sp_set.value("ok", false) &&
+                              std::abs(sp_get["policy"].value("dailyLimitUsd", 0.0) - 2.5) < 0.01 &&
+                              sp_est.value("estimatedUsd", 0.0) > 0.0;
+
+        // timeline_generative_edit: bridge_gap (dry_run) -> apply_take -> list_ops
+        const auto bg_r = parse_text(call_raw("timeline_generative_edit", {
+            {"action", "bridge_gap"}, {"track", "V1"}, {"gap_time", 3.0},
+            {"duration_sec", 3.0}, {"prompt", "Gentle camera dolly connecting scenes"}, {"dry_run", true}
+        }));
+        const std::string gen_shot_id = bg_r.value("shotId", "");
+        const std::string gen_op_id = bg_r.value("opId", "");
+        const auto ap_r = parse_text(call_raw("timeline_generative_edit", {
+            {"action", "apply_take"}, {"shot_id", gen_shot_id}, {"media_path", mp4_a}, {"ripple", true}
+        }));
+        const auto ls_r = parse_text(call_raw("timeline_generative_edit", {{"action", "list_ops"}}));
+        bool ops_has_applied = false;
+        if (ls_r.contains("ops") && ls_r["ops"].is_array()) {
+            for (const auto& op : ls_r["ops"]) {
+                if (op.value("opId", "") == gen_op_id && op.value("applied", false)) ops_has_applied = true;
+            }
+        }
+        const bool tge_ok = bg_r.value("ok", false) && !gen_shot_id.empty() && ap_r.value("ok", false) &&
+                            !ap_r.value("clipId", "").empty() && ops_has_applied;
+
+        // manage_takes rank & lint_h3_prompt auto-fix wiring through DirectCut unified MCP
+        const auto lint_r = parse_text(call_raw("lint_h3_prompt", {
+            {"prompt", "Slow pan over sunlit courtyard without blur, no music"},
+            {"mode", "t2va"}, {"cfg", 1.0}
+        }));
+        const auto rk_r = parse_text(call_raw("manage_takes", {
+            {"shot_id", gen_shot_id}, {"action", "rank"}, {"weights_path", wt_tmp}
+        }));
+        const bool lint_rank_ok = lint_r.value("autoFixable", false) && rk_r.value("ok", false);
+
+        check("V230_SMART_SET.timeline_gen_6d_ranker_quiet_shot_and_spend_eta",
+              eta_ok && spend_ok && tge_ok && lint_rank_ok,
+              "eta=" + std::to_string(eta_ok) + " spend=" + std::to_string(spend_ok) +
+              " tge=" + std::to_string(tge_ok) + " lintRank=" + std::to_string(lint_rank_ok));
+
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_RENDER_TIMING_PATH", prev_eta.c_str());
+        _putenv_s("DIRECTCUT_SPENDING_CONFIG_PATH", prev_spend.c_str());
+#else
+        if (prev_eta.empty()) unsetenv("DIRECTCUT_RENDER_TIMING_PATH");
+        else setenv("DIRECTCUT_RENDER_TIMING_PATH", prev_eta.c_str(), 1);
+        if (prev_spend.empty()) unsetenv("DIRECTCUT_SPENDING_CONFIG_PATH");
+        else setenv("DIRECTCUT_SPENDING_CONFIG_PATH", prev_spend.c_str(), 1);
+#endif
+    }
+
+    // 10. v2.4.0 Finale Suite: FCP7 XML / CMX3600 EDL / Interchange ZIP, Color Auto-Match & As-Shot Toggle,
+    //     BGM Bar-Aligned Loop, 2D Blocking & 12 Coverage Plans, Overnight Hunt & Dailies,
+    //     Provider Presets, Website Sizzle One-Click Cut & SSRF Guard
+    {
+        // (a) Export interchange formats (fcp7_xml, edl, interchange_zip)
+        const std::string fcp7_out = path_to_generic_utf8(tmp_dir / "v240_out.xml");
+        const std::string edl_out = path_to_generic_utf8(tmp_dir / "v240_out.edl");
+        const std::string zip_out = path_to_generic_utf8(tmp_dir / "v240_bundle.zip");
+        const auto ex_fcp7 = parse_text(call_raw("export", {{"format", "fcp7_xml"}, {"output_path", fcp7_out}, {"name", "V240Test"}}));
+        const auto ex_edl = parse_text(call_raw("export", {{"format", "edl"}, {"output_path", edl_out}, {"name", "V240Test"}}));
+        const auto ex_zip = parse_text(call_raw("export", {{"format", "interchange_zip"}, {"output_path", zip_out}, {"name", "V240Test"}, {"copy_media", true}}));
+        const bool ex_ok = ex_fcp7.value("status", "") == "done" && fs::exists(utf8_to_path(fcp7_out)) &&
+                           ex_edl.value("status", "") == "done" && fs::exists(utf8_to_path(edl_out)) &&
+                           ex_zip.value("status", "") == "done" && fs::exists(utf8_to_path(zip_out)) &&
+                           ex_zip.value("zip_bytes", 0ULL) > 0ULL;
+
+        // (b) set_grade auto_match_timeline + toggle_as_shot roundtrip
+        const auto am_r = parse_text(call_raw("set_grade", {{"action", "auto_match_timeline"}, {"strength", 0.75}}));
+        const auto tg_shot = parse_text(call_raw("set_grade", {{"action", "toggle_as_shot"}, {"mode", "as_shot"}}));
+        const auto tg_back = parse_text(call_raw("set_grade", {{"action", "toggle_as_shot"}, {"mode", "matched"}}));
+        const bool grade_ok = am_r.value("action", "") == "auto_match_timeline" &&
+                              am_r.value("matched_count", 0) >= 1 &&
+                              tg_shot.value("mode", "") == "as_shot" &&
+                              tg_back.value("mode", "") == "matched";
+
+        // (c) auto_edit fit_bgm_bars
+        const std::string wav_bgm = path_to_generic_utf8(tmp_dir / "v240_short_bgm.mp4");
+        bool bgm_ok = false;
+        if (generate_synthetic_test_mp4(wav_bgm, 64, 64, 24.0, 2.5, 330.0)) {
+            const auto imp_b = parse_text(call_raw("import_media", {{"paths", nlohmann::json::array({wav_bgm})}}));
+            std::string bgm_aid;
+            if (imp_b.contains("imported") && imp_b["imported"].is_array() && !imp_b["imported"].empty()) {
+                bgm_aid = imp_b["imported"][0].value("id", "");
+            }
+            if (!bgm_aid.empty()) {
+                const auto fit_r = parse_text(call_raw("auto_edit", {
+                    {"action", "fit_bgm_bars"}, {"asset_id", bgm_aid}, {"target_duration", 10.0}, {"bpm", 120.0}, {"beats_per_bar", 4}
+                }));
+                bgm_ok = fit_r.value("ok", false) && fit_r.value("loop_count", 0) >= 2 &&
+                         fit_r.contains("clip_ids") && fit_r["clip_ids"].is_array() && !fit_r["clip_ids"].empty();
+            }
+        }
+
+        // (d) manage_stage3d 2D blocking & 12 coverage plans
+        const auto b2d = parse_text(call_raw("manage_stage3d", {{"action", "compile_blocking_2d"}}));
+        const auto cov_ls = parse_text(call_raw("manage_stage3d", {{"action", "list_coverage_plans"}}));
+        std::string first_plan_id;
+        if (cov_ls.contains("plans") && cov_ls["plans"].is_array() && !cov_ls["plans"].empty()) {
+            first_plan_id = cov_ls["plans"][0].value("id", "");
+        }
+        const auto cov_ap = first_plan_id.empty()
+            ? nlohmann::json::object()
+            : parse_text(call_raw("manage_stage3d", {{"action", "apply_coverage_plan"}, {"planId", first_plan_id}}));
+        const auto sync_r = parse_text(call_raw("manage_stage3d", {{"action", "sync_blocking_2d"}, {"direction", "2d_to_3d"}, {"persist", false}}));
+        const bool stage2d_ok = b2d.value("ok", false) && cov_ls.value("count", 0) == 12 &&
+                                cov_ap.value("ok", false) && sync_r.value("ok", false);
+
+        // (e) batch_render_shots overnight plan / dryRun start / status / cancel / dailies_report / apply_dailies_winners
+        const std::string wt_ov = path_to_generic_utf8(tmp_dir / "v240_ov_weights.json");
+        const auto ov_plan = parse_text(call_raw("batch_render_shots", {{"action", "plan_overnight"}, {"variantsPerShot", 3}, {"variationStrategy", "balanced"}}));
+        const auto ov_start = parse_text(call_raw("batch_render_shots", {{"action", "start_overnight"}, {"variantsPerShot", 3}, {"dryRun", true}, {"batchId", "ov_selftest"}}));
+        const auto ov_stat = parse_text(call_raw("batch_render_shots", {{"action", "overnight_status"}, {"batchId", "ov_selftest"}}));
+        const auto ov_cancel = parse_text(call_raw("batch_render_shots", {{"action", "cancel_overnight"}, {"batchId", "ov_selftest"}}));
+        const auto ov_rep = parse_text(call_raw("batch_render_shots", {{"action", "dailies_report"}}));
+        const auto ov_app = parse_text(call_raw("batch_render_shots", {{"action", "apply_dailies_winners"}, {"weightsPath", wt_ov}}));
+        const bool ov_ok = ov_plan.value("ok", false) && ov_start.value("ok", false) &&
+                           ov_stat.value("ok", false) && ov_cancel.value("ok", false) &&
+                           ov_rep.value("ok", false) && ov_app.value("ok", false);
+
+        // (f) manage_providers(list_presets)
+        const auto pr_ls = parse_text(call_raw("manage_providers", {{"action", "list_presets"}}));
+        const bool preset_ok = pr_ls.value("ok", false) && pr_ls.value("presets", nlohmann::json::array()).size() == 5 &&
+                               pr_ls.value("zeroBundledWeights", false);
+
+        // (g) build_website_sizzle offline one_click + SSRF private IP block
+        const std::string sample_html = "<html><head><title>NovaCut Studio</title><meta name=\"description\" content=\"Local AI video editor.\"><meta name=\"theme-color\" content=\"#2563EB\"></head><body><h1>Edit Faster</h1><ul><li>4K60 WGSL timeline</li><li>Zero cloud lock-in</li></ul></body></html>";
+        const auto sz_r = parse_text(call_raw("build_website_sizzle", {
+            {"action", "one_click"}, {"html", sample_html}, {"aspect_ratio", "16:9"}, {"duration_sec", 15.0}
+        }));
+        const auto ssrf_r = call_raw("build_website_sizzle", {
+            {"action", "analyze_and_plan"}, {"url", "http://127.0.0.1:9999/secret"}
+        });
+        const bool sz_ok = sz_r.value("ok", false) && sz_r.value("assembled", false) &&
+                           sz_r.value("created_video_clips", 0) >= 5 && sz_r.value("created_title_clips", 0) >= 5 &&
+                           ssrf_r.value("isError", false);
+
+        check("V240_FINALE_SUITE.interchange_color_bgm_blocking2d_overnight_sizzle_ssrf",
+              ex_ok && grade_ok && bgm_ok && stage2d_ok && ov_ok && preset_ok && sz_ok,
+              "ex=" + std::to_string(ex_ok) + " grade=" + std::to_string(grade_ok) +
+              " bgm=" + std::to_string(bgm_ok) + " s2d=" + std::to_string(stage2d_ok) +
+              " ov=" + std::to_string(ov_ok) + " preset=" + std::to_string(preset_ok) +
+              " sz=" + std::to_string(sz_ok));
+
+        // v2.4.0 model download manager & queue actions (#66 model_manager + #135 manage_engine)
+        const auto mm_ld = parse_text(call_raw("model_manager", {{"action", "list_downloads"}}));
+        const auto mm_pd = parse_text(call_raw("model_manager", {{"action", "pause_download"}}));
+        const auto mm_rd = parse_text(call_raw("model_manager", {{"action", "resume_download"}}));
+        const auto mm_cd = parse_text(call_raw("model_manager", {{"action", "cancel_download"}}));
+        const auto mm_cl = parse_text(call_raw("model_manager", {{"action", "clear_downloads"}}));
+        const auto me_ld = parse_text(call_raw("manage_engine", {{"action", "list_downloads"}}));
+        const auto me_pd = parse_text(call_raw("manage_engine", {{"action", "pause_download"}}));
+        const auto me_rd = parse_text(call_raw("manage_engine", {{"action", "resume_download"}}));
+        const auto me_rt = parse_text(call_raw("manage_engine", {{"action", "retry_download"}}));
+        const auto me_cl = parse_text(call_raw("manage_engine", {{"action", "clear_downloads"}}));
+        const bool dl_mgr_ok =
+            mm_ld.value("ok", false) && mm_ld.contains("queue") &&
+            mm_pd.value("ok", false) && mm_rd.value("ok", false) &&
+            mm_cd.value("ok", false) && mm_cl.value("ok", false) &&
+            me_ld.value("ok", false) && me_ld.contains("queue") &&
+            me_pd.value("ok", false) && me_rd.value("ok", false) &&
+            me_rt.value("ok", false) && me_cl.value("ok", false);
+        check("V240_MODEL_DOWNLOAD_RESUME.queue_actions_and_contract", dl_mgr_ok,
+              "mm=" + std::to_string(mm_ld.value("ok", false)) +
+              " me=" + std::to_string(me_ld.value("ok", false)));
+
+        // v2.4.0 YuE2 Music Studio (#142 manage_music_studio + #92 separate_vocals bsroformer fallback)
+        const auto ms_st = parse_text(call_raw("manage_music_studio", {{"action", "status"}}));
+        const auto ms_cs = parse_text(call_raw("manage_music_studio", {
+            {"action", "compile_style"},
+            {"style_spec", {
+                {"language", "Mandarin"}, {"genre", "Guofeng Pop"}, {"vocal", "clear female vocal"},
+                {"instruments", nlohmann::json::array({"guzheng", "piano"})}, {"mood", "bright"}, {"bpm", 92}
+            }}
+        }));
+        const auto ms_inst = parse_text(call_raw("manage_music_studio", {
+            {"action", "compile_style"},
+            {"instrumental", true},
+            {"style_spec", {{"genre", "Ambient"}, {"instruments", "strings, felt piano"}, {"mood", "calm"}, {"bpm", 78}}}
+        }));
+        const auto ms_hd = parse_text(call_raw("manage_music_studio", {{"action", "abc_inspect"}, {"abc", "X:1\n"}}));
+        const auto ms_eng = parse_text(call_raw("manage_music_studio", {{"action", "list_music_engines"}}));
+        const auto ms_inst_gate = parse_text(call_raw("manage_music_studio", {
+            {"action", "install_music_recipe"}, {"recipe_engine", "acemusic-cpp"}, {"recipe_model", "acemusic-flash-bf16"}
+        }));
+        const bool ms_ok =
+            ms_st.value("ok", false) && ms_st.value("zero_bundled_weights", false) &&
+            ms_cs.value("ok", false) && ms_cs.value("style", "").find("92 BPM") != std::string::npos &&
+            ms_inst.value("ok", false) &&
+            ms_inst.value("style", "").rfind("Instrumental,", 0) == 0 &&
+            ms_inst.value("style", "").find("no vocals, no singing, no choir, no spoken words.") != std::string::npos &&
+            ms_hd.value("headless_unsupported", false) && ms_hd.value("code", "") == "DESKTOP_BRIDGE_REQUIRED" &&
+            ms_eng.value("ok", false) && ms_eng.contains("presets") && ms_eng["presets"].is_array() && ms_eng["presets"].size() == 5 &&
+            ms_inst_gate.value("ok", false) && ms_inst_gate.value("status", "") == "PENDING_USER_CONFIRMATION";
+
+        bool sep_fb_ok = false;
+        const std::string fb_wav = path_to_generic_utf8(tmp_dir / "yue2_fb_src.wav");
+        const std::string fb_v = path_to_generic_utf8(tmp_dir / "yue2_fb_vocals.wav");
+        const std::string fb_b = path_to_generic_utf8(tmp_dir / "yue2_fb_bg.wav");
+        std::vector<float> fb_pcm(48000 * 2, 0.0f);
+        for (size_t i = 0; i < 48000; ++i) {
+            const float s = 0.35f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+            fb_pcm[i * 2] = s;
+            fb_pcm[i * 2 + 1] = s;
+        }
+        if (write_wav_pcm16_atomic(fb_wav, fb_pcm)) {
+            const auto imp_fb = parse_text(call_raw("import_media", {{"paths", nlohmann::json::array({fb_wav})}}));
+            if (imp_fb.contains("imported") && imp_fb["imported"].is_array() && !imp_fb["imported"].empty()) {
+                const std::string fb_aid = imp_fb["imported"][0].value("id", "");
+                const auto add_fb = parse_text(call_raw("add_clip", {{"asset_id", fb_aid}, {"track", "A1"}, {"start", 0.0}}));
+                std::string fb_cid = add_fb.value("id", "");
+                if (fb_cid.empty() && add_fb.contains("added") && add_fb["added"].is_array() && !add_fb["added"].empty() && add_fb["added"][0].is_object()) {
+                    fb_cid = add_fb["added"][0].value("id", "");
+                }
+                if (!fb_cid.empty()) {
+                    const auto sv_fb = parse_text(call_raw("separate_vocals", {
+                        {"action", "export_stems"}, {"clip_id", fb_cid}, {"stem_engine", "bsroformer"},
+                        {"out_vocals_path", fb_v}, {"out_background_path", fb_b}
+                    }));
+                    sep_fb_ok = sv_fb.value("ok", false) &&
+                                sv_fb.value("requested_engine", "") == "bsroformer" &&
+                                !sv_fb.value("backend_used", "").empty() &&
+                                sv_fb.value("headless_fallback", false);
+                }
+            }
+        }
+        check("V240_MUSIC_STUDIO_YUE2.status_compile_style_headless_and_bsroformer_fallback",
+              ms_ok && sep_fb_ok,
+              "ms=" + std::to_string(ms_ok) + " sep_fb=" + std::to_string(sep_fb_ok));
+    }
+
     fs::remove_all(tmp_dir, ec);
 }
 
@@ -15644,7 +16069,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 2.0.0 (135 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, AI Video Studio + External Tela Engine Manager, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 2.4.0 (142 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -15751,7 +16176,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v2.0.0) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v2.4.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -15864,7 +16289,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v2.0.0\n"
+    std::cout << "DirectCut Native CLI v2.4.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

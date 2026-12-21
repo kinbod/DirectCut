@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "2026.12.19.2",
-  "updatedAt": "2026-12-19T08:00:00Z",
+  "catalogVersion": "2026.12.21.1",
+  "updatedAt": "2026-12-21T03:45:00Z",
   "author": "方知微 (Fang Zhiwei) (@superfang119)",
   "minTelaVersion": "0.5.23",
-  "recommendedTelaVersion": "0.5.25",
+  "recommendedTelaVersion": "0.5.26",
   "githubRepo": "sfumato-ai/tela",
   "modelSubdirs": [
     "diffusion_models",
@@ -70,10 +70,48 @@
   },
   "telaReleases": [
     {
+      "version": "0.5.26",
+      "tag": "v0.5.26",
+      "publishedAt": "2026-12-20T16:46:10Z",
+      "recommended": true,
+      "minSupported": true,
+      "releaseUrl": "https://github.com/sfumato-ai/tela/releases/tag/v0.5.26",
+      "checksumsAsset": "SHA256SUMS.txt",
+      "releaseNotesZh": "最新推荐版：Blackwell sm_120a TMA FP4/FP8 与 Ada/Ampere INT8 无损提速（最高 1.31×）、新增 tela pull 校验配方、tela serve 零显存驻留 (--start-free / --idle-unload-seconds / POST /free) 与无锁实时预览 (/preview) 及多镜头 /v1/videos、统一 --latent-upscaler 精修修饰符与 --stop-preview、RelayVSR O(1) 内存流式超分（峰值主机内存 ~112 GiB → ~2.2 GiB）、根治 Spectral LCM 振铃伪影，并支持只读 HuggingFace Hub 缓存发现。",
+      "releaseNotesEn": "Recommended latest release: Blackwell sm_120a TMA FP4/FP8 & Ada/Ampere INT8 lossless speedups (up to 1.31x), tela pull SHA-256 recipe fetcher, tela serve --start-free / --idle-unload-seconds / POST /free / wait-free live previews & multi-shot /v1/videos, unified --latent-upscaler refine modifiers & --stop-preview, RelayVSR O(1)-RAM streaming video I/O (~112 GiB -> ~2.2 GiB), fixed spectral LCM ringing, and read-only HuggingFace Hub cache resolution.",
+      "license": {
+        "id": "BUSL-1.1",
+        "name": "Business Source License 1.1",
+        "repo": "sfumato-ai/tela",
+        "url": "https://github.com/sfumato-ai/tela/blob/main/LICENSE",
+        "summaryZh": "Tela 引擎采用 BUSL-1.1 源码可用许可：个人、研究与非限制商业用途可免费使用，禁止未经授权作为托管云服务对外再分发。",
+        "summaryEn": "Tela is licensed under BUSL-1.1: free for local personal/research/production use; unauthorized hosted redistribution is restricted."
+      },
+      "assets": {
+        "cu128": {
+          "cudaVariant": "cu128",
+          "filename": "tela-windows-x86_64-cu128.zip",
+          "fallbackFilename": "tela-windows-x86_64.zip",
+          "approxBytes": 610860259,
+          "minDriverVersion": "570.0",
+          "w4a4Filename": "tela_w4a4-windows-x86_64-cu128.dll",
+          "w4a4ApproxBytes": 46647808
+        },
+        "cu134": {
+          "cudaVariant": "cu134",
+          "filename": "tela-windows-x86_64-cu134.zip",
+          "approxBytes": 485257715,
+          "minDriverVersion": "580.0",
+          "w4a4Filename": "tela_w4a4-windows-x86_64-cu134.dll",
+          "w4a4ApproxBytes": 37351424
+        }
+      }
+    },
+    {
       "version": "0.5.25",
       "tag": "v0.5.25",
       "publishedAt": "2026-12-19T00:00:00Z",
-      "recommended": true,
+      "recommended": false,
       "minSupported": true,
       "releaseUrl": "https://github.com/sfumato-ai/tela/releases/tag/v0.5.25",
       "checksumsAsset": "SHA256SUMS.txt",

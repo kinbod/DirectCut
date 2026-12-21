@@ -236,10 +236,13 @@ export type ModelMirrorMode = 'official' | 'hf-mirror'
 
 export interface ModelDownloadProgress {
   id: string
-  state: 'downloading' | 'verifying' | 'done' | 'cancelled' | 'error'
+  taskId?: string
+  state: 'queued' | 'downloading' | 'paused' | 'verifying' | 'done' | 'cancelled' | 'error'
   downloadedBytes: number
   totalBytes: number
   speedBps: number
+  etaSec?: number | null
+  supportsRange?: boolean
   progress: number
   error?: string
 }

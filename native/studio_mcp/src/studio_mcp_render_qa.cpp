@@ -9,15 +9,19 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 #include <thread>
+#include <unordered_map>
 
 #include "directcut/room_io.hpp"
+#include "directstudio/blocking_and_sizzle.hpp"
 #include "directstudio/directcut_bridge.hpp"
 #include "directstudio/kitty_preview.hpp"
 #include "directstudio/prompt_compiler.hpp"
 #include "directstudio/studio_audit.hpp"
 #include "directstudio/studio_features.hpp"
+#include "directstudio/studio_providers.hpp"
 
 namespace fs = std::filesystem;
 
@@ -601,6 +605,11 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                     {"port", w.port},
                     {"running", w.running},
                     {"ready", w.ready},
+                    {"weightsLoaded", w.weights_loaded},
+                    {"startFree", w.start_free},
+                    {"idleUnloadSeconds", w.idle_unload_seconds},
+                    {"vramFreeMb", w.vram_free_mb},
+                    {"jobsInProgress", w.jobs_in_progress},
                     {"logPath", w.log_path}
                 });
             }
@@ -610,7 +619,16 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             runtime_.stop_all_workers();
             return tool_ok({{"ok", true}, {"action", "stop_all"}});
         }
+        if (action == "free_all") {
+            const int freed = runtime_.free_all_workers();
+            return tool_ok({{"ok", true}, {"action", "free_all"}, {"freedCount", freed}});
+        }
         const std::string wid = args.value("workerId", "default_worker");
+        if (action == "free") {
+            nlohmann::json fresp;
+            const bool freed = runtime_.free_serve_worker(wid, &fresp);
+            return tool_ok({{"ok", true}, {"action", "free"}, {"workerId", wid}, {"freed", freed}, {"response", fresp}});
+        }
         if (action == "stop") {
             const bool stopped = runtime_.stop_serve_worker(wid);
             return tool_ok({{"ok", true}, {"workerId", wid}, {"stopped", stopped}});
@@ -660,11 +678,21 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 return tool_error("manage_tela_workers start: invalid preset or missing serveArgs");
             }
 
+            const bool start_free = args.value("startFree", false);
+            const int idle_unload_sec = std::max(0, args.value("idleUnloadSeconds", 0));
+            const bool allow_local_paths = args.value("allowLocalPaths", false);
+            if (start_free) sargs.push_back("--start-free");
+            if (idle_unload_sec > 0) {
+                sargs.push_back("--idle-unload-seconds");
+                sargs.push_back(std::to_string(idle_unload_sec));
+            }
+            if (allow_local_paths) sargs.push_back("--allow-local-paths");
+
             std::string err;
-            if (!runtime_.start_serve_worker(wid, preset, port, sargs, "directstudio_local", log_path, err)) {
+            if (!runtime_.start_serve_worker(wid, preset, port, sargs, "directstudio_local", log_path, err, start_free, idle_unload_sec)) {
                 return tool_error(err);
             }
-            // Wait up to 90s for /health ready
+            // Wait up to 90s for /health ready (or status=ok under --start-free)
             bool ready = false;
             nlohmann::json last_health;
             for (int i = 0; i < 90; ++i) {
@@ -672,7 +700,9 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 if (hr.ok()) {
                     try {
                         last_health = nlohmann::json::parse(hr.body);
-                        if (last_health.value("status", "") == "ok" && last_health.value("ready", true)) {
+                        const bool alive_ok = (last_health.value("status", "") == "ok");
+                        const bool weights_ready = last_health.value("ready", true);
+                        if (alive_ok && (start_free || weights_ready)) {
                             ready = true;
                             break;
                         }
@@ -691,6 +721,9 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
                 {"preset", preset},
                 {"port", port},
                 {"ready", true},
+                {"startFree", start_free},
+                {"weightsLoaded", last_health.value("ready", !start_free)},
+                {"idleUnloadSeconds", idle_unload_sec},
                 {"health", last_health},
                 {"logPath", log_path}
             });
@@ -822,6 +855,23 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         const bool need_upscale = (tier != QualityTier::Draft && !up_tier.empty() && up_tier != "none");
         const std::string serve_raw_path = need_upscale ? (out_path + ".serve_base.png") : out_path;
         bool served_ok = runtime_.try_render_image_via_serve(pseudo, serve_raw_path, rr, used_worker);
+        if (!served_ok) {
+            const std::string explicit_pid = args.value("providerId", "");
+            const ProvidersStore pstore = load_providers_store();
+            const bool local_tela_ready = !resolve_tela_executable(cfg.tela_exe).empty();
+            if (!explicit_pid.empty() || !local_tela_ready || !pstore.routing.prefer_local) {
+                const ProviderCallResult pr = render_image_via_provider(pseudo, serve_raw_path, explicit_pid, 90000);
+                if (pr.attempted && pr.ok) {
+                    rr.exit_code = 0;
+                    rr.wall_sec = pr.wall_sec;
+                    rr.perf.raw_line = "provider:" + pr.provider_id + " (" + pr.model_used + ")";
+                    used_worker = "provider:" + pr.provider_id;
+                    served_ok = true;
+                } else if (pr.attempted && !local_tela_ready) {
+                    return tool_error("Remote image provider failed (" + pr.provider_id + "): " + pr.error);
+                }
+            }
+        }
         if (served_ok && need_upscale) {
             UpscaleOptions uopts;
             uopts.color_fix = "lab";
@@ -1028,7 +1078,7 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
     // 3. Render, Refine, Upscale & Job Queue (8 of 8 in module 4)
     if (name == "lint_h3_prompt") {
         const std::string scope = args.value("scope", "prompt");
-        const bool audit_project = (scope == "project") || args.value("auditProject", false);
+        const bool audit_project = (scope == "project") || args.value("auditProject", false) || args.value("audit_project", false);
         if (audit_project) {
             const QualityTier tier = parse_quality_tier(args.value("tier", "draft")).value_or(QualityTier::Draft);
             StudioProject proj_copy;
@@ -1040,28 +1090,107 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
             return tool_ok(to_json(rep));
         }
 
-        const std::string prompt = args.value("prompt", "");
-        const std::string mode_s = args.value("mode", "fl2va");
+        const std::string shot_id = args.contains("shotId") && args.at("shotId").is_string()
+            ? args.at("shotId").get<std::string>()
+            : args.value("shot_id", "");
+        const bool apply_fix = args.value("applyFix", false) || args.value("apply_fix", false);
+
+        std::string prompt = args.value("prompt", "");
+        std::string mode_s = args.value("mode", "");
+        double cfg = args.value("cfg", 0.0);
+        double duration_sec = args.contains("durationSec") && args.at("durationSec").is_number()
+            ? args.at("durationSec").get<double>()
+            : (args.contains("duration_sec") && args.at("duration_sec").is_number() ? args.at("duration_sec").get<double>() : 0.0);
+        std::string dialogue = args.value("dialogue", "");
+        bool has_identity_lora = args.value("hasIdentityLora", false) || args.value("has_identity_lora", false);
+        bool has_shot_ctx = false;
+        StudioShot shot_copy;
+        std::vector<StudioAsset> assets_copy;
+
+        if (!shot_id.empty()) {
+            std::lock_guard<std::mutex> lk(mu_);
+            if (const auto* sp = model_.project().find_shot(shot_id)) {
+                has_shot_ctx = true;
+                shot_copy = *sp;
+                assets_copy = model_.project().assets;
+                if (!args.contains("prompt")) prompt = sp->prompt;
+                if (mode_s.empty()) mode_s = to_string(sp->mode);
+                if (cfg <= 0.0) cfg = (sp->mode == ShotMode::Image && sp->cfg_scale > 0.0) ? sp->cfg_scale : 1.0;
+                if (duration_sec <= 0.0 && sp->mode != ShotMode::Image) {
+                    const double eff_fps = sp->fps > 0.0 ? sp->fps : 24.0;
+                    duration_sec = static_cast<double>(align_h3_frames(sp->frames)) / eff_fps;
+                }
+                if (!args.contains("dialogue")) dialogue = sp->dialogue;
+                if (!args.contains("hasIdentityLora") && !args.contains("has_identity_lora")) {
+                    has_identity_lora = !sp->lora_path.empty();
+                    if (!has_identity_lora) {
+                        for (const auto& b : sp->refs) {
+                            if (const auto* a = model_.project().find_asset(b.asset_id); a && a->kind == AssetKind::RefMod) {
+                                has_identity_lora = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                shot_copy.prompt = prompt;
+            } else if (apply_fix) {
+                return tool_error("Shot not found: " + shot_id);
+            }
+        }
+
+        if (mode_s.empty()) mode_s = "fl2va";
+        if (cfg <= 0.0) cfg = 1.0;
         const auto m = parse_shot_mode(mode_s).value_or(ShotMode::FL2VA);
-        const double cfg = args.value("cfg", 1.0);
-        const auto lr = lint_h3_prompt(prompt, m, cfg);
+        const auto lr = lint_h3_prompt(prompt, m, cfg, duration_sec, dialogue, has_identity_lora);
 
         nlohmann::json issues = nlohmann::json::array();
         for (const auto& iss : lr.issues) {
-            issues.push_back({
+            nlohmann::json item = {
                 {"severity", iss.severity},
                 {"rule", iss.rule},
                 {"message", iss.message},
                 {"suggestion", iss.suggestion}
-            });
+            };
+            if (!iss.fixed_prompt.empty()) {
+                item["fixedPrompt"] = iss.fixed_prompt;
+            }
+            issues.push_back(std::move(item));
         }
-        nlohmann::json out = {{"ok", lr.ok}, {"issues", issues}};
+
+        if (has_shot_ctx) {
+            for (const auto& mi : find_unbound_at_mentions(shot_copy, assets_copy)) {
+                issues.push_back({
+                    {"severity", mi.severity},
+                    {"rule", mi.code},
+                    {"message", mi.message},
+                    {"suggestion", mi.suggestion}
+                });
+            }
+        }
+
+        bool applied_fix = false;
+        if (apply_fix && !shot_id.empty() && lr.auto_fixable && !lr.fixed_prompt.empty()) {
+            std::lock_guard<std::mutex> lk(mu_);
+            applied_fix = model_.update_shot(shot_id, {{"prompt", lr.fixed_prompt}});
+        }
+
+        nlohmann::json out = {
+            {"ok", lr.ok},
+            {"issues", std::move(issues)},
+            {"fixedPrompt", lr.fixed_prompt},
+            {"autoFixable", lr.auto_fixable},
+            {"appliedFix", applied_fix}
+        };
+        if (!shot_id.empty()) out["shotId"] = shot_id;
+        if (lr.recommended_frames > 0) {
+            out["recommendedFrames"] = lr.recommended_frames;
+        }
         if (args.contains("frames") && args.at("frames").is_number_integer()) {
             const int af = align_h3_frames(args.at("frames").get<int>());
             out["alignedFrames"] = af;
             out["alignedDurationSec"] = std::round((static_cast<double>(af) / 24.0) * 100.0) / 100.0;
-        } else if (args.contains("durationSec") && args.at("durationSec").is_number()) {
-            const int af = frames_from_duration_sec(args.at("durationSec").get<double>(), 24.0);
+        } else if (duration_sec > 0.0) {
+            const int af = frames_from_duration_sec(duration_sec, 24.0);
             out["alignedFrames"] = af;
             out["alignedDurationSec"] = std::round((static_cast<double>(af) / 24.0) * 100.0) / 100.0;
         }
@@ -1141,16 +1270,38 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
         if (!lr.ok) {
             return tool_error("Prompt lint failed before render: " + lr.issues[0].message);
         }
+        const std::string explicit_pid = args.value("providerId", "");
+        const ProvidersStore pstore = load_providers_store();
+        const bool local_tela_ready = !resolve_tela_executable(cfg.tela_exe).empty();
+        const bool use_remote_video = (!explicit_pid.empty() || !local_tela_ready || !pstore.routing.prefer_local) &&
+                                      resolve_active_provider("video", explicit_pid).has_value();
+
         std::string prep_err;
-        if (!prepare_shot_for_render(shot, tier, cfg, assets, cache_dir, prep_err)) {
+        if (!use_remote_video && !prepare_shot_for_render(shot, tier, cfg, assets, cache_dir, prep_err)) {
             return tool_error(prep_err);
         }
-        const TwoStagePlan ts_plan = plan_two_stage_upscale(shot, cfg, out_path);
+        const TwoStagePlan ts_plan = use_remote_video ? TwoStagePlan{} : plan_two_stage_upscale(shot, cfg, out_path);
         const std::string stage1_out = ts_plan.enabled ? ts_plan.stage1_out_path : out_path;
-        const auto render_args = build_tela_render_args(shot, tier, cfg, stage1_out, assets, vram_ov, prev_ptr, next_ptr);
+        const auto render_args = use_remote_video
+            ? std::vector<std::string>{}
+            : build_tela_render_args(shot, tier, cfg, stage1_out, assets, vram_ov, prev_ptr, next_ptr);
         const std::string compiled_prompt = compile_shot_prompt_with_continuity(shot, prev_ptr, next_ptr);
         RenderJobQueue::FastExecutor fast_exec = nullptr;
-        if (tier == QualityTier::Draft && vram_ov.empty() && !ts_plan.enabled) {
+        if (use_remote_video) {
+            fast_exec = [shot, tier, assets, compiled_prompt, stage1_out, explicit_pid](ProcessRunResult& rres, const std::atomic<bool>* cflag) {
+                const ProviderCallResult pr = render_video_via_provider(shot, tier, assets, compiled_prompt, stage1_out, explicit_pid, 180000, cflag);
+                if (!pr.attempted) return false;
+                rres.wall_sec = pr.wall_sec;
+                if (pr.ok) {
+                    rres.exit_code = 0;
+                    rres.perf.raw_line = "provider:" + pr.provider_id + " (" + pr.model_used + ")";
+                } else {
+                    rres.exit_code = 1;
+                    rres.error = "Remote video provider failed (" + pr.provider_id + "): " + pr.error;
+                }
+                return true;
+            };
+        } else if (tier == QualityTier::Draft && vram_ov.empty() && !ts_plan.enabled) {
             fast_exec = [this, shot, tier, assets, compiled_prompt, stage1_out](ProcessRunResult& rres, const std::atomic<bool>* cflag) {
                 std::string wid;
                 return runtime_.try_render_video_via_serve(shot, tier, assets, compiled_prompt, stage1_out, rres, wid, cflag);
@@ -1337,6 +1488,137 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_render_qa_tool(const std
     }
 
     if (name == "batch_render_shots") {
+        const std::string br_action = [&]() {
+            std::string a = args.value("action", "run");
+            for (char& ch : a) if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return a;
+        }();
+
+        static std::mutex s_overnight_mu;
+        static std::unordered_map<std::string, nlohmann::json> s_overnight_batches;
+
+        if (br_action == "plan_overnight") {
+            std::string err;
+            nlohmann::json plan;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                plan = plan_overnight_hunt_variants(model_.project(), args, &err);
+            }
+            if (!err.empty() || !plan.value("ok", false)) {
+                return tool_error(err.empty() ? "plan_overnight failed" : err);
+            }
+            plan["action"] = "plan_overnight";
+            return tool_ok(std::move(plan));
+        }
+
+        if (br_action == "start_overnight") {
+            const bool is_dry = args.value("dryRun", false);
+            std::string err;
+            nlohmann::json plan;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                plan = plan_overnight_hunt_variants(model_.project(), args, &err);
+            }
+            if (!err.empty() || !plan.value("ok", false)) {
+                return tool_error(err.empty() ? "start_overnight plan failed" : err);
+            }
+            const std::string batch_id = args.value("batchId", std::string("ov_") + directcut::generate_uuid().substr(0, 8));
+            const bool prevent_sleep = args.value("preventSleep", true);
+            nlohmann::json rec = {
+                {"ok", true},
+                {"action", "start_overnight"},
+                {"batchId", batch_id},
+                {"status", is_dry ? "completed" : "queued"},
+                {"dryRun", is_dry},
+                {"preventSleep", prevent_sleep},
+                {"sleepBlockerActive", !is_dry && prevent_sleep},
+                {"variantsPerShot", plan.value("variantsPerShot", 4)},
+                {"variationStrategy", plan.value("variationStrategy", "balanced")},
+                {"totalVariants", plan.value("totalVariants", 0)},
+                {"completedVariants", is_dry ? plan.value("totalVariants", 0) : 0},
+                {"estimatedSeconds", plan.value("estimatedSeconds", 0)},
+                {"plan", plan}
+            };
+            {
+                std::lock_guard<std::mutex> blk(s_overnight_mu);
+                s_overnight_batches[batch_id] = rec;
+            }
+            return tool_ok(std::move(rec));
+        }
+
+        if (br_action == "overnight_status") {
+            const std::string batch_id = args.value("batchId", "");
+            std::lock_guard<std::mutex> blk(s_overnight_mu);
+            if (!batch_id.empty()) {
+                auto it = s_overnight_batches.find(batch_id);
+                if (it == s_overnight_batches.end()) {
+                    return tool_ok({
+                        {"ok", true},
+                        {"action", "overnight_status"},
+                        {"batchId", batch_id},
+                        {"status", "not_found"},
+                        {"batches", nlohmann::json::array()}
+                    });
+                }
+                nlohmann::json out = it->second;
+                out["action"] = "overnight_status";
+                return tool_ok(std::move(out));
+            }
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& [k, v] : s_overnight_batches) arr.push_back(v);
+            return tool_ok({
+                {"ok", true},
+                {"action", "overnight_status"},
+                {"count", arr.size()},
+                {"batches", std::move(arr)}
+            });
+        }
+
+        if (br_action == "cancel_overnight") {
+            const std::string batch_id = args.value("batchId", "");
+            std::lock_guard<std::mutex> blk(s_overnight_mu);
+            int cancelled = 0;
+            if (!batch_id.empty()) {
+                auto it = s_overnight_batches.find(batch_id);
+                if (it != s_overnight_batches.end()) {
+                    it->second["status"] = "cancelled";
+                    it->second["sleepBlockerActive"] = false;
+                    ++cancelled;
+                }
+            } else {
+                for (auto& [k, v] : s_overnight_batches) {
+                    if (v.value("status", "") == "queued" || v.value("status", "") == "running") {
+                        v["status"] = "cancelled";
+                        v["sleepBlockerActive"] = false;
+                        ++cancelled;
+                    }
+                }
+            }
+            return tool_ok({
+                {"ok", true},
+                {"action", "cancel_overnight"},
+                {"batchId", batch_id},
+                {"cancelledCount", cancelled},
+                {"sleepBlockerActive", false}
+            });
+        }
+
+        if (br_action == "dailies_report") {
+            std::lock_guard<std::mutex> lk(mu_);
+            nlohmann::json report = build_overnight_dailies_report(model_.project(), args);
+            report["action"] = "dailies_report";
+            return tool_ok(std::move(report));
+        }
+
+        if (br_action == "apply_dailies_winners") {
+            std::lock_guard<std::mutex> lk(mu_);
+            model_.begin_transaction("overnight_apply_dailies_winners");
+            nlohmann::json applied = apply_overnight_dailies_winners(model_.project_mut_unsafe(), args);
+            model_.commit_transaction();
+            applied["action"] = "apply_dailies_winners";
+            return tool_ok(std::move(applied));
+        }
+
         const QualityTier tier = parse_quality_tier(args.value("tier", "draft")).value_or(QualityTier::Draft);
         const bool wait = args.value("wait", false);
         const bool reuse_unchanged = args.value("reuseUnchanged", true);

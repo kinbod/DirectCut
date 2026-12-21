@@ -284,6 +284,15 @@ bool StudioModel::update_shot(const std::string& shot_id, const nlohmann::json& 
     if (patch.contains("spectralSchedule") && patch.at("spectralSchedule").is_string()) {
         s->spectral_schedule = patch.at("spectralSchedule").get<std::string>();
     }
+    const char* extra_key = patch.contains("extraFields") ? "extraFields"
+                          : (patch.contains("extra_fields") ? "extra_fields" : nullptr);
+    if (extra_key && patch.at(extra_key).is_object()) {
+        if (!s->extra_fields.is_object()) s->extra_fields = nlohmann::json::object();
+        const auto& ef = patch.at(extra_key);
+        for (auto it = ef.begin(); it != ef.end(); ++it) {
+            s->extra_fields[it.key()] = it.value();
+        }
+    }
     project_.sanitize();
     return true;
 }

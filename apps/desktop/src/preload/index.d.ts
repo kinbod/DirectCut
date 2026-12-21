@@ -527,6 +527,7 @@ export interface ModelManagerSnapshot {
   totalBytes: number
   active: Partial<Record<ModelKind, string>>
   items: ModelListItem[]
+  queue?: import('../shared/telaEngineTypes').DownloadQueueState
 }
 
 export interface WatchedFolderDescriptor {
@@ -933,8 +934,14 @@ export interface DirectCutBridge {
   discardMagicDraft: (token: string) => Promise<boolean>
 
   listModels?: () => Promise<ModelManagerSnapshot>
-  downloadModel?: (id: string) => Promise<{ ok: boolean; error?: string; snapshot: ModelManagerSnapshot }>
+  getModelDownloadQueue?: () => Promise<import('../shared/telaEngineTypes').DownloadQueueState>
+  downloadModel?: (id: string) => Promise<{ ok: boolean; paused?: boolean; error?: string; snapshot: ModelManagerSnapshot }>
+  pauseModelDownload?: (id?: string) => Promise<{ ok: boolean; paused: number; snapshot: ModelManagerSnapshot }>
+  resumeModelDownload?: (id?: string) => Promise<{ ok: boolean; resumed: number; error?: string; snapshot: ModelManagerSnapshot }>
   cancelModelDownload?: (id: string) => Promise<boolean>
+  cancelAllModelDownloads?: () => Promise<number>
+  clearFinishedModelDownloads?: () => Promise<{ ok: boolean; cleared: number; snapshot: ModelManagerSnapshot }>
+  removeModelDownloadTask?: (taskId: string) => Promise<{ ok: boolean; removed: boolean; snapshot: ModelManagerSnapshot }>
   activateModel?: (id: string) => Promise<{ ok: boolean; error?: string; snapshot: ModelManagerSnapshot }>
   deleteModel?: (id: string) => Promise<{ ok: boolean; error?: string; snapshot: ModelManagerSnapshot }>
   setModelMirror?: (mirror: ModelMirrorMode) => Promise<ModelManagerSnapshot>
@@ -946,6 +953,7 @@ export interface DirectCutBridge {
     explicitPath?: string
   ) => Promise<{ ok: boolean; canceled?: boolean; error?: string; snapshot: ModelManagerSnapshot }>
   onModelProgress?: (cb: (ev: ModelDownloadProgress) => void) => () => void
+  onModelQueue?: (cb: (queue: import('../shared/telaEngineTypes').DownloadQueueState) => void) => () => void
 
   watchFolders?: (entries: WatchedFolderDescriptor[]) => Promise<{ watched: number; activeIds: string[] }>
   unwatchFolders?: (folderId?: string) => Promise<boolean>
@@ -1042,11 +1050,84 @@ export interface DirectCutBridge {
     error?: string
   }>
   tela: DirectCutTelaApi
+  music?: DirectCutMusicApi
+  estimateRenderEta: (req?: RenderEtaRequest) => Promise<RenderEtaResult>
+  explainRenderFailure: (rawError: string, lang?: FailureExplainLang) => Promise<ExplainedFailure>
+  getSpendDeskSnapshot: () => Promise<SpendDeskSnapshot>
+  setSpendDeskPolicy: (policy: Partial<SpendPolicy>) => Promise<SpendDeskSnapshot>
+  approveSpendRequest: (approvalId: string, note?: string) => Promise<SpendApproveResult>
+  rejectSpendRequest: (approvalId: string, note?: string) => Promise<{
+    ok: boolean
+    error?: string
+    approval?: SpendPendingApproval
+  }>
+}
+
+import type {
+  CrewDeskSession,
+  CrewDraftComparisonResult,
+  CrewSpawnDeskOptions,
+  CrewStateSnapshot,
+  DirectorNote,
+  DirectorNoteInput,
+  DirectorNoteStatus,
+  GpuLockSnapshot
+} from '../shared/agentCrewTypes'
+import type {
+  ExplainedFailure,
+  RenderEtaRequest,
+  RenderEtaResult,
+  SpendApproveResult,
+  SpendDeskSnapshot,
+  SpendPendingApproval,
+  SpendPolicy
+} from '../shared/spendDeskTypes'
+import type { DirectCutMusicApi } from '../shared/musicStudioTypes'
+import type { FailureExplainLang } from '../shared/renderFailureExplainer'
+
+export interface DirectCutCrewBridgeApi {
+  getState: () => Promise<CrewStateSnapshot>
+  spawnDesk: (opts?: CrewSpawnDeskOptions) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  sendPrompt: (
+    deskId: string,
+    prompt: string,
+    projectSummary?: string,
+    opts?: { agentId?: string; model?: string; dryRun?: boolean }
+  ) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  cancelDesk: (deskId: string) => Promise<boolean>
+  closeDesk: (deskId: string) => Promise<{ ok: boolean; closed?: string; error?: string }>
+  resolveNeedsYou: (deskId: string, approved: boolean) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  compareDrafts: (deskIdA?: string, deskIdB?: string) => Promise<CrewDraftComparisonResult>
+  mergeDraft: (deskId: string, opts?: { saveSnapshot?: boolean; discardLoserDeskId?: string }) => Promise<{
+    ok: boolean
+    diff?: Record<string, unknown>
+    snapshotSaved?: boolean
+    error?: string
+  }>
+  cancelGpuQueued: (ticketId: string) => Promise<boolean>
+  addNote: (input: DirectorNoteInput) => Promise<DirectorNote>
+  updateNote: (
+    noteId: string,
+    patch: { comment?: string; deskId?: string; status?: DirectorNoteStatus }
+  ) => Promise<DirectorNote>
+  removeNote: (noteId: string) => Promise<boolean>
+  dispatchNotes: (noteIds?: string[], deskId?: string) => Promise<{
+    ok: boolean
+    count: number
+    notes: DirectorNote[]
+    prompt: string
+    sendResult?: { ok: boolean; error?: string } | null
+  }>
+  resolveNotes: (noteIds?: string[], singleNoteId?: string) => Promise<DirectorNote[]>
+  clearResolvedNotes: () => Promise<number>
+  onStateUpdated: (cb: (snap: CrewStateSnapshot) => void) => () => void
+  onGpuLockUpdated: (cb: (snap: GpuLockSnapshot) => void) => () => void
 }
 
 declare global {
   interface Window {
     directCut: DirectCutBridge
     directStudio: DirectStudioBridgeApi
+    directCutCrew: DirectCutCrewBridgeApi
   }
 }

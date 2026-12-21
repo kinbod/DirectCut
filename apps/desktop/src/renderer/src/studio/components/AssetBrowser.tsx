@@ -716,6 +716,7 @@ export const AssetBrowser: React.FC<AssetBrowserProps> = ({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {headerExtraActions}
               <input
                 className="input"
                 style={{ width: 200 }}

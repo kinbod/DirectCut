@@ -22,6 +22,9 @@ const LazyImageStudioView = React.lazy(() =>
 const LazyUpscaleStudioView = React.lazy(() =>
   import('../studio/components/UpscaleStudioView').then((m) => ({ default: m.UpscaleStudioView }))
 )
+const LazyMusicStudioView = React.lazy(() =>
+  import('../studio/components/MusicStudioView').then((m) => ({ default: m.MusicStudioView }))
+)
 
 export interface AssetsStageProps {
   language: AppLanguage
@@ -342,6 +345,36 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
             }
           }}
           onOpenFolder={(p) => void window.directStudio?.openPath?.(p)}
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
+    )
+  }
+
+  if (subMode === 'mode-music') {
+    return (
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-music">
+          <StageToolbar
+            testId="assets-stage-toolbar"
+            left={
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {zh
+                  ? 'AI 配乐工坊：原创歌曲、纯音乐 BGM、ABC 乐谱、纯净干声与卡拉 OK 歌词字幕'
+                  : 'AI Music Studio: original songs, instrumental BGM, ABC score, clean stems & karaoke captions'}
+              </span>
+            }
+          />
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyMusicStudioView
+              lang={language}
+              assets={studio.assets}
+              shots={studio.shots}
+              onOpenSettings={onOpenTelaSettings}
+              onRefreshState={studio.refreshState}
+              onNotify={onNotify}
             />
           </Suspense>
         </div>

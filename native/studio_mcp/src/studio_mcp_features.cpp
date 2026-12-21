@@ -11,9 +11,12 @@
 #include <unordered_map>
 
 #include "directcut/room_io.hpp"
+#include "directstudio/blocking_and_sizzle.hpp"
 #include "directstudio/prompt_compiler.hpp"
 #include "directstudio/studio_extensions.hpp"
 #include "directstudio/studio_features.hpp"
+#include "directstudio/studio_providers.hpp"
+#include "directstudio/studio_series_bible.hpp"
 #include "directstudio/studio_templates.hpp"
 #include "directstudio/tela_runtime.hpp"
 
@@ -213,6 +216,50 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_features_tool(
             });
         }
 
+        if (action == "remix") {
+            const std::string tid = args.value("templateId", "");
+            if (tid.empty()) return tool_error("manage_templates(action='remix') requires 'templateId'");
+            const std::string premise = args.value("remixPremise", "");
+            const nlohmann::json char_ov = args.contains("characterOverrides") && args.at("characterOverrides").is_object()
+                ? args.at("characterOverrides")
+                : nlohmann::json::object();
+            const bool use_vlm = args.value("useProviderVlm", true);
+            std::string engine_used;
+            std::string err;
+            auto proj_opt = remix_studio_template(ws, tid, premise, char_ov, use_vlm, &engine_used, &err);
+            if (!proj_opt.has_value()) return tool_error(err);
+
+            std::lock_guard<std::mutex> lk(mu_);
+            StudioProject p = std::move(*proj_opt);
+            p.tela_config = model_.project().tela_config;
+            p.tela_config.output_dir = resolve_work_path("", "outputs");
+            p.sanitize();
+            model_.reset(p, "");
+            model_.sync_canvas_from_project(false);
+            runtime_.set_config(model_.project().tela_config);
+            record_recent_project(workspace_dir_, model_.project(), "", "", tid);
+            return tool_ok({
+                {"ok", true},
+                {"templateId", tid},
+                {"remixEngine", engine_used},
+                {"remixPremise", premise},
+                {"projectId", model_.project().id},
+                {"name", model_.project().name},
+                {"shotCount", model_.project().shots.size()},
+                {"subtitleCount", model_.project().subtitles.size()},
+                {"project", to_json(model_.project())}
+            });
+        }
+
+        if (action == "sync_feed") {
+            const std::string feed = args.value("feedUrlOrPath", "");
+            if (feed.empty()) return tool_error("manage_templates(action='sync_feed') requires 'feedUrlOrPath'");
+            std::string err;
+            nlohmann::json sync_res = sync_template_feed(ws, feed, &err);
+            if (sync_res.empty()) return tool_error(err);
+            return tool_ok(std::move(sync_res));
+        }
+
         return tool_error("Unknown manage_templates action: " + action);
     }
 
@@ -382,6 +429,84 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_features_tool(
                 model_.rollback_transaction();
                 return tool_error(std::string("manage_stage3d(capture_to_shot) failed: ") + e.what());
             }
+        }
+
+        if (action == "compile_blocking_2d") {
+            const nlohmann::json b_raw = (args.contains("blocking2d") && args.at("blocking2d").is_object())
+                ? args.at("blocking2d")
+                : nlohmann::json::object();
+            nlohmann::json compiled = compile_2d_blocking_prompt(b_raw);
+            if (args.value("persist", false)) {
+                std::lock_guard<std::mutex> lk(mu_);
+                model_.begin_transaction("stage3d_save_blocking_2d");
+                model_.project_mut_unsafe().extra_fields["blocking2d"] = compiled.value("blocking2d", normalize_blocking_2d_json(b_raw));
+                model_.commit_transaction();
+            }
+            return tool_ok(std::move(compiled));
+        }
+
+        if (action == "list_coverage_plans") {
+            nlohmann::json plans = list_coverage_plans_json();
+            return tool_ok({
+                {"ok", true},
+                {"count", plans.is_array() ? plans.size() : 0u},
+                {"plans", std::move(plans)}
+            });
+        }
+
+        if (action == "apply_coverage_plan") {
+            const std::string plan_id = args.value("planId", "");
+            if (plan_id.empty()) {
+                return tool_error("manage_stage3d(action='apply_coverage_plan') requires 'planId'");
+            }
+            nlohmann::json opts = nlohmann::json::object();
+            for (const char* k : {"actorA", "actorB", "actorC", "sceneContext", "aspectRatio"}) {
+                if (args.contains(k) && !args.at(k).is_null()) opts[k] = args.at(k);
+            }
+            std::lock_guard<std::mutex> lk(mu_);
+            model_.begin_transaction("stage3d_apply_coverage_plan");
+            std::string err;
+            nlohmann::json res = apply_coverage_plan_to_project(model_.project_mut_unsafe(), plan_id, opts, &err);
+            if (!err.empty() || !res.value("ok", false)) {
+                model_.rollback_transaction();
+                return tool_error(err.empty() ? "Failed to apply coverage plan" : err);
+            }
+            model_.commit_transaction();
+            res["canvasRevision"] = model_.project().canvas.revision;
+            return tool_ok(std::move(res));
+        }
+
+        if (action == "sync_blocking_2d") {
+            const std::string dir = args.value("direction", args.contains("blocking2d") ? "2d_to_3d" : "3d_to_2d");
+            nlohmann::json src_json;
+            if (dir == "3d_to_2d") {
+                if (args.contains("stage3d") && args.at("stage3d").is_object()) {
+                    src_json = args.at("stage3d");
+                } else {
+                    std::lock_guard<std::mutex> lk(mu_);
+                    const auto& ef = model_.project().extra_fields;
+                    src_json = (ef.is_object() && ef.contains("stage3d") && ef.at("stage3d").is_object())
+                        ? ef.at("stage3d")
+                        : *make_stage3d_preset_json("rooftop_noir");
+                }
+            } else {
+                src_json = (args.contains("blocking2d") && args.at("blocking2d").is_object())
+                    ? args.at("blocking2d")
+                    : normalize_blocking_2d_json(nlohmann::json::object());
+            }
+            nlohmann::json synced = sync_blocking_2d_with_stage3d(src_json, dir);
+            if (args.value("persist", true)) {
+                std::lock_guard<std::mutex> lk(mu_);
+                model_.begin_transaction("stage3d_sync_blocking_2d");
+                if (synced.contains("stage3d") && synced.at("stage3d").is_object()) {
+                    model_.project_mut_unsafe().extra_fields["stage3d"] = synced.at("stage3d");
+                }
+                if (synced.contains("blocking2d") && synced.at("blocking2d").is_object()) {
+                    model_.project_mut_unsafe().extra_fields["blocking2d"] = synced.at("blocking2d");
+                }
+                model_.commit_transaction();
+            }
+            return tool_ok(std::move(synced));
         }
 
         return tool_error("Unknown manage_stage3d action: " + action);
@@ -1001,6 +1126,214 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_features_tool(
         }
 
         return tool_error("Unknown manage_localization action: " + action);
+    }
+
+    if (name == "manage_providers") {
+        const std::string action = lower_ascii_mf(args.value("action", "list"));
+        if (action == "list") {
+            std::string err;
+            const ProvidersStore store = load_providers_store(&err);
+            nlohmann::json out = to_masked_json(store);
+            out["ok"] = true;
+            if (!err.empty()) out["warning"] = err;
+            return tool_ok(std::move(out));
+        }
+        if (action == "get") {
+            const std::string pid = args.value("providerId", "");
+            if (pid.empty()) return tool_error("manage_providers(action='get') requires 'providerId'");
+            const ProvidersStore store = load_providers_store();
+            auto p = find_provider_by_id(store, pid);
+            if (!p.has_value()) return tool_error("Provider not found: " + pid);
+            return tool_ok({{"ok", true}, {"provider", to_masked_json(*p)}});
+        }
+        if (action == "upsert") {
+            if (!args.contains("provider") || !args.at("provider").is_object()) {
+                return tool_error("manage_providers(action='upsert') requires 'provider' object");
+            }
+            nlohmann::json prov_obj = args.at("provider");
+            if (!prov_obj.contains("id") && args.contains("providerId")) {
+                prov_obj["id"] = args.at("providerId");
+            }
+            std::string err;
+            auto saved = upsert_provider_config(prov_obj, &err);
+            if (!saved.has_value()) return tool_error(err);
+            return tool_ok({
+                {"ok", true},
+                {"provider", to_masked_json(*saved)},
+                {"configPath", resolve_providers_config_path()}
+            });
+        }
+        if (action == "delete") {
+            const std::string pid = args.value("providerId", "");
+            if (pid.empty()) return tool_error("manage_providers(action='delete') requires 'providerId'");
+            std::string err;
+            if (!delete_provider_config(pid, &err)) return tool_error(err);
+            return tool_ok({{"ok", true}, {"deletedProviderId", pid}});
+        }
+        if (action == "set_routing") {
+            if (!args.contains("routing") || !args.at("routing").is_object()) {
+                return tool_error("manage_providers(action='set_routing') requires 'routing' object");
+            }
+            std::string err;
+            if (!update_provider_routing(args.at("routing"), &err)) return tool_error(err);
+            const ProvidersStore store = load_providers_store();
+            return tool_ok({{"ok", true}, {"routing", to_json(store.routing)}});
+        }
+        if (action == "list_presets") {
+            nlohmann::json presets = list_provider_presets_json();
+            bool all_zero = presets.is_array();
+            if (presets.is_array()) {
+                for (const auto& item : presets) {
+                    if (!item.is_object() || !item.value("zeroBundledWeights", false)) {
+                        all_zero = false;
+                        break;
+                    }
+                }
+            }
+            return tool_ok({
+                {"ok", true},
+                {"count", presets.is_array() ? presets.size() : 0u},
+                {"zeroBundledWeights", all_zero},
+                {"presets", std::move(presets)}
+            });
+        }
+        if (action == "test_connection") {
+            const std::string pid = args.value("providerId", "");
+            if (pid.empty()) return tool_error("manage_providers(action='test_connection') requires 'providerId'");
+            const int to_ms = args.value("timeoutMs", 5000);
+            return tool_ok(test_provider_connection(pid, to_ms));
+        }
+        return tool_error("Unknown manage_providers action: " + action);
+    }
+
+    if (name == "manage_series_bible") {
+        const std::string action = lower_ascii_mf(args.value("action", "list"));
+        std::string ws;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            ws = workspace_dir_;
+        }
+
+        if (action == "list") {
+            const auto all = list_series_bibles(ws);
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& b : all) arr.push_back(to_json(b));
+            return tool_ok({{"ok", true}, {"count", arr.size()}, {"bibles", std::move(arr)}});
+        }
+        if (action == "get") {
+            const std::string bid = args.value("bibleId", "");
+            if (bid.empty()) return tool_error("manage_series_bible(action='get') requires 'bibleId'");
+            std::string fpath, err;
+            auto b = load_series_bible(ws, bid, &fpath, &err);
+            if (!b.has_value()) return tool_error(err);
+            return tool_ok({{"ok", true}, {"filePath", fpath}, {"bible", to_json(*b)}});
+        }
+        if (action == "create" || action == "update") {
+            SeriesAssetBible b;
+            if (action == "update") {
+                const std::string bid = args.value("bibleId", "");
+                if (bid.empty()) return tool_error("manage_series_bible(action='update') requires 'bibleId'");
+                std::string err;
+                auto cur = load_series_bible(ws, bid, nullptr, &err);
+                if (!cur.has_value()) return tool_error(err);
+                b = std::move(*cur);
+                if (args.contains("title") && args.at("title").is_string()) b.title = args.at("title").get<std::string>();
+                if (args.contains("genre") && args.at("genre").is_string()) b.genre = args.at("genre").get<std::string>();
+                if (args.contains("aspectRatio") && args.at("aspectRatio").is_string()) b.aspect_ratio = args.at("aspectRatio").get<std::string>();
+                if (args.contains("visualStyleLock") && args.at("visualStyleLock").is_string()) b.visual_style_lock = args.at("visualStyleLock").get<std::string>();
+                nlohmann::json merged = to_json(b);
+                if (args.contains("characters") && args.at("characters").is_array()) merged["characters"] = args.at("characters");
+                if (args.contains("scenes") && args.at("scenes").is_array()) merged["scenes"] = args.at("scenes");
+                if (args.contains("props") && args.at("props").is_array()) merged["props"] = args.at("props");
+                b = series_bible_from_json(merged);
+            } else {
+                b = series_bible_from_json(args);
+                if (b.id.empty() && args.contains("bibleId")) b.id = args.value("bibleId", "");
+            }
+            std::string fpath, err;
+            auto saved = save_series_bible(ws, std::move(b), action == "update", &fpath, &err);
+            if (!saved.has_value()) return tool_error(err);
+            return tool_ok({{"ok", true}, {"filePath", fpath}, {"bible", to_json(*saved)}});
+        }
+        if (action == "delete") {
+            const std::string bid = args.value("bibleId", "");
+            if (bid.empty()) return tool_error("manage_series_bible(action='delete') requires 'bibleId'");
+            std::string err;
+            if (!delete_series_bible(ws, bid, &err)) return tool_error(err);
+            return tool_ok({{"ok", true}, {"deletedBibleId", bid}});
+        }
+        if (action == "promote_from_project") {
+            StudioProject proj;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                proj = model_.project();
+            }
+            std::string fpath, err;
+            auto saved = promote_project_to_series_bible(ws, proj, args, &fpath, &err);
+            if (!saved.has_value()) return tool_error(err);
+            return tool_ok({{"ok", true}, {"filePath", fpath}, {"bible", to_json(*saved)}});
+        }
+        if (action == "mount_to_project") {
+            const std::string bid = args.value("bibleId", "");
+            if (bid.empty()) return tool_error("manage_series_bible(action='mount_to_project') requires 'bibleId'");
+            std::string err;
+            auto b = load_series_bible(ws, bid, nullptr, &err);
+            if (!b.has_value()) return tool_error(err);
+            std::map<std::string, std::string> w_ov;
+            if (args.contains("wardrobeOverrides") && args.at("wardrobeOverrides").is_object()) {
+                for (auto it = args.at("wardrobeOverrides").begin(); it != args.at("wardrobeOverrides").end(); ++it) {
+                    if (it.value().is_string()) w_ov[it.key()] = it.value().get<std::string>();
+                }
+            }
+            const bool apply_lock = args.value("applyStyleLock", true);
+            std::lock_guard<std::mutex> lk(mu_);
+            StudioProject proj = model_.project();
+            nlohmann::json report = mount_series_bible_to_project(proj, *b, w_ov, apply_lock);
+            model_.reset(std::move(proj), model_.project_file_path());
+            model_.sync_canvas_from_project(false);
+            return tool_ok(std::move(report));
+        }
+        if (action == "check_sync") {
+            StudioProject proj;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                proj = model_.project();
+            }
+            return tool_ok(check_project_series_bible_sync(ws, proj));
+        }
+        if (action == "export_bundle") {
+            const std::string bid = args.value("bibleId", "");
+            if (bid.empty()) return tool_error("manage_series_bible(action='export_bundle') requires 'bibleId'");
+            std::string err;
+            auto b = load_series_bible(ws, bid, nullptr, &err);
+            if (!b.has_value()) return tool_error(err);
+            const std::string out_p = args.value("outputPath", "");
+            nlohmann::json res = export_series_bible_bundle(ws, *b, out_p, &err);
+            if (res.empty()) return tool_error(err);
+            return tool_ok(std::move(res));
+        }
+        if (action == "import_bundle") {
+            if (!args.contains("bundleJson")) {
+                return tool_error("manage_series_bible(action='import_bundle') requires 'bundleJson'");
+            }
+            nlohmann::json parsed;
+            if (args.at("bundleJson").is_string()) {
+                try {
+                    parsed = nlohmann::json::parse(args.at("bundleJson").get<std::string>());
+                } catch (const std::exception& e) {
+                    return tool_error(std::string("Invalid bundleJson string: ") + e.what());
+                }
+            } else if (args.at("bundleJson").is_object()) {
+                parsed = args.at("bundleJson");
+            } else {
+                return tool_error("bundleJson must be a JSON string or object");
+            }
+            std::string fpath, err;
+            auto saved = import_series_bible_bundle(ws, parsed, &fpath, &err);
+            if (!saved.has_value()) return tool_error(err);
+            return tool_ok({{"ok", true}, {"filePath", fpath}, {"bible", to_json(*saved)}});
+        }
+        return tool_error("Unknown manage_series_bible action: " + action);
     }
 
     return std::nullopt;

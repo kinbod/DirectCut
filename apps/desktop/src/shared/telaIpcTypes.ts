@@ -152,9 +152,11 @@ export interface DirectCutTelaApi {
   ) => Promise<TelaAdoptModelDirResult>
   listPacks: (opts?: { quantVariant?: ModelQuantVariant; gpu?: GpuHardwareProfile }) => Promise<ModelPackStatus[]>
   downloadPacks: (req: TelaDownloadPacksRequest) => Promise<TelaDownloadPacksResult>
-  pauseDownload: (id: string) => Promise<boolean>
-  resumeDownload: (id: string) => Promise<boolean>
+  pauseDownload: (id?: string) => Promise<boolean | number>
+  resumeDownload: (id?: string) => Promise<boolean | number>
   cancelDownload: (id?: string) => Promise<{ ok: boolean; canceled: number }>
+  clearFinishedDownloads?: () => Promise<{ ok: boolean; cleared: number; queue?: DownloadProgressEvent['queue'] }>
+  removeDownload?: (id: string) => Promise<{ ok: boolean; removed: boolean; queue?: DownloadProgressEvent['queue'] }>
   inspectDeletePackImpact: (packId: string) => Promise<{ ok: boolean; impact?: DeletePackImpact; error?: string }>
   deletePack: (packId: string, opts?: { deleteDiskFiles?: boolean }) => Promise<DeletePackResult>
   importCustomModel: (

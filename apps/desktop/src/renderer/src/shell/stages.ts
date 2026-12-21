@@ -13,6 +13,7 @@ export type ShellSubModeId =
   | 'mode-assets'
   | 'mode-image'
   | 'mode-upscale'
+  | 'mode-music'
   | 'mode-canvas'
   | 'mode-director3d'
   | 'mode-interactive'
@@ -133,6 +134,16 @@ export const SHELL_STAGES: StageDef[] = [
         labelEn: 'Upscale',
         titleZh: 'RelayVSR / SeedVR2 高清视频与图像超分',
         titleEn: 'RelayVSR / SeedVR2 video & image super-resolution',
+        requiresAi: true
+      },
+      {
+        id: 'mode-music',
+        stage: 'assets',
+        icon: 'music',
+        labelZh: '配乐工坊',
+        labelEn: 'Music Studio',
+        titleZh: 'YuE2 AI 词曲创作、ABC 乐谱、纯净干声与卡拉 OK 歌词字幕',
+        titleEn: 'YuE2 AI songwriting, ABC score, clean stems & karaoke captions',
         requiresAi: true
       }
     ]

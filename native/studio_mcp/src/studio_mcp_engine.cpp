@@ -7,6 +7,7 @@
 #include "directstudio/studio_audit.hpp"
 #include "directstudio/studio_features.hpp"
 #include "directstudio/studio_templates.hpp"
+#include "directstudio/take_ranker.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -797,30 +798,74 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
     }
 
     if (name == "manage_takes") {
-        const std::string id = args.value("shotId", "");
+        const std::string id = args.contains("shotId") && args.at("shotId").is_string()
+            ? args.at("shotId").get<std::string>()
+            : args.value("shot_id", "");
         const std::string action = args.value("action", "list");
+        const std::string req_take_id = args.contains("takeId") && args.at("takeId").is_string()
+            ? args.at("takeId").get<std::string>()
+            : args.value("take_id", "");
+        const std::string req_weights_path = args.contains("weightsPath") && args.at("weightsPath").is_string()
+            ? args.at("weightsPath").get<std::string>()
+            : args.value("weights_path", "");
+
         std::lock_guard<std::mutex> lk(mu_);
-        const StudioShot* s = model_.project().find_shot(id);
-        if (!s) return tool_error("Shot not found: " + id);
+        StudioShot* s_mut = model_.project_mut_unsafe().find_shot_mut(id);
+        if (!s_mut) return tool_error("Shot not found: " + id);
 
         if (action == "list") {
             nlohmann::json arr = nlohmann::json::array();
-            for (const auto& t : s->takes) arr.push_back(to_json(t));
+            for (const auto& t : s_mut->takes) arr.push_back(to_json(t));
             return tool_ok({
                 {"ok", true},
                 {"shotId", id},
-                {"activeTakeId", s->active_take_id.value_or("")},
+                {"activeTakeId", s_mut->active_take_id.value_or("")},
                 {"takes", arr}
             });
         }
-        if (action == "set_active") {
-            const std::string tid = args.value("takeId", "");
-            if (!model_.set_active_take(id, tid)) return tool_error("Take not found: " + tid);
-            return tool_ok({{"ok", true}, {"shotId", id}, {"activeTakeId", tid}});
+        if (action == "set_active" || action == "select") {
+            if (!model_.set_active_take(id, req_take_id)) return tool_error("Take not found: " + req_take_id);
+            nlohmann::json resp = {{"ok", true}, {"shotId", id}, {"activeTakeId", req_take_id}};
+            if (action == "select") {
+                StudioShot* updated_s = model_.project_mut_unsafe().find_shot_mut(id);
+                const ShotTake* picked_tk = updated_s ? updated_s->find_take(req_take_id) : nullptr;
+                bool updated_weights = false;
+                RankWeights weights = load_rank_weights(req_weights_path);
+                if (updated_s && picked_tk) {
+                    int scored_count = 0;
+                    for (const auto& t : updated_s->takes) {
+                        if (t.extra_fields.is_object() &&
+                            (t.extra_fields.contains("rankScore") || t.extra_fields.contains("rankBreakdown"))) {
+                            ++scored_count;
+                        }
+                    }
+                    if (scored_count >= 2) {
+                        auto get_breakdown = [&](const ShotTake& t) -> TakeScoreBreakdown {
+                            if (t.extra_fields.is_object() && t.extra_fields.contains("rankBreakdown") &&
+                                t.extra_fields.at("rankBreakdown").is_object()) {
+                                return take_score_breakdown_from_json(t.extra_fields.at("rankBreakdown"));
+                            }
+                            return score_take(*updated_s, t, weights).scores;
+                        };
+                        const TakeScoreBreakdown picked_scores = get_breakdown(*picked_tk);
+                        std::vector<TakeScoreBreakdown> others;
+                        for (const auto& t : updated_s->takes) {
+                            if (t.id == picked_tk->id) continue;
+                            others.push_back(get_breakdown(t));
+                        }
+                        if (!others.empty()) {
+                            weights = record_pick_and_update_weights(picked_scores, others, req_weights_path);
+                            updated_weights = true;
+                        }
+                    }
+                }
+                resp["weightsUpdated"] = updated_weights;
+                resp["weights"] = to_json(weights);
+            }
+            return tool_ok(resp);
         }
         if (action == "delete") {
-            const std::string tid = args.value("takeId", "");
-            if (!model_.delete_take(id, tid)) return tool_error("Take not found: " + tid);
+            if (!model_.delete_take(id, req_take_id)) return tool_error("Take not found: " + req_take_id);
             const auto* updated = model_.project().find_shot(id);
             return tool_ok({{"ok", true}, {"shotId", id}, {"activeTakeId", updated->active_take_id.value_or("")}});
         }
@@ -829,6 +874,127 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_core_tool(const std::str
             ShotTake t = take_from_json(args.at("take"));
             const std::string tid = model_.add_take(id, std::move(t), true);
             return tool_ok({{"ok", true}, {"shotId", id}, {"takeId", tid}});
+        }
+        if (action == "rank") {
+            std::vector<std::string> take_ids;
+            if (args.contains("takeIds") && args.at("takeIds").is_array()) {
+                for (const auto& v : args.at("takeIds")) {
+                    if (v.is_string()) take_ids.push_back(v.get<std::string>());
+                }
+            } else if (args.contains("take_ids") && args.at("take_ids").is_array()) {
+                for (const auto& v : args.at("take_ids")) {
+                    if (v.is_string()) take_ids.push_back(v.get<std::string>());
+                }
+            }
+            nlohmann::json hints_by_take = nlohmann::json::object();
+            if (args.contains("hintsByTake") && args.at("hintsByTake").is_object()) {
+                hints_by_take = args.at("hintsByTake");
+            } else if (args.contains("hints_by_take") && args.at("hints_by_take").is_object()) {
+                hints_by_take = args.at("hints_by_take");
+            } else if (args.contains("hints") && args.at("hints").is_object()) {
+                hints_by_take = args.at("hints");
+            }
+            const RankWeights weights = load_rank_weights(req_weights_path);
+            const auto ranked = rank_shot_takes(*s_mut, take_ids, weights, hints_by_take);
+            nlohmann::json ranked_arr = nlohmann::json::array();
+            for (const auto& r : ranked) {
+                for (auto& t : s_mut->takes) {
+                    if (t.id == r.take_id) {
+                        if (!t.extra_fields.is_object()) t.extra_fields = nlohmann::json::object();
+                        t.extra_fields["rankScore"] = r.scores.total_weighted;
+                        t.extra_fields["rankBreakdown"] = to_json(r.scores);
+                        t.extra_fields["cleanStretch"] = to_json(r.clean_stretch);
+                        t.extra_fields["unexpectedCutsSec"] = r.unexpected_cuts_sec;
+                        t.extra_fields["defects"] = r.defects;
+                        break;
+                    }
+                }
+                ranked_arr.push_back(to_json(r));
+            }
+            const std::string best_id = ranked.empty() ? std::string{} : ranked.front().take_id;
+            return tool_ok({
+                {"ok", true},
+                {"shotId", id},
+                {"ranked", std::move(ranked_arr)},
+                {"bestTakeId", best_id},
+                {"weights", to_json(weights)}
+            });
+        }
+        if (action == "record_pick") {
+            const std::string picked_id = !req_take_id.empty() ? req_take_id : s_mut->active_take_id.value_or("");
+            const ShotTake* picked_tk = picked_id.empty() ? s_mut->resolved_take() : s_mut->find_take(picked_id);
+            if (!picked_tk) return tool_error("manage_takes action=record_pick: take not found: " + picked_id);
+
+            const RankWeights cur_weights = load_rank_weights(req_weights_path);
+            auto get_scores = [&](const ShotTake& t) -> TakeScoreBreakdown {
+                if (t.extra_fields.is_object() && t.extra_fields.contains("rankBreakdown") &&
+                    t.extra_fields.at("rankBreakdown").is_object()) {
+                    return take_score_breakdown_from_json(t.extra_fields.at("rankBreakdown"));
+                }
+                return score_take(*s_mut, t, cur_weights).scores;
+            };
+
+            const TakeScoreBreakdown picked_scores = get_scores(*picked_tk);
+            std::vector<TakeScoreBreakdown> others;
+            for (const auto& t : s_mut->takes) {
+                if (t.id == picked_tk->id) continue;
+                others.push_back(get_scores(t));
+            }
+            const bool updated = !others.empty();
+            const RankWeights new_weights = updated
+                ? record_pick_and_update_weights(picked_scores, others, req_weights_path)
+                : cur_weights;
+            return tool_ok({
+                {"ok", true},
+                {"shotId", id},
+                {"pickedTakeId", picked_tk->id},
+                {"weights", to_json(new_weights)},
+                {"updated", updated}
+            });
+        }
+        if (action == "review_memory") {
+            std::vector<ReviewIssue> issues;
+            if (args.contains("issues") && args.at("issues").is_array()) {
+                issues = review_issues_from_json(args.at("issues"));
+            }
+            CleanStretch cs;
+            if (args.contains("cleanStretch") && args.at("cleanStretch").is_object()) {
+                cs = clean_stretch_from_json(args.at("cleanStretch"));
+            } else if (args.contains("clean_stretch") && args.at("clean_stretch").is_object()) {
+                cs = clean_stretch_from_json(args.at("clean_stretch"));
+            } else {
+                const ShotTake* ref_tk = !req_take_id.empty() ? s_mut->find_take(req_take_id) : s_mut->resolved_take();
+                if (ref_tk && ref_tk->extra_fields.is_object() &&
+                    ref_tk->extra_fields.contains("cleanStretch") &&
+                    ref_tk->extra_fields.at("cleanStretch").is_object()) {
+                    cs = clean_stretch_from_json(ref_tk->extra_fields.at("cleanStretch"));
+                } else if (ref_tk) {
+                    const auto rr = score_take(*s_mut, *ref_tk, load_rank_weights(req_weights_path));
+                    cs = rr.clean_stretch;
+                    if (issues.empty()) {
+                        for (const auto& d : rr.defects) {
+                            issues.push_back({d, "warning", d});
+                        }
+                    }
+                }
+            }
+            if (issues.empty() && !args.contains("issues")) {
+                const auto ranked = rank_shot_takes(*s_mut, {}, load_rank_weights(req_weights_path));
+                if (!ranked.empty()) {
+                    if (cs.duration_sec <= 0.0) cs = ranked.front().clean_stretch;
+                    for (const auto& d : ranked.front().defects) {
+                        issues.push_back({d, "warning", d});
+                    }
+                }
+            }
+            const std::string strategy_hint = args.contains("strategyHint") && args.at("strategyHint").is_string()
+                ? args.at("strategyHint").get<std::string>()
+                : args.value("strategy_hint", "revise_prompt");
+            const auto mem = evaluate_review_memory(*s_mut, issues, cs, strategy_hint);
+            nlohmann::json out = to_json(mem);
+            out["ok"] = true;
+            out["shotId"] = id;
+            return tool_ok(out);
         }
         return tool_error("Unknown manage_takes action: " + action);
     }

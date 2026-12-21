@@ -11,7 +11,8 @@ import {
   type OpenDialogOptions,
   type SaveDialogOptions
 } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { MCP_SSOT_TOOL_COUNT, resolveMcpToolAlias } from '../shared/mcpGeneratedCatalog'
 import {
@@ -25,11 +26,38 @@ import {
 } from '../shared/mcpBridgeHelpers'
 import type { DesktopExportQueue } from './exportQueue'
 import type { DesktopFolderWatcher } from './folderWatcher'
+import { getSharedDirectorNoteStore } from './directorNoteStore'
+import { getSharedGpuSerialMutex } from './gpuSerialMutex'
+import { getSharedOvernightHuntManager } from './overnightHuntManager'
+import { getSharedRenderEtaPredictor } from './renderEtaPredictor'
+import { getSharedSpendDeskManager } from './spendDeskManager'
+import { fetchSafeWebsiteSnapshot } from './websiteSizzleFetcher'
+import { explainRenderFailure, type FailureExplainLang } from '../shared/renderFailureExplainer'
+import type { RenderEtaRequest, SpendPolicy } from '../shared/spendDeskTypes'
+import { getSharedAgentCrewManager } from './studio/agentCrewManager'
+import type { CrewRole, DirectorNoteAnchorKind, DirectorNoteStatus } from '../shared/agentCrewTypes'
 import { loadMagicConfig, saveMagicConfig, type MagicProviderKind } from './magicOrchestrator'
 import type { DesktopMcpAugmentResult, DesktopMcpToolDelegate, DesktopMcpToolResult } from './mcpServer'
 import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
 import { resolveModelsDir } from './modelManager'
-import { getEngineStatus, getNativeAddon } from './nativeBridge'
+import { getEngineStatus, getNativeAddon, markNativeProjectTouched } from './nativeBridge'
+import type { MusicStudioManager } from './musicStudioManager'
+import {
+  compareAbc,
+  compileEventsToAbc,
+  compileMusicStyle,
+  inspectAbc,
+  instrumentalizeAbc,
+  stripAbcChords
+} from '../shared/yue2AbcEngine'
+import type {
+  AbcCompileEventInput,
+  AbcVoiceName,
+  MusicHarmonyOptions,
+  MusicShotSliceInput,
+  MusicStemEngine,
+  MusicStyleSpec
+} from '../shared/musicStudioTypes'
 import type { TelaEngineManager } from './telaEngineManager'
 import type { ModelPresetId } from '../shared/telaEngineTypes'
 import type { DesktopUpdater } from './updater'
@@ -55,6 +83,8 @@ export interface DesktopMcpBridgeDeps {
   getFolderWatcher: () => DesktopFolderWatcher | null
   getUpdater: () => DesktopUpdater | null
   getTelaEngineManager?: () => TelaEngineManager | null
+  getMusicStudioManager?: () => MusicStudioManager | null
+  onProjectMutated?: (updatedRoomJson: string) => void
   onUiStatePatched: (patch: Record<string, unknown>) => void
 }
 
@@ -168,7 +198,11 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
     'model_manager',
     'set_ui_state',
     'get_hardware_and_tela_status',
-    'manage_engine'
+    'manage_engine',
+    'render_shot_draft',
+    'refine_shot',
+    'upscale_media',
+    'generate_asset_image'
   ])
 
   const mergeTelaStatusSnapshot = (
@@ -234,7 +268,601 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
 
   const delegate: DesktopMcpToolDelegate = {
     shouldAugmentToolResult: (toolName: string) => augmentedTools.has(toolName),
-    async interceptToolCall(toolName, args): Promise<DesktopMcpToolResult | null> {
+    async interceptToolCall(toolName, args, ctx): Promise<DesktopMcpToolResult | null> {
+      const dispatchNativeTool = async (
+        targetTool: string,
+        targetArgs: Record<string, unknown>
+      ): Promise<{ ok: boolean; data: Record<string, unknown>; mutated: boolean; updatedRoomJson?: string }> => {
+        const addon = getNativeAddon()
+        if (!addon?.mcpDispatch) {
+          return { ok: false, data: { error: 'Native MCP engine not loaded' }, mutated: false }
+        }
+        try {
+          const reqStr = JSON.stringify({
+            jsonrpc: '2.0',
+            id: Date.now(),
+            method: 'tools/call',
+            params: { name: targetTool, arguments: targetArgs }
+          })
+          const res = addon.mcpDispatchAsync
+            ? await addon.mcpDispatchAsync(reqStr, ctx?.clientName || 'DirectCutMusic', ctx?.draftToken || '')
+            : addon.mcpDispatch(reqStr, ctx?.clientName || 'DirectCutMusic', ctx?.draftToken || '')
+          if (res.liveProjectMutated) {
+            markNativeProjectTouched()
+            if (res.updatedRoomJson && ctx?.clientName !== 'DirectCutUI') {
+              deps.onProjectMutated?.(res.updatedRoomJson)
+            }
+          }
+          const rpc = JSON.parse(res.responseJson) as {
+            result?: { isError?: boolean; content?: Array<{ type?: string; text?: string }> }
+            error?: unknown
+          }
+          if (rpc.error) {
+            return { ok: false, data: { error: JSON.stringify(rpc.error) }, mutated: false }
+          }
+          const text = rpc.result?.content?.[0]?.text || '{}'
+          let parsed: Record<string, unknown> = {}
+          try {
+            const p = JSON.parse(text) as unknown
+            if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p as Record<string, unknown>
+          } catch {
+            parsed = { text }
+          }
+          return {
+            ok: !rpc.result?.isError,
+            data: parsed,
+            mutated: Boolean(res.liveProjectMutated),
+            updatedRoomJson: res.liveProjectMutated ? res.updatedRoomJson : undefined
+          }
+        } catch (err) {
+          return {
+            ok: false,
+            data: { error: err instanceof Error ? err.message : String(err) },
+            mutated: false
+          }
+        }
+      }
+
+      const fmtSrtTime = (sec: number): string => {
+        const clamped = Math.max(0, sec)
+        const hh = Math.floor(clamped / 3600)
+        const mm = Math.floor((clamped % 3600) / 60)
+        const ss = Math.floor(clamped % 60)
+        const ms = Math.round((clamped - Math.floor(clamped)) * 1000)
+        return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')},${String(Math.min(999, ms)).padStart(3, '0')}`
+      }
+
+      // #142 manage_music_studio -> Pure TS YuE2 ABC Engine & external YuE2 Studio bridge (19 actions)
+      if (toolName === 'manage_music_studio') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
+        const musicMgr = deps.getMusicStudioManager?.() ?? null
+
+        // Pure CPU actions work even without external YuE2 Studio installed
+        if (action === 'compile_style') {
+          const rawSpec =
+            args.style_spec && typeof args.style_spec === 'object' && !Array.isArray(args.style_spec)
+              ? (args.style_spec as MusicStyleSpec)
+              : {}
+          const spec: MusicStyleSpec = {
+            ...rawSpec,
+            ...(typeof args.instrumental === 'boolean' ? { instrumental: args.instrumental } : {}),
+            ...(typeof args.abc === 'string' ? { abc: args.abc } : {})
+          }
+          const compiled = compileMusicStyle(spec)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...compiled } }
+        }
+        if (action === 'abc_inspect') {
+          const abc = typeof args.abc === 'string' ? args.abc : ''
+          if (!abc.trim()) {
+            return { ok: false, data: { ok: false, action, error: 'abc_inspect requires non-empty abc string.' } }
+          }
+          try {
+            const report = inspectAbc(abc)
+            return { ok: true, data: { ok: true, action, mode: 'desktop', report } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+        if (action === 'abc_compare') {
+          const before = typeof args.abc === 'string' ? args.abc : ''
+          const after = typeof args.abc_after === 'string' ? args.abc_after : ''
+          if (!before.trim() || !after.trim()) {
+            return { ok: false, data: { ok: false, action, error: 'abc_compare requires both abc and abc_after.' } }
+          }
+          try {
+            const voicesRaw = typeof args.voices === 'string' ? args.voices : 'both'
+            const voices: 'both' | AbcVoiceName =
+              voicesRaw === 'Vocal' || voicesRaw === 'Ins' ? voicesRaw : 'both'
+            const report = compareAbc(before, after, {
+              voices,
+              allowTempoChange: args.allow_tempo_change === true
+            })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', report } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+        if (action === 'abc_strip_chords') {
+          const abc = typeof args.abc === 'string' ? args.abc : ''
+          if (!abc.trim()) {
+            return { ok: false, data: { ok: false, action, error: 'abc_strip_chords requires non-empty abc string.' } }
+          }
+          try {
+            const keepRaw = typeof args.keep_voice === 'string' ? args.keep_voice : 'both'
+            const keepVoice: 'both' | AbcVoiceName =
+              keepRaw === 'Vocal' || keepRaw === 'Ins' ? keepRaw : 'both'
+            const stripped = stripAbcChords(abc, keepVoice)
+            return { ok: true, data: { ok: true, action, mode: 'desktop', abc: stripped, keep_voice: keepVoice } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+        if (action === 'abc_compile') {
+          const events = args.events
+          if (!events || typeof events !== 'object' || Array.isArray(events)) {
+            return { ok: false, data: { ok: false, action, error: 'abc_compile requires events object.' } }
+          }
+          try {
+            const compiled = compileEventsToAbc(events as AbcCompileEventInput)
+            return { ok: true, data: { ok: true, action, mode: 'desktop', ...compiled } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+        if (action === 'abc_instrumentalize') {
+          const abc = typeof args.abc === 'string' ? args.abc : ''
+          if (!abc.trim()) {
+            return { ok: false, data: { ok: false, action, error: 'abc_instrumentalize requires non-empty abc string.' } }
+          }
+          try {
+            const overlap = args.overlap === 'error' ? 'error' : 'vocal'
+            const keepChords = args.keep_chords !== false
+            const result = instrumentalizeAbc(abc, { overlap, keepChords })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', ...result } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+
+        if (!musicMgr) {
+          return { ok: false, data: { ok: false, action, error: 'MusicStudioManager is unavailable.' } }
+        }
+
+        if (action === 'status') {
+          const snap = await musicMgr.getStatus()
+          return { ok: true, data: { action, mode: 'desktop', ...snap } }
+        }
+        if (action === 'configure') {
+          musicMgr.configure({
+            ...(typeof args.install_dir === 'string' ? { installDir: args.install_dir } : {}),
+            ...(typeof args.mcp_url === 'string' ? { mcpUrl: args.mcp_url } : {}),
+            ...(typeof args.auto_pause_vram === 'boolean' ? { autoPauseVram: args.auto_pause_vram } : {})
+          })
+          const snap = await musicMgr.getStatus()
+          return { ok: true, data: { action, mode: 'desktop', ...snap } }
+        }
+        if (action === 'engine_pause') {
+          const paused = await musicMgr.enginePause()
+          return { ok: true, data: { ok: true, action, mode: 'desktop', result: paused } }
+        }
+        if (action === 'engine_resume') {
+          const resumed = await musicMgr.engineResume()
+          return { ok: true, data: { ok: true, action, mode: 'desktop', result: resumed } }
+        }
+        if (action === 'list_loras') {
+          const loras = musicMgr.listLocalLoras()
+          return { ok: true, data: { ok: true, action, mode: 'desktop', count: loras.length, loras } }
+        }
+        if (action === 'compose_score') {
+          const res = await musicMgr.composeScore(args)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...res } }
+        }
+        if (action === 'transcribe_score') {
+          const payload: Record<string, unknown> = {}
+          if (typeof args.input_path === 'string') payload.path = args.input_path
+          if (typeof args.song_id === 'string') payload.song_id = args.song_id
+          if (typeof args.melody_only === 'boolean') payload.melody_only = args.melody_only
+          const res = await musicMgr.transcribeScore(payload)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...res } }
+        }
+        if (action === 'restore_audio') {
+          const payload: Record<string, unknown> = {}
+          if (typeof args.input_path === 'string') payload.path = args.input_path
+          if (typeof args.song_id === 'string') payload.song_id = args.song_id
+          const res = await musicMgr.restoreAudio(payload)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...res } }
+        }
+        if (action === 'list_music_engines') {
+          const snap = await musicMgr.listMusicEngines()
+          return { ok: true, data: { action, mode: 'desktop', ...snap } }
+        }
+        if (action === 'music_pair_unload') {
+          const res = await musicMgr.unloadMusicPair()
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...res } }
+        }
+        if (action === 'install_music_recipe') {
+          const res = await musicMgr.installMusicRecipe({
+            recipeEngine:
+              typeof args.recipe_engine === 'string'
+                ? args.recipe_engine
+                : typeof args.recipeEngine === 'string'
+                  ? args.recipeEngine
+                  : undefined,
+            recipeModel:
+              typeof args.recipe_model === 'string'
+                ? args.recipe_model
+                : typeof args.recipeModel === 'string'
+                  ? args.recipeModel
+                  : undefined,
+            confirmInstall: args.confirm_install === true || args.confirmInstall === true
+          })
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'raw_mcp') {
+          const mcpTool = typeof args.mcp_tool === 'string' ? args.mcp_tool.trim() : ''
+          if (!mcpTool) {
+            return { ok: false, data: { ok: false, action, error: 'raw_mcp requires mcp_tool name.' } }
+          }
+          const mcpArgs =
+            args.mcp_args && typeof args.mcp_args === 'object' && !Array.isArray(args.mcp_args)
+              ? (args.mcp_args as Record<string, unknown>)
+              : {}
+          const result = await musicMgr.rawMcp(mcpTool, mcpArgs)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', mcp_tool: mcpTool, result } }
+        }
+        if (action === 'create_song') {
+          const rawHarmony = args.harmony
+          const harmony: MusicHarmonyOptions | false | undefined =
+            rawHarmony === false
+              ? false
+              : rawHarmony && typeof rawHarmony === 'object' && !Array.isArray(rawHarmony)
+                ? (rawHarmony as MusicHarmonyOptions)
+                : undefined
+          const rawSpec =
+            args.style_spec && typeof args.style_spec === 'object' && !Array.isArray(args.style_spec)
+              ? (args.style_spec as MusicStyleSpec)
+              : undefined
+          const rawPreset = typeof args.engine_preset === 'string' ? args.engine_preset.trim() : typeof args.enginePreset === 'string' ? args.enginePreset.trim() : ''
+          const enginePreset =
+            rawPreset === 'ace_compose_yue2_render' ||
+            rawPreset === 'ace_flash' ||
+            rawPreset === 'yue2' ||
+            rawPreset === 'minimax_music3' ||
+            rawPreset === 'acestep_1_5'
+              ? rawPreset
+              : 'yue2'
+          const rawBackend = typeof args.ace_backend === 'string' ? args.ace_backend.trim() : typeof args.aceBackend === 'string' ? args.aceBackend.trim() : ''
+          const aceBackend =
+            rawBackend === 'acemusic-cpp' || rawBackend === 'hotstep' || rawBackend === 'audio.cpp'
+              ? rawBackend
+              : undefined
+          const rawVariant = typeof args.ace_variant === 'string' ? args.ace_variant.trim().toLowerCase() : typeof args.aceVariant === 'string' ? args.aceVariant.trim().toLowerCase() : ''
+          const aceVariant =
+            rawVariant === 'bf16' ||
+            rawVariant === 'q8_0' ||
+            rawVariant === 'q6_k' ||
+            rawVariant === 'q4_k_m' ||
+            rawVariant === 'q4_0' ||
+            rawVariant === 'f16'
+              ? rawVariant
+              : undefined
+          const rawSampler = typeof args.sampler_mode === 'string' ? args.sampler_mode.trim().toLowerCase() : ''
+          const samplerMode =
+            rawSampler === 'ab3' || rawSampler === 'euler' || rawSampler === 'midpoint'
+              ? rawSampler
+              : undefined
+          const rawRedo = typeof args.redo === 'string' ? args.redo.trim() : ''
+          const redo = rawRedo === '12' || rawRedo === '16' || rawRedo === '32' ? rawRedo : undefined
+          const rawAsMode = typeof args.acestep_mode === 'string' ? args.acestep_mode.trim().toLowerCase() : ''
+          const acestepMode =
+            rawAsMode === 'create' || rawAsMode === 'plan' || rawAsMode === 'understand' || rawAsMode === 'repaint'
+              ? rawAsMode
+              : undefined
+          const res = await musicMgr.createSong({
+            title: typeof args.title === 'string' ? args.title : undefined,
+            style: typeof args.style === 'string' ? args.style : undefined,
+            styleSpec: rawSpec,
+            lyrics: typeof args.lyrics === 'string' ? args.lyrics : undefined,
+            instrumental: args.instrumental === true,
+            abc: typeof args.abc === 'string' ? args.abc : undefined,
+            lora: typeof args.lora === 'string' ? args.lora : undefined,
+            harmony,
+            outputDir: typeof args.out_dir === 'string' ? args.out_dir : undefined,
+            sampleRate: typeof args.sample_rate === 'number' ? args.sample_rate : undefined,
+            bitDepth: args.bit_depth === 24 ? 24 : 16,
+            targetLufs: typeof args.target_lufs === 'number' ? args.target_lufs : undefined,
+            ceilingDbtp: typeof args.ceiling_dbtp === 'number' ? args.ceiling_dbtp : undefined,
+            seed: typeof args.seed === 'number' ? args.seed : undefined,
+            autoPauseVram: typeof args.auto_pause_vram === 'boolean' ? args.auto_pause_vram : undefined,
+            enginePreset,
+            musicSource:
+              args.music_source && typeof args.music_source === 'object' && !Array.isArray(args.music_source)
+                ? (args.music_source as Record<string, unknown>)
+                : undefined,
+            aceBackend,
+            aceVariant,
+            loopDepth: typeof args.loop_depth === 'number' ? args.loop_depth : undefined,
+            samplerMode,
+            steps: typeof args.steps === 'number' ? args.steps : undefined,
+            redo,
+            keyscale: typeof args.keyscale === 'string' ? args.keyscale : undefined,
+            timesignature: typeof args.timesignature === 'string' ? args.timesignature : undefined,
+            synthBatchSize: typeof args.synth_batch_size === 'number' ? args.synth_batch_size : undefined,
+            acestepMode,
+            durationSec: typeof args.duration_sec === 'number' ? args.duration_sec : undefined,
+            songId: typeof args.song_id === 'string' ? args.song_id : undefined
+          })
+          let updatedRoomJson: string | undefined
+          if (res.ok && res.wavPath && (args.import_to_timeline !== false || args.add_to_timeline === true)) {
+            const imp = await dispatchNativeTool('import_media', { paths: [res.wavPath] })
+            if (imp.updatedRoomJson) updatedRoomJson = imp.updatedRoomJson
+            const assetIds = Array.isArray(imp.data.imported)
+              ? (imp.data.imported as Array<{ id?: string; asset_id?: string }>)
+              : Array.isArray(imp.data.assets)
+                ? (imp.data.assets as Array<{ id?: string; asset_id?: string }>)
+                : []
+            const assetId = assetIds[0]?.id || assetIds[0]?.asset_id || (typeof imp.data.asset_id === 'string' ? imp.data.asset_id : undefined)
+            if (assetId) {
+              res.importedAssetId = assetId
+              if (args.add_to_timeline === true) {
+                const addRes = await dispatchNativeTool('add_clip', {
+                  asset_id: assetId,
+                  track: 'A2',
+                  start: 0
+                })
+                if (addRes.updatedRoomJson) updatedRoomJson = addRes.updatedRoomJson
+              }
+            }
+          }
+          return {
+            ok: res.ok,
+            data: { action, mode: 'desktop', ...res, ...(updatedRoomJson ? { updatedRoomJson } : {}) }
+          }
+        }
+        if (action === 'split_stems') {
+          const inputPath = typeof args.input_path === 'string' ? args.input_path.trim() : ''
+          if (!inputPath) {
+            return { ok: false, data: { ok: false, action, error: 'split_stems requires input_path.' } }
+          }
+          const rawEngine = typeof args.stem_engine === 'string' ? args.stem_engine.trim().toLowerCase() : ''
+          const engine: MusicStemEngine | 'auto' =
+            rawEngine === 'bsroformer'
+              ? 'bsroformer'
+              : rawEngine === 'htdemucs_6stems' || args.export_6stems === true
+                ? 'htdemucs_6stems'
+                : 'auto'
+          const res = await musicMgr.separateStemsLocal(inputPath, {
+            engine,
+            outputDir: typeof args.out_dir === 'string' ? args.out_dir : undefined,
+            autoPauseVram: typeof args.auto_pause_vram === 'boolean' ? args.auto_pause_vram : undefined
+          })
+          let updatedRoomJson: string | undefined
+          if (res.ok && args.import_to_timeline === true && res.stems.length > 0) {
+            const paths = res.stems.map((s) => s.path).filter((p) => existsSync(p))
+            if (paths.length > 0) {
+              const imp = await dispatchNativeTool('import_media', { paths })
+              if (imp.updatedRoomJson) updatedRoomJson = imp.updatedRoomJson
+              const importedList = (imp.data.imported ?? imp.data.assets ?? []) as Array<{ id?: string; asset_id?: string; path?: string }>
+              const assetIds: string[] = []
+              for (let i = 0; i < importedList.length; i += 1) {
+                const aid = importedList[i]?.id || importedList[i]?.asset_id
+                if (!aid) continue
+                assetIds.push(aid)
+                const addRes = await dispatchNativeTool('add_clip', {
+                  asset_id: aid,
+                  track: `A${Math.min(8, i + 1)}`,
+                  start: 0
+                })
+                if (addRes.updatedRoomJson) updatedRoomJson = addRes.updatedRoomJson
+              }
+              res.importedAssetIds = assetIds
+            }
+          }
+          return {
+            ok: res.ok,
+            data: { action, mode: 'desktop', ...res, ...(updatedRoomJson ? { updatedRoomJson } : {}) }
+          }
+        }
+        if (action === 'slice_vocals_for_shots') {
+          const vocalPath =
+            (typeof args.vocal_path === 'string' && args.vocal_path.trim()) ||
+            (typeof args.input_path === 'string' && args.input_path.trim()) ||
+            ''
+          if (!vocalPath) {
+            return { ok: false, data: { ok: false, action, error: 'slice_vocals_for_shots requires vocal_path.' } }
+          }
+          let shotsInput: MusicShotSliceInput[] = []
+          if (Array.isArray(args.shots) && args.shots.length > 0) {
+            shotsInput = (args.shots as Array<Record<string, unknown>>).map((s, idx) => ({
+              shotId: String(s.shotId || s.shot_id || `S${String(idx + 1).padStart(2, '0')}`),
+              startSec: Number(s.startSec ?? s.start_sec ?? 0),
+              endSec: Number(s.endSec ?? s.end_sec ?? 4)
+            }))
+          } else {
+            const listed = await dispatchNativeTool('list_shots', {})
+            const rawShots = (listed.data.shots ?? []) as Array<Record<string, unknown>>
+            const filterIds = Array.isArray(args.shot_ids)
+              ? new Set(args.shot_ids.filter((x): x is string => typeof x === 'string'))
+              : null
+            let cursor = 0
+            for (const s of rawShots) {
+              const sid = String(s.id || s.shotId || '')
+              const dur = Math.max(0.5, Number(s.durationSec ?? s.duration ?? 4))
+              const startSec = cursor
+              const endSec = cursor + dur
+              cursor = endSec
+              if (filterIds && !filterIds.has(sid)) continue
+              if (sid) shotsInput.push({ shotId: sid, startSec, endSec })
+            }
+          }
+          if (shotsInput.length === 0) {
+            return {
+              ok: false,
+              data: { ok: false, action, error: 'No shots found to slice vocals for.' }
+            }
+          }
+          const slices = await musicMgr.sliceVocalsForShots(
+            vocalPath,
+            shotsInput,
+            typeof args.out_dir === 'string' ? args.out_dir : undefined
+          )
+          let updatedRoomJson: string | undefined
+          if (args.bind_to_shots !== false) {
+            for (const sl of slices) {
+              const upd = await dispatchNativeTool('update_shot', {
+                shotId: sl.shotId,
+                patch: { audioRef: sl.path, audioPath: sl.path, audio: sl.path }
+              })
+              sl.boundToStudioSlot = upd.ok
+              if (upd.updatedRoomJson) updatedRoomJson = upd.updatedRoomJson
+            }
+          }
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action,
+              mode: 'desktop',
+              count: slices.length,
+              slices,
+              ...(updatedRoomJson ? { updatedRoomJson } : {})
+            }
+          }
+        }
+        if (action === 'align_karaoke_to_captions') {
+          const target =
+            (typeof args.song_id === 'string' && args.song_id.trim()) ||
+            (typeof args.input_path === 'string' && args.input_path.trim()) ||
+            ''
+          if (!target) {
+            return { ok: false, data: { ok: false, action, error: 'align_karaoke_to_captions requires song_id or input_path.' } }
+          }
+          const lyrics = typeof args.lyrics === 'string' ? args.lyrics : ''
+          const res = await musicMgr.alignKaraoke(target, lyrics)
+          let updatedRoomJson: string | undefined
+          if (res.ok && args.apply_captions !== false && res.cues.length > 0) {
+            // 优先通过 SRT 精确起止时间导入，失败时降级 set_captions overrides
+            const srtPath = join(tmpdir(), `directcut-karaoke-${Date.now()}.srt`)
+            const srtBody = res.cues
+              .map((cue, idx) => `${idx + 1}\n${fmtSrtTime(cue.start)} --> ${fmtSrtTime(cue.end)}\n${cue.text}\n`)
+              .join('\n')
+            try {
+              writeFileSync(srtPath, srtBody, 'utf-8')
+              const impRes = await dispatchNativeTool('import_export_captions', {
+                action: 'import',
+                format: 'srt',
+                path: srtPath,
+                replace: true
+              })
+              if (impRes.ok) {
+                res.appliedToCaptions = true
+                if (impRes.updatedRoomJson) updatedRoomJson = impRes.updatedRoomJson
+              }
+            } catch {
+              // fallback below
+            }
+            if (!res.appliedToCaptions) {
+              const capRes = await dispatchNativeTool('set_captions', {
+                overrides: res.cues.map((c) => ({ at: c.start, text: c.text }))
+              })
+              if (capRes.ok) {
+                res.appliedToCaptions = true
+                if (capRes.updatedRoomJson) updatedRoomJson = capRes.updatedRoomJson
+              }
+            }
+          }
+          return {
+            ok: res.ok,
+            data: { action, mode: 'desktop', ...res, ...(updatedRoomJson ? { updatedRoomJson } : {}) }
+          }
+        }
+        return { ok: false, data: { ok: false, action, error: `Unsupported manage_music_studio action: ${action}` } }
+      }
+
+      // #92 separate_vocals: route bsroformer / htdemucs_6stems (or auto when ready) through YuE2 MusicStudioManager
+      if (toolName === 'separate_vocals') {
+        const svAction = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+        const rawEngine = typeof args.stem_engine === 'string' ? args.stem_engine.trim().toLowerCase() : 'auto'
+        if (svAction === 'export_stems' && rawEngine !== 'spleeter' && rawEngine !== 'dsp') {
+          const musicMgr = deps.getMusicStudioManager?.() ?? null
+          if (musicMgr) {
+            const snap = await musicMgr.getStatus({ probeOnline: false })
+            const wantsBs = rawEngine === 'bsroformer'
+            const wantsHt = rawEngine === 'htdemucs_6stems' || args.export_6stems === true
+            const autoBs = rawEngine === 'auto' && snap.bsroformerReady
+            if (wantsBs || wantsHt || autoBs) {
+              const targetEngine: MusicStemEngine = wantsHt ? 'htdemucs_6stems' : 'bsroformer'
+              // Resolve input audio path from explicit clip_id via native get_project
+              let inputPath = typeof args.input_path === 'string' ? args.input_path.trim() : ''
+              if (!inputPath && typeof args.clip_id === 'string' && args.clip_id.trim()) {
+                const proj = await dispatchNativeTool('get_project', {})
+                const clips = (proj.data.clips ?? []) as Array<{ id?: string; assetId?: string; asset_id?: string }>
+                const assets = (proj.data.assets ?? []) as Array<{ id?: string; path?: string }>
+                const clip = clips.find((c) => c.id === args.clip_id)
+                const aid = clip?.assetId || clip?.asset_id
+                const asset = aid ? assets.find((a) => a.id === aid) : undefined
+                if (asset?.path) inputPath = asset.path
+              }
+              if (inputPath && existsSync(inputPath)) {
+                const outDir =
+                  typeof args.out_vocals_path === 'string' && args.out_vocals_path.trim()
+                    ? dirname(resolve(args.out_vocals_path))
+                    : undefined
+                const sepRes = await musicMgr.separateStemsLocal(inputPath, {
+                  engine: targetEngine,
+                  outputDir: outDir
+                })
+                if (sepRes.ok) {
+                  let updatedRoomJson: string | undefined
+                  const importedAssetIds: string[] = []
+                  if (args.import_to_timeline === true && sepRes.stems.length > 0) {
+                    const paths = sepRes.stems.map((s) => s.path).filter((p) => existsSync(p))
+                    if (paths.length > 0) {
+                      const imp = await dispatchNativeTool('import_media', { paths })
+                      if (imp.updatedRoomJson) updatedRoomJson = imp.updatedRoomJson
+                      const imported = (imp.data.imported ?? imp.data.assets ?? []) as Array<{ id?: string; asset_id?: string }>
+                      for (let i = 0; i < imported.length; i += 1) {
+                        const aid = imported[i]?.id || imported[i]?.asset_id
+                        if (!aid) continue
+                        importedAssetIds.push(aid)
+                        const addRes = await dispatchNativeTool('add_clip', {
+                          asset_id: aid,
+                          track: `A${Math.min(8, i + 1)}`,
+                          start: 0
+                        })
+                        if (addRes.updatedRoomJson) updatedRoomJson = addRes.updatedRoomJson
+                      }
+                    }
+                  }
+                  return {
+                    ok: true,
+                    data: {
+                      ok: true,
+                      action: 'export_stems',
+                      mode: 'desktop',
+                      stem_engine: targetEngine,
+                      vocals_path: sepRes.vocalPath,
+                      background_path: sepRes.instrumentalPath,
+                      stems: sepRes.stems,
+                      auto_paused_vram: sepRes.autoPausedVram,
+                      imported_asset_ids: importedAssetIds,
+                      ...(updatedRoomJson ? { updatedRoomJson } : {})
+                    }
+                  }
+                }
+                // Explicit non-auto engine failure returns error; auto falls back to C++ spleeter/dsp
+                if (rawEngine !== 'auto') {
+                  return {
+                    ok: false,
+                    data: { ok: false, action: 'export_stems', stem_engine: targetEngine, error: sepRes.error }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
       // Never swallow get_hardware_and_tela_status: let C++ StudioMcpEngine return gpu/imageModels/upscalerModels/videoCapabilities/discoveredCheckpoints/discoveredLoras/workers,
       // then enrich cleanly in augmentToolResult.
       if (toolName === 'get_hardware_and_tela_status') {
@@ -249,7 +877,57 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
 
         const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
 
-        if (action === 'status') {
+        // v2.3.0 Local Render ETA Predictor & Plain-Language Failure Explainer
+        if (action === 'estimate_eta') {
+          const etaReq: RenderEtaRequest = {
+            kind: typeof args.kind === 'string' ? args.kind : undefined,
+            mode: typeof args.mode === 'string' ? args.mode : undefined,
+            megapixels: typeof args.megapixels === 'number' ? args.megapixels : undefined,
+            frames: typeof args.frames === 'number' ? args.frames : undefined,
+            takes: typeof args.takes === 'number' ? args.takes : undefined,
+            steps: typeof args.steps === 'number' ? args.steps : undefined
+          }
+          const eta = getSharedRenderEtaPredictor().estimateEta(etaReq)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...eta } }
+        }
+        if (action === 'record_render_sample') {
+          const wallSec =
+            typeof args.wall_sec === 'number'
+              ? args.wall_sec
+              : typeof args.wallSec === 'number'
+                ? args.wallSec
+                : 0
+          if (!(wallSec > 0)) {
+            return { ok: false, data: { ok: false, action, error: 'record_render_sample requires positive wall_sec.' } }
+          }
+          const mp = typeof args.megapixels === 'number' ? args.megapixels : 0.5
+          const frames = typeof args.frames === 'number' ? args.frames : 73
+          const steps = typeof args.steps === 'number' ? args.steps : 4
+          const takes = typeof args.takes === 'number' ? args.takes : 1
+          const saved = getSharedRenderEtaPredictor().recordSample({
+            kind: typeof args.kind === 'string' ? args.kind : 'video',
+            mode: typeof args.mode === 'string' ? args.mode : 't2va',
+            megapixels: mp,
+            frames,
+            steps,
+            takes,
+            wallSec,
+            workUnits: Math.max(0.1, mp * Math.max(1, frames) * Math.max(1, steps))
+          })
+          return { ok: true, data: { ok: true, action, mode: 'desktop', sample: saved } }
+        }
+        if (action === 'explain_failure') {
+          const rawErr =
+            typeof args.raw_error === 'string'
+              ? args.raw_error
+              : typeof args.rawError === 'string'
+                ? args.rawError
+                : ''
+          const lang = (typeof args.lang === 'string' ? args.lang : 'zh') as FailureExplainLang
+          return { ok: true, data: { ok: true, action, mode: 'desktop', failure: explainRenderFailure(rawErr, lang) } }
+        }
+
+        if (action === 'status' || action === 'list_recipes' || action === 'verify_recipe') {
           return null
         }
 
@@ -285,9 +963,20 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
 
         if (action === 'install_tela') {
           const version = typeof args.version === 'string' ? args.version.trim() : undefined
+          const rawCuda =
+            typeof args.cuda_variant === 'string'
+              ? args.cuda_variant.trim().toLowerCase()
+              : typeof args.cudaVariant === 'string'
+                ? args.cudaVariant.trim().toLowerCase()
+                : 'auto'
+          const cudaVariant: 'auto' | 'cu128' | 'cu134' =
+            rawCuda === 'cu128' || rawCuda === 'cu134' ? rawCuda : 'auto'
+          const includeW4a4 = Boolean(args.include_w4a4 ?? args.includeW4a4)
           const auth = telaMgr.checkDownloadAuthorization({
             includeTela: true,
             telaVersion: version,
+            cudaVariant,
+            includeW4a4,
             initiatedByAgent: true
           })
           if (auth.needsUserConfirmation) {
@@ -299,6 +988,8 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
                 confirmationId,
                 action: 'install_tela',
                 version,
+                cudaVariant,
+                includeW4a4,
                 authorization: auth
               })
             }
@@ -319,7 +1010,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
               })
             }
           }
-          const res = await telaMgr.installTelaVersion({ version, initiatedByAgent: true })
+          const res = await telaMgr.installTelaVersion({ version, cudaVariant, includeW4a4, initiatedByAgent: true })
           return { ok: res.ok, data: attachDep({ action: 'install_tela', mode: 'desktop', ...res }) }
         }
 
@@ -389,6 +1080,72 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           return { ok: res.ok, data: attachDep({ action: 'download_models', mode: 'desktop', ...res }) }
         }
 
+        if (action === 'list_downloads') {
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'list_downloads',
+              mode: 'desktop',
+              queue: telaMgr.downloadEngine.getQueueState()
+            })
+          }
+        }
+
+        if (action === 'pause_download') {
+          const taskId = typeof args.task_id === 'string' ? args.task_id.trim() : ''
+          const paused = taskId
+            ? telaMgr.downloadEngine.pauseTask(taskId)
+              ? 1
+              : 0
+            : telaMgr.downloadEngine.pauseAll()
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'pause_download',
+              mode: 'desktop',
+              task_id: taskId,
+              paused,
+              queue: telaMgr.downloadEngine.getQueueState()
+            })
+          }
+        }
+
+        if (action === 'resume_download' || action === 'retry_download') {
+          const taskId = typeof args.task_id === 'string' ? args.task_id.trim() : ''
+          const resumed = taskId
+            ? telaMgr.downloadEngine.resumeTask(taskId)
+              ? 1
+              : 0
+            : telaMgr.downloadEngine.resumeAll()
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action,
+              mode: 'desktop',
+              task_id: taskId,
+              resumed,
+              queue: telaMgr.downloadEngine.getQueueState()
+            })
+          }
+        }
+
+        if (action === 'clear_downloads') {
+          const cleared = telaMgr.downloadEngine.clearFinishedTasks()
+          return {
+            ok: true,
+            data: attachDep({
+              ok: true,
+              action: 'clear_downloads',
+              mode: 'desktop',
+              cleared,
+              queue: telaMgr.downloadEngine.getQueueState()
+            })
+          }
+        }
+
         if (action === 'cancel_download') {
           const taskId = typeof args.task_id === 'string' ? args.task_id.trim() : ''
           const canceled = taskId
@@ -403,7 +1160,8 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
               action: 'cancel_download',
               mode: 'desktop',
               task_id: taskId,
-              canceled
+              canceled,
+              queue: telaMgr.downloadEngine.getQueueState()
             })
           }
         }
@@ -496,6 +1254,439 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         return { ok: false, data: attachDep({ ok: false, action, error: `Unsupported manage_engine action: ${action}` }) }
       }
 
+      // Helper: resolve providerKind / free flag for Spend Desk from args or local providers.json
+      const resolveProviderMetaForSpend = (
+        providerIdRaw: string,
+        rawArgs: Record<string, unknown>
+      ): { providerKind: string; free: boolean } => {
+        const pvLow = providerIdRaw.trim().toLowerCase()
+        if (!pvLow || pvLow === 'local' || pvLow === 'tela' || pvLow === 'auto' || pvLow === 'ollama_local') {
+          return { providerKind: pvLow === 'ollama_local' ? 'ollama_local' : 'local', free: true }
+        }
+        const explicitFree = rawArgs.free === true
+        const explicitKind =
+          typeof rawArgs.provider_kind === 'string'
+            ? rawArgs.provider_kind.trim()
+            : typeof rawArgs.providerKind === 'string'
+              ? rawArgs.providerKind.trim()
+              : ''
+        if (explicitKind) {
+          return { providerKind: explicitKind, free: explicitFree }
+        }
+        try {
+          const override = process.env.DIRECTCUT_PROVIDERS_CONFIG_PATH?.trim()
+          const cfgPath = override
+            ? override
+            : process.platform === 'win32'
+              ? join(process.env.APPDATA?.trim() || '', 'DirectCut', 'engines', 'providers.json')
+              : join(process.env.XDG_CONFIG_HOME?.trim() || join(process.env.HOME || '', '.config'), 'DirectCut', 'engines', 'providers.json')
+          if (cfgPath && existsSync(cfgPath)) {
+            const parsed = JSON.parse(readFileSync(cfgPath, 'utf-8')) as {
+              providers?: Array<{ id?: string; kind?: string; free?: boolean }>
+            }
+            const found = parsed.providers?.find((p) => String(p?.id || '').trim().toLowerCase() === pvLow)
+            if (found) {
+              const fk = String(found.kind || 'openai_compatible').trim() || 'openai_compatible'
+              return { providerKind: fk, free: explicitFree || found.free === true }
+            }
+          }
+        } catch {
+          // fall through to safe billable default for unknown non-local provider IDs
+        }
+        return { providerKind: 'openai_compatible', free: explicitFree }
+      }
+
+      // #117 batch_render_shots Overnight Hunt powerSaveBlocker bridge (v2.4.0)
+      if (toolName === 'batch_render_shots') {
+        const brAction = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'run'
+        const ovMgr = getSharedOvernightHuntManager()
+        if (brAction === 'start_overnight') {
+          const isDry = args.dryRun === true || args.dry_run === true
+          const preventSleep = args.preventSleep !== false && args.prevent_sleep !== false
+          const variantsPerShot = typeof args.variantsPerShot === 'number'
+            ? Math.max(2, Math.min(12, Math.round(args.variantsPerShot)))
+            : 4
+          const variationStrategy =
+            args.variationStrategy === 'seed_sweep' ||
+            args.variationStrategy === 'balanced' ||
+            args.variationStrategy === 'lighting_micro' ||
+            args.variationStrategy === 'camera_micro'
+              ? args.variationStrategy
+              : 'balanced'
+          const shotIds = Array.isArray(args.shotIds)
+            ? args.shotIds.filter((x): x is string => typeof x === 'string')
+            : []
+          const effectiveShots = shotIds.length > 0 ? shotIds : ['default']
+          const variants = effectiveShots.flatMap((sid) =>
+            Array.from({ length: variantsPerShot }, (_, idx) => ({
+              label: `${sid}_v${idx + 1}`,
+              shotId: sid === 'default' ? undefined : sid,
+              params: { strategy: variationStrategy }
+            }))
+          )
+          const batchRec = ovMgr.startBatch({
+            title: `Overnight Hunt (${effectiveShots.length} shots × ${variantsPerShot})`,
+            variants,
+            preventSleep,
+            dryRun: isDry,
+            batchId: typeof args.batchId === 'string' && args.batchId.trim() ? args.batchId.trim() : undefined
+          })
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'start_overnight',
+              mode: 'desktop',
+              batchId: batchRec.batchId,
+              status: batchRec.status,
+              dryRun: isDry,
+              preventSleep: batchRec.preventSleep,
+              sleepBlockerActive: ovMgr.isSleepBlockerActive(),
+              variantsPerShot,
+              variationStrategy,
+              totalVariants: batchRec.totalCount,
+              completedVariants: batchRec.completedCount,
+              batch: batchRec
+            }
+          }
+        }
+        if (brAction === 'overnight_status') {
+          const bid = typeof args.batchId === 'string' ? args.batchId.trim() : ''
+          if (bid) {
+            const rec = ovMgr.getStatus(bid)
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action: 'overnight_status',
+                mode: 'desktop',
+                batchId: bid,
+                status: rec ? rec.status : 'not_found',
+                sleepBlockerActive: ovMgr.isSleepBlockerActive(),
+                batch: rec
+              }
+            }
+          }
+          const batches = ovMgr.listBatches()
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'overnight_status',
+              mode: 'desktop',
+              count: batches.length,
+              sleepBlockerActive: ovMgr.isSleepBlockerActive(),
+              batches
+            }
+          }
+        }
+        if (brAction === 'cancel_overnight') {
+          const bid = typeof args.batchId === 'string' ? args.batchId.trim() : ''
+          const cancelled = bid ? ovMgr.cancelBatch(bid) : null
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'cancel_overnight',
+              mode: 'desktop',
+              batchId: bid,
+              cancelled: Boolean(cancelled),
+              sleepBlockerActive: ovMgr.isSleepBlockerActive(),
+              batch: cancelled
+            }
+          }
+        }
+      }
+
+      // #141 build_website_sizzle live SSRF-guarded HTML snapshot injection (v2.4.0)
+      if (toolName === 'build_website_sizzle') {
+        const rawUrl = typeof args.url === 'string' ? args.url.trim() : ''
+        const hasHtml = typeof args.html === 'string' && args.html.trim().length > 0
+        const hasHtmlPath =
+          (typeof args.html_path === 'string' && args.html_path.trim().length > 0) ||
+          (typeof args.htmlPath === 'string' && args.htmlPath.trim().length > 0)
+        if (rawUrl && !hasHtml && !hasHtmlPath) {
+          const allowLoopback =
+            (args.allow_loopback === true || args.allowLoopback === true) &&
+            process.env.DIRECTCUT_ALLOW_LOOPBACK_SIZZLE === '1'
+          try {
+            const snap = await fetchSafeWebsiteSnapshot(rawUrl, { allowLoopback })
+            // Inject fetched snapshot directly into args and pass through to C++ engine.
+            args.html = snap.rawHtmlSnippet
+            if (!args.product_name && snap.title) args.product_name = snap.title
+            if (!args.tagline && snap.description) args.tagline = snap.description
+            if (!args.brand_color && snap.brandColor) args.brand_color = snap.brandColor
+            return null
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            return { ok: false, data: { ok: false, error: msg } }
+          }
+        }
+      }
+
+      // #136 manage_providers Spend Desk actions (v2.3.0)
+      if (toolName === 'manage_providers') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list'
+        const spend = getSharedSpendDeskManager()
+        if (action === 'get_budget') {
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...spend.getSnapshot() } }
+        }
+        if (action === 'set_budget') {
+          const policy =
+            args.policy && typeof args.policy === 'object' && !Array.isArray(args.policy)
+              ? (args.policy as Partial<SpendPolicy>)
+              : {}
+          const snap = spend.setPolicy(policy)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...snap } }
+        }
+        if (action === 'estimate_cost') {
+          const targetTool =
+            typeof args.tool_name === 'string'
+              ? args.tool_name
+              : typeof args.toolName === 'string'
+                ? args.toolName
+                : 'render_shot_draft'
+          const pvRaw =
+            typeof args.provider_id === 'string'
+              ? args.provider_id
+              : typeof args.providerId === 'string'
+                ? args.providerId
+                : ''
+          const pvMeta = resolveProviderMetaForSpend(pvRaw, args)
+          const est = spend.estimateCost({
+            providerId: pvRaw || undefined,
+            providerKind: pvMeta.providerKind,
+            free: pvMeta.free,
+            toolName: targetTool,
+            args
+          })
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...est } }
+        }
+        if (action === 'approve_spend') {
+          const aid = typeof args.approval_id === 'string' ? args.approval_id : (typeof args.approvalId === 'string' ? args.approvalId : '')
+          const note = typeof args.note === 'string' ? args.note : undefined
+          const res = spend.approveSpend(aid, note)
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'reject_spend') {
+          const aid = typeof args.approval_id === 'string' ? args.approval_id : (typeof args.approvalId === 'string' ? args.approvalId : '')
+          const note = typeof args.note === 'string' ? args.note : undefined
+          const res = spend.rejectSpend(aid, note)
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+      }
+
+      // v2.3.0 Spend Desk circuit breaker before explicit paid remote provider execution
+      const tgeAction =
+        toolName === 'timeline_generative_edit' && typeof args.action === 'string'
+          ? args.action.trim().toLowerCase()
+          : ''
+      const isExemptTgeAction = tgeAction === 'list_ops' || tgeAction === 'apply_take'
+      if (
+        (toolName === 'render_shot_draft' ||
+          toolName === 'refine_shot' ||
+          toolName === 'upscale_media' ||
+          toolName === 'generate_asset_image' ||
+          toolName === 'generate_speech' ||
+          toolName === 'timeline_generative_edit') &&
+        !isExemptTgeAction &&
+        args.dry_run !== true &&
+        args.dryRun !== true &&
+        args.plan_only !== true &&
+        args.planOnly !== true
+      ) {
+        const pvRaw = typeof args.provider_id === 'string' ? args.provider_id : (typeof args.providerId === 'string' ? args.providerId : '')
+        const pvLow = pvRaw.trim().toLowerCase()
+        if (pvLow && pvLow !== 'local' && pvLow !== 'tela' && pvLow !== 'auto' && pvLow !== 'ollama_local') {
+          const pvMeta = resolveProviderMetaForSpend(pvRaw, args)
+          const spend = getSharedSpendDeskManager()
+          const deskId = typeof args.desk_id === 'string' ? args.desk_id : (typeof args.deskId === 'string' ? args.deskId : undefined)
+          const approvalToken =
+            typeof args.approval_token === 'string'
+              ? args.approval_token
+              : typeof args.approvalToken === 'string'
+                ? args.approvalToken
+                : undefined
+          const decision = spend.checkAndReserve({
+            providerId: pvRaw,
+            providerKind: pvMeta.providerKind,
+            free: pvMeta.free,
+            toolName,
+            args,
+            deskId,
+            approvalToken
+          })
+          if (!decision.allowed) {
+            if (deskId && decision.approval) {
+              getSharedAgentCrewManager().flagNeedsYou(
+                deskId,
+                `SPEND_CONFIRMATION_REQUIRED ($${decision.estimate.estimatedUsd.toFixed(3)}): ${decision.approval.approvalId}`
+              )
+            }
+            return {
+              ok: false,
+              data: {
+                ok: false,
+                code: 'SPEND_CONFIRMATION_REQUIRED',
+                approvalId: decision.approval?.approvalId,
+                estimate: decision.estimate,
+                spentTodayUsd: decision.spentTodayUsd,
+                remainingTodayUsd: decision.remainingTodayUsd,
+                message: decision.message || 'Remote paid call requires spend confirmation.'
+              }
+            }
+          }
+        }
+      }
+
+      // #138 manage_agent_crew (desktop multi-agent crew desks, draft race & GPU mutex)
+      if (toolName === 'manage_agent_crew') {
+        const crew = getSharedAgentCrewManager()
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list_desks'
+        if (action === 'list_agents') {
+          return { ok: true, data: { ok: true, action, mode: 'desktop', agents: crew.listAgents() } }
+        }
+        if (action === 'list_desks') {
+          return {
+            ok: true,
+            data: { ok: true, action, mode: 'desktop', maxDesks: crew.maxActiveDesks, desks: crew.listDesks() }
+          }
+        }
+        if (action === 'gpu_lock_status') {
+          return { ok: true, data: { ok: true, action, mode: 'desktop', ...getSharedGpuSerialMutex().getSnapshot() } }
+        }
+        if (action === 'spawn_desk') {
+          const r = await crew.spawnDesk({
+            deskId: typeof args.desk_id === 'string' ? args.desk_id : undefined,
+            title: typeof args.title === 'string' ? args.title : undefined,
+            role: typeof args.role === 'string' ? (args.role as CrewRole) : undefined,
+            agentId: typeof args.agent_id === 'string' ? args.agent_id : undefined,
+            model: typeof args.model === 'string' ? args.model : undefined,
+            isolationMode:
+              args.isolation_mode === 'live' || args.isolation_mode === 'draft' ? args.isolation_mode : undefined,
+            mcpGroups: typeof args.mcp_groups === 'string' ? args.mcp_groups : undefined
+          })
+          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
+        }
+        const deskId = typeof args.desk_id === 'string' ? args.desk_id.trim() : ''
+        if (action === 'compare_drafts') {
+          const deskIdB = typeof args.desk_id_b === 'string' ? args.desk_id_b.trim() : undefined
+          const cmp = await crew.compareDrafts(deskId || undefined, deskIdB)
+          return { ok: cmp.ok, data: { action, mode: 'desktop', ...cmp } }
+        }
+        if (action === 'send_prompt') {
+          const r = crew.sendPrompt(deskId, typeof args.prompt === 'string' ? args.prompt : '', '')
+          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
+        }
+        if (action === 'cancel_desk') {
+          const cancelled = crew.cancelDesk(deskId)
+          return { ok: cancelled, data: { ok: cancelled, action, mode: 'desktop', deskId } }
+        }
+        if (action === 'resolve_needs_you') {
+          const r = crew.resolveNeedsYou(deskId, args.approved === true)
+          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
+        }
+        if (action === 'merge_draft') {
+          const r = await crew.mergeDraft(deskId, {
+            saveSnapshot: args.save_snapshot !== false,
+            discardLoserDeskId: typeof args.discard_loser_desk_id === 'string' ? args.discard_loser_desk_id : undefined
+          })
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        if (action === 'close_desk') {
+          const r = await crew.closeDesk(deskId)
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        return { ok: false, data: { ok: false, action, error: `Unsupported manage_agent_crew action: ${action}` } }
+      }
+
+      // #139 manage_director_notes (timestamped frame/shot/diff review annotations)
+      if (toolName === 'manage_director_notes') {
+        const store = getSharedDirectorNoteStore()
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list'
+        try {
+          if (action === 'list') {
+            const notes = store.list({
+              deskId: typeof args.desk_id === 'string' && args.desk_id.trim() ? args.desk_id.trim() : undefined,
+              status:
+                args.status === 'open' || args.status === 'dispatched' || args.status === 'resolved'
+                  ? (args.status as DirectorNoteStatus)
+                  : undefined
+            })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', count: notes.length, notes } }
+          }
+          if (action === 'add') {
+            const note = store.add({
+              anchorKind:
+                args.anchor_kind === 'timeline_frame' || args.anchor_kind === 'shot_card' || args.anchor_kind === 'draft_diff'
+                  ? (args.anchor_kind as DirectorNoteAnchorKind)
+                  : 'timeline_frame',
+              stage: typeof args.stage === 'string' ? args.stage : undefined,
+              timecodeSec: typeof args.timecode_sec === 'number' ? args.timecode_sec : undefined,
+              clipId: typeof args.clip_id === 'string' ? args.clip_id : undefined,
+              track: typeof args.track === 'string' ? args.track : undefined,
+              shotId: typeof args.shot_id === 'string' ? args.shot_id : undefined,
+              takeId: typeof args.take_id === 'string' ? args.take_id : undefined,
+              nodeId: typeof args.node_id === 'string' ? args.node_id : undefined,
+              draftToken: typeof args.draft_token === 'string' ? args.draft_token : undefined,
+              comment: typeof args.comment === 'string' ? args.comment : '',
+              frameDataUrl: typeof args.frame_data_url === 'string' ? args.frame_data_url : undefined,
+              deskId: typeof args.desk_id === 'string' ? args.desk_id : undefined
+            })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', note } }
+          }
+          if (action === 'update') {
+            const noteId = typeof args.note_id === 'string' ? args.note_id.trim() : ''
+            const note = store.update(noteId, {
+              comment: typeof args.comment === 'string' ? args.comment : undefined,
+              deskId: typeof args.desk_id === 'string' ? args.desk_id : undefined,
+              status:
+                args.status === 'open' || args.status === 'dispatched' || args.status === 'resolved'
+                  ? (args.status as DirectorNoteStatus)
+                  : undefined
+            })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', note } }
+          }
+          if (action === 'remove') {
+            const noteId = typeof args.note_id === 'string' ? args.note_id.trim() : ''
+            const ok = store.remove(noteId)
+            return { ok, data: { ok, action, mode: 'desktop', removed: ok ? noteId : '' } }
+          }
+          if (action === 'dispatch') {
+            const ids = Array.isArray(args.note_ids)
+              ? args.note_ids.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+              : typeof args.note_id === 'string' && args.note_id.trim()
+                ? [args.note_id.trim()]
+                : undefined
+            const deskId = typeof args.desk_id === 'string' ? args.desk_id.trim() : undefined
+            const dispatched = store.markDispatched(ids, deskId)
+            let promptText = ''
+            if (dispatched.length > 0) {
+              promptText = store.formatDispatchPrompt(dispatched)
+              if (deskId) {
+                getSharedAgentCrewManager().sendPrompt(deskId, promptText, '', { dryRun: false })
+              }
+            }
+            return { ok: true, data: { ok: true, action, mode: 'desktop', count: dispatched.length, notes: dispatched, prompt: promptText } }
+          }
+          if (action === 'resolve') {
+            const ids = Array.isArray(args.note_ids)
+              ? args.note_ids.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+              : undefined
+            const single = typeof args.note_id === 'string' ? args.note_id.trim() : undefined
+            const updated = store.resolve(ids, single)
+            return { ok: true, data: { ok: true, action, mode: 'desktop', count: updated.length, notes: updated } }
+          }
+          if (action === 'clear_resolved') {
+            const removed = store.clearResolved()
+            return { ok: true, data: { ok: true, action, mode: 'desktop', removed } }
+          }
+          return { ok: false, data: { ok: false, action, error: `Unsupported manage_director_notes action: ${action}` } }
+        } catch (err) {
+          return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+        }
+      }
+
       // #68 manage_tabs
       if (toolName === 'manage_tabs') {
         const action = typeof args.action === 'string' ? args.action : 'list'
@@ -554,7 +1745,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.0.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.4.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {
@@ -779,9 +1970,111 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         }
       }
 
-      // #66 model_manager: open_folder native desktop parity
+      // #66 model_manager: download queue management, async enqueue & open_folder native desktop parity
       if (toolName === 'model_manager') {
         const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : ''
+        const mgr = deps.getModelManager()
+        if (mgr && action === 'list_downloads') {
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'list_downloads',
+              mode: 'desktop',
+              queue: mgr.getDownloadQueue()
+            }
+          }
+        }
+        if (mgr && action === 'pause_download') {
+          const targetId =
+            (typeof args.task_id === 'string' && args.task_id.trim()) ||
+            (typeof args.model_id === 'string' && args.model_id.trim()) ||
+            ''
+          const res = mgr.pauseDownload(targetId || undefined)
+          return {
+            ok: res.ok,
+            data: {
+              ok: res.ok,
+              action: 'pause_download',
+              mode: 'desktop',
+              task_id: targetId,
+              paused: res.paused,
+              queue: res.snapshot.queue
+            }
+          }
+        }
+        if (mgr && action === 'resume_download') {
+          const targetId =
+            (typeof args.task_id === 'string' && args.task_id.trim()) ||
+            (typeof args.model_id === 'string' && args.model_id.trim()) ||
+            ''
+          const res = mgr.resumeDownload(targetId || undefined)
+          return {
+            ok: res.ok,
+            data: {
+              ok: res.ok,
+              action: 'resume_download',
+              mode: 'desktop',
+              task_id: targetId,
+              resumed: res.resumed,
+              ...(res.error ? { error: res.error } : {}),
+              queue: res.snapshot.queue
+            }
+          }
+        }
+        if (mgr && action === 'cancel_download') {
+          const targetId =
+            (typeof args.task_id === 'string' && args.task_id.trim()) ||
+            (typeof args.model_id === 'string' && args.model_id.trim()) ||
+            ''
+          const canceled = targetId ? (mgr.cancelDownload(targetId) ? 1 : 0) : mgr.cancelAllDownloads()
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action: 'cancel_download',
+              mode: 'desktop',
+              task_id: targetId,
+              canceled,
+              queue: mgr.getDownloadQueue()
+            }
+          }
+        }
+        if (mgr && action === 'clear_downloads') {
+          const res = mgr.clearFinishedDownloads()
+          return {
+            ok: res.ok,
+            data: {
+              ok: res.ok,
+              action: 'clear_downloads',
+              mode: 'desktop',
+              cleared: res.cleared,
+              queue: res.snapshot.queue
+            }
+          }
+        }
+        if (mgr && (action === 'download' || action === 'download_bundle') && args.async_enqueue === true) {
+          const modelId = typeof args.model_id === 'string' ? args.model_id.trim() : ''
+          if (!modelId) {
+            return {
+              ok: false,
+              data: { ok: false, action, mode: 'desktop', error: 'model_id is required for async download.' }
+            }
+          }
+          const res = mgr.enqueueDownload(modelId)
+          return {
+            ok: res.ok,
+            data: {
+              ok: res.ok,
+              action,
+              mode: 'desktop',
+              model_id: modelId,
+              task_ids: res.taskIds,
+              ...(res.error ? { error: res.error } : {}),
+              queue: res.snapshot.queue
+            }
+          }
+        }
         if (action === 'open_folder') {
           const dryRun = args.dry_run === true
           if (dryRun) return null
@@ -1071,6 +2364,41 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
       const addon = getNativeAddon()
       const isDraft = Boolean(ctx?.draftToken)
       const blockSideEffects = nativeIsError || isDraft
+
+      // v2.3.0 Best-effort local render timing sample collection for ETA predictor
+      if (
+        !nativeIsError &&
+        !isDraft &&
+        (toolName === 'render_shot_draft' ||
+          toolName === 'refine_shot' ||
+          toolName === 'upscale_media' ||
+          toolName === 'generate_asset_image')
+      ) {
+        const takeObj = base.take && typeof base.take === 'object' ? (base.take as Record<string, unknown>) : null
+        const wallSec = Number(takeObj?.wallSec ?? base.wallSec ?? base.wall_sec ?? 0)
+        if (Number.isFinite(wallSec) && wallSec > 0) {
+          try {
+            const w = Number(takeObj?.width ?? base.width ?? 0)
+            const h = Number(takeObj?.height ?? base.height ?? 0)
+            const mp = w > 0 && h > 0 ? Math.max(0.1, (w * h) / 1_000_000) : (toolName === 'generate_asset_image' ? 1.0 : 0.5)
+            const frames = toolName === 'generate_asset_image' ? 1 : Number(takeObj?.frames ?? base.frames ?? 73)
+            const steps = toolName === 'generate_asset_image' ? 8 : 4
+            getSharedRenderEtaPredictor().recordSample({
+              kind: toolName === 'generate_asset_image' ? 'image' : (toolName === 'upscale_media' ? 'upscale' : 'video'),
+              mode: typeof args.mode === 'string' ? args.mode : toolName,
+              megapixels: mp,
+              frames,
+              steps,
+              takes: 1,
+              wallSec,
+              workUnits: Math.max(0.1, mp * Math.max(1, frames) * steps)
+            })
+          } catch {
+            // non-blocking ETA sampling
+          }
+        }
+        return null
+      }
 
       // #135 manage_engine(status) & legacy alias get_hardware_and_tela_status: merge Desktop TelaEngineManager snapshot into C++ StudioMcpEngine payload
       if (

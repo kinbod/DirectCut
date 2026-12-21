@@ -74,6 +74,8 @@ import {
 import { DesktopUpdater, type UpdaterStatus } from './updater'
 import { queryDiskSpace } from './telaDownloadEngine'
 import { TelaEngineManager } from './telaEngineManager'
+import { MusicStudioManager, resolveApolloModelPath, resolveBsroformerPaths, resolveHtdemucsModelPath, resolveYue2ExecutablePath } from './musicStudioManager'
+import type { Yue2ConfigPatch } from '../shared/musicStudioTypes'
 import type {
   DownloadAuthorizationResult,
   DownloadProgressEvent,
@@ -101,6 +103,14 @@ import {
 } from './studio/studioBridge'
 import { configureAgentHost, detectAllAgentHosts, installHostSkills } from './studio/mcpHosts'
 import { cancelByoaDirectorTurn, discoverLocalByoaAgents, runByoaDirectorTurn } from './studio/byoaAgents'
+import { getSharedDirectorNoteStore } from './directorNoteStore'
+import { getSharedGpuSerialMutex } from './gpuSerialMutex'
+import { getSharedRenderEtaPredictor } from './renderEtaPredictor'
+import { getSharedSpendDeskManager } from './spendDeskManager'
+import { explainRenderFailure, type FailureExplainLang } from '../shared/renderFailureExplainer'
+import type { RenderEtaRequest, SpendPolicy } from '../shared/spendDeskTypes'
+import { getSharedAgentCrewManager } from './studio/agentCrewManager'
+import type { CrewSpawnDeskOptions, DirectorNoteInput, DirectorNoteStatus } from '../shared/agentCrewTypes'
 import {
   applyScreencastCommandLineSwitches,
   attachNativeScreencast,
@@ -115,6 +125,7 @@ let exportQueue: DesktopExportQueue | null = null
 let desktopUpdater: DesktopUpdater | null = null
 let modelManager: DesktopModelManager | null = null
 let telaEngineManager: TelaEngineManager | null = null
+let musicStudioManager: MusicStudioManager | null = null
 let folderWatcher: DesktopFolderWatcher | null = null
 let mcpDesktopBridge: ReturnType<typeof createDesktopMcpBridge> | null = null
 let desktopToolDelegate: DesktopMcpToolDelegate | null = null
@@ -2689,17 +2700,30 @@ app.whenReady().then(() => {
 
   const getModelManager = (): DesktopModelManager => {
     if (!modelManager) {
-      modelManager = new DesktopModelManager((ev: ModelDownloadProgress) => {
-        if (mainWin && !mainWin.isDestroyed()) {
-          mainWin.webContents.send('models:progress', ev)
+      modelManager = new DesktopModelManager(
+        (ev: ModelDownloadProgress) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('models:progress', ev)
+          }
+        },
+        (queue) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('models:queue', queue)
+          }
         }
-      })
+      )
     }
     return modelManager
   }
   ipcMain.handle('models:list', () => getModelManager().getSnapshot())
+  ipcMain.handle('models:queue', () => getModelManager().getDownloadQueue())
   ipcMain.handle('models:download', (_ev, id: string) => getModelManager().downloadModel(id))
+  ipcMain.handle('models:pause', (_ev, id?: string) => getModelManager().pauseDownload(id))
+  ipcMain.handle('models:resume', (_ev, id?: string) => getModelManager().resumeDownload(id))
   ipcMain.handle('models:cancel', (_ev, id: string) => getModelManager().cancelDownload(id))
+  ipcMain.handle('models:cancel-all', () => getModelManager().cancelAllDownloads())
+  ipcMain.handle('models:clear-finished', () => getModelManager().clearFinishedDownloads())
+  ipcMain.handle('models:remove-download', (_ev, taskId: string) => getModelManager().removeDownloadTask(taskId))
   ipcMain.handle('models:activate', (_ev, id: string) => getModelManager().activateModel(id))
   ipcMain.handle('models:delete', (_ev, id: string) => getModelManager().deleteModel(id))
   ipcMain.handle('models:set-mirror', (_ev, mirror: ModelMirrorMode) => getModelManager().setMirror(mirror))
@@ -2893,7 +2917,9 @@ app.whenReady().then(() => {
     'manage_fx_packages',
     // v2.0.0 Unified Studio Bridge & External Engine Manager
     'studio_shots_to_timeline',
-    'manage_engine'
+    'manage_engine',
+    // v2.4.0+ External YuE2 Music Studio Bridge
+    'manage_music_studio'
   ])
 
   ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
@@ -2942,7 +2968,10 @@ app.whenReady().then(() => {
     if (!ALLOWED_DESKTOP_MCP_TOOLS.has(toolName)) {
       return { ok: false, error: `Tool not permitted via desktop IPC: ${toolName}` }
     }
-    if (toolName === 'manage_engine' && desktopToolDelegate?.interceptToolCall) {
+    if (
+      (toolName === 'manage_engine' || toolName === 'manage_music_studio' || toolName === 'separate_vocals') &&
+      desktopToolDelegate?.interceptToolCall
+    ) {
       try {
         const intercepted = await desktopToolDelegate.interceptToolCall(toolName, toolArgs || {}, {
           clientName: 'DirectCutUI',
@@ -2950,12 +2979,17 @@ app.whenReady().then(() => {
         })
         if (intercepted) {
           const text = JSON.stringify(intercepted.data)
+          const updatedRoomJson =
+            typeof intercepted.data.updatedRoomJson === 'string' && intercepted.data.updatedRoomJson
+              ? intercepted.data.updatedRoomJson
+              : undefined
           return {
             ok: intercepted.ok,
             text,
             data: intercepted.data,
             images: [],
-            mutated: false
+            mutated: Boolean(updatedRoomJson),
+            updatedRoomJson
           }
         }
       } catch (err) {
@@ -3281,6 +3315,7 @@ app.whenReady().then(() => {
           }
         }
       })
+      telaEngineManager.downloadEngine.restoreQueue({ autoResume: false })
       return telaEngineManager
     } catch (err) {
       console.warn('[DirectCut] Failed to lazily initialize TelaEngineManager:', err)
@@ -3315,6 +3350,16 @@ app.whenReady().then(() => {
     }
   }
 
+  // Lazily construct MusicStudioManager on first music:* IPC or manage_music_studio/separate_vocals call
+  const getMusicStudioManager = (): MusicStudioManager | null => {
+    if (isEditOnlyEnvEnabled()) return null
+    if (musicStudioManager) return musicStudioManager
+    musicStudioManager = new MusicStudioManager({
+      resolveFfmpegPath: () => getEngineStatus().ffmpegCliPath
+    })
+    return musicStudioManager
+  }
+
   // Start MCP listener synchronously (zero native blocking) & initialize C++ GPU/audio in background thread
   mcpDesktopBridge = createDesktopMcpBridge({
     getMainWindow: () => mainWin,
@@ -3324,6 +3369,8 @@ app.whenReady().then(() => {
     getFolderWatcher: () => folderWatcher,
     getUpdater: getDesktopUpdater,
     getTelaEngineManager,
+    getMusicStudioManager,
+    onProjectMutated: magicCallbacks.onProjectMutated,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
 
@@ -3485,6 +3532,112 @@ app.whenReady().then(() => {
     }
   )
   ipcMain.handle('studio:cancel-byoa-turn', () => cancelByoaDirectorTurn())
+
+  // ==================== v2.2.0 Multi-Agent Crew, Single-GPU Lock & Director Notes IPC ====================
+  const crewMgr = getSharedAgentCrewManager({
+    getMcpEndpoint: () => getStudioMcpStatus().url,
+    getWorkspaceDir: () => getStudioWorkspaceDir(getStudioWorkspaceDefault()),
+    callNativeTool: (toolName, args) => callStudioTool(toolName, args),
+    computeDraftDiff: (token: string) => {
+      try {
+        const raw = getNativeAddon()?.computeDraftDiff?.(token)
+        return raw ? (JSON.parse(raw) as Record<string, unknown>) : null
+      } catch {
+        return null
+      }
+    },
+    savePreMergeSnapshot: async (label: string) => {
+      await callStudioTool('manage_versions', { action: 'save', name: label, kind: 'auto' })
+    }
+  })
+  const noteStore = getSharedDirectorNoteStore()
+  const gpuMutex = getSharedGpuSerialMutex()
+
+  const emitCrewState = (): void => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('crew:state-updated', {
+        desks: crewMgr.listDesks(),
+        maxDesks: crewMgr.maxActiveDesks,
+        gpuLock: gpuMutex.getSnapshot(),
+        notes: noteStore.list()
+      })
+    }
+  }
+  crewMgr.onDesksChange(emitCrewState)
+  noteStore.onChange(emitCrewState)
+  gpuMutex.onChange((snap) => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('crew:gpu-lock-updated', snap)
+    }
+  })
+
+  ipcMain.handle('crew:get-state', () => ({
+    desks: crewMgr.listDesks(),
+    maxDesks: crewMgr.maxActiveDesks,
+    gpuLock: gpuMutex.getSnapshot(),
+    notes: noteStore.list()
+  }))
+  ipcMain.handle('crew:spawn-desk', (_ev, opts: CrewSpawnDeskOptions) => crewMgr.spawnDesk(opts || {}))
+  ipcMain.handle(
+    'crew:send-prompt',
+    (_ev, deskId: string, prompt: string, projectSummary = '', opts?: { agentId?: string; model?: string; dryRun?: boolean }) =>
+      crewMgr.sendPrompt(deskId, prompt, projectSummary, opts)
+  )
+  ipcMain.handle('crew:cancel-desk', (_ev, deskId: string) => crewMgr.cancelDesk(deskId))
+  ipcMain.handle('crew:close-desk', (_ev, deskId: string) => crewMgr.closeDesk(deskId))
+  ipcMain.handle('crew:resolve-needs-you', (_ev, deskId: string, approved: boolean) =>
+    crewMgr.resolveNeedsYou(deskId, Boolean(approved))
+  )
+  ipcMain.handle('crew:compare-drafts', (_ev, deskIdA?: string, deskIdB?: string) =>
+    crewMgr.compareDrafts(deskIdA, deskIdB)
+  )
+  ipcMain.handle(
+    'crew:merge-draft',
+    (_ev, deskId: string, opts?: { saveSnapshot?: boolean; discardLoserDeskId?: string }) =>
+      crewMgr.mergeDraft(deskId, opts)
+  )
+  ipcMain.handle('crew:cancel-gpu-queued', (_ev, ticketId: string) => gpuMutex.cancelQueued(ticketId))
+  ipcMain.handle('crew:add-note', (_ev, input: DirectorNoteInput) => noteStore.add(input))
+  ipcMain.handle(
+    'crew:update-note',
+    (_ev, noteId: string, patch: { comment?: string; deskId?: string; status?: DirectorNoteStatus }) =>
+      noteStore.update(noteId, patch)
+  )
+  ipcMain.handle('crew:remove-note', (_ev, noteId: string) => noteStore.remove(noteId))
+  ipcMain.handle('crew:dispatch-notes', (_ev, noteIds?: string[], deskId?: string) => {
+    const dispatched = noteStore.markDispatched(noteIds, deskId)
+    let promptText = ''
+    let sendResult: { ok: boolean; error?: string } | null = null
+    if (dispatched.length > 0) {
+      promptText = noteStore.formatDispatchPrompt(dispatched)
+      if (deskId) {
+        sendResult = crewMgr.sendPrompt(deskId, promptText, '', { dryRun: false })
+      }
+    }
+    return { ok: true, count: dispatched.length, notes: dispatched, prompt: promptText, sendResult }
+  })
+  ipcMain.handle('crew:resolve-notes', (_ev, noteIds?: string[], singleNoteId?: string) =>
+    noteStore.resolve(noteIds, singleNoteId)
+  )
+  ipcMain.handle('crew:clear-resolved-notes', () => noteStore.clearResolved())
+
+  // ==================== v2.3.0 Render ETA, Failure Explainer & Spend Desk IPC ====================
+  ipcMain.handle('v23:estimate-render-eta', (_ev, req?: RenderEtaRequest) =>
+    getSharedRenderEtaPredictor().estimateEta(req || {})
+  )
+  ipcMain.handle('v23:explain-render-failure', (_ev, rawError: string, lang?: FailureExplainLang) =>
+    explainRenderFailure(String(rawError || ''), lang || 'zh')
+  )
+  ipcMain.handle('v23:get-spend-snapshot', () => getSharedSpendDeskManager().getSnapshot())
+  ipcMain.handle('v23:set-spend-policy', (_ev, policy?: Partial<SpendPolicy>) =>
+    getSharedSpendDeskManager().setPolicy(policy || {})
+  )
+  ipcMain.handle('v23:approve-spend', (_ev, approvalId: string, note?: string) =>
+    getSharedSpendDeskManager().approveSpend(String(approvalId || ''), note)
+  )
+  ipcMain.handle('v23:reject-spend', (_ev, approvalId: string, note?: string) =>
+    getSharedSpendDeskManager().rejectSpend(String(approvalId || ''), note)
+  )
   ipcMain.handle(
     'studio:pick-file',
     async (_ev, opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) => {
@@ -3595,6 +3748,71 @@ app.whenReady().then(() => {
   ipcMain.handle('tela:get-status', (_ev, gpu?: GpuHardwareProfile) => {
     return buildTelaStatusSnapshot(requireTelaManager(), gpu)
   })
+  ipcMain.handle('music:get-status', async () => {
+    const mgr = getMusicStudioManager()
+    if (!mgr) {
+      return {
+        ok: true,
+        configured: false,
+        isolated: true,
+        online: false,
+        configSource: 'none',
+        configPath: '',
+        config: { installDir: '', mcpUrl: 'http://127.0.0.1:8791/mcp', autoPauseVram: true },
+        exeExists: false,
+        bsroformerReady: false,
+        htdemucsReady: false,
+        apolloReady: false,
+        loraCount: 0,
+        statusText: 'isolated'
+      }
+    }
+    return mgr.getStatus()
+  })
+  ipcMain.handle('music:configure', async (_ev, patch: Yue2ConfigPatch) => {
+    const mgr = getMusicStudioManager()
+    if (!mgr) {
+      return {
+        ok: false,
+        configured: false,
+        isolated: true,
+        online: false,
+        configSource: 'none',
+        configPath: '',
+        config: { installDir: '', mcpUrl: 'http://127.0.0.1:8791/mcp', autoPauseVram: true },
+        exeExists: false,
+        bsroformerReady: false,
+        htdemucsReady: false,
+        apolloReady: false,
+        loraCount: 0,
+        error: 'Edit-only mode disables external music engine bridge.'
+      }
+    }
+    mgr.configure(patch || {})
+    return mgr.getStatus()
+  })
+  ipcMain.handle('music:pick-dir', async () => {
+    const dlgOpts = {
+      title: 'Select Local YuE2 Studio Directory',
+      properties: ['openDirectory'] as Array<'openDirectory'>
+    }
+    const picked =
+      mainWin && !mainWin.isDestroyed()
+        ? await dialog.showOpenDialog(mainWin, dlgOpts)
+        : await dialog.showOpenDialog(dlgOpts)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { ok: false, canceled: true }
+    }
+    const dirPath = picked.filePaths[0]
+    return {
+      ok: true,
+      dirPath,
+      exeExists: existsSync(resolveYue2ExecutablePath(dirPath)),
+      bsroformerReady: resolveBsroformerPaths(dirPath).ready,
+      htdemucsReady: resolveHtdemucsModelPath(dirPath).ready,
+      apolloReady: resolveApolloModelPath(dirPath).ready
+    }
+  })
   ipcMain.handle('tela:get-catalog', () => requireTelaManager().getCatalog())
   ipcMain.handle('tela:list-versions', (_ev, opts?: { refreshRemote?: boolean }) =>
     requireTelaManager().listTelaVersions(opts)
@@ -3665,18 +3883,30 @@ app.whenReady().then(() => {
   ipcMain.handle('tela:download-packs', (_ev, req: TelaDownloadPacksRequest) =>
     requireTelaManager().downloadModelPacks(req || {})
   )
-  ipcMain.handle('tela:pause-download', (_ev, id: string) =>
-    requireTelaManager().downloadEngine.pauseTask(id)
-  )
-  ipcMain.handle('tela:resume-download', (_ev, id: string) =>
-    requireTelaManager().downloadEngine.resumeTask(id)
-  )
+  ipcMain.handle('tela:pause-download', (_ev, id?: string) => {
+    const engine = requireTelaManager().downloadEngine
+    return typeof id === 'string' && id.trim() ? engine.pauseTask(id.trim()) : engine.pauseAll()
+  })
+  ipcMain.handle('tela:resume-download', (_ev, id?: string) => {
+    const engine = requireTelaManager().downloadEngine
+    return typeof id === 'string' && id.trim() ? engine.resumeTask(id.trim()) : engine.resumeAll()
+  })
   ipcMain.handle('tela:cancel-download', (_ev, id?: string) => {
     const engine = requireTelaManager().downloadEngine
     if (typeof id === 'string' && id.trim()) {
       return { ok: true, canceled: engine.cancelTask(id.trim()) ? 1 : 0 }
     }
     return { ok: true, canceled: engine.cancelAll() }
+  })
+  ipcMain.handle('tela:clear-finished-downloads', () => {
+    const engine = requireTelaManager().downloadEngine
+    const cleared = engine.clearFinishedTasks()
+    return { ok: true, cleared, queue: engine.getQueueState() }
+  })
+  ipcMain.handle('tela:remove-download', (_ev, id: string) => {
+    const engine = requireTelaManager().downloadEngine
+    const removed = engine.removeTask(String(id || '').trim())
+    return { ok: true, removed, queue: engine.getQueueState() }
   })
   ipcMain.handle('tela:inspect-delete-pack-impact', (_ev, packId: string) => {
     try {
@@ -3931,9 +4161,10 @@ app.on('before-quit', () => {
   void screencastRecorder?.stop()
   screencastRecorder = null
   cancelByoaDirectorTurn()
+  getSharedAgentCrewManager().disposeAll()
   mcpDesktopBridge?.cancelAllPending()
   folderWatcher?.unwatchAll()
-  modelManager?.cancelAll()
+  void modelManager?.shutdown()
   void telaEngineManager?.shutdown()
   mcpServer?.stop()
   shutdownNativeEngine()
@@ -3944,9 +4175,10 @@ app.on('window-all-closed', () => {
     void screencastRecorder?.stop()
     screencastRecorder = null
     cancelByoaDirectorTurn()
+  getSharedAgentCrewManager().disposeAll()
     mcpDesktopBridge?.cancelAllPending()
     folderWatcher?.unwatchAll()
-    modelManager?.cancelAll()
+    void modelManager?.shutdown()
     void telaEngineManager?.shutdown()
     mcpServer?.stop()
     shutdownNativeEngine()

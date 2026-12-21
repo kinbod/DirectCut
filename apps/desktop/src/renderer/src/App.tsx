@@ -51,6 +51,12 @@ import {
 import { useGlobalShortcuts } from './shell/useGlobalShortcuts'
 import { useStudioWorkspace } from './stages/useStudioWorkspace'
 import type { ProjectAuditReport } from './studio/studioTypes'
+import type {
+  TimelineGenerativeInit,
+  TimelineGenerativeOpResult,
+  TimelineGenerativeRunPayload
+} from './studio/components/TimelineGenerativeModal'
+import { normalizeFailureCardData } from './studio/components/FailureExplainCard'
 import type { GalleryTab } from './components/VisualGalleryModal'
 import type { ActiveCanvasCaption, SafeZoneRect, SlipPreviewState } from './components/ViewerOverlay'
 import { useContextMenus } from './hooks/useContextMenus'
@@ -118,6 +124,7 @@ import {
   SHORTCUT_DEFS,
   type ShortcutActionId
 } from './utils/shortcuts'
+import type { CrewDeskSession, GpuLockSnapshot } from '../../shared/agentCrewTypes'
 import { mapProviderToMagicEngine, resolveShortcutActionId } from '../../shared/mcpBridgeHelpers'
 import { MCP_SSOT_TOOL_COUNT } from '../../shared/mcpGeneratedCatalog'
 import {
@@ -311,7 +318,28 @@ const CommandPalette = React.lazy(() => loadCommandPalette().then((m) => ({ defa
 const AgentDownloadConfirmModal = React.lazy(() =>
   loadAgentDownloadConfirmModal().then((m) => ({ default: m.AgentDownloadConfirmModal }))
 )
+const loadDirectorAnnotateOverlay = async () => {
+  const [, i18nMod, mod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('./studio/styles/index.css'),
+    import('./i18nStudio'),
+    import('./studio/components/DirectorAnnotateOverlay')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { DirectorAnnotateOverlay: Overlay } = mod
+  const Wrapped: React.FC<React.ComponentProps<typeof Overlay>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <Overlay {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+}
+
 const ByoaDirectorDrawer = React.lazy(loadByoaDirectorDrawer)
+const TimelineGenerativeModal = React.lazy(() =>
+  import('./studio/components/TimelineGenerativeModal').then((m) => ({ default: m.TimelineGenerativeModal }))
+)
+const DirectorAnnotateOverlay = React.lazy(loadDirectorAnnotateOverlay)
 const UpscaleDrawer = React.lazy(loadUpscaleDrawer)
 
 // Pre-warm ONLY the initial landing stage at module evaluation time so the landing stage chunk loads
@@ -648,6 +676,14 @@ export function App(): React.ReactElement {
   const [editStageMounted, setEditStageMounted] = useState<boolean>(() => initialLaunchRoute.stage === 'edit')
   const [editStageReadySeq, setEditStageReadySeq] = useState<number>(0)
   const [byoaEverOpened, setByoaEverOpened] = useState<boolean>(false)
+  const [gpuLockState, setGpuLockState] = useState<GpuLockSnapshot | null>(null)
+  const [crewDesks, setCrewDesks] = useState<CrewDeskSession[]>([])
+  const [annotateOpen, setAnnotateOpen] = useState(false)
+  const [annotateDeskId, setAnnotateDeskId] = useState<string | undefined>(undefined)
+  const [timelineGenInit, setTimelineGenInit] = useState<TimelineGenerativeInit | null>(null)
+  const [timelineGenBusy, setTimelineGenBusy] = useState(false)
+  const [timelineGenEta, setTimelineGenEta] = useState<string>('')
+  const [timelineGenResult, setTimelineGenResult] = useState<TimelineGenerativeOpResult | null>(null)
   const handleEditStageReady = useCallback(() => {
     setEditStageReadySeq((n) => n + 1)
   }, [])
@@ -675,6 +711,36 @@ export function App(): React.ReactElement {
       setByoaEverOpened(true)
     }
   }, [byoaDrawerOpen, byoaEverOpened])
+
+  useEffect(() => {
+    if (editOnlyMode || !window.directCutCrew) return
+    const offGpu = window.directCutCrew.onGpuLockUpdated?.((snap) => setGpuLockState(snap))
+    const offState = window.directCutCrew.onStateUpdated?.((snap) => {
+      setGpuLockState(snap.gpuLock || null)
+      setCrewDesks(snap.desks || [])
+    })
+    return () => {
+      offGpu?.()
+      offState?.()
+    }
+  }, [editOnlyMode])
+
+  useEffect(() => {
+    if (editOnlyMode) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+      if (e.shiftKey && (e.key === 'C' || e.key === 'c')) {
+        e.preventDefault()
+        setAnnotateDeskId(undefined)
+        setAnnotateOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [editOnlyMode])
   const [recentFiles, setRecentFiles] = useState<string[]>([])
   const [notifications, setNotifications] = useState<ShellNotificationItem[]>([])
   const [activeShellToast, setActiveShellToast] = useState<ShellNotificationItem | null>(null)
@@ -702,6 +768,7 @@ export function App(): React.ReactElement {
   const [swarmEnabled, setSwarmEnabled] = useState(true)
   const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null)
   const [exportJobs, setExportJobs] = useState<ExportQueueJob[]>([])
+  const [localModelQueue, setLocalModelQueue] = useState<import('../../shared/telaEngineTypes').DownloadQueueState | null>(null)
   const [statusToast, setStatusToast] = useState<string>('')
   const [aiSearchIds, setAiSearchIds] = useState<Set<string> | null>(null)
   const [aiSearchSnippets, setAiSearchSnippets] = useState<Record<string, string>>({})
@@ -1199,6 +1266,35 @@ export function App(): React.ReactElement {
   })
   const studioRef = useRef(studio)
   studioRef.current = studio
+
+  useEffect(() => {
+    const off = window.directCut?.onModelQueue?.((q) => {
+      if (q) setLocalModelQueue(q)
+    })
+    return () => off?.()
+  }, [])
+
+  const mergedDownloadQueue = useMemo<import('../../shared/telaEngineTypes').DownloadQueueState | null>(() => {
+    const tq = editOnlyMode ? null : studio.telaQueue
+    const lq = localModelQueue
+    if (!tq && !lq) return null
+    if (!lq) return tq
+    if (!tq) return lq
+    const tasks = [...tq.tasks, ...lq.tasks]
+    return {
+      schemaVersion: 1,
+      updatedAt: new Date().toISOString(),
+      activeCount: (tq.activeCount ?? 0) + (lq.activeCount ?? 0),
+      queuedCount: (tq.queuedCount ?? 0) + (lq.queuedCount ?? 0),
+      pausedCount: (tq.pausedCount ?? 0) + (lq.pausedCount ?? 0),
+      failedCount: (tq.failedCount ?? 0) + (lq.failedCount ?? 0),
+      completedCount: (tq.completedCount ?? 0) + (lq.completedCount ?? 0),
+      totalBytes: (tq.totalBytes ?? 0) + (lq.totalBytes ?? 0),
+      downloadedBytes: (tq.downloadedBytes ?? 0) + (lq.downloadedBytes ?? 0),
+      aggregateSpeedBytesPerSec: (tq.aggregateSpeedBytesPerSec ?? 0) + (lq.aggregateSpeedBytesPerSec ?? 0),
+      tasks
+    }
+  }, [editOnlyMode, localModelQueue, studio.telaQueue])
 
   const handleChangeLanguage = useCallback(
     (nextLang: AppLanguage, fromMcp = false) => {
@@ -3198,7 +3294,30 @@ export function App(): React.ReactElement {
     setFolderDraftMode,
     setFolderDraftName,
     selectSingleClip,
-    showToast
+    showToast,
+    editOnlyMode,
+    onOpenTimelineGenerative: (init) => {
+      setTimelineGenResult(null)
+      setTimelineGenInit(init)
+      const fn = window.directCut?.estimateRenderEta
+      if (fn) {
+        void fn({
+          kind: 'video',
+          mode: init.action === 'bridge_gap' ? 'fl2va' : init.action === 'extend_clip' ? 'i2va' : 'ref2va',
+          frames: 73,
+          takes: 1,
+          steps: 4
+        })
+          .then((res) => {
+            if (res && typeof res.estimatedSec === 'number' && res.estimatedSec > 0) {
+              setTimelineGenEta(`~${Math.round(res.estimatedSec)}s`)
+            }
+          })
+          .catch(() => setTimelineGenEta(''))
+      } else {
+        setTimelineGenEta('')
+      }
+    }
   })
 
   const toggleAudioScrubbing = useCallback(() => {
@@ -4938,9 +5057,10 @@ export function App(): React.ReactElement {
           mcpStatus,
           hwStatus: studio.hwStatus,
           telaStatus: studio.telaStatus,
-          telaQueue: studio.telaQueue,
+          telaQueue: mergedDownloadQueue,
           renderJobs: studio.jobs,
           exportJobs,
+          gpuLock: gpuLockState,
           byoaReadyCount: studio.byoaAgents.filter((a) => a.installed).length,
           byoaDrawerOpen,
           notifBadgeCount: unreadAlertCount,
@@ -4966,14 +5086,60 @@ export function App(): React.ReactElement {
               if (Array.isArray(next)) setExportJobs(next)
             })
           },
+          onClearFinishedDownloads: () => {
+            if (!editOnlyMode && studio.telaQueue && studio.telaQueue.tasks.length > 0) {
+              void window.directCut?.tela?.clearFinishedDownloads?.()
+            }
+            if (localModelQueue && localModelQueue.tasks.length > 0) {
+              void window.directCut?.clearFinishedModelDownloads?.().then((res) => {
+                if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
+              })
+            }
+          },
           onPauseDownload: (id) => {
-            if (!editOnlyMode) void window.directCut?.tela?.pauseDownload?.(id)
+            if (id.startsWith('local_model:')) {
+              void window.directCut?.pauseModelDownload?.(id).then((res) => {
+                if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
+              })
+            } else if (!editOnlyMode) {
+              void window.directCut?.tela?.pauseDownload?.(id)
+            }
           },
           onResumeDownload: (id) => {
-            if (!editOnlyMode) void window.directCut?.tela?.resumeDownload?.(id)
+            if (id.startsWith('local_model:')) {
+              void window.directCut?.resumeModelDownload?.(id).then((res) => {
+                if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
+              })
+            } else if (!editOnlyMode) {
+              void window.directCut?.tela?.resumeDownload?.(id)
+            }
           },
           onCancelDownload: (id) => {
-            if (!editOnlyMode) void window.directCut?.tela?.cancelDownload?.(id)
+            if (id.startsWith('local_model:')) {
+              void window.directCut?.cancelModelDownload?.(id)
+            } else if (!editOnlyMode) {
+              void window.directCut?.tela?.cancelDownload?.(id)
+            }
+          },
+          onPauseAllDownloads: () => {
+            if (!editOnlyMode && studio.telaQueue && studio.telaQueue.tasks.length > 0) {
+              void window.directCut?.tela?.pauseDownload?.()
+            }
+            if (localModelQueue && localModelQueue.tasks.length > 0) {
+              void window.directCut?.pauseModelDownload?.().then((res) => {
+                if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
+              })
+            }
+          },
+          onResumeAllDownloads: () => {
+            if (!editOnlyMode && studio.telaQueue && studio.telaQueue.tasks.length > 0) {
+              void window.directCut?.tela?.resumeDownload?.()
+            }
+            if (localModelQueue && localModelQueue.tasks.length > 0) {
+              void window.directCut?.resumeModelDownload?.().then((res) => {
+                if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
+              })
+            }
           }
         }}
         notificationCenter={{
@@ -5062,6 +5228,10 @@ export function App(): React.ReactElement {
               subMode={activeSubMode}
               studio={studio}
               onNavigateSubMode={selectSubMode}
+              onOpenMusicStudio={() => {
+                selectStage('assets')
+                selectSubMode('mode-music')
+              }}
               onOpenTelaSettings={openTelaSettings}
               onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
             />
@@ -5596,6 +5766,144 @@ export function App(): React.ReactElement {
               await studio.refreshCanvasGraph(false)
             }}
             onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            onOpenAnnotate={(deskId) => {
+              setAnnotateDeskId(deskId)
+              setAnnotateOpen(true)
+            }}
+            onPreviewGhostClips={(worker, color, ghostClips) => {
+              handleMagicStageEvent({
+                state: 'thinking',
+                worker,
+                color,
+                activity: `${worker} draft preview`,
+                ghostClips: ghostClips as any
+              })
+            }}
+          />
+        </Suspense>
+      )}
+
+      {!editOnlyMode && annotateOpen && (
+        <Suspense fallback={null}>
+          <DirectorAnnotateOverlay
+            lang={language}
+            open={annotateOpen}
+            context={{
+              anchorKind: activeStage === 'edit' ? 'timeline_frame' : 'shot_card',
+              stage: activeStage,
+              ...(activeStage === 'edit'
+                ? { timecodeSec: playheadRef.current, ...(selectedClipId ? { clipId: selectedClipId } : {}) }
+                : studio.selectedShot?.id
+                  ? { shotId: studio.selectedShot.id }
+                  : {}),
+              ...(annotateDeskId ? { deskId: annotateDeskId } : {})
+            }}
+            desks={crewDesks}
+            onClose={() => setAnnotateOpen(false)}
+            onSaved={() => {
+              if (!byoaDrawerOpen) setByoaDrawerOpen(true)
+            }}
+            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+          />
+        </Suspense>
+      )}
+
+      {!editOnlyMode && timelineGenInit && (
+        <Suspense fallback={null}>
+          <TimelineGenerativeModal
+            open={Boolean(timelineGenInit)}
+            lang={language}
+            init={timelineGenInit}
+            etaSummary={timelineGenEta}
+            busy={timelineGenBusy}
+            result={timelineGenResult}
+            onClose={() => {
+              setTimelineGenInit(null)
+              setTimelineGenResult(null)
+            }}
+            onActionChange={(action, durationSec, candidates) => {
+              const fn = window.directCut?.estimateRenderEta
+              if (!fn) return
+              void fn({
+                kind: 'video',
+                mode: action === 'bridge_gap' ? 'fl2va' : action === 'extend_clip' ? 'i2va' : 'ref2va',
+                frames: Math.max(17, Math.round(durationSec * 24)),
+                takes: candidates,
+                steps: 4
+              })
+                .then((res) => {
+                  if (res && typeof res.estimatedSec === 'number' && res.estimatedSec > 0) {
+                    setTimelineGenEta(`~${Math.round(res.estimatedSec)}s`)
+                  }
+                })
+                .catch(() => {})
+            }}
+            onRun={async (payload: TimelineGenerativeRunPayload) => {
+              setTimelineGenBusy(true)
+              try {
+                const res = await window.directStudio.callTool<Record<string, unknown>>(
+                  'timeline_generative_edit',
+                  {
+                    action: payload.action,
+                    clip_id: payload.clipId,
+                    track: payload.trackId,
+                    gap_time: payload.gapTimeSec,
+                    duration_sec: payload.durationSec,
+                    extend_sec: payload.action === 'extend_clip' ? payload.durationSec : undefined,
+                    retake_mode: payload.retakeMode,
+                    prompt: payload.prompt,
+                    dialogue: payload.dialogue,
+                    candidates: payload.candidates,
+                    ripple: payload.ripple,
+                    dry_run: payload.dryRun
+                  }
+                )
+                if (!res?.ok) {
+                  const errMsg = res?.error || String(res?.data?.message || 'Timeline generative edit failed')
+                  const explained = await window.directCut?.explainRenderFailure?.(
+                    errMsg,
+                    language.startsWith('en') ? 'en' : 'zh'
+                  )
+                  setTimelineGenResult({ ok: false, error: errMsg, failure: explained ? normalizeFailureCardData(explained) : undefined })
+                  return
+                }
+                const d = (res.data || {}) as Record<string, unknown>
+                setTimelineGenResult({
+                  ok: true,
+                  shotId: typeof d.shotId === 'string' ? d.shotId : undefined,
+                  opId: typeof d.opId === 'string' ? d.opId : undefined,
+                  status: typeof d.status === 'string' ? d.status : undefined,
+                  takes: Array.isArray(d.takes) ? (d.takes as TimelineGenerativeOpResult['takes']) : undefined
+                })
+                await studio.refreshState()
+              } finally {
+                setTimelineGenBusy(false)
+              }
+            }}
+            onApplyTake={async (shotId, takeId) => {
+              setTimelineGenBusy(true)
+              try {
+                const res = await window.directStudio.callTool<Record<string, unknown>>(
+                  'timeline_generative_edit',
+                  { action: 'apply_take', shot_id: shotId, take_id: takeId }
+                )
+                if (!res?.ok) {
+                  const errMsg = res?.error || 'Failed to apply take'
+                  const explained = await window.directCut?.explainRenderFailure?.(
+                    errMsg,
+                    language.startsWith('en') ? 'en' : 'zh'
+                  )
+                  setTimelineGenResult({ ok: false, error: errMsg, failure: explained ? normalizeFailureCardData(explained) : undefined })
+                  return
+                }
+                await studio.refreshState()
+                showToast('Applied generated take to timeline')
+                setTimelineGenInit(null)
+                setTimelineGenResult(null)
+              } finally {
+                setTimelineGenBusy(false)
+              }
+            }}
           />
         </Suspense>
       )}

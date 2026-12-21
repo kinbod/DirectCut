@@ -236,6 +236,21 @@ HttpResponse winhttp_request(
     WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_sz, WINHTTP_NO_HEADER_INDEX);
     res.status_code = static_cast<int>(status);
 
+    // Capture Tela live preview metadata headers when present
+    for (const wchar_t* hdr_name : {L"X-Tela-Preview-Step", L"X-Tela-Preview-Steps", L"X-Tela-Preview-Seq", L"Content-Type"}) {
+        DWORD hsz = 0;
+        WinHttpQueryHeaders(hReq, WINHTTP_QUERY_CUSTOM, hdr_name, nullptr, &hsz, WINHTTP_NO_HEADER_INDEX);
+        if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && hsz > 0) {
+            std::wstring hbuf(hsz / sizeof(wchar_t) + 1, L'\0');
+            if (WinHttpQueryHeaders(hReq, WINHTTP_QUERY_CUSTOM, hdr_name, hbuf.data(), &hsz, WINHTTP_NO_HEADER_INDEX)) {
+                hbuf.resize(wcslen(hbuf.c_str()));
+                std::string k = wide_to_utf8(hdr_name);
+                for (char& c : k) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                res.headers[k] = wide_to_utf8(hbuf);
+            }
+        }
+    }
+
     DWORD avail = 0;
     while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0) {
         std::string chunk(avail, '\0');
@@ -569,10 +584,27 @@ std::string default_local_tela_config_path() {
 }
 
 LocalTelaConfig load_local_tela_config() {
+    auto apply_yue2_env = [](LocalTelaConfig& cfg) {
+        const std::string yue2_cfg_env = lower_ascii_rt(read_env_str("DIRECTCUT_YUE2_CONFIG_PATH"));
+        if (yue2_cfg_env == "none" || yue2_cfg_env == "off" || yue2_cfg_env == "disabled") {
+            cfg.yue2_dir.clear();
+            cfg.yue2_mcp_url.clear();
+            cfg.yue2_auto_pause_vram = true;
+            return;
+        }
+        if (const std::string d = read_env_str("DIRECTCUT_YUE2_DIR"); !d.empty()) {
+            cfg.yue2_dir = d;
+        }
+        if (const std::string u = read_env_str("DIRECTCUT_YUE2_MCP_URL"); !u.empty()) {
+            cfg.yue2_mcp_url = u;
+        }
+    };
+
     LocalTelaConfig out;
     const std::string cfg_path = default_local_tela_config_path();
     const std::string low_cfg = lower_ascii_rt(cfg_path);
     if (cfg_path.empty() || low_cfg == "none" || low_cfg == "off") {
+        apply_yue2_env(out);
         return out;
     }
     out.config_path = cfg_path;
@@ -608,7 +640,9 @@ LocalTelaConfig load_local_tela_config() {
             s_cache.resolved_path == cfg_path &&
             s_cache.file_size == fsize &&
             s_cache.mtime_ticks == mtime_ticks) {
-            return s_cache.value;
+            LocalTelaConfig cached = s_cache.value;
+            apply_yue2_env(cached);
+            return cached;
         }
     }
 
@@ -688,6 +722,33 @@ LocalTelaConfig load_local_tela_config() {
             if (out.indextts_dir.empty()) out.indextts_dir = pick_first_string(j.at("tts"), {"indexttsDir", "indexTtsDir"});
             if (out.voxcpm2_dir.empty()) out.voxcpm2_dir = pick_first_string(j.at("tts"), {"voxcpm2Dir", "voxCpm2Dir"});
         }
+        if (j.contains("yue2") && j.at("yue2").is_object()) {
+            const auto& y2 = j.at("yue2");
+            out.yue2_dir = pick_first_string(y2, {"installDir", "install_dir", "dir"});
+            out.yue2_mcp_url = pick_first_string(y2, {"mcpUrl", "mcp_url"});
+            if (y2.contains("autoPauseVram") && y2.at("autoPauseVram").is_boolean()) {
+                out.yue2_auto_pause_vram = y2.at("autoPauseVram").get<bool>();
+            } else if (y2.contains("auto_pause_vram") && y2.at("auto_pause_vram").is_boolean()) {
+                out.yue2_auto_pause_vram = y2.at("auto_pause_vram").get<bool>();
+            }
+        }
+        if (j.contains("network") && j.at("network").is_object()) {
+            const auto& net = j.at("network");
+            const std::string mode = lower_ascii_rt(net.value("hfSourceMode", "official"));
+            if (mode == "mirror") {
+                const std::string mid = lower_ascii_rt(net.value("hfMirrorId", ""));
+                if (mid == "hf-mirror") out.hf_endpoint = "https://hf-mirror.com";
+            } else if (mode == "custom") {
+                const std::string tpl = net.value("hfCustomUrlTemplate", "");
+                const size_t scheme = tpl.find("://");
+                if (scheme != std::string::npos) {
+                    const size_t slash = tpl.find('/', scheme + 3);
+                    out.hf_endpoint = (slash == std::string::npos) ? tpl : tpl.substr(0, slash);
+                }
+            }
+            const std::string tok = net.value("hfToken", "");
+            if (!tok.empty()) out.hf_token = tok;
+        }
     } catch (...) {
         return LocalTelaConfig{};
     }
@@ -700,6 +761,7 @@ LocalTelaConfig load_local_tela_config() {
         s_cache.valid = true;
         s_cache.value = out;
     }
+    apply_yue2_env(out);
     return out;
 }
 
@@ -1046,6 +1108,14 @@ HttpResponse http_post_json(const std::string& url, const nlohmann::json& body, 
     return winhttp_request("POST", url, &payload, hdrs, timeout_ms);
 }
 
+HttpResponse http_delete(const std::string& url, const std::map<std::string, std::string>& headers, int timeout_ms) {
+    return winhttp_request("DELETE", url, nullptr, headers, timeout_ms);
+}
+
+HttpResponse http_download_bytes(const std::string& url, const std::map<std::string, std::string>& headers, int timeout_ms) {
+    return winhttp_request("GET", url, nullptr, headers, timeout_ms);
+}
+
 struct TelaRuntime::WorkerEntry {
     ServeWorkerStatus status;
     std::string api_key;
@@ -1084,6 +1154,8 @@ std::map<std::string, std::string> TelaRuntime::build_child_env() const {
 
     if (!models_root.empty()) env["TELA_MODELS"] = models_root;
     if (!comfy_root.empty()) env["COMFYUI_MODELS"] = comfy_root;
+    if (!local.hf_endpoint.empty()) env["HF_ENDPOINT"] = local.hf_endpoint;
+    if (!local.hf_token.empty()) env["HF_TOKEN"] = local.hf_token;
     if (!config_.preview_proto.empty() && config_.preview_proto != "off") {
         env["TELA_PREVIEW_PROTO"] = config_.preview_proto;
     }
@@ -1183,6 +1255,8 @@ TelaHardwareInfo TelaRuntime::run_doctor(bool force_refresh) const {
                         dm.path = directcut::path_to_utf8(directcut::utf8_to_path(eff_models) / "diffusion_models" / directcut::utf8_to_path(dm.name));
                     } else if (dm.source == "comfyui" && !eff_comfy.empty()) {
                         dm.path = directcut::path_to_utf8(directcut::utf8_to_path(eff_comfy) / "diffusion_models" / directcut::utf8_to_path(dm.name));
+                    } else if (dm.source == "hf" || dm.source == "huggingface") {
+                        dm.path = dm.name;
                     } else {
                         dm.path = dm.name;
                     }
@@ -1288,7 +1362,9 @@ bool TelaRuntime::start_serve_worker(
     const std::vector<std::string>& serve_args,
     const std::string& api_key,
     const std::string& log_path,
-    std::string& out_error) {
+    std::string& out_error,
+    bool start_free,
+    int idle_unload_seconds) {
     stop_serve_worker(worker_id);
 #ifndef _WIN32
     (void)model_label; (void)port; (void)serve_args; (void)api_key; (void)log_path;
@@ -1372,7 +1448,7 @@ bool TelaRuntime::start_serve_worker(
     CloseHandle(pi.hThread);
 
     auto entry = std::make_unique<WorkerEntry>();
-    entry->status = {worker_id, model_label, port, true, false, log_path};
+    entry->status = {worker_id, model_label, port, true, false, false, start_free, idle_unload_seconds, 0, 0, log_path};
     entry->api_key = api_key;
     entry->process = pi.hProcess;
     entry->job = hJob;
@@ -1384,6 +1460,44 @@ bool TelaRuntime::start_serve_worker(
     }
     return true;
 #endif
+}
+
+bool TelaRuntime::free_serve_worker(const std::string& worker_id, nlohmann::json* out_resp) {
+    int port = 0;
+    std::string api_key;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        auto it = workers_.find(worker_id);
+        if (it == workers_.end()) return false;
+        port = it->second->status.port;
+        api_key = it->second->api_key;
+    }
+    std::map<std::string, std::string> hdrs;
+    if (!api_key.empty()) {
+        hdrs["Authorization"] = "Bearer " + api_key;
+    }
+    const HttpResponse hr = http_post_json("http://127.0.0.1:" + std::to_string(port) + "/free", nlohmann::json::object(), hdrs, 15000);
+    if (out_resp) {
+        try {
+            *out_resp = hr.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(hr.body);
+        } catch (...) {
+            *out_resp = {{"raw", hr.body}, {"status", hr.status_code}};
+        }
+    }
+    return hr.ok();
+}
+
+int TelaRuntime::free_all_workers() {
+    std::vector<std::string> ids;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (const auto& [k, _] : workers_) ids.push_back(k);
+    }
+    int freed = 0;
+    for (const auto& id : ids) {
+        if (free_serve_worker(id, nullptr)) ++freed;
+    }
+    return freed;
 }
 
 bool TelaRuntime::stop_serve_worker(const std::string& worker_id) {
@@ -1434,7 +1548,17 @@ std::vector<ServeWorkerStatus> TelaRuntime::list_workers() const {
             if (hr.ok()) {
                 try {
                     const auto j = nlohmann::json::parse(hr.body);
-                    st.ready = (j.value("status", "") == "ok" && j.value("ready", true));
+                    const bool alive_ok = (j.value("status", "") == "ok");
+                    const bool loaded = j.value("vram_loaded", j.value("ready", true));
+                    st.weights_loaded = loaded;
+                    st.ready = alive_ok;
+                    st.idle_unload_seconds = j.value("idle_unload_seconds", st.idle_unload_seconds);
+                    st.jobs_in_progress = j.value("jobs_in_progress", 0);
+                    if (j.contains("vram_free_mb") && j.at("vram_free_mb").is_number()) {
+                        st.vram_free_mb = j.at("vram_free_mb").get<int>();
+                    } else if (j.contains("gpu") && j.at("gpu").is_object()) {
+                        st.vram_free_mb = j.at("gpu").value("vram_free_mb", 0);
+                    }
                 } catch (...) {
                 }
             }
@@ -1468,8 +1592,11 @@ std::optional<std::pair<ServeWorkerStatus, std::string>> TelaRuntime::find_ready
     if (!hr.ok()) return std::nullopt;
     try {
         const auto j = nlohmann::json::parse(hr.body);
-        if (j.value("status", "") == "ok" && j.value("ready", true)) {
+        if (j.value("status", "") == "ok") {
+            cand->first.weights_loaded = j.value("vram_loaded", j.value("ready", true));
             cand->first.ready = true;
+            cand->first.idle_unload_seconds = j.value("idle_unload_seconds", cand->first.idle_unload_seconds);
+            cand->first.jobs_in_progress = j.value("jobs_in_progress", 0);
             return cand;
         }
     } catch (...) {
@@ -1533,10 +1660,12 @@ bool TelaRuntime::try_render_video_via_serve(
     ProcessRunResult& out_res,
     std::string& out_worker_id,
     const std::atomic<bool>* cancel_flag) const {
-    if (tier != QualityTier::Draft) return false;
+    if (tier != QualityTier::Draft && tier != QualityTier::BalancedLatentUp) return false;
     if (shot.mode != ShotMode::T2VA && shot.mode != ShotMode::I2VA) return false;
     if (!shot.video_engine.empty() && shot.video_engine != "auto" && shot.video_engine != "h3_fl2va") return false;
-    if (!shot.two_stage_upscaler.empty() && shot.two_stage_upscaler != "none") return false;
+    const std::string two_stage = lower_ascii_rt(shot.two_stage_upscaler);
+    const bool allow_two_stage = two_stage.empty() || two_stage == "none" || two_stage == "h3_latent_upscaler" || two_stage == "inplace_refine";
+    if (!allow_two_stage) return false;
     if (!shot.spectral_mode.empty() && shot.spectral_mode != "off") return false;
     if (shot.facefix || shot.step_cache != "off" || shot.window_blend != "off" || shot.ref_tokens_mode == "codec" || shot.frames > 362) return false;
     if (shot.last_frame_asset_id.has_value() && !shot.last_frame_asset_id->empty()) return false;
@@ -1559,19 +1688,44 @@ bool TelaRuntime::try_render_video_via_serve(
         if (input_ref_uri.empty()) return false;
     }
 
+    const bool is_latent_refine = (tier == QualityTier::BalancedLatentUp || two_stage == "h3_latent_upscaler" || two_stage == "inplace_refine");
     const auto [rw, rh] = compute_video_render_dims(shot, tier);
     StudioShot effective = shot;
     effective.width = rw;
     effective.height = rh;
     effective.frames = align_h3_frames(shot.frames);
-    effective.steps = 4;
+    effective.steps = is_latent_refine ? std::max(shot.steps, 8) : 4;
     effective.prompt = compiled_prompt.empty() ? shot.prompt : compiled_prompt;
 
     const ServePayloadResult sp = build_serve_payload_safe(effective, false);
     if (!sp.ok) return false;
     nlohmann::json payload = sp.payload;
-    if (!effective.generate_audio && payload.contains("options") && payload["options"].is_array()) {
+    if (!payload.contains("options") || !payload["options"].is_array()) {
+        payload["options"] = nlohmann::json::array();
+    }
+    if (is_latent_refine) {
+        payload["options"].push_back("lora=none");
+        const std::string t8 = config_.h3_turbo8_lora.empty()
+            ? std::string("minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors")
+            : directcut::path_to_utf8(fs::path(directcut::utf8_to_path(config_.h3_turbo8_lora)).filename());
+        payload["options"].push_back("lora=" + t8 + ":1.0");
+        const std::string lu_spec = (two_stage == "inplace_refine")
+            ? std::string("none:denoise=0.40:steps=4")
+            : ([&]() {
+                const std::string lu = resolve_tela_model_file(
+                    config_, config_.latent_upscaler_3d, {"latent_upscale_models", "upscale_models"});
+                if (!lu.empty()) {
+                    return directcut::path_to_utf8(fs::path(directcut::utf8_to_path(lu)).filename());
+                }
+                return std::string("none:denoise=0.40:steps=4");
+            })();
+        payload["options"].push_back("latent-upscaler=" + lu_spec);
+    }
+    if (!effective.generate_audio) {
         payload["options"].push_back("audio=none");
+    }
+    if (config_.preview_mode != "off") {
+        payload["preview"] = "on";
     }
     if (!input_ref_uri.empty()) {
         payload["input_reference"] = std::move(input_ref_uri);
@@ -1595,33 +1749,85 @@ bool TelaRuntime::try_render_video_via_serve(
     }
     if (vid_id.empty()) return false;
 
+    {
+        std::lock_guard<std::mutex> lk(preview_mu_);
+        live_preview_ = LivePreviewSnapshot{};
+        live_preview_.active = true;
+        live_preview_.proto = "http_serve";
+        live_preview_.stage = "queued";
+    }
+
     bool completed = false;
+    int last_preview_seq = -1;
     for (int i = 0; i < 900; ++i) {
         if (cancel_flag && cancel_flag->load(std::memory_order_acquire)) {
             out_res.cancelled = true;
-            return false;
+            break;
         }
         const HttpResponse st_res = http_get(base + "/v1/videos/" + vid_id, hdrs, 5000);
         if (st_res.ok()) {
             try {
                 const auto sj = nlohmann::json::parse(st_res.body);
                 const std::string st = sj.value("status", "");
+                const int prog = sj.value("progress", -1);
+                const bool prev_avail = sj.value("preview_available", false);
+                {
+                    std::lock_guard<std::mutex> lk(preview_mu_);
+                    live_preview_.stage = st;
+                    if (prog >= 0) {
+                        live_preview_.step_text = std::to_string(prog) + "%";
+                    }
+                }
+                if (prev_avail && config_.preview_mode != "off") {
+                    const HttpResponse pv_res = http_get(base + "/v1/videos/" + vid_id + "/preview", hdrs, 2000);
+                    if (pv_res.ok() && pv_res.body.size() > 64) {
+                        int seq = last_preview_seq + 1;
+                        if (auto it_seq = pv_res.headers.find("x-tela-preview-seq"); it_seq != pv_res.headers.end()) {
+                            try { seq = std::stoi(it_seq->second); } catch (...) {}
+                        }
+                        if (seq != last_preview_seq) {
+                            last_preview_seq = seq;
+                            std::string pstep, psteps;
+                            if (auto it = pv_res.headers.find("x-tela-preview-step"); it != pv_res.headers.end()) pstep = it->second;
+                            if (auto it = pv_res.headers.find("x-tela-preview-steps"); it != pv_res.headers.end()) psteps = it->second;
+                            const std::string b64_png = directcut::base64_encode_bytes(std::string_view(pv_res.body));
+                            std::lock_guard<std::mutex> lk(preview_mu_);
+                            live_preview_.frame_data_url = "data:image/png;base64," + b64_png;
+                            live_preview_.kitty_frame_count += 1;
+                            if (!pstep.empty() && !psteps.empty()) {
+                                live_preview_.step_text = "step " + pstep + "/" + psteps + (prog >= 0 ? (" (" + std::to_string(prog) + "%)") : "");
+                            }
+                        }
+                    }
+                }
                 if (st == "completed") {
                     completed = true;
                     break;
                 }
                 if (st == "failed" || st == "error" || st == "cancelled") {
-                    return false;
+                    break;
                 }
             } catch (...) {
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
-    if (!completed) return false;
 
-    const HttpResponse dl = http_get(base + "/v1/videos/" + vid_id + "/content", hdrs, 30000);
-    if (!dl.ok() || dl.body.size() < 256 || !write_binary_atomic(output_path, dl.body.data(), dl.body.size())) {
+    bool dl_ok = false;
+    if (completed) {
+        const HttpResponse dl = http_get(base + "/v1/videos/" + vid_id + "/content", hdrs, 30000);
+        dl_ok = dl.ok() && dl.body.size() >= 256 && write_binary_atomic(output_path, dl.body.data(), dl.body.size());
+    }
+    // Free server-side 64-slot video cache after download/failure/cancel
+    (void)http_delete(base + "/v1/videos/" + vid_id, hdrs, 3000);
+
+    {
+        std::lock_guard<std::mutex> lk(preview_mu_);
+        live_preview_.active = false;
+        live_preview_.stage = (completed && dl_ok) ? "done" : (out_res.cancelled ? "cancelled" : "failed");
+    }
+
+    if (!completed || !dl_ok) {
         return false;
     }
 

@@ -15,6 +15,7 @@
 
 #include "directcut/room_io.hpp"
 #include "directstudio/prompt_compiler.hpp"
+#include "directstudio/studio_providers.hpp"
 #include "directstudio/tela_runtime.hpp"
 
 namespace fs = std::filesystem;
@@ -439,11 +440,14 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
         const bool voxcpm_ready = !voxcpm_dir.empty() && fs::exists(voxcpm_py, ec) && fs::exists(voxcpm_ckpt, ec);
 
         std::string chosen_engine = req_engine;
+        const bool provider_tts_ready = resolve_active_provider("tts", args.value("providerId", "")).has_value();
         if (chosen_engine == "auto" || chosen_engine.empty()) {
             if (!ref_wav.empty() && fs::exists(directcut::utf8_to_path(ref_wav), ec) && indextts_ready) {
                 chosen_engine = "indextts";
             } else if (!voice_desc.empty() && voxcpm_ready) {
                 chosen_engine = "voxcpm2";
+            } else if (provider_tts_ready) {
+                chosen_engine = "provider";
             } else {
                 chosen_engine = "sapi";
             }
@@ -455,7 +459,23 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
         write_utf8_text_file(txt_file, tts_text);
 
         ProcessRunResult tts_res;
-        if (chosen_engine == "indextts") {
+        if (chosen_engine == "provider") {
+            const ProviderCallResult pr = synthesize_tts_via_provider(
+                tts_text,
+                args.value("voice", args.value("voiceId", "alloy")),
+                speed,
+                directcut::path_to_utf8(raw_wav),
+                args.value("providerId", ""),
+                60000);
+            tts_res.wall_sec = pr.wall_sec;
+            if (pr.ok) {
+                tts_res.exit_code = 0;
+                tts_res.output = "provider:" + pr.provider_id;
+            } else {
+                tts_res.exit_code = 1;
+                tts_res.output = pr.attempted ? pr.error : "No TTS provider configured";
+            }
+        } else if (chosen_engine == "indextts") {
             if (!indextts_ready) {
                 fs::remove(txt_file, ec);
                 return tool_error("IndexTTS 2.5 environment not found under: " + indextts_dir);

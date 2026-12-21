@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.0.0",
-  "total": 135,
+  "version": "2.4.0",
+  "total": 142,
   "groups": [
     "edit",
     "studio",
@@ -993,7 +993,7 @@
       "name": "set_grade",
       "title": "Color",
       "category": "color",
-      "description": "Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels and tonal levels) for video/image clips.",
+      "description": "Adjusts Color Grade (look, .cube 3D LUT, exposure, contrast, saturation, temperature, tint, 3-way color wheels, tonal levels) or auto-matches timeline clips and toggles Matched vs As-shot grades.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1097,6 +1097,32 @@
           "tint": {
             "type": "number",
             "description": "-50...50."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "set",
+              "auto_match_timeline",
+              "toggle_as_shot"
+            ],
+            "description": "Grade action: set (default), auto_match_timeline, or toggle_as_shot."
+          },
+          "reference_clip_id": {
+            "type": "string",
+            "description": "Optional reference clip id when action=auto_match_timeline (median target if omitted)."
+          },
+          "strength": {
+            "type": "number",
+            "description": "Color match blend strength 0..1 when action=auto_match_timeline (default 0.75)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "as_shot",
+              "toggle"
+            ],
+            "description": "Target grade mode when action=toggle_as_shot (default toggle)."
           }
         },
         "required": []
@@ -1407,13 +1433,45 @@
       "name": "auto_edit",
       "title": "Auto edit",
       "category": "ai",
-      "description": "Builds a whole cut automatically from library media: best moments, exposure matched, cut to song beats if present.",
+      "description": "Builds a whole cut automatically from library media, or fits a short BGM clip seamlessly onto timeline bars (action=fit_bgm_bars).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "target_seconds": {
             "type": "number",
             "description": "Optional target cut duration in seconds (0 = automatic 12..40s)."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "auto_edit",
+              "fit_bgm_bars"
+            ],
+            "description": "auto_edit (default) builds a full cut; fit_bgm_bars loops and aligns a BGM clip to bar boundaries."
+          },
+          "audio_clip_id": {
+            "type": "string",
+            "description": "Target audio clip id for action=fit_bgm_bars (defaults to first audio track clip)."
+          },
+          "target_duration": {
+            "type": "number",
+            "description": "Target music duration in seconds for fit_bgm_bars (defaults to video track total duration)."
+          },
+          "bpm": {
+            "type": "number",
+            "description": "Optional explicit BPM override for fit_bgm_bars (auto-detected or 120.0 fallback)."
+          },
+          "beats_per_bar": {
+            "type": "integer",
+            "description": "Beats per bar for fit_bgm_bars (default 4)."
+          },
+          "crossfade_sec": {
+            "type": "number",
+            "description": "Boundary crossfade seconds between looped segments (default 0.12)."
+          },
+          "outro_fade_sec": {
+            "type": "number",
+            "description": "Final outro fade-out seconds for fit_bgm_bars (default 1.5)."
           }
         },
         "required": []
@@ -1471,7 +1529,7 @@
       "name": "export",
       "title": "Export",
       "category": "export",
-      "description": "Exports the edit timeline (MP4/MOV/WAV/FCPXML) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).",
+      "description": "Exports the edit timeline (MP4/MOV/WAV/FCPXML/FCP7 XML/CMX3600 EDL/Interchange ZIP) or AI Studio storyboard (rough-cut MP4 with BGM/subtitles or DirectCut .room/.dcut project).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1505,7 +1563,10 @@
               "wav",
               "fcpxml",
               "room",
-              "dcut"
+              "dcut",
+              "fcp7_xml",
+              "edl",
+              "interchange_zip"
             ]
           },
           "height": {
@@ -1635,6 +1696,10 @@
           "verify_roundtrip": {
             "type": "boolean",
             "description": "Verify exported .room/.dcut via load_room_file (default true)."
+          },
+          "copy_media": {
+            "type": "boolean",
+            "description": "When format=interchange_zip, copy referenced source media into Media/ inside the zip (default true)."
           }
         },
         "required": []
@@ -2676,12 +2741,22 @@
               "diff",
               "commit",
               "discard",
-              "list"
+              "list",
+              "pin",
+              "unpin"
             ]
           },
           "token": {
             "type": "string",
             "description": "Draft session token (required for diff, commit and discard)."
+          },
+          "pin": {
+            "type": "boolean",
+            "description": "Pin draft on open so LRU eviction never drops it."
+          },
+          "owner": {
+            "type": "string",
+            "description": "Optional desk/client owner label."
           }
         },
         "required": [
@@ -3554,12 +3629,29 @@
               "delete",
               "download",
               "download_bundle",
+              "list_downloads",
+              "pause_download",
+              "resume_download",
+              "cancel_download",
+              "clear_downloads",
               "set_ep",
               "set_mirror",
               "set_onnx_runtime",
               "set_sherpa_onnx_runtime",
               "open_folder"
             ]
+          },
+          "async_enqueue": {
+            "type": "boolean",
+            "description": "In desktop mode, enqueue download asynchronously and return immediately with task_ids and queue snapshot (default false)."
+          },
+          "resume": {
+            "type": "boolean",
+            "description": "Resume from existing .part partial download via HTTP Range when available (default true)."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Optional download task id or model_id for pause_download / resume_download / cancel_download (applies to all when omitted)."
           },
           "activate": {
             "type": "boolean",
@@ -5547,7 +5639,7 @@
       "name": "separate_vocals",
       "title": "Dual-track vocal/accompaniment separation & stem export",
       "category": "audio",
-      "description": "Configures independent vocal (0..200%) & accompaniment (0..200%) gain mix with vocals_only/remove_vocals/custom modes and selectable stem_engine (auto/spleeter ONNX/C++20 dsp), clears isolation, or exports 48kHz stereo vocals & background stem WAV files (optionally importing onto the timeline).",
+      "description": "Configures independent vocal (0..200%) & accompaniment (0..200%) gain mix with vocals_only/remove_vocals/custom modes and selectable stem_engine (auto/bsroformer/htdemucs_6stems/spleeter ONNX/C++20 dsp), clears isolation, or exports 48kHz stereo vocals & background (or 6-stem) WAV files (optionally importing onto the timeline).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -5571,6 +5663,10 @@
             "type": "string",
             "description": "Target audio or video clip id."
           },
+          "export_6stems": {
+            "type": "boolean",
+            "description": "Export 6 stems (vocals/drums/bass/guitar/piano/other) via htdemucs_6stems when supported."
+          },
           "import_to_timeline": {
             "type": "boolean",
             "description": "Import exported stem WAVs onto timeline audio tracks (default false)."
@@ -5593,9 +5689,11 @@
           },
           "stem_engine": {
             "type": "string",
-            "description": "Vocal separation backend: auto (Spleeter 2-stems ONNX if installed, else C++20 spectral DSP), spleeter, or dsp (default auto).",
+            "description": "Vocal separation backend: auto, bsroformer (YuE2 zero-drum clean vocals), htdemucs_6stems (YuE2 6-stem), spleeter (ONNX 2-stem), or dsp (C++20 spectral DSP).",
             "enum": [
               "auto",
+              "bsroformer",
+              "htdemucs_6stems",
               "spleeter",
               "dsp"
             ]
@@ -6901,7 +6999,7 @@
       "title": "Manage shot takes",
       "category": "studio",
       "group": "studio",
-      "description": "Lists, adds, switches active, or deletes rendered Takes for a storyboard shot.",
+      "description": "Lists, adds, switches active, deletes, ranks (6D), records picks, or reviews memory for rendered Takes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6913,18 +7011,44 @@
             "enum": [
               "list",
               "set_active",
+              "select",
               "delete",
-              "add"
+              "add",
+              "rank",
+              "record_pick",
+              "review_memory"
             ],
             "description": "Take action."
           },
           "takeId": {
             "type": "string",
-            "description": "Target take ID for set_active/delete."
+            "description": "Target take ID for set_active/select/delete/record_pick."
+          },
+          "take_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional take ID subset to rank."
           },
           "take": {
             "type": "object",
             "description": "Take object when action=add."
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Structured review issues for action=review_memory."
+          },
+          "strategy_hint": {
+            "type": "string",
+            "description": "Optional strategy hint for review_memory."
+          },
+          "weights_path": {
+            "type": "string",
+            "description": "Optional rank weights JSON path override."
           }
         },
         "required": [
@@ -7143,7 +7267,7 @@
       "title": "Batch render shots",
       "category": "studio",
       "group": "studio",
-      "description": "Enqueues draft or refine renders for multiple shots into RenderJobQueue with SHA-256 fingerprint reuse (supports dryRun planning).",
+      "description": "Enqueues draft/refine batch renders with SHA-256 fingerprint reuse, or manages Overnight Batch Hunt plans, sleep-guarded queues, and 6-dim morning dailies reports.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7179,6 +7303,41 @@
           "wait": {
             "type": "boolean",
             "description": "Block until all queued jobs complete (default false)."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "run",
+              "plan_overnight",
+              "start_overnight",
+              "overnight_status",
+              "cancel_overnight",
+              "dailies_report",
+              "apply_dailies_winners"
+            ],
+            "description": "Batch or Overnight Hunt action (default run)."
+          },
+          "variantsPerShot": {
+            "type": "integer",
+            "description": "Candidate variants per shot for overnight planning/running (clamped 2..12, default 4)."
+          },
+          "variationStrategy": {
+            "type": "string",
+            "enum": [
+              "seed_sweep",
+              "balanced",
+              "lighting_micro",
+              "camera_micro"
+            ],
+            "description": "Prompt/seed variation strategy for overnight hunt (default balanced)."
+          },
+          "preventSleep": {
+            "type": "boolean",
+            "description": "Request OS powerSaveBlocker during overnight rendering (default true)."
+          },
+          "batchId": {
+            "type": "string",
+            "description": "Overnight batch identifier for overnight_status, cancel_overnight, dailies_report, or apply_dailies_winners."
           }
         },
         "required": []
@@ -7314,6 +7473,26 @@
           "durationSec": {
             "type": "number",
             "description": "Optional duration in seconds to preview 17k+5 frame alignment."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Alias for durationSec."
+          },
+          "dialogue": {
+            "type": "string",
+            "description": "Optional spoken dialogue for pacing overload checks."
+          },
+          "has_identity_lora": {
+            "type": "boolean",
+            "description": "Whether an identity LoRA is bound (checks facial feature over-description)."
+          },
+          "apply_fix": {
+            "type": "boolean",
+            "description": "When true with shotId/shot_id, applies auto-fixed prompt to the shot."
+          },
+          "audit_project": {
+            "type": "boolean",
+            "description": "Alias for scope=\"project\"."
           },
           "frames": {
             "type": "integer",
@@ -7503,7 +7682,12 @@
               },
               "mode": {
                 "type": "string",
-                "enum": ["left", "top", "center-y", "distribute-x"]
+                "enum": [
+                  "left",
+                  "top",
+                  "center-y",
+                  "distribute-x"
+                ]
               }
             }
           },
@@ -7731,7 +7915,7 @@
       "title": "Manage studio templates",
       "category": "studio",
       "group": "studio",
-      "description": "Lists, inspects, saves current project as custom template, instantiates, deletes, exports, or imports .dstudio-template.json templates.",
+      "description": "Lists, inspects, saves current project as custom template, instantiates, deletes, exports, imports, remixes with a new premise, or syncs static template feeds.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7744,7 +7928,9 @@
               "instantiate",
               "delete",
               "export_json",
-              "import_json"
+              "import_json",
+              "remix",
+              "sync_feed"
             ],
             "description": "Template action."
           },
@@ -7781,6 +7967,22 @@
           },
           "templateJson": {
             "description": "Template JSON string or object when action=import_json."
+          },
+          "remixPremise": {
+            "type": "string",
+            "description": "New story premise or brand brief when action=remix."
+          },
+          "characterOverrides": {
+            "type": "object",
+            "description": "Optional map of original character/slot name to replacement name when action=remix."
+          },
+          "useProviderVlm": {
+            "type": "boolean",
+            "description": "Allow configured remote/local LLM provider to rewrite beats when action=remix (falls back offline)."
+          },
+          "feedUrlOrPath": {
+            "type": "string",
+            "description": "Local JSON file path or http(s) URL to a static template feed when action=sync_feed."
           }
         },
         "required": [
@@ -7799,7 +8001,7 @@
       "title": "Manage Stage3D blocking",
       "category": "studio",
       "group": "studio",
-      "description": "Reads, updates, loads built-in 3D blocking presets, or captures a 3D viewport frame directly into a storyboard shot.",
+      "description": "Reads/updates 3D blocking presets, compiles 8m x 8m 2D top-down blocking with 180-degree axis checking, lists/applies 12 classic coverage plans, or captures 3D viewport frames.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -7809,7 +8011,11 @@
               "get",
               "update",
               "load_preset",
-              "capture_to_shot"
+              "capture_to_shot",
+              "compile_blocking_2d",
+              "list_coverage_plans",
+              "apply_coverage_plan",
+              "sync_blocking_2d"
             ],
             "description": "Stage3D action."
           },
@@ -7848,6 +8054,34 @@
           "compiledPrompt": {
             "type": "string",
             "description": "Optional explicit prompt override."
+          },
+          "blocking2d": {
+            "type": "object",
+            "description": "8m x 8m 2D top-down blocking state (actors, camera, lock180Axis)."
+          },
+          "planId": {
+            "type": "string",
+            "description": "Classic coverage plan ID for action=apply_coverage_plan."
+          },
+          "actorA": {
+            "type": "string",
+            "description": "Optional Actor A label for coverage plan generation."
+          },
+          "actorB": {
+            "type": "string",
+            "description": "Optional Actor B label for coverage plan generation."
+          },
+          "actorC": {
+            "type": "string",
+            "description": "Optional Actor C label for coverage plan generation."
+          },
+          "sceneContext": {
+            "type": "string",
+            "description": "Optional scene description override for coverage plan generation."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "description": "Target aspect ratio (e.g. 16:9, 9:16, 1:1) for coverage plan shots."
           }
         },
         "required": [
@@ -7951,6 +8185,23 @@
           "projectName": {
             "type": "string",
             "description": "Target StudioProject name when action=build_project."
+          },
+          "useVlm": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "off"
+            ],
+            "description": "VLM keyframe analysis mode for referenceVideoPath (auto uses configured provider if available, else offline)."
+          },
+          "providerId": {
+            "type": "string",
+            "description": "Optional explicit providerId to use for VLM keyframe analysis."
+          },
+          "frameCount": {
+            "type": "integer",
+            "description": "Number of keyframes to extract into contact sheet when referenceVideoPath is set (default 4, 2..9)."
           }
         },
         "required": [
@@ -8125,6 +8376,10 @@
           "sync_subtitles": {
             "type": "boolean",
             "description": "Sync studio shot dialogues/subtitles to timeline captions (default false)."
+          },
+          "use_clean_stretch": {
+            "type": "boolean",
+            "description": "When true, trim placed clip to active take cleanStretch [inSec, outSec] if present."
           }
         },
         "required": []
@@ -8259,7 +8514,7 @@
       "title": "Manage Tela serve workers",
       "category": "workspace",
       "group": "system",
-      "description": "Starts, stops, or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom).",
+      "description": "Starts, stops, parks/unloads VRAM (/free), or lists deload-safe persistent `tela serve` workers (ideogram / h3_fl2va / custom) with Tela v0.5.26 --start-free and --idle-unload-seconds support.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -8269,7 +8524,9 @@
               "list",
               "start",
               "stop",
-              "stop_all"
+              "stop_all",
+              "free",
+              "free_all"
             ],
             "description": "Worker management action."
           },
@@ -8296,6 +8553,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "startFree": {
+            "type": "boolean",
+            "description": "Start worker with --start-free (0 VRAM occupied until first request; Tela v0.5.26+)."
+          },
+          "idleUnloadSeconds": {
+            "type": "integer",
+            "description": "Auto-unload VRAM after N idle seconds (--idle-unload-seconds, 0 disables; Tela v0.5.26+)."
+          },
+          "allowLocalPaths": {
+            "type": "boolean",
+            "description": "Pass --allow-local-paths to tela serve."
           }
         },
         "required": [
@@ -8327,15 +8596,42 @@
               "activate_tela",
               "list_models",
               "download_models",
+              "list_downloads",
+              "pause_download",
+              "resume_download",
+              "retry_download",
               "cancel_download",
+              "clear_downloads",
               "adopt",
-              "set_config"
+              "set_config",
+              "estimate_eta",
+              "record_render_sample",
+              "explain_failure",
+              "list_recipes",
+              "verify_recipe"
             ],
             "description": "Engine management action."
           },
           "version": {
             "type": "string",
-            "description": "Tela version tag (e.g. 0.4.2-cu128) for install_tela / activate_tela."
+            "description": "Tela version tag (e.g. 0.5.26) for install_tela / activate_tela."
+          },
+          "cuda_variant": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "cu128",
+              "cu134"
+            ],
+            "description": "CUDA build variant for install_tela (default auto detects R580+ / CUDA 13.x -> cu134)."
+          },
+          "include_w4a4": {
+            "type": "boolean",
+            "description": "Also download matching tela_w4a4 DLL during install_tela."
+          },
+          "recipe": {
+            "type": "string",
+            "description": "Built-in Tela recipe name (e.g. ref2va) for verify_recipe via `tela pull <recipe> --offline` (Tela v0.5.26+)."
           },
           "pack_ids": {
             "type": "array",
@@ -8395,11 +8691,47 @@
           },
           "task_id": {
             "type": "string",
-            "description": "Download task ID for cancel_download (cancels all if omitted)."
+            "description": "Download task ID for pause_download / resume_download / retry_download / cancel_download (applies to all eligible tasks if omitted)."
           },
           "run_doctor": {
             "type": "boolean",
             "description": "When action=status, also probe `tela doctor --json` if Tela is configured."
+          },
+          "mode": {
+            "type": "string",
+            "description": "Generation mode for estimate_eta / record_render_sample."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Render task kind (video/image/upscale/lipsync) for ETA estimation."
+          },
+          "megapixels": {
+            "type": "number",
+            "description": "Target megapixels for ETA estimation or sample recording."
+          },
+          "frames": {
+            "type": "integer",
+            "description": "Frame count for ETA estimation or sample recording."
+          },
+          "takes": {
+            "type": "integer",
+            "description": "Candidate take count for ETA estimation."
+          },
+          "steps": {
+            "type": "integer",
+            "description": "Diffusion steps for ETA estimation or sample recording."
+          },
+          "wall_sec": {
+            "type": "number",
+            "description": "Observed wall-clock seconds for record_render_sample."
+          },
+          "raw_error": {
+            "type": "string",
+            "description": "Raw engine error string for explain_failure."
+          },
+          "lang": {
+            "type": "string",
+            "description": "Language code (zh/en/ja/ko) for explain_failure."
           }
         },
         "required": [
@@ -8410,6 +8742,928 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
+      }
+    },
+    {
+      "index": 136,
+      "name": "manage_providers",
+      "title": "Manage AI compute providers",
+      "category": "studio",
+      "group": "studio",
+      "description": "Configures dual-track local/LAN/BYOK AI providers (tela_remote, openai_compatible, ollama_local, rest_video_async) with masked API keys and task routing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "upsert",
+              "delete",
+              "set_routing",
+              "test_connection",
+              "get_budget",
+              "set_budget",
+              "estimate_cost",
+              "approve_spend",
+              "reject_spend",
+              "list_presets"
+            ],
+            "description": "Provider config or Spend Desk action."
+          },
+          "providerId": {
+            "type": "string",
+            "description": "Provider identifier (slug)."
+          },
+          "provider": {
+            "type": "object",
+            "description": "Provider config object (id, name, kind, baseUrl, apiKey, defaultImageModel, defaultVideoModel, defaultVlmModel, defaultTtsModel, capabilities, enabled)."
+          },
+          "routing": {
+            "type": "object",
+            "description": "Task routing map (imageProviderId, videoProviderId, vlmProviderId, ttsProviderId, preferLocal)."
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "description": "Connection probe timeout in milliseconds when action=test_connection."
+          },
+          "policy": {
+            "type": "object",
+            "description": "Spend Desk policy patch for set_budget."
+          },
+          "approval_id": {
+            "type": "string",
+            "description": "Pending spend approval ID for approve_spend / reject_spend."
+          },
+          "approval_token": {
+            "type": "string",
+            "description": "One-time spend approval token returned by approve_spend."
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional note for spend approval or rejection."
+          },
+          "tool_name": {
+            "type": "string",
+            "description": "Target tool name for estimate_cost."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Estimated clip duration in seconds for estimate_cost."
+          },
+          "candidates": {
+            "type": "integer",
+            "description": "Candidate take count for estimate_cost."
+          },
+          "chars": {
+            "type": "integer",
+            "description": "Character count for TTS estimate_cost."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Item count for estimate_cost."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "index": 137,
+      "name": "manage_series_bible",
+      "title": "Manage series asset bible",
+      "category": "studio",
+      "group": "studio",
+      "description": "Manages cross-episode Series Bible assets (characters with wardrobes, voice profiles, scenes, props, optical style lock) with idempotent mount/sync.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "get",
+              "create",
+              "update",
+              "delete",
+              "promote_from_project",
+              "mount_to_project",
+              "check_sync",
+              "export_bundle",
+              "import_bundle"
+            ],
+            "description": "Series Bible action."
+          },
+          "bibleId": {
+            "type": "string",
+            "description": "Series Bible identifier (slug or UUID)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Series title."
+          },
+          "genre": {
+            "type": "string",
+            "description": "Series genre label."
+          },
+          "aspectRatio": {
+            "type": "string",
+            "description": "Default aspect ratio (e.g. 9:16, 16:9)."
+          },
+          "visualStyleLock": {
+            "type": "string",
+            "description": "Shared optical/color style lock appended across episodes."
+          },
+          "characters": {
+            "type": "array",
+            "description": "Shared character master cards with wardrobes[] and voiceProfile.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "scenes": {
+            "type": "array",
+            "description": "Shared scene anchors.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "props": {
+            "type": "array",
+            "description": "Shared prop anchors.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "wardrobeOverrides": {
+            "type": "object",
+            "description": "Map of bibleEntityId to wardrobeId when action=mount_to_project."
+          },
+          "applyStyleLock": {
+            "type": "boolean",
+            "description": "Apply visualStyleLock to mounted entities/project when mounting."
+          },
+          "outputPath": {
+            "type": "string",
+            "description": "Destination directory or JSON path when action=export_bundle."
+          },
+          "bundleJson": {
+            "description": "Series Bible bundle JSON string or object when action=import_bundle."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 138,
+      "name": "manage_agent_crew",
+      "title": "Manage multi-agent crew desks, draft race & GPU mutex",
+      "category": "workspace",
+      "group": "system",
+      "description": "Manages parallel local coding-agent crew desks (storyboard, producer, editor, race, qa) with isolated ?draft= sandboxes, draft A/B comparison, pre-snapshot merge, and single-GPU serial mutex queue inspection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list_agents",
+              "list_desks",
+              "spawn_desk",
+              "send_prompt",
+              "cancel_desk",
+              "close_desk",
+              "resolve_needs_you",
+              "compare_drafts",
+              "merge_draft",
+              "gpu_lock_status"
+            ]
+          },
+          "desk_id": {
+            "type": "string",
+            "description": "Target crew desk identifier."
+          },
+          "desk_id_b": {
+            "type": "string",
+            "description": "Second desk id or draft token for compare_drafts."
+          },
+          "title": {
+            "type": "string",
+            "description": "Display title when spawning a desk."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "director",
+              "storyboard",
+              "producer",
+              "editor",
+              "race",
+              "qa",
+              "custom"
+            ],
+            "description": "Crew role preset determining default MCP groups and isolation mode."
+          },
+          "agent_id": {
+            "type": "string",
+            "description": "Local CLI agent id (codex, claude, agy, dsh, opencode, gemini, kimi, workbuddy, cursor)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Optional model id override."
+          },
+          "isolation_mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "draft"
+            ],
+            "description": "Timeline isolation mode (draft pins a ?draft= sandbox)."
+          },
+          "mcp_groups": {
+            "type": "string",
+            "description": "Comma-separated MCP groups scope override."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Prompt instruction for send_prompt."
+          },
+          "approved": {
+            "type": "boolean",
+            "description": "Approval decision for resolve_needs_you."
+          },
+          "save_snapshot": {
+            "type": "boolean",
+            "description": "Save a pre-merge timeline snapshot before merge_draft (default true)."
+          },
+          "discard_loser_desk_id": {
+            "type": "string",
+            "description": "Optional loser desk id to discard after merging winner."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 139,
+      "name": "manage_director_notes",
+      "title": "Manage frame/shot/diff director annotations & dispatch",
+      "category": "workspace",
+      "group": "system",
+      "description": "Creates, lists, updates, dispatches, and resolves timestamped timeline, shot-card, or draft-diff director review annotations for targeted crew desk revisions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "add",
+              "update",
+              "remove",
+              "dispatch",
+              "resolve",
+              "clear_resolved"
+            ]
+          },
+          "note_id": {
+            "type": "string",
+            "description": "Target annotation identifier."
+          },
+          "note_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Batch annotation identifiers for dispatch/resolve."
+          },
+          "desk_id": {
+            "type": "string",
+            "description": "Target crew desk id filter or dispatch recipient."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "dispatched",
+              "resolved"
+            ],
+            "description": "Annotation status filter or update."
+          },
+          "anchor_kind": {
+            "type": "string",
+            "enum": [
+              "timeline_frame",
+              "shot_card",
+              "draft_diff"
+            ],
+            "description": "Anchor context type."
+          },
+          "stage": {
+            "type": "string",
+            "description": "Stage name (edit, compose, produce)."
+          },
+          "timecode_sec": {
+            "type": "number",
+            "description": "Timeline playhead timestamp in seconds."
+          },
+          "clip_id": {
+            "type": "string",
+            "description": "Anchored timeline clip id."
+          },
+          "track": {
+            "type": "string",
+            "description": "Anchored timeline track label."
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Anchored storyboard shot id."
+          },
+          "take_id": {
+            "type": "string",
+            "description": "Anchored shot take id."
+          },
+          "node_id": {
+            "type": "string",
+            "description": "Anchored canvas node id."
+          },
+          "draft_token": {
+            "type": "string",
+            "description": "Anchored draft sandbox token."
+          },
+          "comment": {
+            "type": "string",
+            "description": "Director feedback note text."
+          },
+          "frame_data_url": {
+            "type": "string",
+            "description": "Optional compressed frame snapshot data URL."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 140,
+      "name": "timeline_generative_edit",
+      "title": "Timeline in-place generative edit",
+      "category": "studio",
+      "group": "studio",
+      "description": "Performs in-place generative timeline edits: bridge gaps (FL2VA), extend clips (I2VA), dub/retake ranges, apply generated takes with optional ripple in one Undo, and list ops.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "bridge_gap",
+              "extend_clip",
+              "dub_or_retake",
+              "apply_take",
+              "list_ops"
+            ],
+            "description": "Generative timeline edit action."
+          },
+          "track": {
+            "type": "string",
+            "description": "Target video track label (e.g. V1)."
+          },
+          "gap_time": {
+            "type": "number",
+            "description": "Timestamp inside or near the gap for bridge_gap."
+          },
+          "left_clip_id": {
+            "type": "string",
+            "description": "Optional explicit left clip ID for bridge_gap."
+          },
+          "right_clip_id": {
+            "type": "string",
+            "description": "Optional explicit right clip ID for bridge_gap."
+          },
+          "clip_id": {
+            "type": "string",
+            "description": "Target clip ID for extend_clip or dub_or_retake."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Target duration in seconds (clamped 2.0..15.0 for bridge_gap)."
+          },
+          "extend_sec": {
+            "type": "number",
+            "description": "Extension duration in seconds for extend_clip (default 5.0)."
+          },
+          "range_start": {
+            "type": "number",
+            "description": "Start time in seconds for dub_or_retake."
+          },
+          "range_end": {
+            "type": "number",
+            "description": "End time in seconds for dub_or_retake."
+          },
+          "retake_mode": {
+            "type": "string",
+            "enum": [
+              "dub_lipsync",
+              "retake_visual",
+              "retake_both"
+            ],
+            "description": "Mode for dub_or_retake."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Generation prompt override."
+          },
+          "dialogue": {
+            "type": "string",
+            "description": "Spoken dialogue for dub_or_retake."
+          },
+          "speaker": {
+            "type": "string",
+            "description": "Speaker name for dub_or_retake."
+          },
+          "candidates": {
+            "type": "integer",
+            "description": "Number of candidate takes to plan/generate (default 1)."
+          },
+          "ripple": {
+            "type": "boolean",
+            "description": "Shift right-hand clips when inserting/extending (default true)."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Plan without running GPU inference."
+          },
+          "plan_only": {
+            "type": "boolean",
+            "description": "Create/return operation plan without running GPU inference."
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Generated studio shot ID for apply_take."
+          },
+          "op_id": {
+            "type": "string",
+            "description": "Generative operation ID for apply_take."
+          },
+          "take_id": {
+            "type": "string",
+            "description": "Candidate take ID for apply_take."
+          },
+          "media_path": {
+            "type": "string",
+            "description": "Optional external rendered media path to register and apply immediately."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 141,
+      "name": "build_website_sizzle",
+      "title": "Build website sizzle reel",
+      "category": "studio",
+      "group": "studio",
+      "description": "Extracts real product selling points from a public URL (SSRF-guarded) or offline HTML/claims, plans a 5-act sizzle storyboard, and optionally assembles a complete multi-track timeline cut.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "analyze_and_plan",
+              "assemble_cut",
+              "one_click"
+            ],
+            "description": "analyze_and_plan returns extracted claims and 5-act plan; assemble_cut and one_click also build the timeline cut."
+          },
+          "url": {
+            "type": "string",
+            "description": "Public HTTP/HTTPS URL to analyze (SSRF-guarded)."
+          },
+          "html": {
+            "type": "string",
+            "description": "Offline raw HTML snapshot to analyze without network access."
+          },
+          "html_path": {
+            "type": "string",
+            "description": "Path to a local HTML file to analyze offline."
+          },
+          "product_name": {
+            "type": "string",
+            "description": "Explicit product name override."
+          },
+          "tagline": {
+            "type": "string",
+            "description": "Explicit one-line tagline override."
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Explicit verified product highlights list."
+          },
+          "brand_color": {
+            "type": "string",
+            "description": "Brand hex accent color, e.g. #2563EB."
+          },
+          "screenshot_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional local screenshot image paths placed on V1 with Ken Burns motion."
+          },
+          "bgm_path": {
+            "type": "string",
+            "description": "Optional local BGM audio file path to import and bar-align."
+          },
+          "bgm_asset_id": {
+            "type": "string",
+            "description": "Optional existing audio asset id to bar-align as BGM."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ],
+            "description": "Output aspect ratio (default 16:9)."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Target sizzle duration in seconds (default 15.0)."
+          },
+          "populate_studio": {
+            "type": "boolean",
+            "description": "Also append planned storyboard shots into Studio project (default false)."
+          },
+          "allow_loopback": {
+            "type": "boolean",
+            "description": "Allow loopback URL only when DIRECTCUT_ALLOW_LOOPBACK_SIZZLE=1 is set."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "index": 142,
+      "name": "manage_music_studio",
+      "title": "Manage YuE2 Music Studio (compose, ABC, stems, karaoke, restore)",
+      "category": "audio",
+      "group": "studio",
+      "description": "Zero-bundle local YuE2 Studio bridge for 6-part style compilation, ABC score inspection/comparison/compile/instrumentalize, AI song & score creation, BS-RoFormer/HT-Demucs 6-stem separation, per-shot vocal slicing, CJK-safe karaoke caption alignment, audio restoration, VRAM pause/resume, and raw MCP passthrough.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "configure",
+              "engine_pause",
+              "engine_resume",
+              "list_loras",
+              "compile_style",
+              "abc_inspect",
+              "abc_compare",
+              "abc_strip_chords",
+              "abc_compile",
+              "abc_instrumentalize",
+              "compose_score",
+              "transcribe_score",
+              "create_song",
+              "split_stems",
+              "slice_vocals_for_shots",
+              "align_karaoke_to_captions",
+              "restore_audio",
+              "list_music_engines",
+              "install_music_recipe",
+              "music_pair_unload",
+              "raw_mcp"
+            ],
+            "description": "Music studio action to execute."
+          },
+          "install_dir": {
+            "type": "string",
+            "description": "Local YuE2 Studio installation directory."
+          },
+          "mcp_url": {
+            "type": "string",
+            "description": "Local YuE2 Studio MCP endpoint URL."
+          },
+          "auto_pause_vram": {
+            "type": "boolean",
+            "description": "Auto-call engine_pause after GPU jobs (default true)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Song or score title."
+          },
+          "style": {
+            "type": "string",
+            "description": "Raw 6-part English comma-separated style descriptor."
+          },
+          "style_spec": {
+            "type": "object",
+            "description": "Structured 6-part style spec (language, genre, vocal, instruments, mood, bpm, instrumental, sections)."
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Song lyrics with section tags ([Intro]/[Verse]/[Chorus]/[Bridge]/[Outro])."
+          },
+          "abc": {
+            "type": "string",
+            "description": "Native 2-voice (Vocal/Ins) ABC notation score."
+          },
+          "abc_after": {
+            "type": "string",
+            "description": "Modified ABC score for abc_compare."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Structured note/chord events for abc_compile."
+          },
+          "keep_voice": {
+            "type": "string",
+            "description": "Voice to keep when stripping chords (Vocal/Ins/both/none)."
+          },
+          "overlap": {
+            "type": "string",
+            "enum": [
+              "vocal",
+              "error"
+            ],
+            "description": "Overlap handling mode for abc_instrumentalize."
+          },
+          "keep_chords": {
+            "type": "boolean",
+            "description": "Keep chord symbols during abc_instrumentalize."
+          },
+          "voices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Voices to compare in abc_compare."
+          },
+          "allow_tempo_change": {
+            "type": "boolean",
+            "description": "Allow tempo mismatch in abc_compare."
+          },
+          "instrumental": {
+            "type": "boolean",
+            "description": "Enable instrumental-only BGM mode."
+          },
+          "harmony": {
+            "type": "object",
+            "description": "Harmony guidance config (strength, follow_lyrics, section_strength, outside_bonus)."
+          },
+          "lora": {
+            "type": "string",
+            "description": "Local LoRA adapter id or path."
+          },
+          "input_path": {
+            "type": "string",
+            "description": "Source audio file path."
+          },
+          "out_dir": {
+            "type": "string",
+            "description": "Output directory for stems or slices."
+          },
+          "stem_engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "bsroformer",
+              "htdemucs_6stems",
+              "spleeter",
+              "dsp"
+            ],
+            "description": "Stem separation engine."
+          },
+          "export_6stems": {
+            "type": "boolean",
+            "description": "Export 6 stems via htdemucs_6stems."
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Target Studio shot IDs for vocal slicing."
+          },
+          "vocal_path": {
+            "type": "string",
+            "description": "Isolated vocal WAV path for slicing."
+          },
+          "song_id": {
+            "type": "string",
+            "description": "YuE2 library song ID."
+          },
+          "import_to_timeline": {
+            "type": "boolean",
+            "description": "Import outputs to timeline audio tracks."
+          },
+          "add_to_timeline": {
+            "type": "boolean",
+            "description": "Add generated song to timeline."
+          },
+          "bind_to_shots": {
+            "type": "boolean",
+            "description": "Bind sliced vocal WAVs to Studio shot audio ref slots."
+          },
+          "apply_captions": {
+            "type": "boolean",
+            "description": "Write aligned karaoke cues to timeline captions."
+          },
+          "target_lufs": {
+            "type": "number",
+            "description": "Target integrated loudness in LUFS (default -14)."
+          },
+          "ceiling_dbtp": {
+            "type": "number",
+            "description": "True peak ceiling in dBTP (default -1)."
+          },
+          "sample_rate": {
+            "type": "number",
+            "description": "Export sample rate Hz (default 48000)."
+          },
+          "bit_depth": {
+            "type": "number",
+            "description": "Export bit depth (default 16)."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Target duration in seconds."
+          },
+          "seed": {
+            "type": "number",
+            "description": "Optional deterministic generation seed."
+          },
+          "mcp_tool": {
+            "type": "string",
+            "description": "Target YuE2 MCP tool name for raw_mcp."
+          },
+          "mcp_args": {
+            "type": "object",
+            "description": "Arguments JSON object for raw_mcp."
+          },
+          "engine_preset": {
+            "type": "string",
+            "enum": [
+              "ace_compose_yue2_render",
+              "ace_flash",
+              "yue2",
+              "minimax_music3",
+              "acestep_1_5"
+            ],
+            "description": "Music generation preset (default yue2)."
+          },
+          "music_source": {
+            "type": "object",
+            "description": "Optional explicit music_source override."
+          },
+          "ace_backend": {
+            "type": "string",
+            "enum": [
+              "acemusic-cpp",
+              "hotstep",
+              "audio.cpp"
+            ],
+            "description": "ACE Music V1 Flash backend."
+          },
+          "ace_variant": {
+            "type": "string",
+            "enum": [
+              "bf16",
+              "q8_0",
+              "q6_k",
+              "q4_k_m",
+              "q4_0",
+              "f16"
+            ],
+            "description": "ACE Flash weight variant."
+          },
+          "loop_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "Loop depth 1..3 for ace_flash (3 recommended)."
+          },
+          "sampler_mode": {
+            "type": "string",
+            "enum": [
+              "ab3",
+              "euler",
+              "midpoint"
+            ],
+            "description": "ACE sampler mode."
+          },
+          "steps": {
+            "type": "integer",
+            "description": "DiT sampling steps."
+          },
+          "redo": {
+            "type": "string",
+            "enum": [
+              "12",
+              "16",
+              "32"
+            ],
+            "description": "ACE overlap frames."
+          },
+          "keyscale": {
+            "type": "string",
+            "description": "Optional key constraint for ACE."
+          },
+          "timesignature": {
+            "type": "string",
+            "description": "Optional meter constraint for ACE."
+          },
+          "synth_batch_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "description": "Batch size 1..4 for multi-take generation."
+          },
+          "acestep_mode": {
+            "type": "string",
+            "enum": [
+              "create",
+              "plan",
+              "understand",
+              "repaint"
+            ],
+            "description": "ACE-Step 1.5 operation mode."
+          },
+          "recipe_engine": {
+            "type": "string",
+            "description": "Target engine id for install_music_recipe."
+          },
+          "recipe_model": {
+            "type": "string",
+            "description": "Target model id for install_music_recipe."
+          },
+          "confirm_install": {
+            "type": "boolean",
+            "description": "Explicit user confirmation gate for install_music_recipe."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
       }
     }
   ]

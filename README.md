@@ -4,11 +4,11 @@
 
 # DirectCut
 
-**Open-source, local-first AI video production & 4K60 NLE unified desktop studio — 6-stage workflow, next-gen streaming Canvas `v2.5`, 135-tool unified MCP (`:47920` · `?compact=1` -54% tokens), external Tela `v0.5.25` full model suite, native C++20 & WebGPU at 4K 145+ FPS (338+ FPS cached), unified single-file `.dcut` v2 container, and 100% lossless `.room` / `.dstudio` compatibility.**
+**Open-source, local-first AI video production & 4K60 NLE unified desktop studio — 6-stage workflow, 2D top-down blocking & 12 classic coverage plans, Overnight Batch Hunt & morning dailies, cross-model color auto-match / bar-aligned BGM / FCP7·EDL·ZIP interchange, one-click Website Sizzle (`#141`), in-place timeline generative editing (`#140`), 6D take ranker & auto-fix lint, Spend Desk budget guardrails & local ETA predictor, Multi-Agent Crew with single-GPU serial mutex, next-gen streaming Canvas `v2.5`, 141-tool unified MCP (`:47920` · `?compact=1` -54% tokens), dual-track AI providers (`manage_providers`, 5 presets), cross-episode Series Bible (`manage_series_bible`), 24 built-in templates + Agent-Remix, external Tela `v0.5.25` full model suite, native C++20 & WebGPU at 4K 145+ FPS (338+ FPS cached), unified single-file `.dcut` v2 container, and 100% lossless `.room` / `.dstudio` compatibility.**
 
-[![Release v2.0.0](https://img.shields.io/badge/Release-v2.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
+[![Release v2.4.0](https://img.shields.io/badge/Version-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
 [![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP Tools 135/135](https://img.shields.io/badge/MCP%20Tools-135%2F135%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-en)
+[![MCP Tools 141/141](https://img.shields.io/badge/MCP%20Tools-141%2F141%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-en)
 [![6-Stage Unified App](https://img.shields.io/badge/Workflow-6--Stage%20AI%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-en)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-en)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)

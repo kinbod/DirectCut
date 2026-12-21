@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -150,6 +151,64 @@ std::string trim_copy(std::string s) {
     while (!s.empty() && !not_ws(static_cast<unsigned char>(s.front()))) s.erase(s.begin());
     while (!s.empty() && !not_ws(static_cast<unsigned char>(s.back()))) s.pop_back();
     return s;
+}
+
+std::string lower_ascii_sa(std::string s) {
+    for (char& c : s) {
+        if (static_cast<unsigned char>(c) < 0x80) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    return s;
+}
+
+bool replace_all_sa(std::string& s, const std::string& from, const std::string& to) {
+    if (from.empty()) return false;
+    bool changed = false;
+    size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+        changed = true;
+    }
+    return changed;
+}
+
+bool is_mention_boundary_before(const std::string& s, size_t at_pos) {
+    if (at_pos == 0) return true;
+    const unsigned char prev = static_cast<unsigned char>(s[at_pos - 1]);
+    if (prev >= 0x80) return true;
+    return !(std::isalnum(prev) || prev == '_' || prev == '.');
+}
+
+bool is_mention_stop_utf8(const std::string& s, size_t pos, size_t* out_len) {
+    const unsigned char c = static_cast<unsigned char>(s[pos]);
+    if (c < 0x80) {
+        if (out_len) *out_len = 1;
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
+               c == ',' || c == '.' || c == ':' || c == ';' ||
+               c == '!' || c == '?' || c == '"' || c == '\'' ||
+               c == '(' || c == ')' || c == '[' || c == ']' ||
+               c == '{' || c == '}' || c == '<' || c == '>' ||
+               c == '/' || c == '\\' || c == '|';
+    }
+    // Common fullwidth CJK punctuation stops (UTF-8 3-byte sequences)
+    if (pos + 3 <= s.size()) {
+        const std::string_view tri(s.data() + pos, 3);
+        if (tri == "\xE3\x80\x81" || tri == "\xE3\x80\x82" || tri == "\xEF\xBC\x8C" ||
+            tri == "\xEF\xBC\x9A" || tri == "\xEF\xBC\x9B" || tri == "\xEF\xBC\x81" ||
+            tri == "\xEF\xBC\x9F" || tri == "\xE2\x80\x9C" || tri == "\xE2\x80\x9D" ||
+            tri == "\xE2\x80\x98" || tri == "\xE2\x80\x99" || tri == "\xEF\xBC\x88" ||
+            tri == "\xEF\xBC\x89" || tri == "\xE3\x80\x90" || tri == "\xE3\x80\x91") {
+            if (out_len) *out_len = 3;
+            return true;
+        }
+    }
+    if ((c & 0xE0) == 0xC0) { if (out_len) *out_len = 2; }
+    else if ((c & 0xF0) == 0xE0) { if (out_len) *out_len = 3; }
+    else if ((c & 0xF8) == 0xF0) { if (out_len) *out_len = 4; }
+    else { if (out_len) *out_len = 1; }
+    return false;
 }
 
 std::string sanitize_zip_leaf(const std::string& raw, const std::string& fallback) {
@@ -304,11 +363,85 @@ bool can_connect_continuity(const StudioShot& curr, const StudioShot& next) {
     return true;
 }
 
+std::vector<AuditIssue> find_unbound_at_mentions(
+    const StudioShot& shot,
+    const std::vector<StudioAsset>& assets) {
+    std::vector<AuditIssue> out;
+    if (shot.prompt.find('@') == std::string::npos) return out;
+
+    std::set<std::string> bound_names;
+    auto register_asset_id = [&](const std::optional<std::string>& aid) {
+        if (!aid.has_value() || aid->empty()) return;
+        const StudioAsset* a = find_asset(assets, *aid);
+        if (!a) return;
+        if (!a->name.empty()) {
+            std::string nm = trim_copy(a->name);
+            if (!nm.empty() && nm.front() == '@') nm.erase(nm.begin());
+            if (!nm.empty()) bound_names.insert(lower_ascii_sa(nm));
+        }
+        if (!a->id.empty()) bound_names.insert(lower_ascii_sa(a->id));
+        if (a->extra_fields.is_object()) {
+            for (const char* k : {"alias", "handle", "mention"}) {
+                if (a->extra_fields.contains(k) && a->extra_fields.at(k).is_string()) {
+                    std::string al = trim_copy(a->extra_fields.at(k).get<std::string>());
+                    if (!al.empty() && al.front() == '@') al.erase(al.begin());
+                    if (!al.empty()) bound_names.insert(lower_ascii_sa(al));
+                }
+            }
+        }
+    };
+    register_asset_id(shot.first_frame_asset_id);
+    register_asset_id(shot.last_frame_asset_id);
+    register_asset_id(shot.motion_video_asset_id);
+    for (const auto& r : shot.refs) {
+        register_asset_id(r.asset_id);
+    }
+
+    std::set<std::string> reported;
+    const std::string& p = shot.prompt;
+    size_t pos = 0;
+    while (pos < p.size()) {
+        const size_t at = p.find('@', pos);
+        if (at == std::string::npos) break;
+        if (!is_mention_boundary_before(p, at) || at + 1 >= p.size()) {
+            pos = at + 1;
+            continue;
+        }
+        size_t cur = at + 1;
+        while (cur < p.size()) {
+            size_t adv = 1;
+            if (is_mention_stop_utf8(p, cur, &adv)) break;
+            cur += std::min(adv, p.size() - cur);
+        }
+        const std::string token = trim_copy(p.substr(at + 1, cur - (at + 1)));
+        pos = std::max(cur, at + 1);
+        if (token.empty()) continue;
+        const std::string key = lower_ascii_sa(token);
+        if (bound_names.count(key) == 0 && reported.insert(key).second) {
+            out.push_back({
+                "warning",
+                "unbound_at_mention",
+                shot.id,
+                shot.code,
+                "Prompt mentions '@" + token + "' which does not match any bound reference asset on this shot.",
+                "Bind the corresponding character/prop/scene reference asset or remove '@" + token + "'."
+            });
+        }
+    }
+    return out;
+}
+
 std::string compile_shot_prompt_with_continuity(
     const StudioShot& shot,
     const StudioShot* prev_shot,
     const StudioShot* next_shot) {
     std::string out = trim_copy(shot.prompt);
+
+    if (!shot_has_spoken_dialogue(shot) && !out.empty()) {
+        replace_all_sa(out, " who also speaks in this scene", " in this scene, silent without speaking");
+        replace_all_sa(out, "who also speaks in this scene", "in this scene, silent without speaking");
+        replace_all_sa(out, " speaking in this scene", " in this scene, silent without speaking");
+    }
 
     if (prev_shot && can_connect_continuity(*prev_shot, shot)) {
         const auto& c = prev_shot->cut_to_next;
@@ -498,11 +631,23 @@ ProjectAuditReport audit_studio_project(
             row.issues.push_back({sev, code, s.id, s.code, msg, sug});
         };
 
-        // 1) Prompt & CFG=1.0 negative lint
+        // 1) Prompt, CFG=1.0 negative lint, pacing, LoRA face over-description, and unbound @mentions
         const double cfg = (s.mode == ShotMode::Image && s.cfg_scale > 0.0) ? s.cfg_scale : 1.0;
-        const auto lr = lint_h3_prompt(s.prompt, s.mode, cfg);
+        bool has_identity_lora = !s.lora_path.empty();
+        if (!has_identity_lora) {
+            for (const auto& b : s.refs) {
+                if (const auto* a = project.find_asset(b.asset_id); a && a->kind == AssetKind::RefMod) {
+                    has_identity_lora = true;
+                    break;
+                }
+            }
+        }
+        const auto lr = lint_h3_prompt(s.prompt, s.mode, cfg, row.duration_sec, s.dialogue, has_identity_lora);
         for (const auto& iss : lr.issues) {
             add_issue(iss.severity, iss.rule, iss.message, iss.suggestion);
+        }
+        for (const auto& mi : find_unbound_at_mentions(s, project.assets)) {
+            row.issues.push_back(mi);
         }
 
         // 2) Mode / Slot contract & 3) Bound input file health

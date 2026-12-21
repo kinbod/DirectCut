@@ -14,6 +14,8 @@
 #include "directstudio/prompt_compiler.hpp"
 #include "directstudio/studio_features.hpp"
 #include "directstudio/studio_model.hpp"
+#include "directstudio/studio_providers.hpp"
+#include "directstudio/tela_runtime.hpp"
 
 namespace fs = std::filesystem;
 
@@ -547,6 +549,120 @@ std::vector<StudioTemplateInfo> list_studio_templates() {
             true,
             {"pi_h3_1_5_4step_dwd_adapter 无痘坑直出", "自动两段式 SeedVR2 7B lab 锁色 1080p", "16:9 电影级近景与台词字幕"},
             "3 镜剧情近景以 4 步 pi-H3 1.5 极速生成并自动升格为 1080p 零偏色母带。"
+        },
+        {
+            "tpl_ecommerce_ugc_15s_9x16",
+            "9:16 电商爆款 15 秒 UGC 带货广告 (4镜)",
+            "commercial",
+            "9:16",
+            "768p",
+            4,
+            "3 秒痛点钩子 + 产品微距质感 + 真实光感口播 + 行动号召收尾，15 秒转化结构。",
+            {"电商UGC", "9:16 竖屏", "带货广告", "15秒"},
+            "DirectCut 官方",
+            "高转化",
+            "linear-gradient(135deg, #0f172a 0%, #be123c 55%, #fb7185 100%)",
+            "#fb7185",
+            "UGC 15s · 转化结构",
+            "约 2 分钟出片",
+            true,
+            {"3 秒痛点开场留人", "产品材质微距特写", "口播演示与清晰收尾"},
+            "桌面晨光场景中展示便携咖啡机：开篇困扰 -> 一键萃取微距 -> 试用微笑 -> 行动号召。"
+        },
+        {
+            "tpl_game_pv_hybrid_16x9",
+            "16:9 游戏 PV 实录混剪预告片 (4镜)",
+            "music-mv",
+            "16:9",
+            "768p",
+            4,
+            "世界观广角定场 + 角色亮相卡 + 高燃动感切镜 + 标题定格收束，适配新游宣发。",
+            {"游戏PV", "16:9 横屏", "宣发预告", "混剪"},
+            "DirectCut 官方",
+            "高燃 PV",
+            "linear-gradient(135deg, #0c1220 0%, #3730a3 55%, #38bdf8 100%)",
+            "#38bdf8",
+            "世界观 + 动作高燃",
+            "约 3 分钟出片",
+            true,
+            {"开篇云海城邦定场", "主角兵器亮相近景", "高速穿梭节奏卡点"},
+            "浮空城邦黎明时分，年轻机械师启动能源核心冲入云层展开高速追逐。"
+        },
+        {
+            "tpl_suspense_hook_duel_9x16",
+            "9:16 双人审讯悬疑反转短剧 (4镜)",
+            "short-drama",
+            "9:16",
+            "768p",
+            4,
+            "强因果正反打对峙 + 证据特写反转 + 呼吸停顿，突出微表情张力与眼神戏。",
+            {"悬疑反转", "正反打", "9:16 竖屏", "审讯"},
+            "DirectCut 官方",
+            "强反转",
+            "linear-gradient(135deg, #111827 0%, #334155 55%, #f59e0b 100%)",
+            "#fbbf24",
+            "对峙连戏 · 强反转",
+            "约 3 分钟出片",
+            true,
+            {"冷静双人视线对峙", "桌面物证推近特写", "末镜眼神骤变反转"},
+            "明亮玻璃会议室内，法务总监推过封存优盘，两人三回合拆穿伪证。"
+        },
+        {
+            "tpl_guofeng_motion_comic_16x9",
+            "16:9 国风工笔动态漫剧 (4镜)",
+            "comic-drama",
+            "16:9",
+            "768p",
+            4,
+            "清朗青绿山水 + 利落黑线勾边 + 2.5D 景深视差运镜，保持统一手绘线稿质感。",
+            {"国风漫剧", "工笔线稿", "16:9 横屏", "2.5D"},
+            "DirectCut 官方",
+            "新国风",
+            "linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #eab308 100%)",
+            "#2dd4bf",
+            "青绿山水 · 动态漫",
+            "约 2 分钟出片",
+            true,
+            {"青绿山水视差推镜", "衣袂飘动柔和动态", "朱印落款收尾定格"},
+            "晨雾笼罩江南石桥，少年携古卷乘乌篷船穿过荷塘奔赴书院。"
+        },
+        {
+            "tpl_multilang_knowledge_host_9x16",
+            "9:16 多语言知识科普主播 (3镜)",
+            "commercial",
+            "9:16",
+            "768p",
+            3,
+            "明快演播室口播主位 + 图表切镜 + 结论卡收束，支持一键多语本地化翻译配音。",
+            {"知识科普", "多语言", "数字人口播", "9:16"},
+            "DirectCut 官方",
+            "出海必备",
+            "linear-gradient(135deg, #1e1b4b 0%, #2563eb 55%, #10b981 100%)",
+            "#34d399",
+            "科普口播 · 多语",
+            "约 2 分钟出片",
+            true,
+            {"标准主位 50mm 人像", "中景切入数据图解", "适配多语字幕配音"},
+            "极简浅灰演播室内，科技主播用 3 句话讲清本地 GPU 推理加速原理。"
+        },
+        {
+            "tpl_luxury_product_hero_16x9",
+            "16:9 奢品级工业产品主视觉 (3镜)",
+            "commercial",
+            "16:9",
+            "768p",
+            3,
+            "柔光棚拍轮廓勾边 + 材质微距缓慢推镜 + 极简建筑感底座定格，凸显几何精度。",
+            {"奢品广告", "产品主视觉", "微距", "16:9"},
+            "DirectCut 官方",
+            "棚拍质感",
+            "linear-gradient(135deg, #18181b 0%, #3f3f46 55%, #d4af37 100%)",
+            "#eab308",
+            "工业微距 · 主视觉",
+            "约 2 分钟出片",
+            true,
+            {"柔光箱精密轮廓光", "金属拉丝微距滑轨", "极简石材陈列定格"},
+            "浅米色石材展台上展示钛金属腕表，光线缓慢扫过表盘与拉丝表耳。"
         }
     };
 }
@@ -1049,6 +1165,192 @@ std::optional<StudioProject> instantiate_studio_template(
         return p;
     }
 
+    if (k == "tpl_ecommerce_ugc_15s_9x16") {
+        if (project_name.empty()) p.name = "9:16 电商爆款 15 秒 UGC 带货广告";
+        p.target_width = 1088;
+        p.target_height = 1920;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("studio_portrait");
+        p.shots.push_back(make_video_shot(
+            "S01", "痛点钩子 · 早晨桌面", ShotMode::T2VA, "768p", "9:16", 3.0,
+            "Vertical 9:16 sunlit minimalist kitchen counter at 5400K morning daylight, cheerful young creator sighs gently looking at cluttered instant coffee packets beside a watch, 35mm handheld medium shot, natural matte skin.",
+            "SC_KITCHEN",
+            {"action", "creator pushes packets aside reaching off-frame", "clean countertop revealing compact espresso maker", "warm daylight wood grain"},
+            "主播", "每天早上赶时间，还在凑合喝速溶咖啡？"));
+        p.shots.push_back(make_video_shot(
+            "S02", "产品微距 · 一键萃取", ShotMode::T2VA, "768p", "9:16", 4.0,
+            "Vertical 9:16 crisp macro close-up of brushed aluminum portable espresso maker resting on warm oak countertop, golden crema pouring smoothly into clear glass cup, soft diffused morning key light, steady slider move.",
+            "SC_KITCHEN",
+            {},
+            "主播", "四十秒现萃油脂，体积跟保温杯一样小。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "真人试用 · 口播体验", ShotMode::T2VA, "768p", "9:16", 4.0,
+            "Vertical 9:16 bright modern living room, young creator holds glass espresso cup smiling warmly toward lens while gesturing naturally, 50mm portrait lens, natural matte skin texture, soft window fill.",
+            "SC_LIVING",
+            {},
+            "主播", "放包里带去办公室，随时都是现磨口感。"));
+        p.shots.push_back(make_video_shot(
+            "S04", "收尾转化 · 桌拍定格", ShotMode::T2VA, "768p", "9:16", 4.0,
+            "Vertical 9:16 clean sunlit hero table shot featuring the compact espresso maker next to fresh glass cup and whole coffee beans, gentle camera pull-back revealing open airy negative space above.",
+            "SC_LIVING",
+            {},
+            "主播", "现在入手限时礼盒装，点击下方即可带走。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_game_pv_hybrid_16x9") {
+        if (project_name.empty()) p.name = "16:9 游戏 PV 实录混剪预告片";
+        p.target_width = 1920;
+        p.target_height = 1088;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("orbital_station");
+        p.shots.push_back(make_video_shot(
+            "S01", "世界观定场 · 浮空城邦", ShotMode::T2VA, "768p", "16:9", 3.5,
+            "Widescreen 16:9 sweeping aerial vista of sunlit floating sky citadel above crisp white clouds, bronze windmills spinning slowly along stone terraces, bright golden dawn horizon, cinematic 24mm drone push forward.",
+            "SC_CITADEL",
+            {},
+            "旁白", "三百年后，云海之上的齿轮再次转动。"));
+        p.shots.push_back(make_video_shot(
+            "S02", "主角亮相 · 机械核心", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 heroic medium close-up of agile young engineer in cobalt utility jacket lifting a glowing brass energy core on sunlit deck, crisp rim light, confident steady gaze, 50mm lens.",
+            "SC_DECK",
+            {"action", "engineer clicks core into wrist gauntlet", "bright spark arcs across skybridge", "cobalt sleeve movement"},
+            "主角", "这次，航道由我们自己开启。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "高燃动态 · 云层穿梭", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 dynamic tracking shot following sleek glider diving past towering sunlit stone arches and trailing clean white cloud ribbons, exhilarating speed sensation, crisp architectural parallax.",
+            "SC_SKY",
+            {},
+            "主角", "全速推进，突破风暴眼！"));
+        p.shots.push_back(make_video_shot(
+            "S04", "标题定格 · 曙光远景", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 calm expansive horizon overlooking sunlit citadel silhouette floating in clear azure sky, gentle slow crane rise leaving clean open central framing for title card.",
+            "SC_SKY",
+            {},
+            "旁白", "全新纪元，现已开启预约。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_suspense_hook_duel_9x16") {
+        if (project_name.empty()) p.name = "9:16 双人审讯悬疑反转短剧";
+        p.target_width = 1088;
+        p.target_height = 1920;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("studio_portrait");
+        p.shots.push_back(make_video_shot(
+            "S01", "视线对峙 · 会议室开场", ShotMode::T2VA, "768p", "9:16", 3.0,
+            "Vertical 9:16 bright glass-walled corporate conference room in crisp cool daylight, composed East Asian woman in ivory blazer looks across sleek table holding a sealed folder, steady 50mm framing, natural matte skin.",
+            "SC_MEETING",
+            {"action", "woman slides silver flash drive across glass surface", "man eyes flick down toward drive", "table reflection line"},
+            "许总监", "这份时间戳，你能解释清楚吗？"));
+        p.shots.push_back(make_video_shot(
+            "S02", "物证特写 · 金属优盘", ShotMode::T2VA, "768p", "9:16", 2.5,
+            "Vertical 9:16 tight macro insert of brushed silver USB drive sliding to a crisp halt beside a ceramic coffee cup on matte conference table, subtle soft directional daylight, clean shallow depth of field.",
+            "SC_MEETING",
+            {},
+            "周明", "备份从来就不只在我手里。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "反打压迫 · 冷静反问", ShotMode::T2VA, "768p", "9:16", 3.0,
+            "Vertical 9:16 reverse medium close-up of poised East Asian man in tailored slate suit leaning slightly forward with calm half-smile, clean daylight fill across face, crisp 85mm lens, natural matte skin.",
+            "SC_MEETING",
+            {"reaction", "man relaxes shoulders locking eye contact", "woman brows tighten subtly", "vertical window mullions"},
+            "周明", "你真确认，签字的人是我吗？"));
+        p.shots.push_back(make_video_shot(
+            "S04", "末镜反转 · 翻开末页", ShotMode::T2VA, "768p", "9:16", 3.0,
+            "Vertical 9:16 close-up of woman turning final crisp paper page to reveal a bold blue stamp seal, eyes widening slightly in quiet realization, steady subtle push-in, clean daylight optics.",
+            "SC_MEETING",
+            {},
+            "许总监", "原来昨晚改权限的人是……"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_guofeng_motion_comic_16x9") {
+        if (project_name.empty()) p.name = "16:9 国风工笔动态漫剧";
+        p.target_width = 1920;
+        p.target_height = 1088;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("tang_courtyard");
+        p.shots.push_back(make_video_shot(
+            "S01", "山水入画 · 石桥晨雾", ShotMode::T2VA, "768p", "16:9", 3.5,
+            "Widescreen 16:9 refined Chinese gongbi ink-wash illustration in crisp mineral blue-green palette, elegant thin ink linework, sunlit arched stone bridge over calm lotus canal with soft morning mist drifting, gentle 2.5D parallax push.",
+            "SC_CANAL",
+            {},
+            "说书人", "烟雨初晴，少年携古卷入城。"));
+        p.shots.push_back(make_video_shot(
+            "S02", "舟行荷塘 · 衣袂微动", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 stylized cel-shaded guofeng comic frame, young scholar in pale jade robe stands on wooden skiff gliding past crisp painted lotus leaves, soft breeze rippling robe hem and scroll ribbon, bright warm daylight.",
+            "SC_CANAL",
+            {},
+            "少年", "三日之期，必到白鹿书院。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "长卷特写 · 墨字浮现", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 close-up gongbi hand-painted illustration of hands carefully unrolling aged cream rice-paper scroll framed by carved wooden desk and fresh bamboo leaves outside bright lattice window, crisp steady composition.",
+            "SC_STUDY",
+            {},
+            "说书人", "卷中残图，正是失传百年的山河志。"));
+        p.shots.push_back(make_video_shot(
+            "S04", "远眺山门 · 朱印落款", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 serene traditional Chinese mineral-green mountain academy gate bathed in clear morning sunbeams, drifting crane silhouette across airy sky, crisp illustrative ink linework.",
+            "SC_ACADEMY",
+            {},
+            "少年", "这盘棋，该落第一子了。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_multilang_knowledge_host_9x16") {
+        if (project_name.empty()) p.name = "9:16 多语言知识科普主播";
+        p.target_width = 1088;
+        p.target_height = 1920;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("studio_portrait");
+        p.shots.push_back(make_video_shot(
+            "S01", "主位开场 · 3秒抛结论", ShotMode::T2VA, "768p", "9:16", 3.5,
+            "Vertical 9:16 clean bright minimalist tech studio with soft neutral gray acoustic wall and subtle warm desk lamp accent, friendly East Asian host in crisp navy knit sweater speaks directly to camera with relaxed hand gesture, 50mm lens, natural matte skin.",
+            "SC_STUDIO",
+            {},
+            "主播", "三十秒讲懂，为什么本地 GPU 剪辑能快十倍。"));
+        p.shots.push_back(make_video_shot(
+            "S02", "中景切镜 · 核心拆解", ShotMode::T2VA, "768p", "9:16", 4.0,
+            "Vertical 9:16 sleek macro view of aluminum workstation desk showing dual-slot color-calibrated monitor glowing softly beside tidy matte black mechanical keyboard, crisp slow lateral slider pan, balanced studio daylight.",
+            "SC_STUDIO",
+            {},
+            "主播", "零拷贝显存管道让每一帧合成都停留在显卡内完成。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "结论收束 · 多语复用", ShotMode::T2VA, "768p", "9:16", 3.5,
+            "Vertical 9:16 medium close-up of tech host smiling calmly and nodding toward camera in clean bright studio, steady frame leaving clear lower-third space for multilingual subtitles.",
+            "SC_STUDIO",
+            {},
+            "主播", "关注收藏，一条工程直接导出中英日韩四语版本。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_luxury_product_hero_16x9") {
+        if (project_name.empty()) p.name = "16:9 奢品级工业产品主视觉";
+        p.target_width = 1920;
+        p.target_height = 1088;
+        p.extra_fields["stage3d"] = *make_stage3d_preset_json("studio_portrait");
+        p.shots.push_back(make_video_shot(
+            "S01", "轮廓定场 · 石材展台", ShotMode::T2VA, "768p", "16:9", 3.5,
+            "Widescreen 16:9 architectural luxury studio scene, minimalist honed travertine stone plinth displaying a precision brushed titanium wristwatch, soft broad diffused overhead softbox tracing clean metallic edges, slow graceful dolly forward.",
+            "SC_SHOWROOM",
+            {},
+            "旁白", "以建筑尺度，雕琢每一毫米的秩序。"));
+        p.shots.push_back(make_video_shot(
+            "S02", "材质微距 · 扫光表耳", ShotMode::T2VA, "768p", "16:9", 3.5,
+            "Widescreen 16:9 ultra-crisp macro close-up gliding smoothly across chamfered titanium watch bezel and finely textured slate dial indices, soft controlled moving highlight ribbon, pure optical clarity.",
+            "SC_SHOWROOM",
+            {},
+            "旁白", "缎面拉丝与倒角镜面交错，光线随角度流转。"));
+        p.shots.push_back(make_video_shot(
+            "S03", "主视觉定格 · 留白构图", ShotMode::T2VA, "768p", "16:9", 3.0,
+            "Widescreen 16:9 serene centered product hero composition of titanium watch resting diagonally on warm pale limestone block, generous balanced airy studio backdrop for refined brand wordmark.",
+            "SC_SHOWROOM",
+            {},
+            "旁白", "恒久精密，静待启程。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
     return std::nullopt;
 }
 
@@ -1359,6 +1661,227 @@ std::optional<StudioTemplateInfo> import_custom_template_json(
         return std::nullopt;
     }
     return save_custom_template_file(workspace_dir, proj, meta_overrides, out_file_path, err_out);
+}
+
+namespace {
+
+std::string replace_all_str(std::string s, const std::string& from, const std::string& to) {
+    if (from.empty() || from == to) return s;
+    size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return s;
+}
+
+void strip_local_paths_from_project(StudioProject& p) {
+    for (auto& a : p.assets) {
+        if (!a.file_path.empty() && (a.file_path.find(":\\") != std::string::npos || a.file_path.find(":/") != std::string::npos)) {
+            a.file_path.clear();
+        }
+        if (a.refmod_path.has_value() && (a.refmod_path->find(":\\") != std::string::npos || a.refmod_path->find(":/") != std::string::npos)) {
+            a.refmod_path.reset();
+        }
+    }
+}
+
+} // namespace
+
+std::optional<StudioProject> remix_studio_template(
+    const std::string& workspace_dir,
+    const std::string& template_id,
+    const std::string& remix_premise,
+    const nlohmann::json& character_overrides,
+    bool use_provider_vlm,
+    std::string* out_engine_used,
+    std::string* err_out) {
+    if (template_id.empty()) {
+        if (err_out) *err_out = "templateId is required for remix";
+        return std::nullopt;
+    }
+    auto proj_opt = instantiate_any_template(workspace_dir, template_id, {}, err_out);
+    if (!proj_opt.has_value()) return std::nullopt;
+    StudioProject proj = std::move(*proj_opt);
+
+    const std::string premise = remix_premise;
+    if (!premise.empty()) {
+        proj.name = proj.name + " · Remix";
+    }
+
+    // Apply character / slot overrides across shots, assets, and subtitles
+    if (character_overrides.is_object() && !character_overrides.empty()) {
+        for (auto it = character_overrides.begin(); it != character_overrides.end(); ++it) {
+            if (!it.value().is_string()) continue;
+            const std::string src_name = it.key();
+            const std::string dst_name = it.value().get<std::string>();
+            if (src_name.empty() || dst_name.empty()) continue;
+            for (auto& a : proj.assets) {
+                a.name = replace_all_str(a.name, src_name, dst_name);
+                a.prompt = replace_all_str(a.prompt, src_name, dst_name);
+            }
+            for (auto& s : proj.shots) {
+                s.title = replace_all_str(s.title, src_name, dst_name);
+                s.speaker = replace_all_str(s.speaker, src_name, dst_name);
+                s.dialogue = replace_all_str(s.dialogue, src_name, dst_name);
+                s.prompt = replace_all_str(s.prompt, src_name, dst_name);
+            }
+        }
+    }
+
+    std::string engine_used = "deterministic_offline";
+    bool vlm_applied = false;
+    if (use_provider_vlm && !premise.empty()) {
+        nlohmann::json shots_in = nlohmann::json::array();
+        for (const auto& s : proj.shots) {
+            shots_in.push_back({
+                {"code", s.code},
+                {"title", s.title},
+                {"speaker", s.speaker},
+                {"dialogue", s.dialogue},
+                {"prompt", s.prompt}
+            });
+        }
+        const std::string sys_prompt =
+            "You are a film director remixing a storyboard template JSON. Return ONLY a strict JSON array matching the input shot count, each item containing {title, speaker, dialogue, prompt}. Keep English visual prompts positive and concise.";
+        const std::string usr_prompt =
+            "New premise: " + premise + "\nOriginal shots:\n" + shots_in.dump();
+        const ProviderCallResult vr = chat_vlm_via_provider(sys_prompt, usr_prompt, {}, {}, 45000);
+        if (vr.ok && !vr.text.empty()) {
+            try {
+                const size_t lb = vr.text.find('[');
+                const size_t rb = vr.text.rfind(']');
+                if (lb != std::string::npos && rb != std::string::npos && rb > lb) {
+                    const nlohmann::json arr = nlohmann::json::parse(vr.text.substr(lb, rb - lb + 1));
+                    if (arr.is_array() && !arr.empty()) {
+                        const size_t n = std::min(proj.shots.size(), arr.size());
+                        for (size_t i = 0; i < n; ++i) {
+                            const auto& item = arr.at(i);
+                            if (!item.is_object()) continue;
+                            if (item.contains("title") && item.at("title").is_string() && !item.at("title").get<std::string>().empty()) {
+                                proj.shots[i].title = item.at("title").get<std::string>();
+                            }
+                            if (item.contains("speaker") && item.at("speaker").is_string()) {
+                                proj.shots[i].speaker = item.at("speaker").get<std::string>();
+                            }
+                            if (item.contains("dialogue") && item.at("dialogue").is_string()) {
+                                proj.shots[i].dialogue = item.at("dialogue").get<std::string>();
+                            }
+                            if (item.contains("prompt") && item.at("prompt").is_string() && !item.at("prompt").get<std::string>().empty()) {
+                                const std::string candidate = item.at("prompt").get<std::string>();
+                                if (lint_h3_prompt(candidate, proj.shots[i].mode, 1.0).ok) {
+                                    proj.shots[i].prompt = candidate;
+                                }
+                            }
+                        }
+                        engine_used = "provider_vlm:" + vr.provider_id;
+                        vlm_applied = true;
+                    }
+                }
+            } catch (...) {
+            }
+        }
+    }
+
+    if (!vlm_applied && !premise.empty()) {
+        // Deterministic offline premise adaptation across shots while keeping camera grammar intact
+        const std::string short_prem = premise.size() > 140 ? premise.substr(0, 140) : premise;
+        for (size_t i = 0; i < proj.shots.size(); ++i) {
+            auto& s = proj.shots[i];
+            if (i == 0) {
+                s.title = s.code + " · " + short_prem.substr(0, std::min<size_t>(24, short_prem.size()));
+            }
+            if (!s.dialogue.empty()) {
+                s.dialogue = "[" + short_prem.substr(0, std::min<size_t>(18, short_prem.size())) + "] " + s.dialogue;
+            }
+            s.prompt = s.prompt + " Remixed narrative focus: " + short_prem + ".";
+        }
+    }
+
+    proj.subtitles.clear();
+    proj.extra_fields["remixedFromTemplateId"] = template_id;
+    proj.extra_fields["remixPremise"] = premise;
+    proj.extra_fields["remixEngine"] = engine_used;
+    populate_subtitles_and_canvas(proj);
+    if (out_engine_used) *out_engine_used = engine_used;
+    return proj;
+}
+
+nlohmann::json sync_template_feed(
+    const std::string& workspace_dir,
+    const std::string& feed_url_or_path,
+    std::string* err_out) {
+    if (feed_url_or_path.empty()) {
+        if (err_out) *err_out = "feedUrlOrPath is required for sync_feed";
+        return {};
+    }
+    std::string raw_json;
+    std::string source_kind;
+    if (is_safe_http_url(feed_url_or_path)) {
+        source_kind = "remote_url";
+        const HttpResponse resp = http_download_bytes(feed_url_or_path, {}, 30000);
+        if (!resp.ok() || resp.body.empty()) {
+            if (err_out) *err_out = "Failed fetching template feed URL: " + (resp.error.empty() ? ("HTTP " + std::to_string(resp.status_code)) : resp.error);
+            return {};
+        }
+        raw_json = resp.body;
+    } else {
+        source_kind = "local_file";
+        const fs::path fp = directcut::utf8_to_path(feed_url_or_path);
+        std::error_code ec;
+        if (!fs::exists(fp, ec) || !fs::is_regular_file(fp, ec)) {
+            if (err_out) *err_out = "Template feed file not found: " + feed_url_or_path;
+            return {};
+        }
+        raw_json = read_tpl_file(fp);
+    }
+
+    nlohmann::json doc;
+    try {
+        doc = nlohmann::json::parse(raw_json);
+    } catch (const std::exception& e) {
+        if (err_out) *err_out = std::string("Invalid template feed JSON: ") + e.what();
+        return {};
+    }
+
+    nlohmann::json items = nlohmann::json::array();
+    if (doc.is_array()) items = doc;
+    else if (doc.is_object() && doc.contains("templates") && doc.at("templates").is_array()) items = doc.at("templates");
+    else if (doc.is_object() && (doc.contains("projectSnapshot") || doc.contains("shots"))) items.push_back(doc);
+    else {
+        if (err_out) *err_out = "Template feed must be an array or object containing 'templates'";
+        return {};
+    }
+
+    nlohmann::json imported = nlohmann::json::array();
+    nlohmann::json skipped = nlohmann::json::array();
+    for (const auto& item : items) {
+        if (!item.is_object()) continue;
+        nlohmann::json sanitized = item;
+        if (sanitized.contains("projectSnapshot") && sanitized.at("projectSnapshot").is_object()) {
+            StudioProject tmp = project_from_json(sanitized.at("projectSnapshot"));
+            strip_local_paths_from_project(tmp);
+            sanitized["projectSnapshot"] = to_json(tmp);
+        }
+        std::string fpath;
+        std::string item_err;
+        auto meta = import_custom_template_json(workspace_dir, sanitized, &fpath, &item_err);
+        if (meta.has_value()) {
+            imported.push_back({{"id", meta->id}, {"name", meta->name}, {"filePath", fpath}});
+        } else {
+            skipped.push_back({{"error", item_err}});
+        }
+    }
+
+    return {
+        {"ok", true},
+        {"source", feed_url_or_path},
+        {"sourceKind", source_kind},
+        {"importedCount", imported.size()},
+        {"skippedCount", skipped.size()},
+        {"imported", std::move(imported)},
+        {"skipped", std::move(skipped)}
+    };
 }
 
 } // namespace directstudio

@@ -130,7 +130,7 @@ export function resolveShortcutActionId(rawId: string, validIds: ReadonlySet<str
 export function buildMcpAboutPayload(
   version: string,
   engine: Record<string, unknown> | null,
-  toolCount = 135
+  toolCount = 142
 ): Record<string, unknown> {
   return {
     ok: true,

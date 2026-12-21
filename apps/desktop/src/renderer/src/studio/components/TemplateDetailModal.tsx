@@ -15,7 +15,7 @@ export interface TemplateDetailModalProps {
   busy: boolean
   onClose: () => void
   onSelectTemplate?: (tpl: StudioTemplateInfo) => void
-  onRemix: (template: StudioTemplateInfo, projectName: string, targetMode: 'canvas' | 'video') => Promise<void>
+  onRemix: (template: StudioTemplateInfo, projectName: string, targetMode: 'canvas' | 'video', remixPremise?: string) => Promise<void>
   onExportJson: (template: StudioTemplateInfo) => Promise<void>
   onDeleteCustom?: (template: StudioTemplateInfo) => Promise<void>
 }
@@ -44,12 +44,14 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
   const [projectName, setProjectName] = useState('')
+  const [remixPremise, setRemixPremise] = useState('')
   const [targetMode, setTargetMode] = useState<'canvas' | 'video'>('canvas')
   const [detailTab, setDetailTab] = useState<'workflow' | 'premise'>('workflow')
 
   useEffect(() => {
     if (!template) return
     setProjectName(t('tplModalDefaultProjectName', { name: template.name }))
+    setRemixPremise('')
     setTargetMode(template.category === 'director3d' ? 'canvas' : 'canvas')
     setDetailTab('workflow')
   }, [template?.id, activeLang])
@@ -203,6 +205,19 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 </div>
               </div>
 
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <label style={{ fontSize: 11, color: 'var(--text-dim)', fontWeight: 600 }}>
+                  {t('tplModalRemixPremiseLabel')}
+                </label>
+                <input
+                  className="input"
+                  data-testid="input-template-remix-premise"
+                  value={remixPremise}
+                  onChange={(e) => setRemixPremise(e.target.value)}
+                  placeholder={t('tplModalRemixPremisePlaceholder')}
+                />
+              </div>
+
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
                 <button
                   className="btn btn-accent"
@@ -213,6 +228,16 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 >
                   <StudioIcon name="bolt" size={13} /> {t('tplModalBtnRemix')}
                 </button>
+                {remixPremise.trim().length > 0 && (
+                  <button
+                    className="btn"
+                    data-testid="btn-template-remix-apply"
+                    disabled={busy}
+                    onClick={() => void onRemix(template, projectName.trim() || template.name, targetMode, remixPremise.trim())}
+                  >
+                    <StudioIcon name="spark" size={13} /> {t('tplModalBtnRemixApply')}
+                  </button>
+                )}
                 <button
                   className="btn"
                   data-testid="btn-template-export-json"

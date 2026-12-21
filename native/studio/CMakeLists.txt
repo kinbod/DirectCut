@@ -9,6 +9,10 @@ add_library(directstudio_core_lib STATIC
     src/studio_templates.cpp
     src/studio_features.cpp
     src/studio_extensions.cpp
+    src/studio_providers.cpp
+    src/studio_series_bible.cpp
+    src/take_ranker.cpp
+    src/blocking_and_sizzle.cpp
     src/kitty_preview.cpp
     src/tela_runtime.cpp
     src/directcut_bridge.cpp

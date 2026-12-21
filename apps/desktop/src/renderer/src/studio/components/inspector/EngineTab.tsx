@@ -20,7 +20,8 @@ function getTwoStageUpscalers(lang?: UILanguage): Array<{ id: TwoStageUpscalerId
     { id: 'relayvsr_x2', label: tStudio(lang, 'inspEngUpscalerRelay') },
     { id: 'relayvsr_x4', label: tStudio(lang, 'engTwoStageRelayX4') },
     { id: 'taomate_refvsr', label: tStudio(lang, 'engTwoStageTaomate') },
-    { id: 'h3_latent_upscaler', label: tStudio(lang, 'engTwoStageLatent3d') }
+    { id: 'h3_latent_upscaler', label: tStudio(lang, 'engTwoStageLatent3d') },
+    { id: 'inplace_refine', label: tStudio(lang, 'engTwoStageInplaceRefine') }
   ]
 }
 
@@ -304,20 +305,12 @@ export const EngineTab: React.FC<EngineTabProps> = ({ shot, hwStatus, lang, onPa
                 <select
                   className="select"
                   data-testid="select-spectral-mode"
-                  value={shot.spectralMode || 'on'}
+                  value={shot.spectralMode === 'fixed' ? 'on' : shot.spectralMode || 'on'}
                   onChange={(e) => void onPatchShot(shot.id, { spectralMode: e.target.value as SpectralMode })}
                 >
                   <option value="on">{t('inspEngSpectralOn')}</option>
                   <option value="speed">{t('engSpectralSpeed')}</option>
-                  <option value="fixed">{t('inspEngSpectralFixed')}</option>
                 </select>
-                <input
-                  className="input"
-                  data-testid="input-spectral-schedule"
-                  disabled={shot.spectralMode !== 'fixed'}
-                  value={shot.spectralSchedule || '0.65@0,1.0@2'}
-                  onChange={(e) => void onPatchShot(shot.id, { spectralSchedule: e.target.value })}
-                />
               </div>
               <div
                 data-testid="spectral-warning-banner"

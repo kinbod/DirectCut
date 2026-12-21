@@ -418,7 +418,7 @@ const MULTI_ACTION_READONLY_MAP: Readonly<Record<string, ReadonlySet<string>>> =
   manage_versions: new Set(['list']),
   magic_director: new Set(['plan', 'get_config', 'compile_slots']),
   case_library: new Set(['list']),
-  model_manager: new Set(['list', 'status', 'get_status']),
+  model_manager: new Set(['list', 'status', 'get_status', 'list_downloads']),
   export_status: new Set(['list', 'status']),
   app_updater: new Set(['status', 'about', 'check']),
   manage_tabs: new Set(['list', 'list_recovery']),

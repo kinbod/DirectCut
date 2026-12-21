@@ -1960,19 +1960,7 @@ bool resolve_installed_model_path(const std::string& model_id_or_filename, std::
     if (query.empty()) return false;
 
     auto read_env_var = [](const char* key) -> std::string {
-#ifdef _WIN32
-        char* val = nullptr;
-        size_t len = 0;
-        if (_dupenv_s(&val, &len, key) == 0 && val) {
-            std::string s(val);
-            std::free(val);
-            return s;
-        }
-        return {};
-#else
-        if (const char* v = std::getenv(key); v && *v) return std::string(v);
-        return {};
-#endif
+        return get_env_utf8(key);
     };
 
     auto to_lower_ascii = [](std::string s) -> std::string {

@@ -9,6 +9,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
@@ -99,6 +100,132 @@ std::string quant_label_from_dit(const std::string& q) {
     if (q == "w4a8") return "W4A8";
     if (q == "int4") return "INT4";
     return "INT8";
+}
+
+std::string trim_pc(const std::string& s) {
+    size_t b = 0;
+    while (b < s.size() && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' || s[b] == '\n')) ++b;
+    size_t e = s.size();
+    while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r' || s[e - 1] == '\n')) --e;
+    return s.substr(b, e - b);
+}
+
+bool replace_all_case_insensitive(std::string& text, const std::string& needle, const std::string& repl) {
+    if (needle.empty()) return false;
+    bool changed = false;
+    size_t pos = 0;
+    const std::string low_needle = lower_ascii(needle);
+    while (pos < text.size()) {
+        const std::string low_text = lower_ascii(text);
+        const size_t hit = low_text.find(low_needle, pos);
+        if (hit == std::string::npos) break;
+        text.replace(hit, needle.size(), repl);
+        pos = hit + repl.size();
+        changed = true;
+    }
+    return changed;
+}
+
+std::string cleanup_prompt_punctuation(std::string s) {
+    std::string out;
+    out.reserve(s.size());
+    bool prev_space = false;
+    for (char c : s) {
+        if (c == ' ' || c == '\t') {
+            if (!prev_space && !out.empty()) {
+                out.push_back(' ');
+                prev_space = true;
+            }
+            continue;
+        }
+        prev_space = false;
+        out.push_back(c);
+    }
+    while (replace_all_case_insensitive(out, " ,", ",")) {}
+    while (replace_all_case_insensitive(out, ",,", ",")) {}
+    while (replace_all_case_insensitive(out, ", ,", ",")) {}
+    while (replace_all_case_insensitive(out, "  ", " ")) {}
+    while (replace_all_case_insensitive(out, " .", ".")) {}
+    while (replace_all_case_insensitive(out, "\xEF\xBC\x8C\xE3\x80\x81", "\xEF\xBC\x8C")) {}
+    while (replace_all_case_insensitive(out, "\xEF\xBC\x8C\xEF\xBC\x8C", "\xEF\xBC\x8C")) {}
+    while (replace_all_case_insensitive(out, "\xE3\x80\x81\xEF\xBC\x8C", "\xEF\xBC\x8C")) {}
+    out = trim_pc(out);
+    while (!out.empty() && (out.front() == ',' || out.front() == ';' || out.front() == ':')) {
+        out = trim_pc(out.substr(1));
+    }
+    while (!out.empty() && (out.back() == ',' || out.back() == ';')) {
+        out.pop_back();
+        out = trim_pc(out);
+    }
+    return out;
+}
+
+int ceil_align_h3_frames(double raw_frames) {
+    const int target = std::clamp(static_cast<int>(std::ceil(raw_frames)), 5, 1433);
+    const int k = std::max(0, static_cast<int>(std::ceil(static_cast<double>(target - 5) / 17.0)));
+    return std::clamp(17 * k + 5, 5, 1433);
+}
+
+std::pair<int, int> count_dialogue_pacing_units(const std::string& dialogue) {
+    int cjk_chars = 0;
+    int en_words = 0;
+    bool in_word = false;
+
+    const unsigned char* data = reinterpret_cast<const unsigned char*>(dialogue.data());
+    const size_t n = dialogue.size();
+    size_t i = 0;
+    while (i < n) {
+        const unsigned char c = data[i];
+        if (c < 0x80) {
+            const bool is_word_ch = (std::isalnum(c) != 0) || c == '\'';
+            if (is_word_ch) {
+                if (!in_word) {
+                    ++en_words;
+                    in_word = true;
+                }
+            } else {
+                in_word = false;
+            }
+            ++i;
+            continue;
+        }
+        in_word = false;
+        uint32_t cp = 0;
+        size_t adv = 1;
+        if ((c & 0xE0) == 0xC0 && i + 1 < n) {
+            cp = ((c & 0x1FU) << 6) | (data[i + 1] & 0x3FU);
+            adv = 2;
+        } else if ((c & 0xF0) == 0xE0 && i + 2 < n) {
+            cp = ((c & 0x0FU) << 12) | ((data[i + 1] & 0x3FU) << 6) | (data[i + 2] & 0x3FU);
+            adv = 3;
+        } else if ((c & 0xF8) == 0xF0 && i + 3 < n) {
+            cp = ((c & 0x07U) << 18) | ((data[i + 1] & 0x3FU) << 12) |
+                 ((data[i + 2] & 0x3FU) << 6) | (data[i + 3] & 0x3FU);
+            adv = 4;
+        }
+        if ((cp >= 0x4E00 && cp <= 0x9FFF) ||
+            (cp >= 0x3400 && cp <= 0x4DBF) ||
+            (cp >= 0xF900 && cp <= 0xFAFF)) {
+            ++cjk_chars;
+        }
+        i += adv;
+    }
+    return {cjk_chars, en_words};
+}
+
+bool has_nonempty_dialogue_tag(const std::string& prompt) {
+    const std::string low = lower_ascii(prompt);
+    size_t pos = 0;
+    while (pos < low.size()) {
+        const size_t open = low.find("<d>", pos);
+        if (open == std::string::npos) break;
+        const size_t close = low.find("</d>", open + 3);
+        if (close == std::string::npos) break;
+        const std::string inner = trim_pc(prompt.substr(open + 3, close - (open + 3)));
+        if (!inner.empty()) return true;
+        pos = close + 4;
+    }
+    return false;
 }
 
 } // namespace
@@ -707,52 +834,187 @@ std::pair<int, int> resolve_image_preset_dims(const std::string& resolution, con
     return kMatrix[0].dims[static_cast<size_t>(tier)];
 }
 
+bool shot_has_spoken_dialogue(const StudioShot& shot) {
+    for (const auto& d : shot.dials) {
+        if (lower_ascii(trim_pc(d)) == "silent_shot") {
+            return false;
+        }
+    }
+    if (!trim_pc(shot.dialogue).empty()) {
+        return true;
+    }
+    if (has_nonempty_dialogue_tag(shot.prompt)) {
+        return true;
+    }
+    const std::string low = lower_ascii(shot.prompt);
+    static const std::array<const char*, 8> kSpeakingMarkers = {{
+        "says \"",
+        "speaks \"",
+        "says \xE2\x80\x9C",
+        "speaks \xE2\x80\x9C",
+        "\xE9\x81\x93\xEF\xBC\x9A\xE2\x80\x9C",
+        "\xE8\xAF\xB4\xEF\xBC\x9A\xE2\x80\x9C",
+        "\xE9\x81\x93:\"",
+        "\xE8\xAF\xB4:\""
+    }};
+    for (const char* marker : kSpeakingMarkers) {
+        if (low.find(marker) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 PromptLintResult lint_h3_prompt(const std::string& prompt, ShotMode mode, double cfg) {
+    return lint_h3_prompt(prompt, mode, cfg, 0.0, {}, false);
+}
+
+PromptLintResult lint_h3_prompt(
+    const std::string& prompt,
+    ShotMode mode,
+    double cfg,
+    double duration_sec,
+    const std::string& dialogue,
+    bool has_identity_lora) {
     PromptLintResult res;
-    if (prompt.empty()) {
+    if (trim_pc(prompt).empty()) {
         res.ok = false;
         res.issues.push_back({
             "error",
             "empty_prompt",
             "Prompt cannot be empty.",
-            "Provide concrete subject, action, lighting, and acoustic atmosphere description."
+            "Provide concrete subject, action, lighting, and acoustic atmosphere description.",
+            ""
         });
         return res;
     }
 
+    std::string working = prompt;
+    bool fixed_any = false;
+    bool need_clean_frame_suffix = false;
+
     const std::string low = lower_ascii(prompt);
     if (mode != ShotMode::Image && cfg <= 1.05) {
-        static const std::array<std::pair<const char*, const char*>, 8> kBannedNegatives = {{
-            {"no music", "Replace negative music prohibition with diegetic sound description (e.g., quiet ambient room tone)."},
-            {"no background music", "Remove negative BGM phrase; CFG=1.0 models invert negative nouns into BGM harmonics."},
-            {"no crying", "Describe calm composed facial muscles positively instead of 'no crying'."},
-            {"no text", "Omit 'no text'; specify clean wall/surface texture positively."},
-            {"no subtitle", "Omit 'no subtitle'; avoid bare quote ellipsis that triggers burned-in captions."},
-            {"without music", "Use positive diegetic acoustic wording rather than 'without music'."},
-            {"without blur", "Describe crisp sharp focus positively instead of 'without blur'."},
-            {"no crowd", "Specify 'empty street' or 'alone in frame' positively rather than 'no crowd'."}
+        struct NegRule {
+            const char* needle;
+            const char* replacement;
+            bool append_clean_frame;
+            const char* suggestion;
+        };
+        // Order longest-first so "no background music" matches before "no music".
+        static const std::array<NegRule, 8> kBannedNegatives = {{
+            {"no background music", "quiet ambient room tone", false, "Remove negative BGM phrase; CFG=1.0 models invert negative nouns into BGM harmonics."},
+            {"no music", "quiet ambient room tone", false, "Replace negative music prohibition with diegetic sound description (e.g., quiet ambient room tone)."},
+            {"without music", "quiet ambient room tone", false, "Use positive diegetic acoustic wording rather than 'without music'."},
+            {"without blur", "crisp sharp focus", false, "Describe crisp sharp focus positively instead of 'without blur'."},
+            {"no subtitle", "", true, "Omit 'no subtitle'; append 'clean unobstructed frame' positively."},
+            {"no text", "", true, "Omit 'no text'; append 'clean unobstructed frame' positively."},
+            {"no crying", "calm composed expression", false, "Describe calm composed facial muscles positively instead of 'no crying'."},
+            {"no crowd", "empty quiet street", false, "Specify 'empty quiet street' positively rather than 'no crowd'."}
         }};
-        for (const auto& [needle, fix] : kBannedNegatives) {
-            if (low.find(needle) != std::string::npos) {
+        for (const auto& rule : kBannedNegatives) {
+            if (lower_ascii(working).find(rule.needle) != std::string::npos) {
                 res.ok = false;
+                replace_all_case_insensitive(working, rule.needle, rule.replacement);
+                if (rule.append_clean_frame) need_clean_frame_suffix = true;
+                fixed_any = true;
+                std::string step_fixed = cleanup_prompt_punctuation(working);
+                if (need_clean_frame_suffix && lower_ascii(step_fixed).find("clean unobstructed frame") == std::string::npos) {
+                    step_fixed = step_fixed.empty() ? "clean unobstructed frame" : (step_fixed + ", clean unobstructed frame");
+                }
                 res.issues.push_back({
                     "error",
                     "cfg1_negative_phrase",
-                    std::string("Banned negative phrase under CFG=1.0: '") + needle + "'",
-                    fix
+                    std::string("Banned negative phrase under CFG=1.0: '") + rule.needle + "'",
+                    rule.suggestion,
+                    step_fixed
                 });
+            }
+        }
+        if (need_clean_frame_suffix) {
+            working = cleanup_prompt_punctuation(working);
+            if (lower_ascii(working).find("clean unobstructed frame") == std::string::npos) {
+                working = working.empty() ? "clean unobstructed frame" : (working + ", clean unobstructed frame");
             }
         }
     }
 
     if (mode != ShotMode::Image && low.find("...") != std::string::npos &&
-        (prompt.find('"') != std::string::npos || prompt.find("“") != std::string::npos)) {
+        (prompt.find('"') != std::string::npos || prompt.find("\xE2\x80\x9C") != std::string::npos)) {
         res.issues.push_back({
             "warning",
             "ellipsis_in_quotes",
             "Quotes containing ellipsis may induce unwanted burned-in subtitles on 16:9 frames.",
-            "Use clean dialogue markers (<d>...</d>) or shorten ellipsis."
+            "Use clean dialogue markers (<d>...</d>) or shorten ellipsis.",
+            ""
         });
+    }
+
+    const std::string dlg_trimmed = trim_pc(dialogue);
+    if (mode != ShotMode::Image && duration_sec > 0.2 && !dlg_trimmed.empty()) {
+        const auto [cjk_chars, en_words] = count_dialogue_pacing_units(dlg_trimmed);
+        const double cjk_rate = static_cast<double>(cjk_chars) / duration_sec;
+        const double en_rate = static_cast<double>(en_words) / duration_sec;
+        if (cjk_rate > 5.5 || en_rate > 3.8) {
+            const double need_cjk = (cjk_chars > 0) ? (static_cast<double>(cjk_chars) / 5.5) : 0.0;
+            const double need_en = (en_words > 0) ? (static_cast<double>(en_words) / 3.8) : 0.0;
+            const double needed_sec = std::max(need_cjk, need_en);
+            const int rec_frames = ceil_align_h3_frames(needed_sec * 24.0);
+            res.recommended_frames = rec_frames;
+            std::ostringstream msg;
+            msg << "Dialogue pacing overloaded for " << std::fixed << std::setprecision(2) << duration_sec
+                << "s (cjk=" << cjk_chars << ", words=" << en_words << ").";
+            std::ostringstream sug;
+            sug << "Extend duration or shorten line; recommendedFrames=" << rec_frames
+                << " (~" << std::fixed << std::setprecision(2) << (static_cast<double>(rec_frames) / 24.0) << "s @ 24fps).";
+            res.issues.push_back({
+                "warning",
+                "dialogue_pacing_overload",
+                msg.str(),
+                sug.str(),
+                ""
+            });
+        }
+    }
+
+    if (has_identity_lora) {
+        static const std::array<const char*, 8> kFacePhrases = {{
+            "oval face",
+            "double eyelids",
+            "high nose bridge",
+            "thin lips",
+            "jawline",
+            "\xE7\x93\x9C\xE5\xAD\x90\xE8\x84\xB8",
+            "\xE5\x8F\x8C\xE7\x9C\xBC\xE7\x9A\xAE",
+            "\xE9\xAB\x98\xE9\xBC\xBB\xE6\xA2\x81"
+        }};
+        std::vector<const char*> matched;
+        const std::string low_work = lower_ascii(working);
+        for (const char* phrase : kFacePhrases) {
+            if (low_work.find(lower_ascii(phrase)) != std::string::npos) {
+                matched.push_back(phrase);
+            }
+        }
+        if (matched.size() >= 3) {
+            for (const char* phrase : matched) {
+                replace_all_case_insensitive(working, phrase, "");
+            }
+            working = cleanup_prompt_punctuation(working);
+            fixed_any = true;
+            res.issues.push_back({
+                "warning",
+                "lora_face_overdescription",
+                "Identity LoRA/RefMod is active, yet prompt hardcodes " + std::to_string(matched.size()) + " facial feature phrases.",
+                "Remove hardcoded facial descriptors so the identity reference stays accurate.",
+                working
+            });
+        }
+    }
+
+    if (fixed_any) {
+        working = cleanup_prompt_punctuation(working);
+        res.fixed_prompt = working;
+        res.auto_fixable = (working != prompt);
     }
 
     return res;
@@ -1066,12 +1328,10 @@ std::vector<std::string> build_tela_render_args(
         });
         if (!enable_spectral) {
             args.insert(args.end(), {"--cuda-graph", "auto"});
-        } else if (spec_mode == "fixed") {
-            const std::string sched = shot.spectral_schedule.empty() ? "0.65@0,1.0@2" : shot.spectral_schedule;
-            args.insert(args.end(), {"--spectral", "fixed:" + sched});
         } else if (spec_mode == "speed") {
             args.insert(args.end(), {"--spectral", "speed"});
         } else {
+            // Tela v0.5.24+ simplified --spectral CLI to off|on|speed (legacy 'fixed' maps to 'on')
             args.insert(args.end(), {"--spectral", "on"});
         }
 
@@ -1335,12 +1595,10 @@ std::vector<std::string> build_tela_render_args(
 
     if (!enable_spectral) {
         args.insert(args.end(), {"--cuda-graph", "auto"});
-    } else if (spec_mode == "fixed") {
-        const std::string sched = shot.spectral_schedule.empty() ? "0.65@0,1.0@2" : shot.spectral_schedule;
-        args.insert(args.end(), {"--spectral", "fixed:" + sched});
     } else if (spec_mode == "speed") {
         args.insert(args.end(), {"--spectral", "speed"});
     } else {
+        // Tela v0.5.24+ simplified --spectral CLI to off|on|speed (legacy 'fixed' maps to 'on')
         args.insert(args.end(), {"--spectral", "on"});
     }
     if (shot.spark) {
@@ -1367,6 +1625,9 @@ std::vector<std::string> build_tela_render_args(
 
     bool has_visual_ref = false;
     bool has_custom_audio = false;
+    const bool has_spoken_dialogue = shot_has_spoken_dialogue(shot);
+    const bool keep_audio_ref = std::find(shot.dials.begin(), shot.dials.end(), "keep_audio_ref") != shot.dials.end();
+    const bool allow_audio_ref = has_spoken_dialogue || keep_audio_ref || is_motion2va;
     for (const auto& b : shot.refs) {
         const auto* a = find_asset_by_id(assets, b.asset_id);
         if (!a) continue;
@@ -1374,8 +1635,10 @@ std::vector<std::string> build_tela_render_args(
             args.insert(args.end(), {"--refmod", join_lora_strength(*a->refmod_path, b.strength)});
             has_visual_ref = true;
         } else if (a->kind == AssetKind::Audio && !a->file_path.empty()) {
-            args.insert(args.end(), {"--audio", a->file_path});
-            has_custom_audio = true;
+            if (allow_audio_ref) {
+                args.insert(args.end(), {"--audio", a->file_path});
+                has_custom_audio = true;
+            }
         } else if (!a->file_path.empty()) {
             const std::string sm = b.size_mode.empty() ? "match" : b.size_mode;
             args.insert(args.end(), {"--ref", a->file_path + ":" + sm});
@@ -1446,7 +1709,16 @@ std::vector<std::string> build_tela_render_args(
     }
 
     const std::string two_stage = lower_ascii(shot.two_stage_upscaler);
-    if (two_stage == "h3_latent_upscaler") {
+    const std::string custom_lu_spec =
+        (shot.extra_fields.is_object() && shot.extra_fields.contains("latentUpscalerSpec") &&
+         shot.extra_fields.at("latentUpscalerSpec").is_string())
+            ? shot.extra_fields.at("latentUpscalerSpec").get<std::string>()
+            : std::string();
+    if (!custom_lu_spec.empty()) {
+        args.insert(args.end(), {"--latent-upscaler", custom_lu_spec});
+    } else if (two_stage == "inplace_refine") {
+        args.insert(args.end(), {"--latent-upscaler", "none:denoise=0.40:steps=4"});
+    } else if (two_stage == "h3_latent_upscaler") {
         const std::string resolved_lu = resolve_latent_upscaler_path(cfg);
         const std::string lu_path = !resolved_lu.empty() ? resolved_lu : cfg.latent_upscaler_3d;
         if (!lu_path.empty()) {
@@ -1468,6 +1740,28 @@ std::vector<std::string> build_tela_render_args(
                 "--upscaler",
                 build_tela_upscaler_spec_string("seedvr2_7b", cfg, uopts)
             });
+        }
+    }
+
+    // Tela v0.5.26+ early-stop preview & request caching flags via extra_fields
+    if (shot.extra_fields.is_object()) {
+        if (shot.extra_fields.contains("stopAfterStep") && shot.extra_fields.at("stopAfterStep").is_number_integer()) {
+            const int stop_k = shot.extra_fields.at("stopAfterStep").get<int>();
+            if (stop_k > 0) {
+                args.insert(args.end(), {"--stop-after-step", std::to_string(stop_k)});
+                if (shot.extra_fields.contains("stopPreviewPath") && shot.extra_fields.at("stopPreviewPath").is_string()) {
+                    const std::string spp = shot.extra_fields.at("stopPreviewPath").get<std::string>();
+                    if (!spp.empty()) args.insert(args.end(), {"--stop-preview", spp});
+                }
+            }
+        }
+        if (shot.extra_fields.contains("saveRequestPath") && shot.extra_fields.at("saveRequestPath").is_string()) {
+            const std::string srp = shot.extra_fields.at("saveRequestPath").get<std::string>();
+            if (!srp.empty()) args.insert(args.end(), {"--save-request", srp});
+        }
+        if (shot.extra_fields.contains("requestPath") && shot.extra_fields.at("requestPath").is_string()) {
+            const std::string rp = shot.extra_fields.at("requestPath").get<std::string>();
+            if (!rp.empty()) args.insert(args.end(), {"--request", rp});
         }
     }
 

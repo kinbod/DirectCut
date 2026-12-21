@@ -1,8 +1,8 @@
 > **언어 / Languages**: [English](../en/INDEX.md) · [简体中文](../../INDEX.md) · [日本語](../ja/INDEX.md) · **한국어**
 
-# DirectCut 문서 총괄 색인 (`v2.0.0` · 6단계 + 캔버스 `v2.5` + 4K60 NLE · 135/135 SSOT MCP · Tela `v0.5.25`)
+# DirectCut 문서 총괄 색인 (`v2.3.0` · 6단계 + 현장 스마트 루프 + 멀티 Agent 크루 · 140/140 SSOT MCP)
 
-> **브랜드 및 호환성 안내**: **`DirectCut v2.0.0`**은 AI 제작(**DirectStudio**), 차세대 스트리밍 캔버스 **`v2.5`**, 4K60 비선형 편집을 단일 앱(`@directcut/desktop`, `:47920` 135도구 / 5그룹 / 9 Resources / 14 호환 별칭 / `?compact=1` -54.0%)으로 통합하고 외부 **Tela `v0.5.25+`** 엔진 관리(비번들)를 내장했습니다. **통합 단일 파일 `.dcut` v2 컨테이너** 및 **`.room` / `.dstudio` 100% 양방향 무손실 호환**을 유지합니다. 작성자: **方知微 (Fang Zhiwei) (@superfang119)** · 저장소: `https://github.com/superfang-119/DirectCut`
+> **브랜드 및 호환성 안내**: **`DirectCut v2.3.0`**은 AI 제작(**DirectStudio**), 차세대 스트리밍 캔버스 **`v2.5`**, 멀티 Agent 크루, 4K60 비선형 편집을 단일 앱(`@directcut/desktop`, `:47920` **140도구** / 5그룹 `edit[61]/studio[37]/media[12]/export[7]/system[23]` / 9 Resources / 14 호환 별칭 / `?compact=1` -54.2%)으로 통합하고, 타임라인 제자리 생성 편집(`#140 timeline_generative_edit`), 6차원 Take 랭커·자동 수정 Lint, Spend Desk 예산 차단·로컬 ETA 예측·쉬운 오류 해설을 추가했습니다(총 **137편** 문서). 외부 **Tela `v0.5.25+`** 엔진 관리(비번들). **통합 단일 파일 `.dcut` v2 컨테이너** 및 **`.room` / `.dstudio` 100% 양방향 무손실 호환**을 유지합니다. 작성자: **方知微 (Fang Zhiwei) (@superfang119)** · 저장소: `https://github.com/superfang-119/DirectCut`
 
 ---
 
@@ -45,15 +45,15 @@
 
 ## 2. 6대 엔지니어링 문서 분류 (`v2.0.0` 최신 품질 게이트)
 
-> **검증된 `v2.0.0` 풀스택 품질 게이트**: `codegen` **135/135** · `i18n` **0/0** · `testid` **0 충돌** · `selftest` **334/334 + 52/52** · `test:unit` **101/101** · `mcp:check` **135/5/9/14** · `test:mcp` **111/111 (`called=135/135 missing=none`)** · `test:ui` **38/38 (`0 errors`)** · `release:dry-run` **`v2.0.0` (`forbidden=0`)**
+> **검증된 `v2.2.0` 품질 게이트**: `139/139` SSOT MCP(`edit[61]/studio[36]/media[12]/export[7]/system[23]`) · `336/336` selftest · `55/55` studio · `107/107` unit · `113/113` MCP E2E · `40/40` CDP UI E2E (상세: [43번 보고서](../../测试/43-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁验收报告.md))
 
-> **역사 아카이브 언어 안내**: 상세 설계서 및 마일스톤 원본([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))은 **총 125편** 모두 간체 중국어 원본으로 보관됩니다.
+> **역사 아카이브 언어 안내**: 상세 설계서 및 마일스톤 원본([`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), [`../../总结/`](../../总结/INDEX.md))은 **총 133편** 모두 간체 중국어 원본으로 보관됩니다.
 
 | 분류 | 담당 영역 | 색인 진입점 | 현재 상태 |
 |---|---|---|---|
-| **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut`/`.dstudio` 호환 규약, MCP 규약, 93파일 대조, DirectStudio 규격 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15편** (`v2.0.0` 전체 완료) |
-| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합 및 외부 Tela 계획 (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14편** (완료 · `v2.0.0` 정식 출시 완료) |
-| **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, Wave 2–7 DirectML/SSOT, DirectStudio, `17` 캔버스 `v2.5` | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **18편** 아카이브 완료 |
-| **테스트 (`测试`)** | 셀프테스트, 벤치마크, Wave 4–7, Stage 0, DirectStudio E2E, `40` 통합 & `41` UI 정밀화 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **41편** — `v2.0.0` 전 게이트 통과 |
-| **요약 (`总结`)** | Phase 0부터 `.dcut` v2 / UI 리팩터링 / Tela `v0.5.25` / 캔버스 `v2.5`(`31`)까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **31편** 아카이브 완료 |
+| **요구사항 (`需求`)** | 제품 규격, `.room`/`.dcut`/`.dstudio` 호환 규약, MCP 규약, 93파일 대조, DirectStudio 규격 | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15편** (완료) |
+| **계획 (`计划`)** | Phase 0–5, Wave 4–7, DirectStudio 이력, `v2.0.0` 통합, `v2.1.0`(`15`) · `v2.2.0`(`16`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **16편** (완료 · `v2.2.0`) |
+| **모듈 설계 (`模块设计`)** | 코어 엔진, WGSL/FFmpeg/오디오, DirectML/SSOT, 캔버스 `v2.5`, `18` 듀얼 트랙, `19` 멀티 Agent & GPU 락 | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **20편** 아카이브 완료 |
+| **테스트 (`测试`)** | 셀프테스트, 벤치마크, DirectStudio E2E, `40–42` & `43` `v2.2.0` 139도구 보고서 | [docs/测试/INDEX.md](../../测试/INDEX.md) | **43편** — `v2.2.0` 검증 완료 |
+| **요약 (`总结`)** | Phase 0부터 캔버스 `v2.5`(`31`) · `v2.1.0`(`32`) · `v2.2.0`(`33`)까지 | [docs/总结/INDEX.md](../../总结/INDEX.md) | **33편** 아카이브 완료 |
 | **교육 (`培训`)** | Windows 빌드, 사례집, 3 OS CI, MCP 연동, 인물 누끼, 듀얼 리뷰 | [docs/培训/INDEX.md](../../培训/INDEX.md) | **6편** 완비 (`01`–`06` · 4개 언어 제공) |

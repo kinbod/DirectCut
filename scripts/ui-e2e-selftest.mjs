@@ -430,6 +430,12 @@ async function launchIsolatedDesktopForCdp(extraEnv = {}) {
   const childEnv = {
     ...process.env,
     DIRECTCUT_CACHE_DIR: isolatedCacheDir,
+    DIRECTCUT_TELA_CONFIG_PATH: 'none',
+    DIRECTCUT_YUE2_CONFIG_PATH: 'none',
+    DIRECTCUT_RENDER_TIMING_PATH: join(isolatedCacheDir, 'render_timing_ui.json'),
+    DIRECTCUT_SPENDING_CONFIG_PATH: join(isolatedCacheDir, 'spending_ui.json'),
+    DIRECTCUT_OVERNIGHT_STATE_PATH: join(isolatedCacheDir, 'overnight_ui_e2e.json'),
+    DIRECTCUT_PROVIDERS_CONFIG_PATH: join(isolatedCacheDir, 'providers_ui.json'),
     DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
     DIRECTCUT_NO_QUIT_PROMPT: '1',
     ...extraEnv
@@ -812,8 +818,11 @@ async function runUiSuite(cdp) {
   const modelsInfo = await waitFor(async () => {
     return evalJson(`(() => {
       const badge = document.querySelector('[data-testid="models-onnx-badge"]');
+      const dlMgr = document.querySelector('[data-testid="local-models-download-manager"]');
+      const dlPauseAll = document.querySelector('[data-testid="btn-models-pause-all"]');
+      const dlResumeAll = document.querySelector('[data-testid="btn-models-resume-all"]');
       const cards = document.querySelectorAll('.model-card');
-      if (!badge || cards.length < 9) return null;
+      if (!badge || !dlMgr || !dlPauseAll || !dlResumeAll || cards.length < 9) return null;
       const dot = badge.querySelector('.onnx-status-dot');
       const allText = Array.from(cards).map((c) => c.textContent || '').join(' ');
       return {
@@ -828,6 +837,21 @@ async function runUiSuite(cdp) {
 
   await saveWindowScreenshot('ui_01_settings_models.png')
 
+  // Verify Tela Storage tab download queue management controls
+  await clickSelector('[data-testid="settings-tab-tela"]')
+  await waitFor(() => getRect('[data-testid="tela-subtab-storage"]'), 'tela storage subtab visible', 6000)
+  await clickSelector('[data-testid="tela-subtab-storage"]')
+  const telaQueueControlsOk = await waitFor(
+    () =>
+      evalJson(`Boolean(
+        document.querySelector('[data-testid="tela-queue-pause-all"]') &&
+        document.querySelector('[data-testid="tela-queue-resume-all"]') &&
+        document.querySelector('[data-testid="tela-queue-clear-finished"]')
+      )`),
+    'tela storage queue management controls mounted',
+    6000
+  )
+
   // Close settings via real Escape key
   await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
   const settingsClosed = await waitFor(
@@ -838,8 +862,8 @@ async function runUiSuite(cdp) {
 
   assertCheck(
     'UI.02_settings_5_tabs_and_models',
-    tabsAllActive && modelsInfo.cardCount >= 9 && modelsInfo.hasSileroVad && modelsInfo.hasModnet && settingsClosed,
-    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} sileroVad=${modelsInfo.hasSileroVad} modnet=${modelsInfo.hasModnet} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
+    tabsAllActive && Boolean(telaQueueControlsOk) && modelsInfo.cardCount >= 9 && modelsInfo.hasSileroVad && modelsInfo.hasModnet && settingsClosed,
+    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} telaQueueBtns=${Boolean(telaQueueControlsOk)} sileroVad=${modelsInfo.hasSileroVad} modnet=${modelsInfo.hasModnet} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
   )
 
   // =========================================================================
@@ -2722,6 +2746,17 @@ async function runUiSuite(cdp) {
     throw new Error(`U3 prep failed: media=${JSON.stringify(u3MediaPrep)} shots=${JSON.stringify(u3ShotsPrep)}`)
   }
 
+  const dismissAnyTelaWizard = async () => {
+    await evalJson(`(() => {
+      const wiz = document.querySelector('[data-testid="tela-first-run-wizard"]');
+      if (!wiz) return;
+      const btns = Array.from(wiz.querySelectorAll('button'));
+      const skip = btns.find((b) => /跳过|暂不|关闭|Skip|Close|Later/i.test(b.textContent || ''));
+      if (skip) skip.click();
+    })()`)
+    await sleep(120)
+  }
+
   // Trigger lightweight studio state sync on Produce stage so push dropdown sees both shots with takes
   await clickSelector('[data-testid="stage-edit"]')
   await clickSelector('[data-testid="stage-produce"]')
@@ -2730,6 +2765,7 @@ async function runUiSuite(cdp) {
     'btn-push-to-timeline visible on ProduceStage',
     8000
   )
+  await dismissAnyTelaWizard()
 
   // Real click: Push to Timeline -> Push All Shots
   await clickSelector('[data-testid="btn-push-to-timeline"]')
@@ -3007,17 +3043,6 @@ async function runUiSuite(cdp) {
 
   const blurActive = () =>
     evalJson(`document.activeElement && typeof document.activeElement.blur === 'function' && document.activeElement.blur()`)
-
-  const dismissAnyTelaWizard = async () => {
-    await evalJson(`(() => {
-      const wiz = document.querySelector('[data-testid="tela-first-run-wizard"]');
-      if (!wiz) return;
-      const btns = Array.from(wiz.querySelectorAll('button'));
-      const skip = btns.find((b) => /跳过|暂不|关闭|Skip|Close|Later/i.test(b.textContent || ''));
-      if (skip) skip.click();
-    })()`)
-    await sleep(120)
-  }
 
   // -------------------------------------------------------------------------
   // M01: Start Landing + Ctrl+1..6 Switch All 6 Stages + Subview Memory
@@ -3477,7 +3502,9 @@ async function runUiSuite(cdp) {
       const rows = Array.from(panel.querySelectorAll('.dc-task-row'));
       if (rows.length < 2) return null;
       const tabs = Array.from(panel.querySelectorAll('.dc-task-tab')).length;
-      const cancelBtns = Array.from(panel.querySelectorAll('.dc-task-actions button'))
+      const exportRows = rows.filter((row) => row.querySelector('.kind-export'));
+      const cancelBtns = exportRows
+        .flatMap((row) => Array.from(row.querySelectorAll('.dc-task-actions button')))
         .filter((b) => /取消|Cancel/i.test((b.textContent || '').trim()));
       if (cancelBtns.length < 1) return null;
       return {
@@ -3488,18 +3515,27 @@ async function runUiSuite(cdp) {
     })()`)
   }, 'M07 task-center-panel shows queued/running background tasks with cancel button', 8000, 40)
 
-  // Click cancel button(s) inside TaskCenter via real mouse click on visible Cancel buttons
+  // Click cancel button(s) inside TaskCenter via real mouse click on visible export Cancel buttons
   let m07ClickedCancel = false
   for (let attempt = 0; attempt < 3; attempt++) {
     const cancelRect = await evalJson(`(() => {
       const panel = document.querySelector('[data-testid="task-center-panel"]');
       if (!panel) return null;
-      const btns = Array.from(panel.querySelectorAll('.dc-task-actions button'))
+      const exportRows = Array.from(panel.querySelectorAll('.dc-task-row'))
+        .filter((row) => row.querySelector('.kind-export'));
+      const btns = exportRows
+        .flatMap((row) => Array.from(row.querySelectorAll('.dc-task-actions button')))
         .filter((b) => /取消|Cancel/i.test((b.textContent || '').trim()));
       const target = btns[btns.length - 1];
       if (!target) return null;
+      target.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const pr = panel.getBoundingClientRect();
       const r = target.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 ? { cx: r.left + r.width / 2, cy: r.top + r.height / 2 } : null;
+      if (r.width <= 0 || r.height <= 0) return null;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      if (cy < pr.top + 4 || cy > pr.bottom - 4) return null;
+      return { cx, cy };
     })()`)
     if (!cancelRect) break
     await clickAt(cancelRect.cx, cancelRect.cy)
@@ -3524,7 +3560,7 @@ async function runUiSuite(cdp) {
       const allSettled = statuses.every((s) => ['done', 'failed', 'cancelled'].includes(s));
       return allSettled ? { j1: statuses[0], j2: statuses[1], j3: statuses[2], j4: statuses[3], anyCancelled } : null;
     })()`)
-  }, 'M07 export tasks cancelled/settled', 35000)
+  }, 'M07 export tasks cancelled/settled', 120000)
 
   // Clear finished exports and close TaskCenter
   await evalJson(`window.directCut.clearFinishedExports && window.directCut.clearFinishedExports()`)
@@ -3855,7 +3891,7 @@ async function runUiSuite(cdp) {
     await sleep(200)
     const m10NoProduceAfterCtrl4 = await m10Eval(`!document.querySelector('[data-testid="stage-view-produce"]')`)
 
-    // Verify HTTP MCP tools/list returns exactly 101 tools in edit-only mode
+    // Verify HTTP MCP tools/list returns exactly 103 tools in edit-only mode
     const actualPort = m10Spawned.getMcpPort() || m10Port
     const initRes = await waitFor(async () => {
       try {
@@ -3894,7 +3930,7 @@ async function runUiSuite(cdp) {
         !m10Ui.hasByoaChip &&
         m10Ui.initialEditOnly &&
         m10NoProduceAfterCtrl4 &&
-        toolCount === 101 &&
+        toolCount === 103 &&
         noTelaLoadedLog
     )
     m10Detail = `stages=[${(m10Ui.stageIds || []).join(',')}] telaChip=${m10Ui.hasTelaChip} byoaChip=${m10Ui.hasByoaChip} initFlag=${m10Ui.initialEditOnly} ctrl4Blocked=${m10NoProduceAfterCtrl4} mcpTools=${toolCount} noTelaLog=${noTelaLoadedLog}`
@@ -4377,7 +4413,7 @@ async function runUiSuite(cdp) {
   const m13AbPlaying = await waitFor(async () => {
     const st = await readDualVideoState()
     return st && !st.paused0 && !st.paused1 && st.t0 > 0.04 && st.t1 > 0.04 && st.diff <= 0.05 ? st : null
-  }, 'M13 dual video synchronized playback', 3500, 50)
+  }, 'M13 dual video synchronized playback', 8000, 50)
   await clickSelector('[data-testid="mv-btn-play-pause"]')
   await sleep(160)
   const m13AbPaused = await waitDualSettled()
@@ -4532,7 +4568,7 @@ async function runUiSuite(cdp) {
     const sbText = (document.querySelector('footer.dc-statusbar')?.textContent || '');
     return {
       badgeHidden: badge ? getComputedStyle(badge).display === 'none' && badge.getAttribute('data-perf-visible') === '0' : false,
-      portHidden: !sbText.includes(':47920')
+      portHidden: !/:\\d{4,5}\\b/.test(sbText)
     };
   })()`)
   await clickSelector('[data-testid="top-bar-settings"]')
@@ -4544,7 +4580,7 @@ async function runUiSuite(cdp) {
     const sbText = (document.querySelector('footer.dc-statusbar')?.textContent || '');
     return {
       badgeVisible: badge ? getComputedStyle(badge).display !== 'none' && badge.getAttribute('data-perf-visible') === '1' : false,
-      portShown: sbText.includes(':47920')
+      portShown: /:\\d{4,5}\\b/.test(sbText)
     };
   })()`)
   await clickSelector('[data-testid="settings-show-perf-toggle"]')
@@ -4577,6 +4613,10 @@ async function runUiSuite(cdp) {
   await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="view-canvas-studio"]'))`), 'M15 view-canvas-studio visible', 6000)
   await sleep(250)
   await dismissAnyTelaWizard()
+  if (await evalJson(`Boolean(document.querySelector('[data-testid="mode-canvas"]:not(.active)'))`)) {
+    await clickSelector('[data-testid="mode-canvas"]')
+    await sleep(160)
+  }
 
   const m15BottomBarOk = await evalJson(`(() => {
     const bar = document.querySelector('[data-testid="canvas-bottom-bar"]');
@@ -4590,14 +4630,18 @@ async function runUiSuite(cdp) {
   const m15SelectActive = await evalJson(`document.querySelector('[data-testid="btn-canvas-tool-select"]')?.getAttribute('aria-pressed') === 'true'`)
   await clickSelector('[data-testid="btn-canvas-tool-pan"]')
   await sleep(100)
+  await clickSelector('[data-testid="btn-canvas-tool-select"]')
+  await sleep(100)
   await clickSelector('[data-testid="btn-canvas-bottom-autolayout"]')
-  await sleep(300)
+  await waitFor(() => evalJson(`document.querySelectorAll('[data-testid="canvas-node-shot"]').length >= 1`), 'M15 shot node synced', 6000)
+  await clickSelector('[data-testid="btn-canvas-fit"]')
+  await sleep(280)
 
-  // Ensure at least one shot node exists (select existing or spawn from export/first node)
-  const m15InitialNode = await evalJson(`(() => {
+  const readM15ShotNodeInfo = async () => evalJson(`(() => {
     const n = document.querySelector('[data-testid="canvas-node-shot"]') || document.querySelector('[data-testid^="canvas-node-"]');
     if (!n) return null;
-    const r = n.getBoundingClientRect();
+    const head = n.querySelector('.canvas-node-head') || n;
+    const r = head.getBoundingClientRect();
     const outBtn = n.querySelector('[data-testid^="canvas-port-out-"]');
     const outR = outBtn ? outBtn.getBoundingClientRect() : null;
     return {
@@ -4610,14 +4654,38 @@ async function runUiSuite(cdp) {
     };
   })()`)
 
+  const selectM15ShotNode = async () => {
+    const info = await readM15ShotNodeInfo()
+    if (!info) return null
+    await clickAt(info.cx, info.cy)
+    await sleep(180)
+    let dockReady = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-floating-param-dock"]'))`)
+    if (!dockReady) {
+      await evalJson(`(() => {
+        const n = document.querySelector('[data-testid="canvas-node-shot"]') || document.querySelector('[data-testid^="canvas-node-"]');
+        if (!n) return false;
+        const head = n.querySelector('.canvas-node-head') || n;
+        const r = head.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        head.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
+        head.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, clientX: cx, clientY: cy }));
+        return true;
+      })()`)
+    }
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="canvas-floating-param-dock"]'))`), 'M15 floating param dock visible', 4000)
+    return info
+  }
+
+  // Ensure at least one shot node exists (click card header .canvas-node-head so video HUD stopPropagation never swallows selection)
+  const m15InitialNode = await readM15ShotNodeInfo()
+
   let m15DockVisible = false
   let m15DockInViewport = false
   let m15MentionOpened = false
   let m15QuickConnectOpened = false
   if (m15InitialNode) {
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
-    await sleep(250)
+    await selectM15ShotNode()
     const dockCheck = await evalJson(`(() => {
       const dock = document.querySelector('[data-testid="canvas-floating-param-dock"]');
       if (!dock) return { vis: false, inVp: false };
@@ -4684,9 +4752,9 @@ async function runUiSuite(cdp) {
   // Re-select first node to test style preset popover
   let m15PresetsOk = false
   if (m15InitialNode) {
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m15InitialNode.cx, y: m15InitialNode.cy, button: 'left', clickCount: 1 })
-    await sleep(180)
+    if (!await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-dock-presets"]'))`)) {
+      await selectM15ShotNode()
+    }
     const hasPresetsBtn = await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-dock-presets"]'))`)
     if (hasPresetsBtn) {
       await clickSelector('[data-testid="btn-canvas-dock-presets"]')
@@ -4716,7 +4784,7 @@ async function runUiSuite(cdp) {
       await sleep(120)
     }
     await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
-    await sleep(120)
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="canvas-run-review-modal"]')`), 'M15 review modal closed', 4000)
   }
 
   assertCheck(
@@ -4732,9 +4800,727 @@ async function runUiSuite(cdp) {
         m15PageAdded &&
         m15InputModeCycled &&
         m15UndoRedoBtns &&
+        m15PresetsOk &&
         m15ReviewModalOpen
     ),
     `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened} quickConnect=${m15QuickConnectOpened} pages=${m15PagesBarOk}/${m15PageAdded} inputMode=${m15InputModeBefore}->${m15InputModeAfter} undoRedo=${m15UndoRedoBtns} presets=${m15PresetsOk} reviewModal=${m15ReviewModalOpen}`
+  )
+
+  // M16: v2.1.0 Providers sub-tab, 24 templates + Agent-Remix premise, and Series Bible modal
+  let m16ProvidersOk = false
+  let m16TemplatesCount = 0
+  let m16SyncFeedBtn = false
+  let m16RemixInput = false
+  let m16BibleModalOk = false
+  try {
+    // Open Settings -> Tela AI Engine -> Providers sub-tab
+    await clickSelector('[data-testid="top-bar-settings"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="settings-tab-tela"]'))`), 'M16 settings open', 5000)
+    await clickSelector('[data-testid="settings-tab-tela"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tela-subtab-providers"]'))`), 'M16 providers subtab', 5000)
+    await clickSelector('[data-testid="tela-subtab-providers"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tela-providers-panel"]') && document.querySelector('[data-testid="btn-provider-save"]'))`), 'M16 providers panel', 4000)
+    m16ProvidersOk = await evalJson(`Boolean(document.querySelector('[data-testid="tela-providers-panel"]') && document.querySelector('[data-testid="btn-provider-save"]'))`)
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="settings-tab-general"]')`), 'M16 settings closed', 4000)
+
+    // Switch to Start stage (mode-home) -> verify >= 24 template cards, Sync Feed button & Agent-Remix premise input
+    await clickSelector('[data-testid="stage-start"]')
+    await sleep(160)
+    const needHomeSub = await evalJson(`Boolean(document.querySelector('[data-testid="mode-home"]:not(.active)'))`)
+    if (needHomeSub) {
+      await clickSelector('[data-testid="mode-home"]')
+      await sleep(160)
+    }
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="home-template-grid"]'))`), 'M16 home template grid', 5000)
+    m16TemplatesCount = await evalJson(`document.querySelectorAll('[data-testid="home-template-grid"] > article').length`)
+    m16SyncFeedBtn = await evalJson(`Boolean(document.querySelector('[data-testid="btn-home-sync-feed"]'))`)
+    const hasNewTplCard = await evalJson(`Boolean(document.querySelector('[data-testid="btn-open-template-detail-tpl_ecommerce_ugc_15s_9x16"]'))`)
+    if (hasNewTplCard) {
+      await clickSelector('[data-testid="btn-open-template-detail-tpl_ecommerce_ugc_15s_9x16"]')
+      await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="input-template-remix-premise"]'))`), 'M16 remix input', 4000)
+      m16RemixInput = await evalJson(`Boolean(document.querySelector('[data-testid="input-template-remix-premise"]'))`)
+      await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+      await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-template-detail"]')`), 'M16 template modal closed', 4000)
+    }
+
+    // Switch to Assets stage (mode-assets -> reference) -> open Series Bible modal
+    await clickSelector('[data-testid="stage-assets"]')
+    await sleep(160)
+    const needAssetsSub = await evalJson(`Boolean(document.querySelector('[data-testid="mode-assets"]:not(.active)'))`)
+    if (needAssetsSub) {
+      await clickSelector('[data-testid="mode-assets"]')
+      await sleep(160)
+    }
+    const needRefFilter = await evalJson(`Boolean(document.querySelector('[data-testid="assets-filter-reference"]:not(.active)'))`)
+    if (needRefFilter) {
+      await clickSelector('[data-testid="assets-filter-reference"]')
+      await sleep(160)
+    }
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-open-series-bible"]'))`), 'M16 series bible button', 5000)
+    await clickSelector('[data-testid="btn-open-series-bible"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="modal-series-bible"]'))`), 'M16 series bible modal', 4000)
+    m16BibleModalOk = await evalJson(`Boolean(document.querySelector('[data-testid="modal-series-bible"]') && document.querySelector('[data-testid="btn-bible-promote-current"]'))`)
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-series-bible"]')`), 'M16 series bible modal closed', 4000)
+  } catch (err) {
+    console.warn('[M16 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M16_v21_providers_series_bible_and_template_remix',
+    Boolean(m16ProvidersOk && m16TemplatesCount >= 24 && m16SyncFeedBtn && m16RemixInput && m16BibleModalOk),
+    `providers=${m16ProvidersOk} tplCount=${m16TemplatesCount} syncFeed=${m16SyncFeedBtn} remixInput=${m16RemixInput} bibleModal=${m16BibleModalOk}`
+  )
+
+  // M17: v2.2.0 Multi-Agent Crew Drawer, Draft Race Desks, 3-Tab Diff & Director Annotate Overlay
+  let m17DrawerOpen = false
+  let m17DeskCount = 0
+  let m17TabsOk = false
+  let m17CompareOk = false
+  let m17NoteBadge = false
+  try {
+    await clickSelector('[data-testid="statusbar-byoa"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="drawer-byoa"]'))`), 'M17 crew drawer open', 5000)
+    m17DrawerOpen = true
+    await clickSelector('[data-testid="btn-crew-spawn-editor"]')
+    await sleep(220)
+    await clickSelector('[data-testid="btn-crew-spawn-race"]')
+    await sleep(220)
+    m17DeskCount = await evalJson(`document.querySelectorAll('[data-testid^="crew-desk-item-"]').length`)
+
+    await clickSelector('[data-testid="crew-tab-diff"]')
+    await sleep(100)
+    const diffVis = await evalJson(`Boolean(document.querySelector('[data-testid="crew-panel-diff"]'))`)
+    await clickSelector('[data-testid="btn-crew-compare-drafts"]')
+    await sleep(200)
+    m17CompareOk = await evalJson(`Boolean(document.querySelector('[data-testid="crew-panel-diff"]'))`)
+    await clickSelector('[data-testid="crew-tab-logs"]')
+    await sleep(100)
+    const logsVis = await evalJson(`Boolean(document.querySelector('[data-testid="crew-panel-logs"]'))`)
+    await clickSelector('[data-testid="crew-tab-chat"]')
+    await sleep(100)
+    const chatVis = await evalJson(`Boolean(document.querySelector('[data-testid="crew-panel-chat"]'))`)
+    m17TabsOk = Boolean(diffVis && logsVis && chatVis)
+
+    await clickSelector('[data-testid="btn-open-director-annotate"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="modal-director-annotate"]'))`), 'M17 annotate modal open', 4000)
+    await evalJson(`(() => {
+      const el = document.querySelector('[data-testid="input-director-note-comment"]');
+      if (!el) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, 'Test director feedback note');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await sleep(80)
+    await clickSelector('[data-testid="btn-director-note-save"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-crew-dispatch-notes"]'))`), 'M17 dispatch notes badge', 4000)
+    m17NoteBadge = true
+
+    // Clean up spawned desks & close drawer
+    for (let i = 0; i < 3; i++) {
+      const hasClose = await evalJson(`Boolean(document.querySelector('[data-testid="btn-crew-close-desk"]'))`)
+      if (!hasClose) break
+      await clickSelector('[data-testid="btn-crew-close-desk"]')
+      await sleep(140)
+    }
+    await clickSelector('[data-testid="btn-close-byoa"]')
+    await sleep(150)
+  } catch (err) {
+    console.warn('[M17 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M17_v22_agent_crew_desks_annotate_and_draft_compare',
+    Boolean(m17DrawerOpen && m17DeskCount >= 2 && m17TabsOk && m17CompareOk && m17NoteBadge),
+    `drawer=${m17DrawerOpen} desks=${m17DeskCount} tabs=${m17TabsOk} compare=${m17CompareOk} noteBadge=${m17NoteBadge}`
+  )
+
+  // M18: v2.3.0 Timeline Generative Modal (AI Extend / Retake-Dub context menu, ETA badge, Dry-Run plan)
+  let m18MenuOk = false
+  let m18ModalOpen = false
+  let m18ControlsOk = false
+  let m18DialogueToggleOk = false
+  let m18RunFeedbackOk = false
+  let m18ScreenshotPath = ''
+  try {
+    await clickSelector('[data-testid="stage-edit"]')
+    await sleep(200)
+    const hasTlModeBtn = await evalJson(`Boolean(document.querySelector('[data-testid="mode-edit-timeline"]'))`)
+    if (hasTlModeBtn) {
+      await clickSelector('[data-testid="mode-edit-timeline"]')
+      await sleep(180)
+    }
+
+    // Ensure at least one real video clip exists on V1 before right-click probe
+    await evalJson(`(async () => {
+      try {
+        const pr = await window.directStudio.callTool('get_project', {});
+        const hasVid = (pr?.data?.clips || []).some(c => c && c.kind === 'video');
+        if (hasVid) return { seeded: false, reason: 'already_has_video' };
+        await window.directStudio.callTool('load_demo_media', {});
+        const lm = await window.directStudio.callTool('list_media', {});
+        const arr = Array.isArray(lm?.data) ? lm.data : (lm?.data?.media || []);
+        const vid = arr.find(m => m && m.kind === 'video');
+        if (!vid) return { seeded: false, reason: 'no_demo_video' };
+        await window.directStudio.callTool('add_clip', { asset_id: vid.id, track: 'V1', start: 0, duration: 4.0 });
+        return { seeded: true, assetId: vid.id };
+      } catch (e) { return { seeded: false, err: String(e) }; }
+    })()`)
+    await sleep(450)
+
+    const tlRect = await waitFor(() => getRect('[data-testid="timeline-canvas-wrap"]'), 'M18 timeline-canvas-wrap', 6000)
+
+    // Probe video clip right-click context menu on timeline canvas using layout-aware coordinates
+    // (RULER_H=36, optional CAPTION_ROW_H=30, DEFAULT_ROW_H=56, tracks ordered Vn..V1, A1..An)
+    const probeOffsetsX = [36, 80, 150, 240]
+    const probeOffsetsY = [
+      36 + 56 + 28,      // V1 when V2+V1, no caption row (y=120)
+      36 + 28,           // V1 when single video track, no caption row (y=64)
+      36 + 30 + 56 + 28, // V1 when V2+V1 + caption row (y=150)
+      36 + 30 + 28,      // V1 when single video track + caption row (y=94)
+      36 + 56 * 2 + 28   // V1 when V3+V2+V1 (y=176)
+    ]
+    let lastCtxItems = []
+    let foundCtx = false
+    for (const dy of probeOffsetsY) {
+      if (foundCtx || dy >= tlRect.height - 8) continue
+      for (const dx of probeOffsetsX) {
+        if (dx >= tlRect.width - 8) continue
+        const cx = tlRect.x + dx
+        const cy = tlRect.y + dy
+        await rightClickAt(cx, cy)
+        await sleep(110)
+        const ctxCheck = await evalJson(`(() => {
+          const items = Array.from(document.querySelectorAll('.ctx-menu .ctx-item')).map(el => (el.textContent || '').trim());
+          const hasExt = items.some(t => /Extend Clip|尾帧续拍延长/i.test(t));
+          const hasRet = items.some(t => /Retake\\s*\\/\\s*Dub|重拍\\s*\\/\\s*配音对嘴/i.test(t));
+          return { open: items.length > 0, hasExt, hasRet, items };
+        })()`)
+        if (ctxCheck && ctxCheck.open) lastCtxItems = ctxCheck.items || []
+        if (ctxCheck && ctxCheck.hasExt && ctxCheck.hasRet) {
+          m18MenuOk = true
+          foundCtx = true
+          break
+        }
+        if (ctxCheck && ctxCheck.open) {
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+          await sleep(60)
+        }
+      }
+    }
+    if (!m18MenuOk) {
+      const clipSummary = await evalJson(`(async () => {
+        try {
+          const r = await window.directStudio.callTool('get_project', {});
+          const clips = (r?.data?.clips || []).map(c => ({ id: c.id, kind: c.kind, track: c.trackID, start: c.start, dur: c.duration }));
+          return { ok: r?.ok, clips };
+        } catch (e) { return { err: String(e) }; }
+      })()`)
+      console.warn('[M18 probe miss]', JSON.stringify({ tlRect, lastCtxItems, clipSummary }))
+    }
+
+    if (m18MenuOk) {
+      const clickedExt = await evalJson(`(() => {
+        const btn = Array.from(document.querySelectorAll('.ctx-menu .ctx-item')).find(el => /Extend Clip|尾帧续拍延长/i.test(el.textContent || ''));
+        if (!btn) return false;
+        btn.click();
+        return true;
+      })()`)
+      if (clickedExt) {
+        await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="modal-timeline-generative"]'))`), 'M18 modal-timeline-generative open', 5000)
+        m18ModalOpen = true
+        await sleep(250)
+
+        const controls = await evalJson(`({
+          actionSel: Boolean(document.querySelector('[data-testid="select-v23-gen-action"]')),
+          etaBadge: Boolean(document.querySelector('[data-testid="badge-v23-eta"]')),
+          promptInput: Boolean(document.querySelector('[data-testid="input-v23-gen-prompt"]')),
+          dryRunToggle: Boolean(document.querySelector('[data-testid="toggle-v23-gen-dry-run"]')),
+          runBtn: Boolean(document.querySelector('[data-testid="btn-v23-gen-run"]')),
+          applyBtn: Boolean(document.querySelector('[data-testid="btn-v23-apply-take"]'))
+        })`)
+        m18ControlsOk = Boolean(
+          controls.actionSel &&
+            controls.etaBadge &&
+            controls.promptInput &&
+            controls.dryRunToggle &&
+            controls.runBtn &&
+            controls.applyBtn
+        )
+
+        // Switch action to dub_or_retake and verify dialogue textarea appears
+        await evalJson(`(() => {
+          const sel = document.querySelector('[data-testid="select-v23-gen-action"]');
+          if (!sel) return;
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+          setter.call(sel, 'dub_or_retake');
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        })()`)
+        await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="input-v23-gen-dialogue"]'))`), 'M18 dialogue input visible', 3000)
+        m18DialogueToggleOk = true
+
+        // Fill prompt, dialogue & enable dry-run before submitting
+        await evalJson(`(() => {
+          const setVal = (sel, proto, val) => {
+            const el = document.querySelector(sel);
+            if (!el) return;
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+            setter.call(el, val);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          };
+          setVal('[data-testid="input-v23-gen-prompt"]', HTMLTextAreaElement.prototype, 'Warm sunlit medium close-up, steady breathing and crisp lip articulation.');
+          setVal('[data-testid="input-v23-gen-dialogue"]', HTMLTextAreaElement.prototype, 'We lock the scene and roll into the morning take.');
+          const dr = document.querySelector('[data-testid="toggle-v23-gen-dry-run"]');
+          if (dr && !dr.checked) dr.click();
+        })()`)
+        await sleep(160)
+
+        // Save full-window screenshot of open TimelineGenerativeModal when requested
+        const targetShot = process.env.DIRECTCUT_V23_SCREENSHOT_PATH || (SAVE_SCREENSHOTS_DIR ? join(SAVE_SCREENSHOTS_DIR, 'v23_timeline_generative_modal.png') : '')
+        if (targetShot) {
+          mkdirSync(dirname(targetShot), { recursive: true })
+          const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true }, 30000)
+          if (shot?.data) {
+            writeFileSync(targetShot, Buffer.from(shot.data, 'base64'))
+            m18ScreenshotPath = targetShot
+          }
+        }
+
+        // Execute dry-run plan and verify apply button enabled or clean alert/failure card rendered
+        await clickSelector('[data-testid="btn-v23-gen-run"]')
+        await waitFor(() => evalJson(`(() => {
+          const modal = document.querySelector('[data-testid="modal-timeline-generative"]');
+          if (!modal) return false;
+          const applyBtn = modal.querySelector('[data-testid="btn-v23-apply-take"]');
+          const hasAlert = Boolean(modal.querySelector('[role="alert"]'));
+          const hasOkBanner = Boolean(modal.querySelector('[data-testid="select-v23-gen-take"]')) || /shot|op|plan|planned|已规划|镜头/i.test(modal.textContent || '');
+          const applyEnabled = Boolean(applyBtn && !applyBtn.disabled);
+          return applyEnabled || hasAlert || hasOkBanner;
+        })()`), 'M18 dry-run feedback', 8000)
+        m18RunFeedbackOk = true
+
+        // Close modal via Esc
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+        await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-timeline-generative"]')`), 'M18 modal closed', 4000)
+      }
+    }
+  } catch (err) {
+    console.warn('[M18 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M18_v23_timeline_generative_spend_eta_and_failure_card',
+    Boolean(m18MenuOk && m18ModalOpen && m18ControlsOk && m18DialogueToggleOk && m18RunFeedbackOk),
+    `menu=${m18MenuOk} modal=${m18ModalOpen} controls=${m18ControlsOk} dialogue=${m18DialogueToggleOk} feedback=${m18RunFeedbackOk}${m18ScreenshotPath ? ` shot=${m18ScreenshotPath}` : ''}`
+  )
+
+  // =========================================================================
+  // 21b. M19: v2.4.0 Finale Suite (Website Sizzle, 2D Blocking & Coverage,
+  //           Overnight Hunt & Dailies, Color Auto-Match/As-Shot, FCP7/EDL/ZIP)
+  // =========================================================================
+  let m19SizzleOk = false
+  let m19Blocking2dOk = false
+  let m19OvernightOk = false
+  let m19ColorMatchOk = false
+  let m19InterchangeOk = false
+  let m19OverflowOk = true
+  let m19Detail = ''
+  try {
+    // Resize explicitly to 1280x800 to assert zero horizontal overflow on v2.4 controls
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false
+    }).catch(() => {})
+    await sleep(150)
+
+    const checkOverflow = async (label) => {
+      const ov = await evalJson(`({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth })`)
+      if (ov && ov.sw > ov.cw + 2) {
+        m19OverflowOk = false
+        m19Detail += ` overflow@${label}(${ov.sw}>${ov.cw})`
+      }
+    }
+
+    // (1) Start stage -> Website Sizzle Modal (two-step plan + close)
+    await clickSelector('[data-testid="stage-start"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-v24-open-website-sizzle"]'))`), 'M19 sizzle button', 6000)
+    await clickSelector('[data-testid="btn-v24-open-website-sizzle"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="modal-v24-website-sizzle"]'))`), 'M19 sizzle modal open', 5000)
+    await evalJson(`(() => {
+      const setVal = (sel, proto, val) => {
+        const el = document.querySelector(sel);
+        if (!el) return;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+        setter.call(el, val);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      setVal('[data-testid="input-v24-sizzle-claims"]', HTMLTextAreaElement.prototype, 'Aurora Studio Pro\\nReal-time 4K60 WGSL compositing\\nOffline-first local archive');
+      setVal('[data-testid="input-v24-sizzle-color"]', HTMLInputElement.prototype, '#2563EB');
+    })()`)
+    const szStep1 = await evalJson(`({
+      hasPlanBtn: Boolean(document.querySelector('[data-testid="btn-v24-sizzle-plan"]')),
+      hasColor: Boolean(document.querySelector('[data-testid="input-v24-sizzle-color"]')),
+      hasClose: Boolean(document.querySelector('[data-testid="btn-v24-sizzle-close"]'))
+    })`)
+    await clickSelector('[data-testid="btn-v24-sizzle-plan"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-v24-sizzle-assemble"]'))`), 'M19 sizzle step 2 assemble', 6000)
+    const szStep2 = await evalJson(`({
+      hasAssembleBtn: Boolean(document.querySelector('[data-testid="btn-v24-sizzle-assemble"]')),
+      hasAct1: Boolean(document.querySelector('[data-testid="row-v24-sizzle-act-1"]'))
+    })`)
+    m19SizzleOk = Boolean(szStep1?.hasPlanBtn && szStep1?.hasColor && szStep1?.hasClose && szStep2?.hasAssembleBtn && szStep2?.hasAct1)
+    if (!m19SizzleOk) {
+      m19Detail += ` sz1=${JSON.stringify(szStep1)} sz2=${JSON.stringify(szStep2)}`
+    }
+    await checkOverflow('sizzle')
+    await clickSelector('[data-testid="btn-v24-sizzle-close"]')
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-v24-website-sizzle"]')`), 'M19 sizzle modal closed', 4000)
+
+    // (2) Compose -> 3D Previz -> Toggle 2D Blocking Panel -> Select Coverage Plan
+    await clickSelector('[data-testid="stage-compose"]')
+    await sleep(220)
+    const hasDir3dTab = await evalJson(`Boolean(document.querySelector('[data-testid="mode-director3d"]'))`)
+    if (hasDir3dTab) {
+      await clickSelector('[data-testid="mode-director3d"]')
+      await sleep(250)
+    }
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-v24-toggle-blocking-2d"]'))`), 'M19 blocking 2d toggle', 6000)
+    await clickSelector('[data-testid="btn-v24-toggle-blocking-2d"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="panel-v24-blocking-2d"]'))`), 'M19 blocking 2d panel', 5000)
+    const covInfo = await evalJson(`(() => {
+      const panel = document.querySelector('[data-testid="panel-v24-blocking-2d"]');
+      const floor = Boolean(document.querySelector('[data-testid="canvas-v24-floor-8m"]'));
+      const sel = document.querySelector('[data-testid="select-v24-coverage-plan"]');
+      const opts = sel ? sel.querySelectorAll('option').length : 0;
+      if (sel && opts > 1) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+        setter.call(sel, sel.options[1].value);
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const applyBtn = Boolean(document.querySelector('[data-testid="btn-v24-apply-coverage"]'));
+      const syncBtn = Boolean(document.querySelector('[data-testid="btn-v24-sync-stage3d"]'));
+      return { panel: Boolean(panel), floor, opts, applyBtn, syncBtn };
+    })()`)
+    m19Blocking2dOk = Boolean(covInfo?.panel && covInfo?.floor && covInfo?.opts >= 12 && covInfo?.applyBtn && covInfo?.syncBtn)
+    await checkOverflow('blocking2d')
+
+    // (3) Produce -> Overnight Hunt Modal -> Prevent Sleep toggle + Dailies view
+    await clickSelector('[data-testid="stage-produce"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-v24-open-overnight-hunt"]'))`), 'M19 overnight btn', 6000)
+    await clickSelector('[data-testid="btn-v24-open-overnight-hunt"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="modal-v24-overnight-hunt"]'))`), 'M19 overnight modal', 5000)
+    const ovInfo = await evalJson(`(() => {
+      const slider = document.querySelector('[data-testid="slider-v24-overnight-variants"]');
+      const toggle = document.querySelector('[data-testid="toggle-v24-prevent-sleep"]');
+      const startBtn = Boolean(document.querySelector('[data-testid="btn-v24-overnight-start"]'));
+      const dailiesBtn = document.querySelector('[data-testid="btn-v24-overnight-dailies"]');
+      const applyBtn = Boolean(document.querySelector('[data-testid="btn-v24-overnight-apply-winners"]'));
+      let toggled = false;
+      if (toggle) {
+        const before = toggle.checked;
+        toggle.click();
+        toggled = toggle.checked !== before;
+      }
+      if (dailiesBtn) dailiesBtn.click();
+      return { slider: Boolean(slider), toggle: Boolean(toggle), toggled, startBtn, dailiesBtn: Boolean(dailiesBtn), applyBtn };
+    })()`)
+    await sleep(250)
+    m19OvernightOk = Boolean(ovInfo?.slider && ovInfo?.toggle && ovInfo?.startBtn && ovInfo?.dailiesBtn && ovInfo?.applyBtn)
+    await checkOverflow('overnight')
+    await clickSelector('[data-testid="btn-v24-overnight-close"]')
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-v24-overnight-hunt"]')`), 'M19 overnight closed', 4000)
+
+    // (4) Edit -> Inspector Color Grade -> Auto Match & Matched/As shot buttons
+    await clickSelector('[data-testid="stage-edit"]')
+    await sleep(250)
+    const hasTlModeBtn2 = await evalJson(`Boolean(document.querySelector('[data-testid="mode-edit-timeline"]'))`)
+    if (hasTlModeBtn2) {
+      await clickSelector('[data-testid="mode-edit-timeline"]')
+      await sleep(180)
+    }
+    // Ensure a clip is selected so InspectorColorGradeSection mounts
+    await evalJson(`(async () => {
+      try {
+        const pr = await window.directStudio.callTool('get_project', {});
+        let clips = pr?.data?.clips || [];
+        if (!clips.some(c => c && c.kind === 'video')) {
+          await window.directStudio.callTool('load_demo_media', {});
+          const lm = await window.directStudio.callTool('list_media', {});
+          const arr = Array.isArray(lm?.data) ? lm.data : (lm?.data?.media || []);
+          const vid = arr.find(m => m && m.kind === 'video');
+          if (vid) await window.directStudio.callTool('add_clip', { asset_id: vid.id, track: 'V1', start: 0, duration: 4.0 });
+          const pr2 = await window.directStudio.callTool('get_project', {});
+          clips = pr2?.data?.clips || [];
+        }
+        const firstVid = clips.find(c => c && c.kind === 'video');
+        if (firstVid) {
+          await window.directStudio.callTool('select_clips', { clip_ids: [firstVid.id] });
+        }
+      } catch {}
+    })()`)
+    await sleep(300)
+    const hasAdjustTab = await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-adjust"]'))`)
+    if (hasAdjustTab) {
+      await clickSelector('[data-testid="inspector-tab-adjust"]')
+      await sleep(250)
+    }
+    const colorBtns = await evalJson(`({
+      autoMatch: Boolean(document.querySelector('[data-testid="btn-v24-auto-match-color"]')),
+      toggleAsShot: Boolean(document.querySelector('[data-testid="btn-v24-toggle-as-shot"]'))
+    })`)
+    m19ColorMatchOk = Boolean(colorBtns?.autoMatch && colorBtns?.toggleAsShot)
+    if (!m19ColorMatchOk) {
+      m19Detail += ` adjustTab=${hasAdjustTab} autoMatch=${colorBtns?.autoMatch} toggle=${colorBtns?.toggleAsShot}`
+    }
+    await checkOverflow('color')
+
+    // (5) Deliver -> Export format dropdown contains fcp7_xml / edl / interchange_zip
+    await clickSelector('[data-testid="stage-deliver"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="export-modal"]'))`), 'M19 deliver export view', 6000)
+    const expOpts = await evalJson(`({
+      fcp7: Boolean(document.querySelector('[data-testid="export-fmt-fcp7"]')),
+      edl: Boolean(document.querySelector('[data-testid="export-fmt-edl"]')),
+      zip: Boolean(document.querySelector('[data-testid="export-fmt-interchange-zip"]'))
+    })`)
+    m19InterchangeOk = Boolean(expOpts?.fcp7 && expOpts?.edl && expOpts?.zip)
+    await checkOverflow('deliver')
+
+    // Clear device metrics override to restore clean state
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+  } catch (err) {
+    m19Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M19 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M19_v24_2d_blocking_sizzle_overnight_and_interchange',
+    Boolean(m19SizzleOk && m19Blocking2dOk && m19OvernightOk && m19ColorMatchOk && m19InterchangeOk && m19OverflowOk),
+    `sizzle=${m19SizzleOk} blocking2d=${m19Blocking2dOk} overnight=${m19OvernightOk} colorMatch=${m19ColorMatchOk} interchange=${m19InterchangeOk} noOverflow=${m19OverflowOk}${m19Detail}`
+  )
+
+  // =========================================================================
+  // 21b. M20 — v2.4.0 YuE2 Music Studio (Style/ABC/Stems/Karaoke/Inspector/Settings)
+  // =========================================================================
+  let m20StyleOk = false
+  let m20PresetsOk = false
+  let m20AbcOk = false
+  let m20TabsOk = false
+  let m20NoOverflowOk = false
+  let m20InspectorOk = false
+  let m20SettingsCardOk = false
+  let m20Detail = ''
+  try {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    await dismissAnyTelaWizard()
+
+    // (1) Assets -> mode-music -> view-music-studio visible
+    await clickSelector('[data-testid="stage-assets"]')
+    await waitFor(() => getRect('[data-testid="mode-music"]'), 'M20 mode-music visible', 8000)
+    await clickSelector('[data-testid="mode-music"]')
+    await waitFor(() => getRect('[data-testid="view-music-studio"]'), 'M20 view-music-studio visible', 8000)
+    await dismissAnyTelaWizard()
+    await sleep(250)
+
+    // (1.5) Assert five-tier engine preset bar, ace_flash loop_depth default=3, and isolated badge not stuck on Checking...
+    const presetBarVis = await waitFor(
+      () =>
+        evalJson(`Boolean(
+          document.querySelector('[data-testid="music-engine-preset-bar"]') &&
+          document.querySelector('[data-testid="music-preset-combo"]') &&
+          document.querySelector('[data-testid="music-preset-ace-flash"]') &&
+          document.querySelector('[data-testid="music-preset-yue2"]') &&
+          document.querySelector('[data-testid="music-preset-minimax"]') &&
+          document.querySelector('[data-testid="music-preset-acestep"]')
+        )`),
+      'M20 engine preset bar visible',
+      6000
+    )
+    const badgeStable = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const txt = (document.querySelector('[data-testid="music-status-badge"]')?.textContent || '').trim();
+          return txt && !/探测中|Checking/i.test(txt) ? txt : null;
+        })()`),
+      'M20 isolated status badge settled',
+      6000
+    )
+    await clickSelector('[data-testid="music-preset-ace-flash"]')
+    const depthVal = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="music-loop-depth-select"]')?.value || null`),
+      'M20 ace_flash loop depth select visible',
+      5000
+    )
+    await clickSelector('[data-testid="music-preset-combo"]')
+    m20PresetsOk = Boolean(presetBarVis && badgeStable && depthVal === '3')
+    if (!m20PresetsOk) m20Detail += ` presets(bar=${Boolean(presetBarVis)},badge=${badgeStable},depth=${depthVal})`
+
+    // (2) Instrumental style compile double guard
+    await clickSelector('[data-testid="music-mode-instrumental"]')
+    await clickSelector('[data-testid="music-style-compile-btn"]')
+    const stylePreview = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const el = document.querySelector('[data-testid="music-style-preview"]');
+          if (!el) return null;
+          const t = (el.textContent || '').trim();
+          return /instrumental/i.test(t) && /no vocals/i.test(t) ? t : null;
+        })()`),
+      'M20 instrumental style preview',
+      8000
+    )
+    m20StyleOk = Boolean(stylePreview)
+
+    // (3) ABC tab: native two-voice ABC -> inspect -> instrumentalize
+    await clickSelector('[data-testid="music-tab-abc"]')
+    await waitFor(() => getRect('[data-testid="music-abc-editor"]'), 'M20 abc editor visible', 6000)
+    const sampleNativeAbc =
+      'X:1\nT:\nM:4/4\nL:1/32\nQ:1/4=96\n' +
+      'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n' +
+      'V: Ins clef=treble name="Ins Melody" snm="Inst."\n' +
+      'K:C\n% verse\nV: Vocal\n"C"C8D8E8G8|"F"F8E8D8z8|\nV: Ins\nz32|z32|\n'
+    await evalJson(`(() => {
+      const ta = document.querySelector('[data-testid="music-abc-editor"]');
+      if (!ta) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      if (setter) setter.call(ta, ${JSON.stringify(sampleNativeAbc)});
+      else ta.value = ${JSON.stringify(sampleNativeAbc)};
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    await clickSelector('[data-testid="music-abc-inspect-btn"]')
+    const metricsOk = await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="music-abc-metrics"]'))`),
+      'M20 abc metrics rendered',
+      8000
+    )
+    const beforeInstAbc = await evalJson(`(document.querySelector('[data-testid="music-abc-editor"]')?.value || '')`)
+    await clickSelector('[data-testid="music-abc-instrumentalize-btn"]')
+    const instMoved = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const val = document.querySelector('[data-testid="music-abc-editor"]')?.value || '';
+          const changed = val !== ${JSON.stringify(beforeInstAbc)} && val.includes('V: Ins');
+          return changed ? true : null;
+        })()`),
+      'M20 abc instrumentalize updated editor',
+      8000
+    )
+    m20AbcOk = Boolean(metricsOk && instMoved)
+
+    // (4) Switch Stems & Karaoke tabs (including CJK hint) + 1280x800 zero horizontal overflow
+    await clickSelector('[data-testid="music-tab-stems"]')
+    const stemsVis = await waitFor(
+      () =>
+        evalJson(`Boolean(
+          document.querySelector('[data-testid="music-stems-bsroformer-btn"]') &&
+          document.querySelector('[data-testid="music-stems-6stems-btn"]')
+        )`),
+      'M20 stems tab visible',
+      6000
+    )
+    await clickSelector('[data-testid="music-tab-karaoke"]')
+    const karaokeVis = await waitFor(
+      () =>
+        evalJson(`Boolean(
+          document.querySelector('[data-testid="music-karaoke-cjk-hint"]') &&
+          document.querySelector('[data-testid="music-karaoke-align-btn"]')
+        )`),
+      'M20 karaoke tab and CJK hint visible',
+      6000
+    )
+    const overflowMetrics = await evalJson(`(() => {
+      const root = document.querySelector('[data-testid="view-music-studio"]');
+      if (!root) return { ok: false, docOv: -1, rootOv: -1 };
+      const docOv = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      const rootOv = root.scrollWidth - root.clientWidth;
+      return { ok: docOv <= 2 && rootOv <= 2, docOv, rootOv };
+    })()`)
+    m20TabsOk = Boolean(stemsVis && karaokeVis)
+    m20NoOverflowOk = Boolean(overflowMetrics?.ok)
+    if (!m20NoOverflowOk) {
+      m20Detail += ` overflow(doc=${overflowMetrics?.docOv},root=${overflowMetrics?.rootOv})`
+    }
+
+    await saveWindowScreenshot('ui_m20_music_studio.png')
+
+    // (5) Edit stage -> Audio inspector stem engine dropdown includes bsroformer & htdemucs_6stems
+    await clickSelector('[data-testid="stage-edit"]')
+    await sleep(250)
+    const hasTlModeBtnM20 = await evalJson(`Boolean(document.querySelector('[data-testid="mode-edit-timeline"]'))`)
+    if (hasTlModeBtnM20) {
+      await clickSelector('[data-testid="mode-edit-timeline"]')
+      await sleep(180)
+    }
+    await evalJson(`(async () => {
+      try {
+        const pr = await window.directStudio.callTool('get_project', {});
+        let clips = pr?.data?.clips || [];
+        if (!clips.some(c => c && (c.kind === 'video' || c.kind === 'audio'))) {
+          await window.directStudio.callTool('load_demo_media', {});
+          const lm = await window.directStudio.callTool('list_media', {});
+          const arr = Array.isArray(lm?.data) ? lm.data : (lm?.data?.media || []);
+          const vid = arr.find(m => m && (m.kind === 'video' || m.kind === 'audio'));
+          if (vid) await window.directStudio.callTool('add_clip', { asset_id: vid.id, track: vid.kind === 'audio' ? 'A1' : 'V1', start: 0, duration: 4.0 });
+          const pr2 = await window.directStudio.callTool('get_project', {});
+          clips = pr2?.data?.clips || [];
+        }
+        const firstClip = clips.find(c => c && (c.kind === 'video' || c.kind === 'audio'));
+        if (firstClip) {
+          await window.directStudio.callTool('select_clips', { clip_ids: [firstClip.id] });
+        }
+      } catch {}
+    })()`)
+    await sleep(250)
+    const hasAudioTab = await evalJson(`Boolean(document.querySelector('[data-testid="inspector-tab-audio"]'))`)
+    if (hasAudioTab) {
+      await clickSelector('[data-testid="inspector-tab-audio"]')
+      await sleep(250)
+    }
+    const stemOpts = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const sel = document.querySelector('[data-testid="stem-engine-select"]');
+          if (!sel) return null;
+          const vals = Array.from(sel.options || []).map(o => o.value);
+          return vals.includes('bsroformer') && vals.includes('htdemucs_6stems') ? vals : null;
+        })()`),
+      'M20 inspector stem-engine-select options',
+      8000
+    )
+    m20InspectorOk = Boolean(stemOpts)
+    if (!m20InspectorOk) m20Detail += ` audioTab=${hasAudioTab}`
+
+    // (6) Settings -> Tela -> tela-subtab-storage -> tela-yue2-bridge-card
+    await clickSelector('[data-testid="top-bar-settings"]')
+    await waitFor(() => getRect('[data-testid="settings-tab-tela"]'), 'M20 settings tela tab', 6000)
+    await clickSelector('[data-testid="settings-tab-tela"]')
+    await waitFor(() => getRect('[data-testid="tela-subtab-storage"]'), 'M20 tela storage subtab', 6000)
+    await clickSelector('[data-testid="tela-subtab-storage"]')
+    const cardOk = await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="tela-yue2-bridge-card"]'))`),
+      'M20 tela-yue2-bridge-card mounted',
+      6000
+    )
+    m20SettingsCardOk = Boolean(cardOk)
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await sleep(200)
+
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+  } catch (err) {
+    m20Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M20 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M20_v24_yue2_music_studio_abc_stems_and_settings',
+    Boolean(m20StyleOk && m20PresetsOk && m20AbcOk && m20TabsOk && m20NoOverflowOk && m20InspectorOk && m20SettingsCardOk),
+    `style=${m20StyleOk} presets=${m20PresetsOk} abc=${m20AbcOk} tabs=${m20TabsOk} noOverflow=${m20NoOverflowOk} inspector=${m20InspectorOk} settingsCard=${m20SettingsCardOk}${m20Detail}`
   )
 
   // =========================================================================

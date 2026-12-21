@@ -26,7 +26,7 @@ interface ExportModalProps {
 }
 
 type ExportShape = 'original' | 'vertical' | 'square' | 'portrait'
-type ExportFormatUI = 'mp4' | 'mov' | 'wav' | 'fcpxml' | 'srt' | 'vtt'
+type ExportFormatUI = 'mp4' | 'mov' | 'wav' | 'fcpxml' | 'fcp7_xml' | 'edl' | 'interchange_zip' | 'srt' | 'vtt'
 type ExportCodecUI = 'h264' | 'hevc' | 'hevc10' | 'av1' | 'av1_10bit' | 'prores422hq' | 'prores4444'
 type ExportColorSpaceUI = 'sdr' | 'hlg' | 'pq'
 type ExportQualityUI = 'high' | 'web'
@@ -68,7 +68,7 @@ function estimateExportSizeLabel(
   durationSec: number
 ): string {
   const dur = Math.max(0.1, durationSec)
-  if (format === 'fcpxml' || format === 'srt' || format === 'vtt') return '< 0.1 MB'
+  if (format === 'fcpxml' || format === 'fcp7_xml' || format === 'edl' || format === 'interchange_zip' || format === 'srt' || format === 'vtt') return '< 0.1 MB'
   if (format === 'wav') {
     const bytes = dur * 48000 * 2 * 3 // 48kHz stereo 24-bit
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -442,6 +442,23 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         return
       }
 
+      if (format === 'fcp7_xml' || format === 'edl' || format === 'interchange_zip') {
+        setStatusMsg(`Exporting ${format}...`)
+        const res = await window.directCut.callMcpTool?.('export', {
+          format,
+          name: baseName,
+          ...(format === 'interchange_zip' ? { copy_media: true } : {})
+        })
+        if (res && res.ok) {
+          const outFile = String((res.data as Record<string, unknown> | undefined)?.file ?? '')
+          if (outFile) setLastExportedPath(outFile)
+          setStatusMsg(`Exported ${format} to ${outFile}`)
+        } else {
+          setStatusMsg(`Export failed: ${res?.error || 'MCP export unavailable'}`)
+        }
+        return
+      }
+
       if (format === 'srt' || format === 'vtt') {
         setStatusMsg(`Generating ${format.toUpperCase()} subtitles (applying caption fixes)...`)
         const res = await window.directCut.exportCaptionsDialog(roomJson, format, baseName)
@@ -607,7 +624,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     ? ex.exporting
     : format === 'fcpxml'
       ? 'FCPXML…'
-      : format === 'srt'
+      : format === 'fcp7_xml'
+        ? 'FCP 7 XML…'
+        : format === 'edl'
+          ? 'EDL…'
+          : format === 'interchange_zip'
+            ? 'ZIP…'
+            : format === 'srt'
         ? 'SRT…'
         : format === 'vtt'
           ? 'VTT…'
@@ -682,7 +705,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             </div>
 
-            {format !== 'fcpxml' && format !== 'srt' && format !== 'vtt' && (
+            {format !== 'fcpxml' && format !== 'fcp7_xml' && format !== 'edl' && format !== 'interchange_zip' && format !== 'srt' && format !== 'vtt' && (
               <div className="export-card">
                 <div className="export-card-head">
                   <StudioIcon name="folder" size={13} />
@@ -755,6 +778,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <option value="mov">{containerLabel(ex.exportFmtMov)}</option>
                   <option value="wav">{containerLabel(ex.exportFmtWav)}</option>
                   <option value="fcpxml">{containerLabel(ex.exportFmtFcpxml)}</option>
+                  <option value="fcp7_xml" data-testid="export-fmt-fcp7">FCP 7 XML (.xml)</option>
+                  <option value="edl" data-testid="export-fmt-edl">CMX3600 EDL (.edl)</option>
+                  <option value="interchange_zip" data-testid="export-fmt-interchange-zip">Interchange Bundle (.zip)</option>
                   <option value="srt">{ex.exportFmtSrt}</option>
                   <option value="vtt">{ex.exportFmtVtt}</option>
                 </select>
@@ -1468,6 +1494,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <option value="mov">{containerLabel(ex.exportFmtMov)}</option>
             <option value="wav">{containerLabel(ex.exportFmtWav)}</option>
             <option value="fcpxml">{containerLabel(ex.exportFmtFcpxml)}</option>
+            <option value="fcp7_xml">FCP 7 XML (.xml)</option>
+            <option value="edl">CMX3600 EDL (.edl)</option>
+            <option value="interchange_zip">Interchange Bundle (.zip)</option>
             <option value="srt">{ex.exportFmtSrt}</option>
             <option value="vtt">{ex.exportFmtVtt}</option>
           </select>

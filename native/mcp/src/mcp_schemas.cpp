@@ -37,8 +37,7 @@ std::string trim_ascii_s(std::string s) {
 }
 
 std::string get_env_str_s(const char* name) {
-    const char* v = std::getenv(name);
-    return v ? std::string(v) : std::string();
+    return get_env_utf8(name);
 }
 
 const nlohmann::json& build_mcp_tool_schemas() {
@@ -99,13 +98,13 @@ nlohmann::json build_groups_resource_payload() {
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut v2.0.0 is an all-in-one AI-native video editor & AI video production studio where 100% of software capabilities (135 MCP tools across 5 groups: edit[61], studio[34], media[12], export[7], system[21] + 9 MCP Resources + 14 v2.x compatibility aliases) are agent-controllable. Times are in seconds. "
-        "Tool groups filter `tools/list` via `?groups=all` or `?groups=edit,media,export,system` (or `DIRECTCUT_MCP_GROUPS`), while `tools/call` always accepts all 135 primary tools and 14 legacy aliases. "
+        "DirectCut v2.4.0 is an all-in-one AI-native video editor & AI video production studio where 100% of software capabilities (142 MCP tools across 5 groups: edit[61], studio[39], media[12], export[7], system[23] + 9 MCP Resources + 14 v2.x compatibility aliases) are agent-controllable. Times are in seconds. "
+        "Tool groups filter `tools/list` via `?groups=all` or `?groups=edit,media,export,system` (or `DIRECTCUT_MCP_GROUPS`), while `tools/call` always accepts all 142 primary tools and 14 legacy aliases. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "
         "Start with get_workspace_state, get_project and list_media (or load_demo_media for built-in samples). "
         "For AI video/short-drama production (Assets -> Compose -> Produce -> Edit -> Deliver): call manage_engine(action='status') to check external Tela AI engine & models (downloads > threshold or unaccepted third-party licenses return PENDING_USER_CONFIRMATION for explicit user approval), "
-        "use build_drama_workflow / generate_asset_image / add_shot / bind_shot_refs / render_shot_draft / refine_shot / upscale_media / batch_render_shots / apply_lip_sync / get_canvas_graph / mutate_canvas_graph / manage_templates / manage_stage3d / adapt_short_drama / manage_interactive_story / manage_sculta_3d / manage_localization, "
+        "use build_drama_workflow / generate_asset_image / add_shot / bind_shot_refs / render_shot_draft / refine_shot / upscale_media / batch_render_shots / apply_lip_sync / get_canvas_graph / mutate_canvas_graph / manage_templates / manage_stage3d / adapt_short_drama / manage_interactive_story / manage_sculta_3d / manage_localization / manage_providers / manage_series_bible / manage_music_studio, "
         "and call studio_shots_to_timeline(action='append'|'insert'|'replace_outdated'|'sync_status') to send storyboard takes straight onto the editing timeline with lineage tracking (studio_shot_id / studio_take_id) and single-step atomic Undo. "
         "Resources (resources/list & resources/read): directcut://skills/editor, directcut://tools/groups, directcut://skills/director, directcut://skills/short-drama, directcut://skills/drama-byoa, directcut://skills/motion2va, directcut://skills/upscaler, directcut://project/current/state, directcut://project/current/canvas (legacy directstudio:// URIs remain read-compatible). "
         "Editing capabilities include 44 WGSL visual FX + 12 open declarative FX packages (manage_fx_packages), 32 transitions, 36 film looks + .cube LUTs, 19 caption templates, 12 pro text animations, Bezier keyframes, FlexCrop/Auto-Reframe, multicam, FFmpeg libavfilter/libass/alimiter, script_edit/transcript_edit, verify_export_qa, view_contact_sheet, manage_masks, interactive_matte, enhance_and_stabilize, separate_vocals, generate_speech, record_voiceover, manage_proxies, batch_edit (atomic across Edit + Studio), draft_session, set_ui_state, and export (MP4/MOV/AV1/WAV/FCPXML/room/dcut).";
@@ -301,8 +300,8 @@ nlohmann::json McpEngine::resource_definitions() {
         },
         {
             {"uri", "directcut://tools/groups"},
-            {"name", "DirectCut 135 MCP 工具分组与兼容别名索引"},
-            {"description", "Machine-readable JSON index of all 135 primary tools across 5 groups (edit/studio/media/export/system) and 14 deprecated A2 aliases."},
+            {"name", "DirectCut 142 MCP 工具分组与兼容别名索引"},
+            {"description", "Machine-readable JSON index of all 142 primary tools across 5 groups (edit/studio/media/export/system) and 14 deprecated A2 aliases."},
             {"mimeType", "application/json"}
         },
         {
@@ -501,7 +500,7 @@ std::optional<nlohmann::json> McpEngine::handle_handshake(const nlohmann::json& 
         if (groups_csv.empty()) {
             groups_csv = trim_ascii_s(get_env_str_s("DIRECTCUT_MCP_GROUPS"));
         }
-        // In offline static handshake without explicit filter, expose edit+media+export+system (101) unless groups=all
+        // In offline static handshake without explicit filter, expose edit+media+export+system (103) unless groups=all
         if (groups_csv.empty()) {
             groups_csv = "edit,media,export,system";
         }

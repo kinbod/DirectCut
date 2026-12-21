@@ -1,14 +1,14 @@
 ---
 name: directstudio-director
-description: DirectCut v2.0.0 统一单应用 Headless BYOA 总控导演技能 — 经唯一 MCP 入口（directcut · http://127.0.0.1:47920/mcp 或 directcut-cli --mcp，全量 135 工具 / 5 分组，其中 studio 分组 34 工具 + studio_shots_to_timeline 同进程推轨 + manage_engine 外挂 Tela v0.5.24+ 管理 + 14 个 v2.x 兼容别名）让编码 Agent 在无限画布上编排三卡资产、渲染分镜、配音口型同步、多模态读帧 QA、直通剪辑阶段精剪与 -14 LUFS 字幕成片。
+description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 — 经唯一 MCP 入口（directcut · http://127.0.0.1:47920/mcp 或 directcut-cli --mcp，全量 141 工具 / 5 分组，其中 studio 分组 38 工具、system 分组 23 工具 + 2D 俯视走位与 12 套场记机位覆盖 + Overnight Batch Hunt 夜间挂机选片与晨报 + 色彩中值拉齐/BGM 小节对齐/FCP7·EDL·ZIP 交换导出 + #141 build_website_sizzle + 5 套算力预设 + #140 timeline_generative_edit + 6 维 Take 排分/自动修复 Lint + Spend Desk 预算熔断与本地 ETA 预测 + #138 manage_agent_crew + #139 manage_director_notes + 24 套模板 Remix + studio_shots_to_timeline 同进程推轨 + manage_engine 外挂 Tela v0.5.25+ 管理 + 14 个 v2.x 兼容别名）让编码 Agent 在无限画布上编排三卡资产、渲染分镜、配音口型同步、多模态读帧 QA、直通剪辑阶段精剪与 -14 LUFS 字幕成片。
 ---
 
-# DirectCut `v2.0.0` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 135 Tools / `studio` 34 Tools + 9 Resources + 14 Aliases）
+# DirectCut `v2.4.0` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 141 Tools / `studio` 38 Tools / `system` 23 Tools + 9 Resources + 14 Aliases）
 
 原独立 `DirectStudio` 已于 **`v2.0.0`** 深度合并进 **`DirectCut`** 单应用（6 阶段工作台：`Ctrl+1–6` 开始 / 资产 / 编排 / 制片 / 剪辑 / 交付）。所有本地编程 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）**统一接入唯一 `directcut` 服务**：
-- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all&compact=1`（全量 135 工具，`?compact=1` 瘦身 **54.0%**）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
+- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all&compact=1`（全量 141 工具，`?compact=1` 瘦身 **54.5%**）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
 - **Headless Stdio**：`directcut-cli.exe --mcp --groups=all`（旧 `directstudio-cli` 已退役）；
-- **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **135** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
+- **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **141** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
 
 ## 一、核心原则（必读）
 

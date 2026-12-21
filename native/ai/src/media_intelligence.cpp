@@ -520,15 +520,15 @@ std::string ai_cache_root() {
         return env_dir;
     }
 #ifdef _WIN32
-    if (const char* local = std::getenv("LOCALAPPDATA")) {
-        return (fs::path(local) / "DirectCut").generic_string();
+    if (const std::string local = get_env_utf8("LOCALAPPDATA"); !local.empty()) {
+        return path_to_generic_utf8(utf8_to_path(local) / "DirectCut");
     }
 #else
-    if (const char* home = std::getenv("HOME")) {
-        return (fs::path(home) / ".cache" / "DirectCut").generic_string();
+    if (const std::string home = get_env_utf8("HOME"); !home.empty()) {
+        return path_to_generic_utf8(utf8_to_path(home) / ".cache" / "DirectCut");
     }
 #endif
-    return (fs::temp_directory_path() / "DirectCutCache").generic_string();
+    return path_to_generic_utf8(fs::temp_directory_path() / "DirectCutCache");
 }
 
 std::string fnv1a_cache_key(const std::string& file_path) {

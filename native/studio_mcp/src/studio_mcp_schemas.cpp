@@ -480,12 +480,16 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
 
     list.push_back(make_tool(
         "manage_takes",
-        "List, add, switch active, or delete rendered Takes for a shot.",
+        "List, add, switch active, delete, rank (6D), record picks, or review memory for rendered Takes.",
         {
             {"shotId", prop_str("Shot ID")},
-            {"action", {{"type", "string"}, {"enum", {"list", "set_active", "delete", "add"}}, {"description", "Take action"}}},
-            {"takeId", prop_str("Target take ID for set_active/delete")},
-            {"take", prop_obj("Take object when action=add")}
+            {"action", {{"type", "string"}, {"enum", {"list", "set_active", "select", "delete", "add", "rank", "record_pick", "review_memory"}}, {"description", "Take action"}}},
+            {"takeId", prop_str("Target take ID for set_active/select/delete/record_pick")},
+            {"takeIds", prop_arr("Optional take ID subset to rank")},
+            {"take", prop_obj("Take object when action=add")},
+            {"issues", prop_arr("Structured review issues for action=review_memory", prop_obj("Review issue"))},
+            {"strategyHint", prop_str("Optional strategy hint for review_memory")},
+            {"weightsPath", prop_str("Optional rank weights JSON path override")}
         },
         {"shotId", "action"}));
 
@@ -542,14 +546,19 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
 
     list.push_back(make_tool(
         "batch_render_shots",
-        "Enqueue draft or refine renders for multiple shots into the background RenderJobQueue with SHA-256 input fingerprint reuse.",
+        "Enqueue draft or refine renders for multiple shots into the background RenderJobQueue with SHA-256 input fingerprint reuse, or manage Overnight Batch Hunt queues and morning dailies reports.",
         {
+            {"action", {{"type", "string"}, {"enum", {"run", "plan_overnight", "start_overnight", "overnight_status", "cancel_overnight", "dailies_report", "apply_dailies_winners"}}, {"description", "Batch or overnight hunt action (default run)"}}},
             {"shotIds", prop_arr("Shot IDs to render (all shots if empty)")},
             {"tier", {{"type", "string"}, {"enum", {"draft", "balanced_latent_up", "native_1080p", "refine_7b"}}, {"description", "Tier for all queued shots"}}},
             {"reuseUnchanged", prop_bool("Skip queuing shots whose SHA-256 input fingerprint matches a verified Take (default true)")},
             {"forceRerun", prop_bool("Force re-render even if input fingerprint matches an existing Take (default false)")},
             {"dryRun", prop_bool("Plan reusable vs queued shots without launching renders (default false)")},
-            {"wait", prop_bool("Block until all queued jobs complete (default false)")}
+            {"wait", prop_bool("Block until all queued jobs complete (default false)")},
+            {"variantsPerShot", prop_int("Candidate variants per shot for overnight hunt (2..12)")},
+            {"variationStrategy", {{"type", "string"}, {"enum", {"seed_sweep", "balanced", "lighting_micro", "camera_micro"}}, {"description", "Overnight variation strategy"}}},
+            {"preventSleep", prop_bool("Prevent system sleep during overnight hunt (default true)")},
+            {"batchId", prop_str("Overnight batch ID")}
         }));
 
     list.push_back(make_tool(
@@ -578,6 +587,10 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
             {"prompt", prop_str("Prompt text (for scope='prompt')")},
             {"mode", {{"type", "string"}, {"enum", {"image", "t2va", "i2va", "fl2va", "ref2va", "motion2va", "viggle_swap", "viggle_edit", "upscale_only"}}, {"description", "Target generation mode"}}},
             {"durationSec", prop_num("Optional requested duration in seconds to preview aligned 17k+5 frames & seconds")},
+            {"dialogue", prop_str("Optional spoken dialogue for pacing overload checks")},
+            {"hasIdentityLora", prop_bool("Whether an identity LoRA is bound")},
+            {"applyFix", prop_bool("Apply auto-fixed prompt to shot when shotId provided")},
+            {"shotId", prop_str("Optional shot ID to lint or auto-fix")},
             {"frames", prop_int("Optional requested frame count to preview 17k+5 alignment")},
             {"width", prop_int("Optional width to preview 32px alignment")},
             {"height", prop_int("Optional height to preview 32px alignment")},
@@ -773,9 +786,9 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
     // === 8. OpenTV-Grade Templates, Stage3D Director, Drama Adaptation & Recent/Share (4) ===
     list.push_back(make_tool(
         "manage_templates",
-        "List, inspect, save current project as custom template, instantiate (with fresh UUIDs + DAG), delete, export, or import .dstudio-template.json templates.",
+        "List, inspect, save current project as custom template, instantiate (with fresh UUIDs + DAG), delete, export, import, remix with a new premise, or sync static template feeds.",
         {
-            {"action", {{"type", "string"}, {"enum", {"list", "get", "save_current", "instantiate", "delete", "export_json", "import_json"}}, {"description", "Template action"}}},
+            {"action", {{"type", "string"}, {"enum", {"list", "get", "save_current", "instantiate", "delete", "export_json", "import_json", "remix", "sync_feed"}}, {"description", "Template action"}}},
             {"templateId", prop_str("Built-in or custom template ID")},
             {"name", prop_str("Custom template name when action=save_current")},
             {"category", prop_str("Template category (short-drama|comic-drama|music-mv|commercial|motion-ref|director3d|ab-test|custom)")},
@@ -783,17 +796,28 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
             {"badge", prop_str("Short badge label")},
             {"tags", prop_arr("Template tags")},
             {"projectName", prop_str("Target project title when action=instantiate")},
-            {"templateJson", {{"description", "Template JSON string or object when action=import_json"}}}
+            {"templateJson", {{"description", "Template JSON string or object when action=import_json"}}},
+            {"remixPremise", prop_str("New story premise when action=remix")},
+            {"characterOverrides", prop_obj("Character replacement map when action=remix")},
+            {"useProviderVlm", prop_bool("Use configured VLM/LLM provider when action=remix")},
+            {"feedUrlOrPath", prop_str("Local JSON path or http(s) URL when action=sync_feed")}
         },
         {"action"}));
 
     list.push_back(make_tool(
         "manage_stage3d",
-        "Read, update, load built-in 3D blocking presets, or capture a 3D viewport frame directly into a storyboard shot with compiled H3 prompt & canvas DAG refresh.",
+        "Read/update 3D blocking presets, compile 8m x 8m 2D top-down blocking with 180-degree axis checking, list/apply 12 classic coverage plans, or capture a 3D viewport frame into a storyboard shot.",
         {
-            {"action", {{"type", "string"}, {"enum", {"get", "update", "load_preset", "capture_to_shot"}}, {"description", "Stage3D action"}}},
+            {"action", {{"type", "string"}, {"enum", {"get", "update", "load_preset", "capture_to_shot", "compile_blocking_2d", "list_coverage_plans", "apply_coverage_plan", "sync_blocking_2d"}}, {"description", "Stage3D action"}}},
             {"presetId", {{"type", "string"}, {"enum", {"cyber_alley", "orbital_station", "tang_courtyard", "studio_portrait", "rooftop_noir", "kpop_runway"}}, {"description", "Built-in 3D scene preset ID"}}},
             {"stage3d", prop_obj("Full or partial Stage3DSceneState JSON object")},
+            {"blocking2d", prop_obj("8m x 8m 2D top-down blocking JSON object")},
+            {"planId", prop_str("Classic coverage plan ID")},
+            {"actorA", prop_str("Optional Actor A label")},
+            {"actorB", prop_str("Optional Actor B label")},
+            {"actorC", prop_str("Optional Actor C label")},
+            {"sceneContext", prop_str("Optional scene context override")},
+            {"aspectRatio", prop_str("Target aspect ratio")},
             {"cameraId", prop_str("Target camera ID in stage3d.cameras")},
             {"shotId", prop_str("Existing shot ID to update/bind when action=capture_to_shot")},
             {"createNewShot", prop_bool("Create a new storyboard shot instead of updating shotId")},
@@ -819,7 +843,10 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
             {"shots", prop_arr("Editable storyboard shots array for action=build_project", prop_obj("AdaptDraftShot"))},
             {"characters", prop_arr("Characters array", prop_obj("AdaptCharacterInfo"))},
             {"scenes", prop_arr("Scenes array", prop_obj("AdaptSceneInfo"))},
-            {"projectName", prop_str("Target StudioProject name when action=build_project")}
+            {"projectName", prop_str("Target StudioProject name when action=build_project")},
+            {"useVlm", {{"type", "string"}, {"enum", {"auto", "always", "off"}}, {"description", "VLM keyframe analysis mode for referenceVideoPath"}}},
+            {"providerId", prop_str("Explicit provider ID for VLM analysis")},
+            {"frameCount", prop_int("Keyframe count extracted into contact sheet (default 4, 2..9)")}
         },
         {"action"}));
 
@@ -875,6 +902,39 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
             {"speaker", prop_str("Optional speaker override")},
             {"translatedText", prop_str("Optional single-line translation when shotId is provided")},
             {"outputDir", prop_str("Target directory for export_srt_bundle")}
+        },
+        {"action"}));
+
+    // === 10. Dual-Track AI Providers & Cross-Episode Series Bible (2) ===
+    list.push_back(make_tool(
+        "manage_providers",
+        "Configure dual-track local/LAN/BYOK AI providers (tela_remote, openai_compatible, ollama_local, rest_video_async) with masked API keys and task routing.",
+        {
+            {"action", {{"type", "string"}, {"enum", {"list", "get", "upsert", "delete", "set_routing", "test_connection", "list_presets"}}, {"description", "Provider config action"}}},
+            {"providerId", prop_str("Provider identifier (slug)")},
+            {"provider", prop_obj("Provider configuration object")},
+            {"routing", prop_obj("Task routing map (imageProviderId, videoProviderId, vlmProviderId, ttsProviderId, preferLocal)")},
+            {"timeoutMs", prop_int("Probe timeout in milliseconds")}
+        },
+        {"action"}));
+
+    list.push_back(make_tool(
+        "manage_series_bible",
+        "Manage cross-episode Series Bible assets (characters with wardrobes, voice profiles, scenes, props, optical style lock) with idempotent mount/sync.",
+        {
+            {"action", {{"type", "string"}, {"enum", {"list", "get", "create", "update", "delete", "promote_from_project", "mount_to_project", "check_sync", "export_bundle", "import_bundle"}}, {"description", "Series Bible action"}}},
+            {"bibleId", prop_str("Series Bible identifier (slug or UUID)")},
+            {"title", prop_str("Series title")},
+            {"genre", prop_str("Series genre")},
+            {"aspectRatio", prop_str("Default aspect ratio")},
+            {"visualStyleLock", prop_str("Shared optical style lock")},
+            {"characters", prop_arr("Character master cards with wardrobes[] and voiceProfile", prop_obj("SeriesCharacterEntry"))},
+            {"scenes", prop_arr("Shared scene anchors", prop_obj("SeriesAnchorEntry"))},
+            {"props", prop_arr("Shared prop anchors", prop_obj("SeriesAnchorEntry"))},
+            {"wardrobeOverrides", prop_obj("Map of bibleEntityId to wardrobeId when mounting")},
+            {"applyStyleLock", prop_bool("Apply visualStyleLock when mounting")},
+            {"outputPath", prop_str("Destination path for export_bundle")},
+            {"bundleJson", {{"description", "Series Bible JSON string or object for import_bundle"}}}
         },
         {"action"}));
 

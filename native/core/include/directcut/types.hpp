@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <set>
@@ -53,24 +54,34 @@ inline double min_frame_duration(double fps) {
     return 1.0 / effective_fps(fps);
 }
 
-/// Reads `DIRECTCUT_<suffix>` environment variable.
-inline std::string get_env_directcut(const char* suffix) {
-    auto read_one = [](const std::string& key) -> std::string {
+/// Reads an environment variable as UTF-8 (on Windows uses `_wdupenv_s` so non-ASCII/CJK paths never fail ACP conversion).
+inline std::string get_env_utf8(const char* name) {
+    if (!name || !*name) return {};
 #ifdef _WIN32
-        char* val = nullptr;
-        size_t len = 0;
-        if (_dupenv_s(&val, &len, key.c_str()) == 0 && val) {
-            std::string s(val);
-            std::free(val);
-            return s;
+    std::wstring wname;
+    for (const char* p = name; *p; ++p) wname.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*p)));
+    wchar_t* wval = nullptr;
+    size_t len = 0;
+    if (_wdupenv_s(&wval, &len, wname.c_str()) == 0 && wval) {
+        std::string out;
+        if (*wval) {
+            const auto u8 = std::filesystem::path(wval).u8string();
+            out.assign(reinterpret_cast<const char*>(u8.data()), u8.size());
         }
-        return {};
+        std::free(wval);
+        return out;
+    }
+    return {};
 #else
-        if (const char* v = std::getenv(key.c_str()); v && *v) return std::string(v);
-        return {};
+    if (const char* v = std::getenv(name); v && *v) return std::string(v);
+    return {};
 #endif
-    };
-    return read_one(std::string("DIRECTCUT_") + suffix);
+}
+
+/// Reads `DIRECTCUT_<suffix>` environment variable as UTF-8.
+inline std::string get_env_directcut(const char* suffix) {
+    const std::string key = std::string("DIRECTCUT_") + suffix;
+    return get_env_utf8(key.c_str());
 }
 
 /// Generates an uppercase RFC-4122 v4 UUID string matching Swift UUID.uuidString.
@@ -1427,11 +1438,11 @@ struct VoiceIsolation {
     std::optional<double> vocal_gain;
     std::optional<double> background_gain;
     std::optional<std::string> sep_mode; // "vocals_only"|"remove_vocals"|"custom"
-    // Wave 6 sparse stem engine selection ("auto"|"spleeter"|"dsp"; omitted from .room unless non-empty and != "auto")
+    // Wave 6 / v2.4.0 sparse stem engine selection ("auto"|"bsroformer"|"htdemucs_6stems"|"spleeter"|"dsp"; omitted from .room unless non-empty and != "auto")
     std::optional<std::string> stem_engine;
 
     static bool is_valid_stem_engine(const std::string& eng) {
-        return eng == "auto" || eng == "spleeter" || eng == "dsp";
+        return eng == "auto" || eng == "bsroformer" || eng == "htdemucs_6stems" || eng == "spleeter" || eng == "dsp";
     }
 
     bool operator==(const VoiceIsolation&) const = default;

@@ -7,6 +7,7 @@ import type { FolderDraftMode } from '../components/MediaLibraryPane'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
+import { getStudioTranslations } from '../i18nStudio'
 import {
   canMergeClipsInProject,
   freezeClipAtPlayhead,
@@ -70,6 +71,13 @@ interface UseContextMenusOptions {
   setFolderDraftMode: (mode: FolderDraftMode) => void
   setFolderDraftName: (name: string) => void
   selectSingleClip?: (id: string | null) => void
+  editOnlyMode?: boolean
+  onOpenTimelineGenerative?: (init: {
+    action: 'bridge_gap' | 'extend_clip' | 'dub_or_retake'
+    clipId?: string
+    trackId?: string
+    gapTimeSec?: number
+  }) => void
   showToast: (msg: string, ms?: number) => void
 }
 
@@ -111,12 +119,15 @@ export function useContextMenus({
   setFolderDraftMode,
   setFolderDraftName,
   selectSingleClip,
+  editOnlyMode,
+  onOpenTimelineGenerative,
   showToast
 }: UseContextMenusOptions) {
   const [contextMenu, setContextMenu] = useState<ActiveContextMenu | null>(null)
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
   const wb = getWaveBTranslations(language)
+  const st = getStudioTranslations(language)
 
   const handleRelinkMediaFile = useCallback(
     async (assetId: string) => {
@@ -308,7 +319,32 @@ export function useContextMenus({
           danger: true,
           disabled: locked,
           onSelect: () => handleDeleteClips(activeSet, true)
-        }
+        },
+        ...(!editOnlyMode && onOpenTimelineGenerative && clip.kind === 'video'
+          ? [
+              { type: 'separator' } as ContextMenuItem,
+              {
+                label: st.v23CtxExtendClip,
+                disabled: locked,
+                onSelect: () =>
+                  onOpenTimelineGenerative({
+                    action: 'extend_clip',
+                    clipId: clip.id,
+                    trackId: clip.trackID
+                  })
+              } as ContextMenuItem,
+              {
+                label: st.v23CtxRetakeDub,
+                disabled: locked,
+                onSelect: () =>
+                  onOpenTimelineGenerative({
+                    action: 'dub_or_retake',
+                    clipId: clip.id,
+                    trackId: clip.trackID
+                  })
+              } as ContextMenuItem
+            ]
+          : [])
       ]
       setContextMenu({ x: clientX, y: clientY, items })
     },
@@ -316,6 +352,7 @@ export function useContextMenus({
       clipClipboardRef,
       copiedAttrsRef,
       copiedGradeRef,
+      editOnlyMode,
       handleCopyAttributes,
       handleCopyClips,
       handleCopyColorGrade,
@@ -330,6 +367,7 @@ export function useContextMenus({
       handleRemoveSilences,
       handleToggleMuteClips,
       mutateProject,
+      onOpenTimelineGenerative,
       onRevealAssetInMedia,
       playheadRef,
       projectRef,
@@ -337,6 +375,7 @@ export function useContextMenus({
       selectedClipIdsRef,
       showToast,
       silenceCutBusy,
+      st,
       tr,
       wb
     ]
@@ -372,17 +411,37 @@ export function useContextMenus({
         {
           label: '+ A',
           onSelect: () => handleAddTrack('audio')
-        }
+        },
+        ...(!editOnlyMode &&
+        onOpenTimelineGenerative &&
+        projectRef.current.videoTracks.some((t) => t.id === trackId)
+          ? [
+              { type: 'separator' } as ContextMenuItem,
+              {
+                label: st.v23CtxBridgeGap,
+                disabled: locked,
+                onSelect: () =>
+                  onOpenTimelineGenerative({
+                    action: 'bridge_gap',
+                    trackId,
+                    gapTimeSec: timeSec
+                  })
+              } as ContextMenuItem
+            ]
+          : [])
       ]
       setContextMenu({ x: clientX, y: clientY, items })
     },
     [
       clipClipboardRef,
+      editOnlyMode,
       handleAddTrack,
       handleCloseTrackGaps,
       handleDeleteGapAt,
       handlePasteClips,
+      onOpenTimelineGenerative,
       projectRef,
+      st,
       wb
     ]
   )

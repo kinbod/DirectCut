@@ -17,6 +17,7 @@ import {
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
 import { StageToolbar } from '../../shell/StageToolbar'
+import { Stage2DBlockingPanel } from './Stage2DBlockingPanel'
 import {
   applyCameraFramingPreset,
   compileStage3DToH3Prompt,
@@ -51,6 +52,7 @@ interface Director3DStageViewProps {
   onSyncShotPrompt: (shotId: string, prompt: string) => Promise<void>
   onOpenShotInVideo: (shotId: string) => void
   onNotify: (msg: string, err?: boolean) => void
+  topBanner?: React.ReactNode
   lang?: UILanguage
 }
 
@@ -122,6 +124,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
   onSyncShotPrompt,
   onOpenShotInVideo,
   onNotify,
+  topBanner,
   lang
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
@@ -141,6 +144,7 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
   })
   const [dragMode, setDragMode] = useState<'smart' | 'orbit' | 'move'>('smart')
   const [showGuides, setShowGuides] = useState(true)
+  const [showBlocking2D, setShowBlocking2D] = useState(false)
   const [compiledPrompt, setCompiledPrompt] = useState('')
   const [promptDirty, setPromptDirty] = useState(false)
   const [targetShotId, setTargetShotId] = useState(selectedShotId || shots[0]?.id || '')
@@ -652,6 +656,16 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
               <StudioIcon name="compass" size={12} />
               {t('s3dBtnResetOrbit')}
             </button>
+            <button
+              type="button"
+              data-testid="btn-v24-toggle-blocking-2d"
+              className={`btn btn-xs uxcp-icon-btn uxcp-toggle ${showBlocking2D ? 'is-selected' : ''}`}
+              onClick={() => setShowBlocking2D((v) => !v)}
+              title={t('v24BlkTitle')}
+            >
+              <StudioIcon name="layers" size={12} />
+              {t('v24BlkTitle')}
+            </button>
           </>
         }
         right={
@@ -675,7 +689,8 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
           </>
         }
       />
-      <div className="stage3d-shell">
+      {topBanner}
+      <div className="stage3d-shell" style={showBlocking2D ? { display: 'none' } : undefined}>
       {/* Left Narrow Rail: Presets, Lighting, Scene Roster / Sculta .glb */}
       <aside className="stage3d-left-rail">
         <div className="panel-header" style={{ padding: '6px 8px' }}>
@@ -1335,6 +1350,41 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
         </div>
       </aside>
       </div>
+      {showBlocking2D && (
+        <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
+          <Stage2DBlockingPanel
+            stage3dActors={scene.actors}
+            stage3dCamera={scene.cameras.find((c) => c.id === scene.activeCameraId) ?? scene.cameras[0]}
+            busy={busy}
+            lang={lang}
+            onNotify={onNotify}
+            onSyncToStage3D={async (bState) => {
+              const res = await window.directCut?.callMcpTool?.('manage_stage3d', {
+                action: 'sync_blocking_2d',
+                direction: '2d_to_3d',
+                blocking2d: bState,
+                persist: true
+              })
+              if (res && !res.ok) {
+                onNotify(res.error || 'Sync failed', true)
+                return
+              }
+              await onRefreshState()
+            }}
+            onApplyCoveragePlan={async (planId) => {
+              const res = await window.directCut?.callMcpTool?.('manage_stage3d', {
+                action: 'apply_coverage_plan',
+                planId
+              })
+              if (res && !res.ok) {
+                onNotify(res.error || 'Apply coverage failed', true)
+                return
+              }
+              await onRefreshState()
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }

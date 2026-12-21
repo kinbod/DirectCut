@@ -19,9 +19,12 @@ export interface TaskCenterProps {
   onCancelExportJob: (jobId: string) => void
   onShowExportInFolder: (filePath: string) => void
   onClearFinishedExports: () => void
+  onClearFinishedDownloads?: () => void
   onPauseDownload: (id: string) => void
   onResumeDownload: (id: string) => void
   onCancelDownload: (id: string) => void
+  onPauseAllDownloads?: () => void
+  onResumeAllDownloads?: () => void
 }
 
 type TaskFilterTab = 'all' | 'render' | 'export' | 'download'
@@ -44,9 +47,12 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
   onCancelExportJob,
   onShowExportInFolder,
   onClearFinishedExports,
+  onClearFinishedDownloads,
   onPauseDownload,
   onResumeDownload,
-  onCancelDownload
+  onCancelDownload,
+  onPauseAllDownloads,
+  onResumeAllDownloads
 }) => {
   const zh = language === 'zh-CN'
   const [filter, setFilter] = useState<TaskFilterTab>('all')
@@ -69,6 +75,11 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
 
   const totalCount = renderJobs.length + exportJobs.length + downloadTasks.length
   const hasFinishedExports = exportJobs.some((j) => j.status === 'done' || j.status === 'failed' || j.status === 'cancelled')
+  const hasFinishedDownloads = downloadTasks.some(
+    (t) => t.state === 'completed' || t.state === 'failed' || t.state === 'cancelled'
+  )
+  const hasPausableDownloads = downloadTasks.some((t) => t.state === 'downloading' || t.state === 'queued')
+  const hasResumableDownloads = downloadTasks.some((t) => t.state === 'paused' || t.state === 'failed')
 
   const showRender = filter === 'all' || filter === 'render'
   const showExport = filter === 'all' || filter === 'export'
@@ -89,8 +100,25 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
           <span className="dc-popover-count mono">{totalCount}</span>
         </span>
         <div className="dc-popover-head-actions">
-          {hasFinishedExports && (
-            <button type="button" className="tool-btn" onClick={onClearFinishedExports}>
+          {hasPausableDownloads && onPauseAllDownloads && (
+            <button type="button" className="tool-btn" onClick={onPauseAllDownloads}>
+              {zh ? '全部暂停' : 'Pause All'}
+            </button>
+          )}
+          {hasResumableDownloads && onResumeAllDownloads && (
+            <button type="button" className="tool-btn" onClick={onResumeAllDownloads}>
+              {zh ? '全部继续' : 'Resume All'}
+            </button>
+          )}
+          {(hasFinishedExports || (hasFinishedDownloads && onClearFinishedDownloads)) && (
+            <button
+              type="button"
+              className="tool-btn"
+              onClick={() => {
+                if (hasFinishedExports) onClearFinishedExports()
+                if (hasFinishedDownloads) onClearFinishedDownloads?.()
+              }}
+            >
               {zh ? '清除已完成' : 'Clear Done'}
             </button>
           )}
@@ -232,19 +260,24 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
                         {task.errorMessage ? ` · ${task.errorMessage}` : ''}
                       </span>
                       <div className="dc-task-actions">
-                        {task.state === 'downloading' && (
+                        {(task.state === 'downloading' || task.state === 'queued') && (
                           <button type="button" className="tool-btn" onClick={() => onPauseDownload(task.id)}>
                             {zh ? '暂停' : 'Pause'}
                           </button>
                         )}
-                        {isPaused && (
+                        {(isPaused || task.state === 'failed') && (
                           <button type="button" className="tool-btn" onClick={() => onResumeDownload(task.id)}>
-                            {zh ? '继续' : 'Resume'}
+                            {task.state === 'failed' ? (zh ? '重试' : 'Retry') : zh ? '继续' : 'Resume'}
                           </button>
                         )}
                         {(isRunning || isPaused) && (
                           <button type="button" className="tool-btn" onClick={() => onCancelDownload(task.id)}>
                             {zh ? '取消' : 'Cancel'}
+                          </button>
+                        )}
+                        {task.state === 'completed' && task.targetPath && (
+                          <button type="button" className="tool-btn" onClick={() => onShowExportInFolder(task.targetPath)}>
+                            {zh ? '定位' : 'Reveal'}
                           </button>
                         )}
                       </div>

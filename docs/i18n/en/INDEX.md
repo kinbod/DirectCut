@@ -1,8 +1,8 @@
 > **Languages**: **English** · [简体中文](../../INDEX.md) · [日本語](../ja/INDEX.md) · [한국어](../ko/INDEX.md)
 
-# DirectCut Documentation Index (`v2.0.0` · 6-Stage AI Studio + Canvas `v2.5` + 4K60 NLE · 135/135 SSOT MCP · Tela `v0.5.25`)
+# DirectCut Documentation Index (`v2.3.0` · 6-Stage AI Studio + Set-Smart-Loop + Multi-Agent Crew · 140/140 SSOT MCP)
 
-> **Brand & Compatibility Notice**: **`DirectCut v2.0.0`** unifies AI pre-production (**DirectStudio**), next-gen streaming **Canvas `v2.5`**, and 4K60 non-linear editing into one desktop application (`@directcut/desktop`, single native addon `directcut_core.node`, unified `:47920` MCP with 135 tools / 5 groups / 9 resources / 14 v2.x aliases / `?compact=1` -54.0%), with optional external **Tela `v0.5.25+`** engine management (**zero bundled binary or model weights**). Introduces the **unified single-file `.dcut` v2 container** with **100% lossless bidirectional compatibility across `.room` and `.dstudio` projects**. Author: **方知微 (Fang Zhiwei) (@superfang119)** · Repository: `https://github.com/superfang-119/DirectCut`.
+> **Brand & Compatibility Notice**: **`DirectCut v2.3.0`** unifies AI pre-production (**DirectStudio**), next-gen streaming **Canvas `v2.5`**, Multi-Agent Crew, and 4K60 non-linear editing into one desktop application (`@directcut/desktop`, single native addon `directcut_core.node`, unified `:47920` MCP with **140 tools** / 5 groups `edit[61]/studio[37]/media[12]/export[7]/system[23]` / 9 resources / 14 v2.x aliases / `?compact=1` -54.2%), adding in-place timeline generative editing (`#140 timeline_generative_edit`), quiet-shot stripping / auto-fix lint / 6D take ranker, Spend Desk budget guardrails, local ETA predictor, and plain-language failure explainer (`137` categorized docs total). Optional external **Tela `v0.5.25+`** engine management (**zero bundled binary or model weights**). Introduces the **unified single-file `.dcut` v2 container** with **100% lossless bidirectional compatibility across `.room` and `.dstudio` projects**. Author: **方知微 (Fang Zhiwei) (@superfang119)** · Repository: `https://github.com/superfang-119/DirectCut`.
 
 ---
 
@@ -45,15 +45,15 @@
 
 ## 2. Six Engineering Documentation Categories (`v2.0.0` Verified Gates)
 
-> **Verified `v2.0.0` Full-Stack Quality Gates**: `codegen` **135/135** · `i18n` **0/0** · `testid` **0 conflicts** · `selftest` **334/334 + 52/52** · `test:unit` **101/101** · `mcp:check` **135/5/9/14** · `test:mcp` **111/111 (`called=135/135 missing=none`)** · `test:ui` **38/38 (`0 errors`)** · `release:dry-run` **`v2.0.0` (`forbidden=0`)**
+> **Verified `v2.2.0` Full-Stack Quality Gates**: `139/139` SSOT MCP (`edit[61]/studio[36]/media[12]/export[7]/system[23]`) · `336/336` selftest · `55/55` studio selftest · `107/107` unit · `113/113` MCP E2E (`called=139/139`) · `40/40` CDP UI E2E (`exceptions=0`) · `release:dry-run v2.2.0 (forbidden=0)` (see [43-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁验收报告.md](../../测试/43-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁验收报告.md))
 
-> **Archive Language Note**: Detailed engineering specs and phase archives under [`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), and [`../../总结/`](../../总结/INDEX.md) are maintained in Simplified Chinese (**125 total categorized documents**).
+> **Archive Language Note**: Detailed engineering specs and phase archives under [`../../需求/`](../../需求/INDEX.md), [`../../计划/`](../../计划/INDEX.md), [`../../模块设计/`](../../模块设计/INDEX.md), [`../../测试/`](../../测试/INDEX.md), and [`../../总结/`](../../总结/INDEX.md) are maintained in Simplified Chinese (**133 total categorized documents**).
 
 | Category | Scope | Category Index | Current Status |
 |---|---|---|---|
-| **Requirements (`需求`)** | Product specs, `.room`/`.dcut`/`.dstudio` compatibility contracts, MCP contracts, 6-round source audits, DirectStudio & UI specs | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15 documents** (all closed for `v2.0.0`) |
-| **Plans (`计划`)** | Phase 0–5, Wave 4–7 pointers, DirectStudio history, and `v2.0.0` single-app merge + Tela external engine plans (`09–12`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **14 documents** (Completed · `v2.0.0` released) |
-| **Module Design (`模块设计`)** | Core engine, WGSL/FFmpeg/Audio, Wave 2–7 DirectML/SSOT, DirectStudio architectures, and `17` Canvas `v2.5` design | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **18 documents** archived |
-| **Testing (`测试`)** | Headless selftest, benchmarks, Wave 4–7 DirectML, Stage 0 baselines, DirectStudio E2E, `40` merge & `41` UI closure reports | [docs/测试/INDEX.md](../../测试/INDEX.md) | **41 test reports** — all `v2.0.0` gates green |
-| **Summaries (`总结`)** | Milestone retrospectives from Phase 0 through `.dcut` v2, UI refactor, Tela `v0.5.25`, and Canvas `v2.5` (`31`) | [docs/总结/INDEX.md](../../总结/INDEX.md) | **31 summary reports** archived |
+| **Requirements (`需求`)** | Product specs, `.room`/`.dcut`/`.dstudio` compatibility contracts, MCP contracts, 6-round source audits, DirectStudio & UI specs | [docs/需求/INDEX.md](../../需求/INDEX.md) | **15 documents** (all closed) |
+| **Plans (`计划`)** | Phase 0–5, Wave 4–7 pointers, DirectStudio history, `v2.0.0` merge, `v2.1.0` (`15`) & `v2.2.0` Multi-Agent Crew (`16`) | [docs/计划/INDEX.md](../../计划/INDEX.md) | **16 documents** (Completed · `v2.2.0`) |
+| **Module Design (`模块设计`)** | Core engine, WGSL/FFmpeg/Audio, Wave 2–7 DirectML/SSOT, `17` Canvas `v2.5`, `18` Providers/Bible & `19` Multi-Agent Crew / GPU Mutex | [docs/模块设计/INDEX.md](../../模块设计/INDEX.md) | **20 documents** archived |
+| **Testing (`测试`)** | Headless selftest, benchmarks, Wave 4–7, Stage 0, DirectStudio E2E, `40–42` & `43` `v2.2.0` 139-tool report | [docs/测试/INDEX.md](../../测试/INDEX.md) | **43 test reports** — `v2.2.0` 10/10 verified |
+| **Summaries (`总结`)** | Milestone retrospectives from Phase 0 through Canvas `v2.5` (`31`), `v2.1.0` (`32`) & `v2.2.0` (`33`) | [docs/总结/INDEX.md](../../总结/INDEX.md) | **33 summary reports** archived |
 | **Training (`培训`)** | Windows build, community cases, 3-OS release/CI, MCP pitfalls, portrait matting, dual-review visual QA | [docs/培训/INDEX.md](../../培训/INDEX.md) | **6 practical guides** (`01`–`06`, 4 languages under `guides/`) |

@@ -1,17 +1,23 @@
 > **언어 / Languages**: [English](../../AI_AGENT_GUIDE.md) · [简体中文](../zh-CN/AI_AGENT_GUIDE.md) · [日本語](../ja/AI_AGENT_GUIDE.md) · **한국어**
 
-# DirectCut AI 에이전트 가이드 (`v2.0.0` · 135/135 통합 SSOT MCP)
+# DirectCut AI 에이전트 가이드 (`v2.4.0` · 141/141 통합 SSOT MCP)
 
-> **목적**: 외부 AI 에이전트(**Claude Code, Codex CLI, Cursor, Antigravity, Windsurf 또는 커스텀 MCP 클라이언트**)가 단일 `:47920` 엔드포인트에서 **DirectCut `v2.0.0`**의 **AI 제작(캔버스 `v2.5` & Tela `v0.5.25+`)**과 **4K60 NLE 편집**을 첫 시도부터 정확히 제어하기 위한 레퍼런스입니다.
+> **목적**: 외부 AI 에이전트(**Claude Code, Codex CLI, Cursor, Antigravity, Windsurf 또는 커스텀 MCP 클라이언트**)가 단일 `:47920` 엔드포인트에서 **DirectCut `v2.4.0`**의 **2D 탑다운 블로킹·12종 커버리지(`#127`), Overnight Batch Hunt 야간 배치·모닝 데일리즈(`#117`), 컬러 자동 매칭·BGM 마디 루프·FCP7/EDL/ZIP 교환 내보내기(`#19`/`#27`/`#29`), 원클릭 Website Sizzle(`#141`), 5 프리셋(`#136`)**, **타임라인 제자리 생성 편집(`#140`)·6차원 Take 랭커·자동 수정 Lint·Spend Desk 예산 차단·로컬 ETA 예측·쉬운 오류 해설**, **멀티 Agent 크루(`#138`)·디렉터 메모(`#139`)**, **AI 제작(캔버스 `v2.5`, 듀얼 트랙 게이트웨이, 시리즈 성경, 24 템플릿 Remix & Tela `v0.5.25+`)**, **4K60 NLE 편집**을 첫 시도부터 정확히 제어하기 위한 레퍼런스입니다.
 > **실전 상세 가이드(편집 코어)**: [docs/i18n/ko/guides/04-mcp-83-tools-agent-guide.md](guides/04-mcp-83-tools-agent-guide.md)
 
 ---
 
-## 1. 멘탈 모델과 DirectCut `v2.0.0` 강점
+## 1. 멘탈 모델과 DirectCut `v2.4.0` 강점
 
-**DirectCut `v2.0.0`**은 로컬 퍼스트 **C++20 + WebGPU(`wgpu-native`) + FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 통합 앱으로 **전체 135개 기능**(5그룹 / 9 Resources / 14 호환 별칭)을 단일 포트로 노출합니다:
+**DirectCut `v2.4.0`**은 로컬 퍼스트 **C++20 + WebGPU(`wgpu-native`) + FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** 통합 앱으로 **전체 141개 기능**(5그룹 `edit[61]/studio[38]/media[12]/export[7]/system[23]` / 9 Resources / 14 호환 별칭)을 단일 포트로 노출합니다:
 
-- **AI 사전 제작(`studio` 34도구 + 외부 Tela `v0.5.25+`)**: 3카드 레퍼런스, MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev 네이티브 Inpaint, `TaoMate-RefVSR` 2× 업스케일, **스트리밍 캔버스 `v2.5`**(양방향 연결 해제, 연쇄 `stale`, `alignNodes`/`branchAb`/`fanoutStage3dCameras`, `historyAction: undo|redo`, `assignCanvasPage`), 6 신규 영상 엔진 & 1,433f 슬라이딩 윈도우, 동일 프로세스 **`studio_shots_to_timeline`**.
+- **피날레 4대 모듈(`v2.4.0`)**: `manage_stage3d`(#127: 2D 블로킹·12종 커버리지), `batch_render_shots`(#117: 야간 배치·모닝 데일리즈), `set_grade(auto_match_timeline|toggle_as_shot)`·`auto_edit(fit_bgm_bars)`·`export(fcp7_xml|edl|interchange_zip)`, `build_website_sizzle`(#141: SSRF 방어 + 5막 자동 조립) & `manage_providers(list_presets)`(5 프리셋).
+
+- **현장 스마트 루프 3종(`v2.3.0`)**: `timeline_generative_edit`(#140: `bridge_gap` / `extend_clip` / `dub_or_retake` / `apply_take` / `list_ops`), 6차원 Take 랭커·자동 수정 Lint(`#114` / `#122` / `#134 use_clean_stretch`), Spend Desk 예산 차단·로컬 ETA 예측·쉬운 오류 해설(`#135` / `#136`).
+
+- **멀티 Agent 크루 & 단일 GPU 직렬 락(`system` 23도구)**: `manage_agent_crew`(#138: 최대 4 병렬 CLI 데스크, `pinned` `?draft=` 격리, 병합 전 자동 스냅샷, FIFO 단일 GPU 락), `manage_director_notes`(#139: `Shift+C` 타임코드/샷/Diff 주석).
+
+- **AI 사전 제작(`studio` 36도구 + 외부 Tela `v0.5.25+` + 듀얼 트랙 게이트웨이)**: `manage_providers`(#136: `tela_remote` / `openai_compatible` / `ollama_local` / `rest_video_async`, API Key 마스킹 저장), `manage_series_bible`(#137: 다회차 공유 캐릭터·의상·보이스·스타일 락 & `SERIES_BIBLE.md` 내보내기), **24 템플릿 + Remix + 피드 동기화(`manage_templates`)** & FFmpeg 접촉 시트 VLM 분석(`adapt_short_drama`), 3카드 레퍼런스, MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev 네이티브 Inpaint, `TaoMate-RefVSR` 2× 업스케일, **스트리밍 캔버스 `v2.5`**(양방향 연결 해제, 연쇄 `stale`, `alignNodes`/`branchAb`/`fanoutStage3dCameras`, `historyAction: undo|redo`, `assignCanvasPage`), 6 신규 영상 엔진 & 1,433f 슬라이딩 윈도우, 동일 프로세스 **`studio_shots_to_timeline`**.
 - **4K60 NLE 편집(`edit` 61 / `media` 12 / `export` 7 / `system` 21)**: 스크립트/대본 편집, 분할/PiP, 9:16 얼굴 회피 리프레임, 32³ `.cube` LUT, 44 WGSL FX, 32 GPU 전환, 12 선언형 FX·전환 패키지, 12 프로 텍스트 애니메이션, DirectWrite 15개 언어, DirectML ONNX(SlimSAM-77 / Spleeter / Kokoro / Chatterbox·Pocket / SenseVoice / Silero-VAD / MODNet), `-14.0 LUFS` 마스터링, **통합 단일 `.dcut` v2 컨테이너**(`.room` / `.dstudio` 무손실 호환).
 - **외부 Tela 안전 게이트(`manage_engine`)**: 설치 파일은 Tela·모델 미포함. **5 GB** 초과 또는 미동의 라이선스 시 `PENDING_USER_CONFIRMATION`, 미구성 시 `ENGINE_NOT_CONFIGURED`를 반환합니다.
 

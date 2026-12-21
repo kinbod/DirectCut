@@ -66,6 +66,7 @@ interface CanvasStudioViewProps {
   onRefreshGraph: (autoLayout?: boolean) => Promise<void>
   onMutateGraph: (ops: Record<string, unknown>, expectedRevision?: number, quiet?: boolean) => Promise<boolean>
   onOpenShot: (shotId: string) => void
+  onOpenMusicStudio?: () => void
   onSynthesizeAndLipSync: (shotId: string, text: string, speaker: string) => Promise<void>
   onAutoSubtitles: () => Promise<void>
   onExportSubtitledCut: () => Promise<void>
@@ -88,6 +89,7 @@ interface CanvasStudioViewProps {
     timeSec: number,
     videoPath: string
   ) => Promise<void>
+  topBanner?: React.ReactNode
   lang?: UILanguage
 }
 
@@ -140,6 +142,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   onRefreshGraph,
   onMutateGraph,
   onOpenShot,
+  onOpenMusicStudio,
   onSynthesizeAndLipSync,
   onAutoSubtitles,
   onExportSubtitledCut,
@@ -157,6 +160,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   onImportDroppedFile,
   onSwitchActiveTake,
   onExtractFrameToNextShot,
+  topBanner,
   lang
 }) => {
   const { lang: activeLang, isZh, t } = useStudioI18n(lang)
@@ -1742,6 +1746,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
           </>
         }
       />
+      {topBanner}
 
       <div className="canvas-body-split">
         <div
@@ -2410,6 +2415,25 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                         )
                       })}
                     </div>
+                  </div>
+                )}
+
+                {onOpenMusicStudio && (drawerNode.kind === 'voice' || drawerNode.kind === 'shot') && (
+                  <div style={{ borderTop: '1px solid var(--stroke)', paddingTop: 8 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <StudioIcon name="music" size={12} />
+                      {t('musicCanvasVoiceSection')}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid="canvas-btn-open-music-studio"
+                      style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                      onClick={onOpenMusicStudio}
+                    >
+                      <StudioIcon name="music" size={12} />
+                      {t('musicCanvasOpenBtn')}
+                    </button>
                   </div>
                 )}
 

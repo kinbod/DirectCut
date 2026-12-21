@@ -446,7 +446,7 @@ if (isMainScript()) {
   const args = parseCliArgs(process.argv.slice(2))
   if (args.help) {
     console.log(
-      `DirectCut v2.0.0 Unified MCP Setup (12 Hosts, 135 Tools, 9 Resources, port 47920)\n\n` +
+      `DirectCut v2.3.0 Unified MCP Setup (12 Hosts, 140 Tools, 9 Resources, port 47920)\n\n` +
         `Usage:\n` +
         `  node scripts/setup-mcp.mjs --host <${SUPPORTED_HOSTS.map((h) => h.id).join('|')}> [--transport stdio|http] [--groups all|edit,media,export,system] [--install-skills] [--dry-run] [--uninstall]\n` +
         `  node scripts/setup-mcp.mjs --detect [--json]\n` +

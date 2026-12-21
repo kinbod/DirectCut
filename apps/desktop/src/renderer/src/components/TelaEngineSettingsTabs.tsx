@@ -18,10 +18,12 @@ import { StudioIcon, type StudioIconName } from './Icons'
 import type { PendingLicenseConfirmState } from './tela/telaSettingsHelpers'
 import { TelaInlineLicenseConfirm } from './tela/TelaInlineLicenseConfirm'
 import { TelaModelsSubTab } from './tela/TelaModelsSubTab'
+import { TelaMusicCard } from './tela/TelaMusicCard'
+import { TelaProvidersSubTab } from './tela/TelaProvidersSubTab'
 import { TelaStorageSubTab } from './tela/TelaStorageSubTab'
 import { TelaVersionsSubTab } from './tela/TelaVersionsSubTab'
 
-export type TelaSettingsSubTab = 'versions' | 'models' | 'storage'
+export type TelaSettingsSubTab = 'versions' | 'models' | 'storage' | 'providers'
 
 export interface TelaEngineSettingsTabsProps {
   language: AppLanguage
@@ -419,8 +421,38 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
       label: isZh ? '下载与存储' : 'Downloads & Storage',
       icon: 'folderStack',
       badge: activeQueueCount > 0 ? activeQueueCount : undefined
+    },
+    {
+      id: 'providers',
+      label: isZh ? '算力网关' : 'AI Providers',
+      icon: 'bolt'
     }
   ]
+
+  const handleQueueAction = useCallback(
+    async (
+      action: 'pause' | 'resume' | 'cancel' | 'pause_all' | 'resume_all' | 'cancel_all' | 'clear_finished' | 'remove',
+      taskId?: string
+    ) => {
+      const telaApi = window.directCut?.tela
+      if (!telaApi) return
+      try {
+        if (action === 'pause' && taskId) await telaApi.pauseDownload?.(taskId)
+        else if (action === 'pause_all') await telaApi.pauseDownload?.()
+        else if (action === 'resume' && taskId) await telaApi.resumeDownload?.(taskId)
+        else if (action === 'resume_all') await telaApi.resumeDownload?.()
+        else if (action === 'cancel' && taskId) await telaApi.cancelDownload?.(taskId)
+        else if (action === 'cancel_all') await telaApi.cancelDownload?.()
+        else if (action === 'clear_finished') await telaApi.clearFinishedDownloads?.()
+        else if (action === 'remove' && taskId) await telaApi.removeDownload?.(taskId)
+        const next = await telaApi.getStatus?.()
+        if (next) applyStatusSnapshot(next)
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : String(err), 3000)
+      }
+    },
+    [applyStatusSnapshot, onToast]
+  )
 
   return (
     <div
@@ -519,6 +551,7 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
           isZh={isZh}
           status={status}
           catalog={catalog}
+          queueState={queueState}
           initialPackId={initialPackId}
           packBusyKey={packBusyKey}
           licenseConfirmNode={
@@ -535,21 +568,30 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
             />
           }
           onDownloadPacks={(req, busyKey) => void handleDownloadPacks(req, busyKey)}
+          onQueueAction={(action, taskId) => void handleQueueAction(action, taskId)}
+          onJumpToStorageQueue={() => setSubTab('storage')}
           onReload={reloadPlain}
           onToast={onToast}
         />
       )}
 
       {subTab === 'storage' && (
-        <TelaStorageSubTab
-          isZh={isZh}
-          status={status}
-          catalog={catalog}
-          queueState={queueState}
-          onApplyStatusSnapshot={applyStatusSnapshot}
-          onReload={reloadPlain}
-          onToast={onToast}
-        />
+        <>
+          <TelaStorageSubTab
+            isZh={isZh}
+            status={status}
+            catalog={catalog}
+            queueState={queueState}
+            onApplyStatusSnapshot={applyStatusSnapshot}
+            onReload={reloadPlain}
+            onToast={onToast}
+          />
+          <TelaMusicCard isZh={isZh} onToast={onToast} />
+        </>
+      )}
+
+      {subTab === 'providers' && (
+        <TelaProvidersSubTab isZh={isZh} onToast={onToast} />
       )}
     </div>
   )

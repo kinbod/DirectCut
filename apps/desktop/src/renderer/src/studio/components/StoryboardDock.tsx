@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { buildMediaUrl, isVideoPath, type RenderJob, type StudioShot } from '../studioTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { OvernightHuntModal, type OvernightBatchState, type OvernightDailiesData } from './OvernightHuntModal'
 
 const STORYBOARD_HEIGHT_KEY = 'ds_storyboard_height_v3'
 
@@ -74,6 +75,10 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
   }
   const [showQueue, setShowQueue] = useState(false)
   const [localCollapsed, setLocalCollapsed] = useState(false)
+  const [overnightOpen, setOvernightOpen] = useState(false)
+  const [overnightBusy, setOvernightBusy] = useState(false)
+  const [overnightBatch, setOvernightBatch] = useState<OvernightBatchState | null>(null)
+  const [overnightDailies, setOvernightDailies] = useState<OvernightDailiesData | null>(null)
   const [customHeight, setCustomHeight] = useState<number | null>(() => {
     try {
       const saved = window.localStorage.getItem(STORYBOARD_HEIGHT_KEY)
@@ -198,6 +203,15 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <button
+            type="button"
+            data-testid="btn-v24-open-overnight-hunt"
+            className="btn btn-xs"
+            onClick={() => setOvernightOpen(true)}
+            title={t('v24OvnTitle')}
+          >
+            {t('v24OvnTitle')}
+          </button>
           <button
             type="button"
             className="btn btn-xs"
@@ -426,6 +440,93 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
           )}
         </>
       )}
+      <OvernightHuntModal
+        open={overnightOpen}
+        lang={lang}
+        shotCount={Math.max(1, shots.length)}
+        busy={overnightBusy}
+        batchState={overnightBatch}
+        dailies={overnightDailies}
+        onClose={() => setOvernightOpen(false)}
+        onStart={async (payload) => {
+          setOvernightBusy(true)
+          try {
+            const res = await window.directCut?.callMcpTool?.('batch_render_shots', {
+              action: 'start_overnight',
+              variantsPerShot: payload.variantsPerShot,
+              variationStrategy: payload.strategy,
+              preventSleep: payload.preventSleep,
+              dryRun: false
+            })
+            const data = (res?.data ?? {}) as Record<string, unknown>
+            setOvernightBatch({
+              batchId: typeof data.batchId === 'string' ? data.batchId : undefined,
+              status: res?.ok ? 'running' : 'failed',
+              completed: Number(data.completedVariants ?? 0),
+              total: Number(data.totalVariants ?? payload.variantsPerShot * Math.max(1, shots.length)),
+              sleepBlockerActive: Boolean(data.sleepBlockerActive),
+              error: res?.ok ? undefined : res?.error
+            })
+          } finally {
+            setOvernightBusy(false)
+          }
+        }}
+        onCancel={async (batchId) => {
+          setOvernightBusy(true)
+          try {
+            await window.directCut?.callMcpTool?.('batch_render_shots', {
+              action: 'cancel_overnight',
+              batchId: batchId || overnightBatch?.batchId
+            })
+            setOvernightBatch((prev) => prev ? { ...prev, status: 'cancelled', sleepBlockerActive: false } : null)
+          } finally {
+            setOvernightBusy(false)
+          }
+        }}
+        onRefreshDailies={async () => {
+          setOvernightBusy(true)
+          try {
+            const res = await window.directCut?.callMcpTool?.('batch_render_shots', { action: 'dailies_report' })
+            const data = (res?.data ?? {}) as Record<string, unknown>
+            const shotsRaw = Array.isArray(data.shots) ? data.shots : []
+            const rep: OvernightDailiesData = {
+              generatedAt: typeof data.generatedAt === 'string' ? data.generatedAt : new Date().toISOString(),
+              summaryMarkdown: typeof data.summaryMarkdown === 'string' ? data.summaryMarkdown : undefined,
+              shots: shotsRaw.map((item) => {
+                const s = item as Record<string, unknown>
+                const tops = Array.isArray(s.topTakes) ? s.topTakes : []
+                return {
+                  shotId: String(s.shotId || ''),
+                  shotCode: String(s.shotCode || ''),
+                  shotTitle: String(s.shotTitle || ''),
+                  winnerTakeId: typeof s.winnerTakeId === 'string' ? s.winnerTakeId : undefined,
+                  topTakes: tops.map((tk) => {
+                    const tko = tk as Record<string, unknown>
+                    return {
+                      takeId: String(tko.takeId || tko.id || ''),
+                      score: Number(tko.totalScore ?? tko.score ?? 0),
+                      rank: typeof tko.rank === 'number' ? tko.rank : undefined,
+                      cleanStretch: typeof tko.cleanStretch === 'string' ? tko.cleanStretch : undefined
+                    }
+                  })
+                }
+              })
+            }
+            setOvernightDailies(rep)
+            return rep
+          } finally {
+            setOvernightBusy(false)
+          }
+        }}
+        onApplyWinners={async () => {
+          setOvernightBusy(true)
+          try {
+            await window.directCut?.callMcpTool?.('batch_render_shots', { action: 'apply_dailies_winners' })
+          } finally {
+            setOvernightBusy(false)
+          }
+        }}
+      />
     </section>
   )
 }

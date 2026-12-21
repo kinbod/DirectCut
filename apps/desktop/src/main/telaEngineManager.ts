@@ -428,6 +428,8 @@ export interface TelaEngineManagerOptions {
   diskReserveBytes?: number
   /** 探测已有 `tela.exe` 版本号钩子（默认运行 `tela --version`） */
   versionProber?: (exePath: string) => string | null
+  /** 探测宿主机 CUDA 变体钩子（默认在非隔离生产环境调用 `nvidia-smi` 探测 R580+ / CUDA 13.x） */
+  cudaVariantProber?: () => 'cu128' | 'cu134' | null
   /** 进度事件回调 */
   onProgress?: (event: DownloadProgressEvent) => void
   /** 后台 SHA-256 校验完成单个文件时回调 */
@@ -494,6 +496,7 @@ export class TelaEngineManager {
   private readonly env: NodeJS.ProcessEnv
   private readonly diskSpaceProvider: (targetDir: string) => DiskSpaceInfo
   private readonly versionProber: (exePath: string) => string | null
+  private readonly cudaVariantProber: () => 'cu128' | 'cu134' | null
   private readonly onBackgroundVerifyFile?: (file: RegisteredModelFile) => void
 
   private catalog: ModelCatalog
@@ -513,6 +516,8 @@ export class TelaEngineManager {
     this.queueStatePath = resolve(options.queueStatePath || join(dirname(this.configPath), 'download-queue.json'))
     this.diskSpaceProvider = options.diskSpaceProvider || queryDiskSpace
     this.versionProber = options.versionProber || defaultProbeTelaVersion
+    const isIsolatedTestInstance = Boolean(options.configPath || options.enginesInstallDir)
+    this.cudaVariantProber = options.cudaVariantProber || (isIsolatedTestInstance ? () => null : defaultProbeHostCudaVariant)
     this.onBackgroundVerifyFile = options.onBackgroundVerifyFile
 
     this.catalog = this.loadCatalogFromDisk()
@@ -523,6 +528,16 @@ export class TelaEngineManager {
       network: this.config.network,
       diskSpaceProvider: this.diskSpaceProvider,
       diskReserveBytes: options.diskReserveBytes,
+      resolveTaskUrl: (task) => {
+        if (task.repo && task.remotePath) {
+          return resolveHuggingFaceUrl(
+            { repo: task.repo, remotePath: task.remotePath, revision: task.revision || 'main' },
+            this.config.network,
+            this.catalog
+          )
+        }
+        return null
+      },
       onProgress: (ev) => {
         if (
           ev.task.state === 'completed' ||
@@ -902,7 +917,7 @@ export class TelaEngineManager {
       if (!this.isLicenseAccepted(license.id)) {
         pendingLicenseMap.set(license.id, license)
       }
-      const cuda = this.resolveCudaVariant(request.cudaVariant || 'auto', request.gpu)
+      const cuda = this.resolveCudaVariant(request.cudaVariant || 'auto', request.gpu, rel?.assets)
       const asset = rel?.assets[cuda] || rel?.assets.cu128 || rel?.assets.cu134
       if (asset) {
         totalBytes += asset.approxBytes
@@ -1001,7 +1016,7 @@ export class TelaEngineManager {
       return { ok: false, error: `未在清单中找到 Tela 版本: ${requestedVer}` }
     }
 
-    const cuda = this.resolveCudaVariant(options.cudaVariant || 'auto', options.gpu)
+    const cuda = this.resolveCudaVariant(options.cudaVariant || 'auto', options.gpu, release.assets)
     const asset: TelaReleaseAsset | undefined = release.assets[cuda] || release.assets.cu128 || release.assets.cu134
     if (!asset) {
       return { ok: false, error: `Tela ${release.tag} 缺少 Windows ${cuda} 资产定义` }
@@ -2121,13 +2136,28 @@ export class TelaEngineManager {
     this.invalidateCache()
   }
 
-  private resolveCudaVariant(requested: TelaCudaVariant, gpu?: GpuHardwareProfile): 'cu128' | 'cu134' {
+  private resolveCudaVariant(
+    requested: TelaCudaVariant,
+    gpu?: GpuHardwareProfile,
+    availableAssets?: Partial<Record<'cu128' | 'cu134', TelaReleaseAsset>>
+  ): 'cu128' | 'cu134' {
     if (requested === 'cu128' || requested === 'cu134') return requested
+    let detected: 'cu128' | 'cu134' | null = null
     if (gpu?.driverVersion) {
       const major = Number.parseFloat(gpu.driverVersion)
-      if (Number.isFinite(major) && major >= 580) return 'cu134'
+      if (Number.isFinite(major)) {
+        detected = major >= 580 ? 'cu134' : 'cu128'
+      }
     }
-    return 'cu128'
+    if (!detected) {
+      detected = this.cudaVariantProber()
+    }
+    const preferred = detected || 'cu128'
+    if (availableAssets && !availableAssets[preferred]) {
+      if (availableAssets.cu134) return 'cu134'
+      if (availableAssets.cu128) return 'cu128'
+    }
+    return preferred
   }
 
   private locateTelaExeInDir(rootDir: string): string | null {
@@ -2398,6 +2428,51 @@ export class TelaEngineManager {
 }
 
 const probedTelaVersionCache = new Map<string, { mtimeMs: number; version: string | null }>()
+let probedHostCudaVariantCache: { checked: boolean; variant: 'cu128' | 'cu134' | null } = {
+  checked: false,
+  variant: null
+}
+
+/** 从 `nvidia-smi` 输出解析推荐 CUDA 发行变体（支持新驱动 `CUDA UMD Version` 与传统 `CUDA Version` / `Driver Version`） */
+export function parseCudaVariantFromNvidiaSmiOutput(smiText: string): 'cu128' | 'cu134' | null {
+  const text = smiText || ''
+  if (!text.trim()) return null
+  const cudaMatch = /CUDA(?:\s+UMD)?\s+Version:\s*(\d+(?:\.\d+)?)/i.exec(text)
+  if (cudaMatch) {
+    const cudaVer = Number.parseFloat(cudaMatch[1])
+    if (Number.isFinite(cudaVer)) {
+      return cudaVer >= 13.0 ? 'cu134' : 'cu128'
+    }
+  }
+  const driverMatch = /(?:Driver|KMD)\s+Version:\s*(\d+(?:\.\d+)?)/i.exec(text) || /^\s*(\d{3}(?:\.\d+)?)\s*$/m.exec(text)
+  if (driverMatch) {
+    const major = Number.parseFloat(driverMatch[1])
+    if (Number.isFinite(major)) {
+      if (major >= 580) return 'cu134'
+      if (major >= 570) return 'cu128'
+    }
+  }
+  return null
+}
+
+/** 探测宿主机 `nvidia-smi` 推荐的 CUDA 构建变体（模块级缓存，失败静默返回 `null`） */
+function defaultProbeHostCudaVariant(): 'cu128' | 'cu134' | null {
+  if (probedHostCudaVariantCache.checked) return probedHostCudaVariantCache.variant
+  let variant: 'cu128' | 'cu134' | null = null
+  try {
+    const out = execFileSync('nvidia-smi', [], {
+      encoding: 'utf-8',
+      timeout: 2500,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    variant = parseCudaVariantFromNvidiaSmiOutput(out)
+  } catch {
+    variant = null
+  }
+  probedHostCudaVariantCache = { checked: true, variant }
+  return variant
+}
 
 /** 默认通过 `tela --version` 探测版本号（按 `(exePath, mtimeMs)` 缓存，避免主线程重复同步 spawn） */
 function defaultProbeTelaVersion(exePath: string): string | null {

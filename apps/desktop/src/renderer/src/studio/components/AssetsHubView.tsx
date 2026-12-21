@@ -1,10 +1,12 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React from 'react'
+import React, { useState } from 'react'
 import type { AssetKind, StudioAsset } from '../studioTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
+import { StudioIcon } from '../../components/Icons'
 import { AssetBrowser, type UpscaleTarget } from './AssetBrowser'
+import { SeriesBibleModal } from './SeriesBibleModal'
 
 export interface AssetsHubViewProps {
   assets: StudioAsset[]
@@ -47,9 +49,11 @@ export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
   onDeleteAsset,
   onKindTabChange
 }) => {
-  const { lang: activeLang } = useStudioI18n(lang)
+  const { lang: activeLang, t } = useStudioI18n(lang)
+  const [bibleOpen, setBibleOpen] = useState(false)
 
   return (
+    <>
     <AssetBrowser
       variant="full"
       lang={activeLang}
@@ -60,6 +64,17 @@ export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
       busy={busy}
       regionTestId="view-assets-hub"
       searchTestId="assets-hub-search"
+      headerExtraActions={
+        <button
+          type="button"
+          className="btn btn-xs"
+          data-testid="btn-open-series-bible"
+          disabled={busy}
+          onClick={() => setBibleOpen(true)}
+        >
+          <StudioIcon name="layers" size={12} /> {t('sbOpenBtn')}
+        </button>
+      }
       onSelectAsset={onSelectAsset}
       onImportAsset={onImportAsset}
       onGotoImageStudio={onGotoImageStudio}
@@ -73,5 +88,12 @@ export const AssetsHubView: React.FC<AssetsHubViewProps> = ({
       onDeleteAsset={onDeleteAsset}
       onKindTabChange={onKindTabChange}
     />
+    <SeriesBibleModal
+      lang={activeLang}
+      open={bibleOpen}
+      onClose={() => setBibleOpen(false)}
+      onNotify={() => {}}
+    />
+    </>
   )
 }

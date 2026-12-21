@@ -79,7 +79,7 @@ export const TelaFirstRunWizard: React.FC<TelaFirstRunWizardProps> = ({
     status?.configured && status.meetsMinVersion ? 'keep' : 'install'
   )
   const [selectedVersion, setSelectedVersion] = useState<string>(
-    status?.recommendedTelaVersion || '0.5.24'
+    status?.recommendedTelaVersion || '0.5.26'
   )
   const [cudaVariant, setCudaVariant] = useState<TelaCudaVariant>('cu128')
   const [includeW4a4, setIncludeW4a4] = useState(false)

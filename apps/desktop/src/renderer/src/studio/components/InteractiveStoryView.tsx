@@ -26,6 +26,7 @@ export interface InteractiveStoryViewProps {
   onRefreshState: () => Promise<void>
   onOpenShotInVideo?: (shotId: string) => void
   onNotify: (msg: string, err?: boolean) => void
+  topBanner?: React.ReactNode
   lang?: UILanguage
 }
 
@@ -291,6 +292,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
   onRefreshState,
   onOpenShotInVideo,
   onNotify,
+  topBanner,
   lang
 }) => {
   const { lang: activeLang, t } = useStudioI18n(lang)
@@ -739,6 +741,7 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
           </>
         }
       />
+      {topBanner}
 
       {/* Three-column Workspace */}
       <div className="ist-layout">

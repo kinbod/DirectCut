@@ -6,7 +6,6 @@ import { createHash } from 'crypto'
 import {
   copyFileSync,
   createReadStream,
-  createWriteStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -27,8 +26,13 @@ import type {
   ModelKind,
   ModelMirrorMode
 } from '../shared/desktopContracts'
+import {
+  createDefaultNetworkSettings,
+  type DownloadQueueState,
+  type DownloadTask
+} from '../shared/telaEngineTypes'
 import { getNativeAddon, getOnnxRuntimeStatusSafe } from './nativeBridge'
-import { computeFileSha256 } from './telaDownloadEngine'
+import { computeFileSha256, TelaDownloadEngine } from './telaDownloadEngine'
 
 export type { ModelBundleFileSpec, ModelDownloadProgress, ModelKind, ModelMirrorMode }
 
@@ -118,6 +122,7 @@ export interface ModelManagerSnapshot {
   totalBytes: number
   active: Partial<Record<ModelKind, string>>
   items: ModelListItem[]
+  queue: DownloadQueueState
 }
 
 export const BUILTIN_MODEL_CATALOG: ReadonlyArray<ModelCatalogSpec> = [
@@ -817,23 +822,6 @@ function isAllowedModelUrl(urlStr: string, hasCustomBase: boolean): boolean {
   }
 }
 
-function isSafeRedirectedModelUrl(urlStr: string, hasCustomBase: boolean): boolean {
-  try {
-    const u = new URL(urlStr)
-    if (u.protocol === 'https:') return true
-    if (
-      hasCustomBase &&
-      u.protocol === 'http:' &&
-      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]')
-    ) {
-      return true
-    }
-    return false
-  } catch {
-    return false
-  }
-}
-
 function normalizePathForCompare(p: string): string {
   let resolved = resolve(p)
   try {
@@ -853,14 +841,42 @@ function isPathStrictlyInsideDir(rootDir: string, targetPath: string): boolean {
   return !parts.includes('..')
 }
 
+function mapTaskStateToModelState(state: DownloadTask['state']): ModelDownloadProgress['state'] {
+  switch (state) {
+    case 'queued':
+      return 'queued'
+    case 'downloading':
+    case 'extracting':
+      return 'downloading'
+    case 'paused':
+      return 'paused'
+    case 'verifying':
+      return 'verifying'
+    case 'completed':
+      return 'done'
+    case 'cancelled':
+      return 'cancelled'
+    case 'failed':
+      return 'error'
+  }
+}
+
 export class DesktopModelManager {
   private mirror: ModelMirrorMode
   private customOnnxRuntimePath?: string
-  private activeDownloads = new Map<string, { ac: AbortController; progress: ModelDownloadProgress }>()
+  private activeDownloads = new Map<string, Promise<{ ok: boolean; paused?: boolean; error?: string; snapshot: ModelManagerSnapshot }>>()
+  private progressCache = new Map<string, ModelDownloadProgress>()
+  private dlEngine: TelaDownloadEngine | null = null
+  private dlEngineDir = ''
   private onProgress: (ev: ModelDownloadProgress) => void
+  private onQueueChange?: (queue: DownloadQueueState) => void
 
-  constructor(onProgress: (ev: ModelDownloadProgress) => void) {
+  constructor(
+    onProgress: (ev: ModelDownloadProgress) => void,
+    onQueueChange?: (queue: DownloadQueueState) => void
+  ) {
     this.onProgress = onProgress
+    this.onQueueChange = onQueueChange
     const prefs = loadModelPrefs()
     this.mirror = prefs.mirror
     this.customOnnxRuntimePath = prefs.onnxRuntimePath
@@ -870,8 +886,189 @@ export class DesktopModelManager {
     }
   }
 
+  private buildEngineNetworkSettings() {
+    const base = createDefaultNetworkSettings()
+    return {
+      ...base,
+      hfSourceMode: this.mirror === 'hf-mirror' ? ('mirror' as const) : ('official' as const),
+      hfMirrorId: 'hf-mirror',
+      maxConcurrentFiles: 2,
+      chunkConcurrency: 4
+    }
+  }
+
+  private ensureDownloadEngine(): TelaDownloadEngine {
+    const modelsDir = resolve(resolveModelsDir())
+    if (this.dlEngine && this.dlEngineDir === modelsDir) {
+      return this.dlEngine
+    }
+    this.dlEngineDir = modelsDir
+    const queueStatePath = join(modelsDir, 'download-queue.json')
+    const engine = new TelaDownloadEngine({
+      queueStatePath,
+      network: this.buildEngineNetworkSettings(),
+      diskReserveBytes: 16 * 1024 * 1024,
+      resolveTaskUrl: (task) => {
+        if (!task.modelId) return null
+        const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === task.modelId)
+        if (!spec) return null
+        if (spec.bundleFiles && spec.bundleFiles.length > 0) {
+          const bf = spec.bundleFiles.find((f) => f.filename === task.filename)
+          if (!bf) return null
+          const resolved = this.resolveDownloadUrlForPath(bf.hfPath, bf.filename)
+          if (!isAllowedModelUrl(resolved.url, resolved.hasCustomBase)) return null
+          return { url: resolved.url, allowLocalhost: resolved.hasCustomBase }
+        }
+        const resolved = this.resolveDownloadUrl(spec)
+        if (!isAllowedModelUrl(resolved.url, resolved.hasCustomBase)) return null
+        return { url: resolved.url, allowLocalhost: resolved.hasCustomBase }
+      },
+      onProgress: (ev) => {
+        const modelId = ev.task.modelId
+        if (modelId) {
+          const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === modelId)
+          if (spec && (!spec.bundleFiles || spec.bundleFiles.length === 0)) {
+            const mapped: ModelDownloadProgress = {
+              id: modelId,
+              taskId: ev.task.id,
+              state: mapTaskStateToModelState(ev.task.state),
+              downloadedBytes: ev.task.downloadedBytes,
+              totalBytes: ev.task.totalBytes || spec.approxBytes,
+              speedBps: ev.task.speedBytesPerSec,
+              etaSec: ev.task.etaSec,
+              supportsRange: ev.task.supportsRange,
+              progress: ev.task.progress,
+              ...(ev.task.errorMessage ? { error: ev.task.errorMessage } : {})
+            }
+            if (mapped.state === 'done' || mapped.state === 'cancelled') {
+              this.progressCache.delete(modelId)
+            } else {
+              this.progressCache.set(modelId, mapped)
+            }
+            this.onProgress(mapped)
+          } else if (spec && spec.bundleFiles && spec.bundleFiles.length > 0) {
+            const agg = this.buildBundleProgress(spec, ev.queue)
+            if (agg) {
+              if (agg.state === 'done' || agg.state === 'cancelled') {
+                this.progressCache.delete(modelId)
+              } else {
+                this.progressCache.set(modelId, agg)
+              }
+              this.onProgress(agg)
+            }
+          }
+        }
+        this.onQueueChange?.(ev.queue)
+      }
+    })
+    engine.restoreQueue({ autoResume: false })
+    this.dlEngine = engine
+    return engine
+  }
+
+  private getTaskIdsForModel(modelId: string, queue: DownloadQueueState): string[] {
+    const prefix = `local_model:${modelId}`
+    return queue.tasks
+      .filter((t) => t.modelId === modelId || t.id === prefix || t.id.startsWith(`${prefix}:`))
+      .map((t) => t.id)
+  }
+
+  private buildBundleProgress(spec: ModelCatalogSpec, queue: DownloadQueueState): ModelDownloadProgress | undefined {
+    const bundleFiles = spec.bundleFiles || []
+    if (bundleFiles.length === 0) return undefined
+    const tasks = queue.tasks.filter(
+      (t) => t.modelId === spec.id || t.id.startsWith(`local_model:${spec.id}:`)
+    )
+    if (tasks.length === 0) return undefined
+
+    const approxTotal = bundleFiles.reduce((sum, bf) => sum + (bf.approxBytes || 0), 0) || spec.approxBytes
+    let totalBytes = 0
+    let downloadedBytes = 0
+    let speedBps = 0
+    let anyActive = false
+    let anyVerifying = false
+    let anyQueued = false
+    let anyPaused = false
+    let anyFailed = false
+    let allCompleted = true
+    let allCancelled = true
+    let firstErr: string | undefined
+    let anyRange = false
+
+    const byFilename = new Map(tasks.map((t) => [t.filename, t]))
+    const bundleDir = join(resolveModelsDir(), spec.id)
+
+    for (const bf of bundleFiles) {
+      const t = byFilename.get(bf.filename)
+      if (t) {
+        totalBytes += t.totalBytes > 0 ? t.totalBytes : bf.approxBytes
+        downloadedBytes += Math.min(t.downloadedBytes, t.totalBytes > 0 ? t.totalBytes : Math.max(bf.approxBytes, t.downloadedBytes))
+        speedBps += t.speedBytesPerSec
+        if (t.supportsRange) anyRange = true
+        if (t.state === 'downloading' || t.state === 'extracting') anyActive = true
+        if (t.state === 'verifying') anyVerifying = true
+        if (t.state === 'queued') anyQueued = true
+        if (t.state === 'paused') anyPaused = true
+        if (t.state === 'failed') {
+          anyFailed = true
+          if (!firstErr && t.errorMessage) firstErr = t.errorMessage
+        }
+        if (t.state !== 'completed') allCompleted = false
+        if (t.state !== 'cancelled') allCancelled = false
+      } else {
+        const finalPath = join(bundleDir, bf.filename)
+        if (existsSync(finalPath)) {
+          const sz = (() => {
+            try { return statSync(finalPath).size } catch { return bf.approxBytes }
+          })()
+          totalBytes += sz
+          downloadedBytes += sz
+          allCancelled = false
+        } else {
+          totalBytes += bf.approxBytes
+          allCompleted = false
+          allCancelled = false
+        }
+      }
+    }
+
+    const effTotal = Math.max(totalBytes, approxTotal, downloadedBytes)
+    const state: ModelDownloadProgress['state'] = anyActive
+      ? 'downloading'
+      : anyVerifying
+        ? 'verifying'
+        : anyQueued
+          ? 'queued'
+          : anyPaused
+            ? 'paused'
+            : anyFailed
+              ? 'error'
+              : allCompleted
+                ? 'done'
+                : allCancelled
+                  ? 'cancelled'
+                  : 'paused'
+    const remaining = Math.max(0, effTotal - downloadedBytes)
+    return {
+      id: spec.id,
+      taskId: tasks[0]?.id,
+      state,
+      downloadedBytes,
+      totalBytes: effTotal,
+      speedBps,
+      etaSec: anyActive && speedBps > 0 ? Math.ceil(remaining / speedBps) : null,
+      supportsRange: anyRange,
+      progress: allCompleted ? 1 : effTotal > 0 ? Math.min(0.99, downloadedBytes / effTotal) : 0,
+      ...(firstErr ? { error: firstErr } : {})
+    }
+  }
+
   getCustomOnnxRuntimePath(): string | undefined {
     return this.customOnnxRuntimePath
+  }
+
+  getDownloadQueue(): DownloadQueueState {
+    return this.ensureDownloadEngine().getQueueState()
   }
 
   getSnapshot(): ModelManagerSnapshot {
@@ -883,13 +1080,38 @@ export class DesktopModelManager {
     }
     const customBase = getBrandEnv('MODEL_BASE_URL') || undefined
     const onnxRuntime = detectOnnxRuntimeStatus(this.customOnnxRuntimePath)
+    const queue = this.ensureDownloadEngine().getQueueState()
 
     let totalBytes = 0
     const items: ModelListItem[] = BUILTIN_MODEL_CATALOG.map((spec) => {
       const rec = reg.installed[spec.id]
       const installed = Boolean(rec && existsSync(rec.path))
       if (installed && rec) totalBytes += rec.bytes
-      const dl = this.activeDownloads.get(spec.id)?.progress
+
+      let dl: ModelDownloadProgress | undefined = this.progressCache.get(spec.id)
+      if (!installed) {
+        if (spec.bundleFiles && spec.bundleFiles.length > 0) {
+          const fromQ = this.buildBundleProgress(spec, queue)
+          if (fromQ && fromQ.state !== 'done' && fromQ.state !== 'cancelled') dl = fromQ
+        } else {
+          const t = queue.tasks.find((item) => item.id === `local_model:${spec.id}` || item.modelId === spec.id)
+          if (t && t.state !== 'completed' && t.state !== 'cancelled') {
+            dl = {
+              id: spec.id,
+              taskId: t.id,
+              state: mapTaskStateToModelState(t.state),
+              downloadedBytes: t.downloadedBytes,
+              totalBytes: t.totalBytes || spec.approxBytes,
+              speedBps: t.speedBytesPerSec,
+              etaSec: t.etaSec,
+              supportsRange: t.supportsRange,
+              progress: t.progress,
+              ...(t.errorMessage ? { error: t.errorMessage } : {})
+            }
+          }
+        }
+      }
+
       return {
         ...spec,
         installed,
@@ -911,12 +1133,16 @@ export class DesktopModelManager {
       onnxRuntime,
       totalBytes,
       active: reg.active,
-      items
+      items,
+      queue
     }
   }
 
   setMirror(mirror: ModelMirrorMode): ModelManagerSnapshot {
     this.mirror = mirror === 'hf-mirror' ? 'hf-mirror' : 'official'
+    if (this.dlEngine) {
+      this.dlEngine.updateNetworkSettings(this.buildEngineNetworkSettings())
+    }
     saveModelPrefs({
       mirror: this.mirror,
       ...(this.customOnnxRuntimePath ? { onnxRuntimePath: this.customOnnxRuntimePath } : {})
@@ -999,209 +1225,70 @@ export class DesktopModelManager {
     return this.resolveDownloadUrlForPath(`${spec.repo}/${spec.repoFile}`, spec.filename, spec.directUrl)
   }
 
-  private async streamDownloadToPart(
-    url: string,
-    hasCustomBase: boolean,
-    tmpPath: string,
-    ac: AbortController,
-    onChunkBytes: (deltaBytes: number, headerContentLen: number) => void
-  ): Promise<{ downloadedBytes: number; sha256: string }> {
-    const resp = await fetch(url, {
-      signal: ac.signal,
-      redirect: 'follow',
-      headers: { 'User-Agent': `${BRAND_NAME}/1.5.0` }
-    })
-    if (!resp.ok || !resp.body) {
-      throw new Error(`HTTP ${resp.status}`)
-    }
-    if (resp.url && !isSafeRedirectedModelUrl(resp.url, hasCustomBase)) {
-      try {
-        await resp.body.cancel()
-      } catch {
-        // ignore body cancel error
-      }
-      throw new Error(`Blocked insecure redirect URL: ${resp.url}`)
-    }
-    const contentType = (resp.headers.get('content-type') || '').toLowerCase()
-    if (contentType.includes('text/html')) {
-      try {
-        await resp.body.cancel()
-      } catch {
-        // ignore body cancel error
-      }
-      throw new Error('Unexpected HTML error page received instead of model binary')
-    }
-    const headerLen = Number(resp.headers.get('content-length') || 0)
-    const hash = createHash('sha256')
-    const out = createWriteStream(tmpPath)
-    let writeErr: Error | null = null
-    out.on('error', (e) => {
-      if (!writeErr) writeErr = e instanceof Error ? e : new Error(String(e))
-    })
-    const reader = resp.body.getReader()
-    let downloadedBytes = 0
-
-    try {
-      while (true) {
-        if (writeErr) throw writeErr
-        const { done, value } = await reader.read()
-        if (done) break
-        if (!value) continue
-        if (writeErr) throw writeErr
-        const buf = Buffer.from(value)
-        hash.update(buf)
-        if (!out.write(buf)) {
-          await new Promise<void>((res, rej) => {
-            if (writeErr) {
-              rej(writeErr)
-              return
-            }
-            const onDrain = (): void => {
-              out.off('error', onErr)
-              out.off('close', onClose)
-              res()
-            }
-            const onErr = (err: Error): void => {
-              out.off('drain', onDrain)
-              out.off('close', onClose)
-              rej(err)
-            }
-            const onClose = (): void => {
-              out.off('drain', onDrain)
-              out.off('error', onErr)
-              rej(writeErr || new Error('Output stream closed unexpectedly'))
-            }
-            out.once('drain', onDrain)
-            out.once('error', onErr)
-            out.once('close', onClose)
-          })
-        }
-        downloadedBytes += buf.byteLength
-        onChunkBytes(buf.byteLength, headerLen)
-      }
-    } finally {
-      if (writeErr || out.destroyed) {
-        out.destroy()
-      } else {
-        await new Promise<void>((res) => {
-          const doneClose = (): void => {
-            out.off('finish', doneClose)
-            out.off('error', doneClose)
-            out.off('close', doneClose)
-            res()
-          }
-          out.once('finish', doneClose)
-          out.once('error', doneClose)
-          out.once('close', doneClose)
-          out.end()
-        })
-      }
-    }
-
-    if (writeErr) throw writeErr
-    if (ac.signal.aborted) throw new Error('CANCELLED')
-    if (downloadedBytes <= 0) throw new Error('Downloaded model file is empty')
-    return { downloadedBytes, sha256: hash.digest('hex') }
-  }
-
   private emitProgress(ev: ModelDownloadProgress): void {
-    const slot = this.activeDownloads.get(ev.id)
-    if (slot) slot.progress = ev
+    if (ev.state === 'done' || ev.state === 'cancelled') {
+      this.progressCache.delete(ev.id)
+    } else {
+      this.progressCache.set(ev.id, ev)
+    }
     this.onProgress(ev)
   }
 
-  async downloadModel(id: string): Promise<{ ok: boolean; error?: string; snapshot: ModelManagerSnapshot }> {
-    const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === id)
-    if (!spec) {
-      return { ok: false, error: `Unknown model id: ${id}`, snapshot: this.getSnapshot() }
-    }
-    if (this.activeDownloads.has(id)) {
-      return { ok: false, error: 'Model is already downloading', snapshot: this.getSnapshot() }
-    }
-
+  private async runDownloadModelInternal(
+    spec: ModelCatalogSpec,
+    taskIds: string[]
+  ): Promise<{ ok: boolean; paused?: boolean; error?: string; snapshot: ModelManagerSnapshot }> {
+    const engine = this.ensureDownloadEngine()
+    const id = spec.id
     const dir = resolveModelsDir()
-    mkdirSync(dir, { recursive: true })
 
-    // Multi-file atomic bundle download path
-    if (spec.bundleFiles && spec.bundleFiles.length > 0) {
-      const resolvedFiles = spec.bundleFiles.map((bf) => {
-        const { url, hasCustomBase } = this.resolveDownloadUrlForPath(bf.hfPath, bf.filename)
-        return { bf, url, hasCustomBase }
-      })
-      for (const rf of resolvedFiles) {
-        if (!isAllowedModelUrl(rf.url, rf.hasCustomBase)) {
-          return { ok: false, error: `Blocked untrusted model URL: ${rf.url}`, snapshot: this.getSnapshot() }
+    try {
+      if (spec.bundleFiles && spec.bundleFiles.length > 0) {
+        const bundleDir = join(dir, spec.id)
+        const settled = await Promise.all(taskIds.map((tid) => engine.waitForTask(tid)))
+
+        const anyPaused = settled.some((t) => t.state === 'paused')
+        const anyCancelled = settled.some((t) => t.state === 'cancelled')
+        const failedTask = settled.find((t) => t.state === 'failed')
+        if (anyPaused) {
+          const agg = this.buildBundleProgress(spec, engine.getQueueState())
+          if (agg) this.emitProgress(agg)
+          return { ok: false, paused: true, error: 'Download paused', snapshot: this.getSnapshot() }
         }
-      }
-
-      const bundleDir = join(dir, spec.id)
-      const bundleDirExisted = existsSync(bundleDir)
-      mkdirSync(bundleDir, { recursive: true })
-
-      const ac = new AbortController()
-      const approxTotal = spec.bundleFiles.reduce((sum, bf) => sum + (bf.approxBytes || 0), 0) || spec.approxBytes
-      const initProg: ModelDownloadProgress = {
-        id,
-        state: 'downloading',
-        downloadedBytes: 0,
-        totalBytes: approxTotal,
-        speedBps: 0,
-        progress: 0
-      }
-      this.activeDownloads.set(id, { ac, progress: initProg })
-      this.emitProgress(initProg)
-
-      const stagedParts: Array<{ tmpPath: string; finalPath: string; filename: string; sha256: string; bytes: number }> = []
-      const startedAt = Date.now()
-      let cumulativeDownloaded = 0
-      let lastEmit = 0
-
-      try {
-        for (const { bf, url, hasCustomBase } of resolvedFiles) {
-          const finalPath = join(bundleDir, bf.filename)
-          const tmpPath = `${finalPath}.${process.pid}.${Date.now()}.part`
-          stagedParts.push({ tmpPath, finalPath, filename: bf.filename, sha256: '', bytes: 0 })
-          const curEntry = stagedParts[stagedParts.length - 1]
-          const res = await this.streamDownloadToPart(url, hasCustomBase, tmpPath, ac, (deltaBytes) => {
-            cumulativeDownloaded += deltaBytes
-            const now = Date.now()
-            if (now - lastEmit >= 120) {
-              lastEmit = now
-              const elapsedSec = Math.max(0.05, (now - startedAt) / 1000)
-              const estTotal = Math.max(approxTotal, cumulativeDownloaded)
-              this.emitProgress({
-                id,
-                state: 'downloading',
-                downloadedBytes: cumulativeDownloaded,
-                totalBytes: estTotal,
-                speedBps: Math.round(cumulativeDownloaded / elapsedSec),
-                progress: estTotal > 0 ? Math.min(0.98, cumulativeDownloaded / estTotal) : 0.5
-              })
-            }
+        if (anyCancelled) {
+          this.progressCache.delete(id)
+          this.onProgress({
+            id,
+            state: 'cancelled',
+            downloadedBytes: 0,
+            totalBytes: spec.approxBytes,
+            speedBps: 0,
+            progress: 0
           })
-          if (bf.sha256 && res.sha256.toLowerCase() !== bf.sha256.toLowerCase()) {
-            throw new Error(`SHA-256 mismatch for ${bf.filename} (got ${res.sha256.slice(0, 12)}…)`)
-          }
-          curEntry.sha256 = res.sha256
-          curEntry.bytes = res.downloadedBytes
+          return { ok: false, error: 'Download cancelled', snapshot: this.getSnapshot() }
+        }
+        if (failedTask) {
+          const errMsg = failedTask.errorMessage || `Failed to download ${failedTask.filename}`
+          const agg = this.buildBundleProgress(spec, engine.getQueueState())
+          if (agg) this.emitProgress({ ...agg, state: 'error', error: errMsg })
+          return { ok: false, error: errMsg, snapshot: this.getSnapshot() }
         }
 
-        this.emitProgress({
-          id,
-          state: 'verifying',
-          downloadedBytes: cumulativeDownloaded,
-          totalBytes: cumulativeDownloaded || approxTotal,
-          speedBps: 0,
-          progress: 0.99
-        })
-
+        // 全部子文件已通过单文件 SHA-256 并原子落盘，计算 Bundle manifestHash 并登记
         const manifestHash = createHash('sha256')
         let finalBytes = 0
-        for (const st of stagedParts) {
-          renameSync(st.tmpPath, st.finalPath)
-          const fsz = statSync(st.finalPath).size
+        for (const bf of spec.bundleFiles) {
+          const fpath = join(bundleDir, bf.filename)
+          if (!existsSync(fpath)) {
+            throw new Error(`Missing bundle file after download: ${bf.filename}`)
+          }
+          const fsz = statSync(fpath).size
+          const fsha = await computeFileSha256(fpath)
+          if (bf.sha256 && fsha.toLowerCase() !== bf.sha256.toLowerCase()) {
+            throw new Error(`SHA-256 mismatch for ${bf.filename} (got ${fsha.slice(0, 12)}…)`)
+          }
           finalBytes += fsz
-          manifestHash.update(`${st.filename}:${st.sha256}\n`)
+          manifestHash.update(`${bf.filename}:${fsha}\n`)
         }
         const bundleSha = manifestHash.digest('hex')
 
@@ -1221,7 +1308,7 @@ export class DesktopModelManager {
         }
         writeModelRegistry(reg)
 
-        this.activeDownloads.delete(id)
+        this.progressCache.delete(id)
         this.onProgress({
           id,
           state: 'done',
@@ -1231,100 +1318,30 @@ export class DesktopModelManager {
           progress: 1
         })
         return { ok: true, snapshot: this.getSnapshot() }
-      } catch (err) {
-        for (const st of stagedParts) {
-          try {
-            if (existsSync(st.tmpPath)) unlinkSync(st.tmpPath)
-          } catch {
-            // ignore cleanup failure
-          }
-        }
-        if (!bundleDirExisted) {
-          try {
-            if (existsSync(bundleDir) && readdirSync(bundleDir).length === 0) {
-              rmSync(bundleDir, { recursive: true, force: true })
-            }
-          } catch {
-            // ignore cleanup failure
-          }
-        }
-        const isCancelled =
-          ac.signal.aborted || (err instanceof Error && (err.name === 'AbortError' || err.message === 'CANCELLED'))
-        const errMsg = isCancelled ? 'Download cancelled' : err instanceof Error ? err.message : String(err)
-        this.activeDownloads.delete(id)
-        this.onProgress({
-          id,
-          state: isCancelled ? 'cancelled' : 'error',
-          downloadedBytes: 0,
-          totalBytes: approxTotal,
-          speedBps: 0,
-          progress: 0,
-          error: isCancelled ? undefined : errMsg
-        })
+      }
+
+      // 单文件模型路径
+      const taskId = taskIds[0]
+      const task = await engine.waitForTask(taskId)
+      if (task.state === 'paused') {
+        return { ok: false, paused: true, error: 'Download paused', snapshot: this.getSnapshot() }
+      }
+      if (task.state === 'cancelled') {
+        this.progressCache.delete(id)
+        return { ok: false, error: 'Download cancelled', snapshot: this.getSnapshot() }
+      }
+      if (task.state !== 'completed') {
+        const errMsg = task.errorMessage || `Download failed (${task.state})`
         return { ok: false, error: errMsg, snapshot: this.getSnapshot() }
       }
-    }
 
-    const { url, hasCustomBase } = this.resolveDownloadUrl(spec)
-    if (!isAllowedModelUrl(url, hasCustomBase)) {
-      return { ok: false, error: `Blocked untrusted model URL: ${url}`, snapshot: this.getSnapshot() }
-    }
-
-    const targetPath = join(dir, spec.filename)
-    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.part`
-
-    const ac = new AbortController()
-    const initProg: ModelDownloadProgress = {
-      id,
-      state: 'downloading',
-      downloadedBytes: 0,
-      totalBytes: spec.approxBytes,
-      speedBps: 0,
-      progress: 0
-    }
-    this.activeDownloads.set(id, { ac, progress: initProg })
-    this.emitProgress(initProg)
-
-    try {
-      const startedAt = Date.now()
-      let downloadedBytes = 0
-      let totalBytes = spec.approxBytes
-      let lastEmit = 0
-
-      const dl = await this.streamDownloadToPart(url, hasCustomBase, tmpPath, ac, (deltaBytes, headerLen) => {
-        if (headerLen > 0) totalBytes = headerLen
-        downloadedBytes += deltaBytes
-        const now = Date.now()
-        if (now - lastEmit >= 120) {
-          lastEmit = now
-          const elapsedSec = Math.max(0.05, (now - startedAt) / 1000)
-          this.emitProgress({
-            id,
-            state: 'downloading',
-            downloadedBytes,
-            totalBytes,
-            speedBps: Math.round(downloadedBytes / elapsedSec),
-            progress: totalBytes > 0 ? Math.min(0.99, downloadedBytes / totalBytes) : 0.5
-          })
-        }
-      })
-
-      this.emitProgress({
-        id,
-        state: 'verifying',
-        downloadedBytes: dl.downloadedBytes,
-        totalBytes: dl.downloadedBytes || totalBytes,
-        speedBps: 0,
-        progress: 0.99
-      })
-
-      const sha256 = dl.sha256
+      const targetPath = task.targetPath
+      const finalBytes = statSync(targetPath).size
+      const sha256 = task.actualSha256 || (await computeFileSha256(targetPath))
       if (spec.expectedSha256 && sha256.toLowerCase() !== spec.expectedSha256.toLowerCase()) {
+        try { unlinkSync(targetPath) } catch { /* ignore */ }
         throw new Error(`SHA-256 mismatch (got ${sha256.slice(0, 12)}…)`)
       }
-
-      renameSync(tmpPath, targetPath)
-      const finalBytes = statSync(targetPath).size
 
       const reg = readModelRegistry()
       reg.mirror = this.mirror
@@ -1342,9 +1359,10 @@ export class DesktopModelManager {
       }
       writeModelRegistry(reg)
 
-      this.activeDownloads.delete(id)
+      this.progressCache.delete(id)
       this.onProgress({
         id,
+        taskId,
         state: 'done',
         downloadedBytes: finalBytes,
         totalBytes: finalBytes,
@@ -1353,32 +1371,243 @@ export class DesktopModelManager {
       })
       return { ok: true, snapshot: this.getSnapshot() }
     } catch (err) {
-      try {
-        if (existsSync(tmpPath)) unlinkSync(tmpPath)
-      } catch {
-        // ignore cleanup failure
-      }
-      const isCancelled = ac.signal.aborted || (err instanceof Error && (err.name === 'AbortError' || err.message === 'CANCELLED'))
-      const errMsg = isCancelled ? 'Download cancelled' : err instanceof Error ? err.message : String(err)
-      this.activeDownloads.delete(id)
-      this.onProgress({
+      const errMsg = err instanceof Error ? err.message : String(err)
+      this.emitProgress({
         id,
-        state: isCancelled ? 'cancelled' : 'error',
+        state: 'error',
         downloadedBytes: 0,
         totalBytes: spec.approxBytes,
         speedBps: 0,
         progress: 0,
-        error: isCancelled ? undefined : errMsg
+        error: errMsg
       })
       return { ok: false, error: errMsg, snapshot: this.getSnapshot() }
+    } finally {
+      this.activeDownloads.delete(id)
     }
   }
 
+  enqueueDownload(id: string): { ok: boolean; taskIds: string[]; error?: string; snapshot: ModelManagerSnapshot } {
+    const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === id)
+    if (!spec) {
+      return { ok: false, taskIds: [], error: `Unknown model id: ${id}`, snapshot: this.getSnapshot() }
+    }
+
+    const dir = resolveModelsDir()
+    mkdirSync(dir, { recursive: true })
+    const engine = this.ensureDownloadEngine()
+    engine.updateNetworkSettings(this.buildEngineNetworkSettings())
+
+    const taskIds: string[] = []
+    if (spec.bundleFiles && spec.bundleFiles.length > 0) {
+      const bundleDir = join(dir, spec.id)
+      mkdirSync(bundleDir, { recursive: true })
+      for (const bf of spec.bundleFiles) {
+        const finalPath = join(bundleDir, bf.filename)
+        if (existsSync(finalPath)) {
+          // 已有完整子文件直接保留复用，免除重复下载
+          if (!bf.sha256) continue
+          try {
+            const st = statSync(finalPath)
+            if (st.size > 0 && (!bf.approxBytes || st.size === bf.approxBytes)) continue
+          } catch {
+            // 落入重新入队
+          }
+        }
+        const { url, hasCustomBase } = this.resolveDownloadUrlForPath(bf.hfPath, bf.filename)
+        if (!isAllowedModelUrl(url, hasCustomBase)) {
+          return {
+            ok: false,
+            taskIds: [],
+            error: `Blocked untrusted model URL: ${url}`,
+            snapshot: this.getSnapshot()
+          }
+        }
+        const task = engine.enqueue({
+          id: `local_model:${spec.id}:${bf.filename}`,
+          kind: 'local_ai_model',
+          modelId: spec.id,
+          label: `${spec.name} · ${bf.filename}`,
+          url,
+          targetPath: finalPath,
+          filename: bf.filename,
+          expectedSha256: bf.sha256,
+          approxBytes: bf.approxBytes,
+          allowLocalhost: hasCustomBase,
+          sendHfToken: false
+        })
+        taskIds.push(task.id)
+      }
+
+      if (taskIds.length === 0) {
+        // 所有子文件已存在磁盘，直接启动校验登记流程
+        if (!this.activeDownloads.has(id)) {
+          const p = this.runDownloadModelInternal(spec, [])
+          this.activeDownloads.set(id, p)
+        }
+        return { ok: true, taskIds: [], snapshot: this.getSnapshot() }
+      }
+    } else {
+      const { url, hasCustomBase } = this.resolveDownloadUrl(spec)
+      if (!isAllowedModelUrl(url, hasCustomBase)) {
+        return {
+          ok: false,
+          taskIds: [],
+          error: `Blocked untrusted model URL: ${url}`,
+          snapshot: this.getSnapshot()
+        }
+      }
+      const targetPath = join(dir, spec.filename)
+      const task = engine.enqueue({
+        id: `local_model:${spec.id}`,
+        kind: 'local_ai_model',
+        modelId: spec.id,
+        label: spec.name,
+        url,
+        targetPath,
+        filename: spec.filename,
+        expectedSha256: spec.expectedSha256,
+        approxBytes: spec.approxBytes,
+        allowLocalhost: hasCustomBase,
+        sendHfToken: false
+      })
+      taskIds.push(task.id)
+    }
+
+    if (!this.activeDownloads.has(id)) {
+      const p = this.runDownloadModelInternal(spec, taskIds)
+      this.activeDownloads.set(id, p)
+    }
+    return { ok: true, taskIds, snapshot: this.getSnapshot() }
+  }
+
+  async downloadModel(id: string): Promise<{ ok: boolean; paused?: boolean; error?: string; snapshot: ModelManagerSnapshot }> {
+    const existing = this.activeDownloads.get(id)
+    if (existing) {
+      return await existing
+    }
+    const enq = this.enqueueDownload(id)
+    if (!enq.ok) {
+      return { ok: false, error: enq.error, snapshot: enq.snapshot }
+    }
+    const active = this.activeDownloads.get(id)
+    if (!active) {
+      return { ok: true, snapshot: this.getSnapshot() }
+    }
+    return await active
+  }
+
+  pauseDownload(id?: string): { ok: boolean; paused: number; snapshot: ModelManagerSnapshot } {
+    const engine = this.ensureDownloadEngine()
+    const clean = (id || '').trim()
+    let paused = 0
+    if (!clean) {
+      paused = engine.pauseAll()
+    } else if (engine.getTask(clean)) {
+      paused = engine.pauseTask(clean) ? 1 : 0
+    } else {
+      const ids = this.getTaskIdsForModel(clean, engine.getQueueState())
+      for (const tid of ids) {
+        if (engine.pauseTask(tid)) paused++
+      }
+    }
+    return { ok: true, paused, snapshot: this.getSnapshot() }
+  }
+
+  resumeDownload(id?: string): { ok: boolean; resumed: number; error?: string; snapshot: ModelManagerSnapshot } {
+    const engine = this.ensureDownloadEngine()
+    engine.updateNetworkSettings(this.buildEngineNetworkSettings())
+    const clean = (id || '').trim()
+    if (!clean) {
+      const q = engine.getQueueState()
+      const targetModels = new Set<string>()
+      for (const t of q.tasks) {
+        if (t.modelId && (t.state === 'paused' || t.state === 'failed')) {
+          targetModels.add(t.modelId)
+        }
+      }
+      const resumed = engine.resumeAll()
+      for (const mid of targetModels) {
+        const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === mid)
+        if (!spec || this.activeDownloads.has(mid)) continue
+        const tids = this.getTaskIdsForModel(mid, engine.getQueueState())
+        if (tids.length > 0) {
+          this.activeDownloads.set(mid, this.runDownloadModelInternal(spec, tids))
+        }
+      }
+      return { ok: true, resumed, snapshot: this.getSnapshot() }
+    }
+
+    if (engine.getTask(clean)) {
+      const t = engine.getTask(clean)!
+      const ok = engine.resumeTask(clean)
+      if (ok && t.modelId && !this.activeDownloads.has(t.modelId)) {
+        const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === t.modelId)
+        if (spec) {
+          const tids = this.getTaskIdsForModel(spec.id, engine.getQueueState())
+          this.activeDownloads.set(spec.id, this.runDownloadModelInternal(spec, tids))
+        }
+      }
+      return { ok: true, resumed: ok ? 1 : 0, snapshot: this.getSnapshot() }
+    }
+
+    const q = engine.getQueueState()
+    const modelTaskIds = this.getTaskIdsForModel(clean, q)
+    const spec = BUILTIN_MODEL_CATALOG.find((m) => m.id === clean)
+    if (!spec) {
+      return { ok: false, resumed: 0, error: `Unknown model id: ${clean}`, snapshot: this.getSnapshot() }
+    }
+    if (modelTaskIds.length > 0) {
+      let resumed = 0
+      for (const tid of modelTaskIds) {
+        if (engine.resumeTask(tid)) resumed++
+      }
+      if (resumed > 0 && !this.activeDownloads.has(clean)) {
+        this.activeDownloads.set(clean, this.runDownloadModelInternal(spec, modelTaskIds))
+      } else if (resumed === 0) {
+        const enq = this.enqueueDownload(clean)
+        return { ok: enq.ok, resumed: enq.taskIds.length, error: enq.error, snapshot: enq.snapshot }
+      }
+      return { ok: true, resumed, snapshot: this.getSnapshot() }
+    }
+
+    const enq = this.enqueueDownload(clean)
+    return { ok: enq.ok, resumed: enq.taskIds.length, error: enq.error, snapshot: enq.snapshot }
+  }
+
   cancelDownload(id: string): boolean {
-    const slot = this.activeDownloads.get(id)
-    if (!slot) return false
-    slot.ac.abort()
-    return true
+    const engine = this.ensureDownloadEngine()
+    const clean = (id || '').trim()
+    if (!clean) return false
+    if (engine.getTask(clean)) {
+      return engine.cancelTask(clean)
+    }
+    const ids = this.getTaskIdsForModel(clean, engine.getQueueState())
+    let canceled = false
+    for (const tid of ids) {
+      if (engine.cancelTask(tid)) canceled = true
+    }
+    this.progressCache.delete(clean)
+    return canceled
+  }
+
+  cancelAllDownloads(): number {
+    const engine = this.ensureDownloadEngine()
+    const n = engine.cancelAll()
+    this.progressCache.clear()
+    return n
+  }
+
+  clearFinishedDownloads(): { ok: boolean; cleared: number; snapshot: ModelManagerSnapshot } {
+    const engine = this.ensureDownloadEngine()
+    const cleared = engine.clearFinishedTasks()
+    return { ok: true, cleared, snapshot: this.getSnapshot() }
+  }
+
+  removeDownloadTask(taskId: string): { ok: boolean; removed: boolean; snapshot: ModelManagerSnapshot } {
+    const engine = this.ensureDownloadEngine()
+    const removed = engine.removeTask(taskId)
+    return { ok: true, removed, snapshot: this.getSnapshot() }
   }
 
   async importLocalModel(id: string, sourceFilePath: string): Promise<{ ok: boolean; error?: string; snapshot: ModelManagerSnapshot }> {
@@ -1498,10 +1727,14 @@ export class DesktopModelManager {
     return true
   }
 
-  cancelAll(): void {
-    for (const slot of this.activeDownloads.values()) {
-      slot.ac.abort()
+  async shutdown(): Promise<void> {
+    if (this.dlEngine) {
+      await this.dlEngine.shutdown()
     }
     this.activeDownloads.clear()
+  }
+
+  cancelAll(): void {
+    this.cancelAllDownloads()
   }
 }

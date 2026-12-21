@@ -1,4 +1,4 @@
-# 计划文档索引（`DirectCut v2.0.0`）
+# 计划文档索引（`DirectCut v2.4.0`）
 
 ## 已完成
 - [01-总路线图与里程碑.md](01-总路线图与里程碑.md) — Phase 0 至 Phase 5 及 `v1.1.0` 超越版 Windows 优先全量开发路线与验收门禁（**全部已完成 · `v1.1.0`**）
@@ -20,6 +20,11 @@
 - [10-DirectCut-v2.0.0-UI合并规划.md](10-DirectCut-v2.0.0-UI合并规划.md) — **`DirectCut v2.0.0` UI 合并规划（已完成 · 阶段 0–5 全绿收口）**：6 阶段信息架构（开始/资产/编排/制片/剪辑/交付）、剪辑工作台嵌入、统一标题栏/状态栏/任务中心、`⌘K` 与 Magic AI 合并、四套主题与 6 语种收口（71 张矩阵 + 1,536 控件对比度审计全绿）
 - [11-DirectCut-v2.0.0-合并详细实施规划.md](11-DirectCut-v2.0.0-合并详细实施规划.md) — **`DirectCut v2.0.0` 合并详细实施规划（已完成 · 阶段 0–5 全绿收口）**：决策 D1–D8 与 A1–A3 100% 落地、`M01–M12` 专项 E2E 35/35 全绿、冷启动双模式全达标、发版门禁全过及全局规则/跨智能体技能统一收口
 - [12-DirectCut-v2.0.0-Tela外挂配置方案.md](12-DirectCut-v2.0.0-Tela外挂配置方案.md) — **`DirectCut v2.0.0` Tela 外挂配置与模型管理方案（已完成 · 阶段 0–5 全绿收口）**：源码零本机路径、安装包零捆绑（`forbidden=0`）、设置三页签与四步引导、官方/镜像切换、断点续传与 SHA-256、`manage_engine` 5 GB/许可门禁、TAEH3 10 MB 实下及 Tela `v0.5.24` 607 MB 实装与三路真机 GPU 兼容冒烟全部通过
+- [15-DirectCut-v2.1.0-吸纳OpenDesignTV三大长处演进实施计划.md](15-DirectCut-v2.1.0-吸纳OpenDesignTV三大长处演进实施计划.md) — **`DirectCut v2.1.0` 吸纳 OpenDesign TV 三大长处演进实施计划（已完成验收）**：模块 A（`#136 manage_providers` 双轨算力网关）、模块 B（`#137 manage_series_bible` 跨集剧集资产圣经）、模块 C（24 套内置模板 / Agent-Remix / 静态模板源订阅 / 参考视频 FFmpeg 关键帧接触表 + VLM 拉片），SSOT `137/137`（`studio[36]`）
+- [16-DirectCut-v2.2.0-方案A多Agent剧组指挥舱实施计划.md](16-DirectCut-v2.2.0-方案A多Agent剧组指挥舱实施计划.md) — **`DirectCut v2.2.0` 方案 A 多 Agent 剧组指挥舱实施计划（已完成验收）**：原生多工位并发 BYOA 编排、单卡 GPU FIFO 串行锁、C++ `DraftSession` `pin/unpin` 扩容与赛马合并、`Shift+C` 导演批注闭环及 `#138–#139` SSOT MCP，10 大门禁全绿（验收见 [测试 43](../测试/43-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁验收报告.md)）
+- [17-DirectCut-v2.3.0-片场智能闭环三件套实施计划.md](17-DirectCut-v2.3.0-片场智能闭环三件套实施计划.md) — **`DirectCut v2.3.0` 片场智能闭环三件套实施计划（已完成验收）**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断与本地 ETA 预测及白话报错解释，11 大门禁全绿（验收见 [测试 44](../测试/44-DirectCut-v2.3.0-片场智能闭环三件套与140工具验收报告.md)）
+- [18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md](18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块实施计划（已完成验收）**：2D 走位与 12 套机位覆盖、Overnight Batch Hunt 夜间挂机选片、跨模型色彩匹配/BGM 小节对齐/FCP7-EDL-ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设（验收见 [测试 45](../测试/45-DirectCut-v2.4.0-四大片场与破圈收官模块141工具验收报告.md)）
+- [19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md](19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与全链路音频集成实施计划（已完成验收）**：四角色并行交付（`native-ssot`/`music-core`/`music-ui`/`qa-docs`）、SSOT `142` 工具、全量 11 大双轨门禁与真机 `BS-RoFormer` 冒烟联调收口（验收见 [测试 49](../测试/49-DirectCut-v2.4.0-YuE2音乐工坊全栈11大门禁与真机联调验收报告.md)）
 
 ## 未完成
-- 仓库内功能、UI 精修、Tela `v0.5.25` 模型库与创作画布 `v2.5` 已全部收口，并通过 PR #1 合入 `main` 正式发布 `DirectCut v2.0.0` GitHub Release（Windows x64 安装包与便携版）；后续 `v2.1+` 迭代计划将在此登记。
+- `DirectCut v2.4.0` 已完成全栈 11 大双轨门禁验收收口；后续多卡并行调度或远程工位协作将在下一里程碑立项规划。

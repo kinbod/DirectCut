@@ -4,11 +4,11 @@
 
 # DirectCut
 
-**开源、本地优先的一体化 AI 制片与 4K60 专业非编剪辑单应用 —— 6 阶段全流程工作台、新一代流式创作画布 `v2.5`、135 工具统一 MCP（`:47920` · `?compact=1` 直降 54%）、外挂 Tela `v0.5.25` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS）实时合成、统一单文件 `.dcut` v2 容器并 100% 无损兼容 `.room` / `.dstudio`。**
+**开源、本地优先的一体化 AI 制片与 4K60 专业非编剪辑单应用 —— 6 阶段全流程工作台、2D 俯视走位与 12 套经典场记机位覆盖、Overnight Batch Hunt 夜间挂机选片与晨报、跨模型色彩中值拉齐 / BGM 小节对齐循环 / FCP7·EDL·ZIP 交换导出、一键 Website Sizzle 宣传片（`#141`）、时间轴原地生成（`#140`）与 6 维 Take 排分 / 自动修复 Lint、Spend Desk 预算熔断与本地 ETA 预测、多 Agent 剧组指挥舱与单卡 GPU 串行锁、新一代流式创作画布 `v2.5`、141 工具统一 MCP（`:47920` · `?compact=1` 瘦身 ~54%）、双轨算力网关（`manage_providers` + 5 套预设）、跨集剧集资产圣经（`manage_series_bible`）、24 套内置模板与 Agent-Remix、外挂 Tela `v0.5.25` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS）实时合成、统一单文件 `.dcut` v2 容器并 100% 无损兼容 `.room` / `.dstudio`。**
 
-[![正式版 v2.0.0](https://img.shields.io/badge/正式版-v2.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
+[![当前版本 v2.4.0](https://img.shields.io/badge/版本-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
 [![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP 工具 135/135](https://img.shields.io/badge/MCP%20工具-135%2F135%20(5%20分组)-10b981?style=for-the-badge)](#mcp-135-zh)
+[![MCP 工具 141/141](https://img.shields.io/badge/MCP%20工具-141%2F141%20(5%20分组)-10b981?style=for-the-badge)](#mcp-135-zh)
 [![6 阶段单应用](https://img.shields.io/badge/工作流-6%20阶段%20AI%20制片%20%2B%20非编-f59e0b?style=for-the-badge)](#why-zh)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20缓存%20338.4-8b5cf6?style=for-the-badge)](#benchmarks-zh)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)

@@ -431,13 +431,14 @@ export interface DownloadChunkRange {
 /** 下载任务元数据与运行时状态（支持持久化到队列文件并在重启后恢复） */
 export interface DownloadTask {
   id: string
-  kind: 'tela' | 'tela_w4a4' | 'model_file' | 'custom_file'
+  kind: 'tela' | 'tela_w4a4' | 'model_file' | 'custom_file' | 'local_ai_model'
   label: string
   url: string
   targetPath: string
   partPath: string
   filename: string
   targetSubdir?: TelaModelSubdir
+  modelId?: string
   packIds?: string[]
   repo?: string
   remotePath?: string
@@ -470,6 +471,8 @@ export interface DownloadQueueState {
   activeCount: number
   queuedCount: number
   pausedCount: number
+  failedCount?: number
+  completedCount?: number
   totalBytes: number
   downloadedBytes: number
   aggregateSpeedBytesPerSec: number

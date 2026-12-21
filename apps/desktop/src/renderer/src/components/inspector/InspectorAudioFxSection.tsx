@@ -20,6 +20,8 @@ import {
   type CopyEffectSectionFn
 } from './inspectorEffectsUtils'
 
+type ExtendedStemEngineKind = StemEngineKind | 'bsroformer' | 'htdemucs_6stems'
+
 export interface InspectorAudioFxSectionProps {
   clip: Clip
   language: AppLanguage
@@ -115,11 +117,13 @@ export const InspectorAudioFxSection: React.FC<InspectorAudioFxSectionProps> = R
     if (!window.directCut?.callMcpTool || stemsBusy) return
     setStemsBusy(true)
     try {
-      const stemEngine: StemEngineKind = voiceIso.stemEngine ?? 'auto'
+      const stemEngine: ExtendedStemEngineKind = (voiceIso.stemEngine ?? 'auto') as ExtendedStemEngineKind
+      const isSixStems = stemEngine === 'htdemucs_6stems'
       const res = await window.directCut.callMcpTool('separate_vocals', {
         action: 'export_stems',
         clip_id: clip.id,
         stem_engine: stemEngine,
+        ...(isSixStems ? { export_6stems: true } : {}),
         import_to_timeline: true
       })
       const backendUsed = String(res?.data?.backend_used ?? res?.data?.engine ?? '').trim()
@@ -128,15 +132,25 @@ export const InspectorAudioFxSection: React.FC<InspectorAudioFxSectionProps> = R
         onApplyRoomJson(
           res.updatedRoomJson,
           zh
-            ? `已导出人声/伴奏双轨并自动落入时间线${engineSuffix}`
-            : `Exported vocal & instrumental stems to timeline${engineSuffix}`
+            ? isSixStems
+              ? `已导出 6 轨分轨并自动落入时间线${engineSuffix}`
+              : `已导出人声/伴奏双轨并自动落入时间线${engineSuffix}`
+            : isSixStems
+              ? `Exported 6 stems to timeline${engineSuffix}`
+              : `Exported vocal & instrumental stems to timeline${engineSuffix}`
         )
       } else if (res?.ok) {
         onToast?.(
-          zh ? `双轨分轨导出完成${engineSuffix}` : `Vocal/background stems exported${engineSuffix}`
+          zh
+            ? isSixStems
+              ? `6 轨分轨导出完成${engineSuffix}`
+              : `双轨分轨导出完成${engineSuffix}`
+            : isSixStems
+              ? `6-stem export completed${engineSuffix}`
+              : `Vocal/background stems exported${engineSuffix}`
         )
       } else {
-        onToast?.(res?.error || (zh ? '双轨分轨导出失败' : 'Stem export failed'))
+        onToast?.(res?.error || (zh ? (isSixStems ? '6 轨分轨导出失败' : '双轨分轨导出失败') : 'Stem export failed'))
       }
     } finally {
       setStemsBusy(false)
@@ -187,14 +201,14 @@ export const InspectorAudioFxSection: React.FC<InspectorAudioFxSectionProps> = R
               data-testid="stem-engine-select"
               className="search-box"
               style={{ margin: 0, height: 22, fontSize: 10.5, padding: '0 4px' }}
-              value={voiceIso.stemEngine ?? 'auto'}
+              value={(voiceIso.stemEngine ?? 'auto') as ExtendedStemEngineKind}
               onChange={(e) => {
-                const nextEngine = e.target.value as StemEngineKind
+                const nextEngine = e.target.value as ExtendedStemEngineKind
                 onUpdateClipLive({
                   voiceIsolation: {
                     ...voiceIso,
                     on: true,
-                    stemEngine: nextEngine === 'auto' ? undefined : nextEngine
+                    stemEngine: nextEngine === 'auto' ? undefined : (nextEngine as StemEngineKind)
                   }
                 })
                 onCommit()
@@ -202,6 +216,12 @@ export const InspectorAudioFxSection: React.FC<InspectorAudioFxSectionProps> = R
             >
               <option value="auto">
                 {zh ? 'Auto (优先 Spleeter FP16 ONNX)' : 'Auto (Prefer Spleeter FP16 ONNX)'}
+              </option>
+              <option value="bsroformer">
+                {zh ? 'BS-RoFormer 纯净干声 (YuE2)' : 'BS-RoFormer Clean Vocal (YuE2)'}
+              </option>
+              <option value="htdemucs_6stems">
+                {zh ? 'HT-Demucs 6 轨分离 (YuE2)' : 'HT-Demucs 6-Stem Split (YuE2)'}
               </option>
               <option value="spleeter">Spleeter 2-stems FP16</option>
               <option value="dsp">{zh ? '7-Stage 高精度 DSP' : '7-Stage Precision DSP'}</option>
@@ -333,7 +353,17 @@ export const InspectorAudioFxSection: React.FC<InspectorAudioFxSectionProps> = R
                 disabled={stemsBusy}
                 onClick={() => void handleExportStems()}
               >
-                {stemsBusy ? (zh ? '分离双轨中…' : 'Separating stems…') : (zh ? '⎇ 导出人声 / 伴奏双轨到时间线' : '⎇ Export Dual Stems to Timeline')}
+                {(() => {
+                  const isSix = ((voiceIso.stemEngine ?? 'auto') as ExtendedStemEngineKind) === 'htdemucs_6stems'
+                  if (stemsBusy) return zh ? (isSix ? '分离 6 轨中…' : '分离双轨中…') : isSix ? 'Separating 6 stems…' : 'Separating stems…'
+                  return zh
+                    ? isSix
+                      ? '⎇ 导出 6 轨分轨到时间线'
+                      : '⎇ 导出人声 / 伴奏双轨到时间线'
+                    : isSix
+                      ? '⎇ Export 6 Stems to Timeline'
+                      : '⎇ Export Dual Stems to Timeline'
+                })()}
               </button>
             </>
           )}

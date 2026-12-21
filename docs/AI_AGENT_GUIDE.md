@@ -1,17 +1,35 @@
 > **Languages**: **English** · [简体中文](i18n/zh-CN/AI_AGENT_GUIDE.md) · [日本語](i18n/ja/AI_AGENT_GUIDE.md) · [한국어](i18n/ko/AI_AGENT_GUIDE.md)
 
-# DirectCut AI Agent Guide (`v2.0.0` · 135/135 Unified SSOT MCP)
+# DirectCut AI Agent Guide (`v2.4.0` · 141/141 Unified SSOT MCP)
 
-> **Purpose**: Machine-readable guide for external AI agents (**Claude Code, Codex CLI, Cursor, Antigravity, Windsurf, or custom MCP clients**) to drive **DirectCut `v2.0.0`** accurately on the first try—covering both **AI pre-production (Streaming Canvas `v2.5` & Tela `v0.5.25+`)** and **4K60 NLE editing** over one unified `:47920` endpoint without blind cuts or schema mismatches.
+> **Purpose**: Machine-readable guide for external AI agents (**Claude Code, Codex CLI, Cursor, Antigravity, Windsurf, or custom MCP clients**) to drive **DirectCut `v2.4.0`** accurately on the first try—covering **2D top-down blocking & 12 classic coverage plans (`#127`), Overnight Batch Hunt & morning dailies (`#117`), cross-model color auto-match / bar-aligned BGM / FCP7·EDL·ZIP interchange (`#19`/`#27`/`#29`), one-click Website Sizzle (`#141 build_website_sizzle`), provider presets (`#136`)**, **in-place timeline generative editing (`#140 timeline_generative_edit`), 6D take ranking & auto-fix lint, Spend Desk budget guardrails & local ETA predictor / failure explainer**, **Multi-Agent Crew Desks (`#138`), Director Notes (`#139`), single-GPU serial mutex**, **AI pre-production (Canvas `v2.5`, Dual-Track Providers, Series Bible, 24 Templates & Tela `v0.5.25+`)**, and **4K60 NLE editing** over one unified `:47920` endpoint without blind cuts or schema mismatches.
 > **Detailed Chinese Field Manual (Editing Core)**: [docs/培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md](培训/04-DirectCut-83工具MCP外部AI智能体接入与避坑指南.md)
 
 ---
 
-## 1. Mental Model & Where DirectCut `v2.0.0` Shines
+## 1. Mental Model & Where DirectCut `v2.4.0` Shines
 
-**DirectCut `v2.0.0`** is a unified local-first **C++20 + WebGPU (`wgpu-native`) + FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** desktop studio where **all 135 capabilities** (5 groups / 9 resources / 14 v2.x aliases) are exposed over one MCP endpoint:
+**DirectCut `v2.4.0`** is a unified local-first **C++20 + WebGPU (`wgpu-native`) + FFmpeg 9.1 LGPL + DirectML ONNX + `miniaudio`** desktop studio where **all 141 capabilities** (5 groups: `edit[61]/studio[38]/media[12]/export[7]/system[23]` / 9 resources / 14 v2.x aliases) are exposed over one MCP endpoint:
 
-- **AI Pre-Production (`studio` 34 tools + external Tela `v0.5.25+`)**:
+- **Studio & Growth Finale Suite (`v2.4.0`)**:
+  - **`manage_stage3d` (#127)**: `compile_blocking_2d` (8m×8m top-down geometry → `screen-left`/`center`/`screen-right` & depth-layer positive prompts + 180° axis guard), `list_coverage_plans` (12 classic script-supervisor schemes), `apply_coverage_plan` (fan out shots + `cutToNext` + canvas edges), `sync_blocking_2d`.
+  - **`batch_render_shots` (#117)**: `plan_overnight`, `start_overnight` (with `powerSaveBlocker` & `dryRun` support), `overnight_status`, `cancel_overnight`, `dailies_report` (Top-3 6D picks), and `apply_dailies_winners`.
+  - **Interchange, Color Match & Bar-Aligned BGM (`#19`, `#27`, `#29`)**: `set_grade(action="auto_match_timeline"|"toggle_as_shot")`, `auto_edit(action="fit_bgm_bars")`, and `export(format="fcp7_xml"|"edl"|"interchange_zip")`.
+  - **`build_website_sizzle` (#141) & `manage_providers(action="list_presets")` (#136)**: SSRF-guarded real HTML/claim extraction (zero fabrication) → 5-act brand promo storyboard + one-click multi-track timeline assembly, plus 5 zero-bundled-weights compute presets.
+
+- **Set-Smart-Loop Trio (`v2.3.0`)**:
+  - **`timeline_generative_edit` (#140)**: in-place `bridge_gap`, `extend_clip`, `dub_or_retake`, `apply_take` (single atomic Undo + optional ripple), and `list_ops` with upstream shot lineage inheritance and dry-run/plan-only modes exempt from the GPU serial mutex.
+  - **6D Take Ranker, Quiet-Shot Stripping & Auto-Fix Lint (`#114 manage_takes`, `#122 lint_h3_prompt`, `#134 studio_shots_to_timeline`)**: `rank` (6D score + `cleanStretch`), `record_pick` (adaptive weight updates), `review_memory` (recurring defect escalation), `apply_fix: true` on CFG=1.0 negative phrases / LoRA face over-description / dialogue pacing overload (`17k+5` `recommendedFrames`), and `use_clean_stretch`.
+  - **Spend Desk, Local ETA Predictor & Failure Explainer (`#135 manage_engine`, `#136 manage_providers`)**: `get_budget` / `set_budget` / `estimate_cost` / `approve_spend` / `reject_spend` (hard circuit breaker returning `SPEND_CONFIRMATION_REQUIRED` and flagging crew desk `needs_you` before chargeable remote calls), `estimate_eta` / `record_render_sample` (200-sample FIFO predictor), and `explain_failure` (8 categories with actionable fix buttons).
+
+- **Multi-Agent Crew & Single-GPU Serial Mutex (`system` 23 tools)**:
+  - **`manage_agent_crew` (#138)**: spawn up to 4 concurrent local CLI desks with role-scoped `?groups=...&compact=1&client=<deskId>&draft=<tok>`, pinned C++ `?draft=` isolation (`kMaxDrafts=32`), draft A/B comparison & pre-merge snapshot protection, and unified FIFO single-GPU lock queue (`gpu_lock_status`).
+  - **`manage_director_notes` (#139)**: timestamped frame/shot/diff review annotations (`Shift+C` in UI) with `open → dispatched → resolved` lifecycle.
+
+- **AI Pre-Production (`studio` 36 tools + external Tela `v0.5.25+` + dual-track providers)**:
+  - **Dual-Track AI Providers (`manage_providers`, #136)**: LAN `tela_remote`, `openai_compatible` (image/VLM/TTS), `ollama_local`, and `rest_video_async` with masked API keys stored strictly in local `providers.json`.
+  - **Cross-Episode Series Bible (`manage_series_bible`, #137)**: shared character master cards, wardrobes, voice profiles, scene/prop anchors, and optical style locks with idempotent mount/sync and `SERIES_BIBLE.md` export.
+  - **24 Built-in Templates + `Agent-Remix` + Static Feed Sync (`manage_templates`) & Keyframe Contact-Sheet VLM Breakdown (`adapt_short_drama`)**.
   - 3-card character/prop/scene assets, MiniMax H3-Image `4K`/`16MP` & Ideogram 4.6 dev native Inpainting, `TaoMate-RefVSR` 2× latent upscaling / RelayVSR / SeedVR2.
   - **Streaming Canvas `v2.5`** (`get_canvas_graph`, `mutate_canvas_graph` with bidirectional edge unbinding, cascading `stale` BFS, `alignNodes`, `branchAb`, `fanoutStage3dCameras`, `historyAction: "undo"|"redo"`, and `assignCanvasPage`).
   - Storyboard multi-take generation (T2VA / I2VA·FL2VA / Ref2VA / Motion2VA, `pi-H3 1.5`, Viggle-Remake, 6 new `v0.5.25` video engines, 1,433f sliding windows) and in-process **`studio_shots_to_timeline`** push onto `V1`/`A1` with lineage tracking.

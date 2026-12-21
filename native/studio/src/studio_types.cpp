@@ -387,6 +387,18 @@ ShotTake take_from_json(const nlohmann::json& j) {
     read_opt(j, "inputFingerprint", t.input_fingerprint);
     read_opt(j, "engineSummary", t.engine_summary);
     read_opt(j, "createdAt", t.created_at);
+    static const std::set<std::string> kKnownTakeKeys = {
+        "id", "tier", "outputPath", "audioPath", "seed", "width", "height",
+        "frames", "durationSec", "wallSec", "peakVramGib", "hasAudio",
+        "inputFingerprint", "engineSummary", "createdAt"
+    };
+    if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            if (kKnownTakeKeys.count(it.key()) == 0) {
+                t.extra_fields[it.key()] = it.value();
+            }
+        }
+    }
     return t;
 }
 
@@ -540,6 +552,26 @@ StudioShot shot_from_json(const nlohmann::json& j) {
     read_opt(j, "maskImagePath", s.mask_image_path);
     read_opt(j, "denoise", s.denoise);
     read_opt(j, "snapback", s.snapback);
+    static const std::set<std::string> kKnownShotKeys = {
+        "id", "code", "title", "mode", "preferredTier", "prompt", "audioPrompt",
+        "speaker", "dialogue", "width", "height", "videoResolution", "videoAspectRatio",
+        "frames", "fps", "durationSec", "steps", "seed", "spark", "generateAudio",
+        "firstFrameAssetId", "lastFrameAssetId", "motionVideoAssetId", "motionVideoPath",
+        "motionEngine", "motionStrength", "motionEndPct", "motionAudioMode", "refCacheDna",
+        "videoEngine", "twoStageUpscaler", "viggleQuant", "vigglePins", "viggleMegapixels",
+        "spectralMode", "spectralSchedule", "stepCache", "windowBlend", "refTokensMode",
+        "facefix", "diffDiffusion", "refs", "dials", "takes", "activeTakeId", "sceneTag",
+        "cutToNext", "notes", "imageModel", "customCheckpoint", "loraPath", "loraStrength",
+        "sampler", "cfgScale", "upscaleAfter", "imageTask", "sourceImagePath", "maskImagePath",
+        "denoise", "snapback"
+    };
+    if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            if (kKnownShotKeys.count(it.key()) == 0) {
+                s.extra_fields[it.key()] = it.value();
+            }
+        }
+    }
     return s;
 }
 

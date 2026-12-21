@@ -3,10 +3,30 @@
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
+  CrewDeskSession,
+  CrewDraftComparisonResult,
+  CrewSpawnDeskOptions,
+  CrewStateSnapshot,
+  DirectorNote,
+  DirectorNoteInput,
+  DirectorNoteStatus,
+  GpuLockSnapshot
+} from '../shared/agentCrewTypes'
+import type {
   DownloadProgressEvent,
   GpuHardwareProfile,
   ModelQuantVariant
 } from '../shared/telaEngineTypes'
+import type {
+  ExplainedFailure,
+  RenderEtaRequest,
+  RenderEtaResult,
+  SpendApproveResult,
+  SpendDeskSnapshot,
+  SpendPendingApproval,
+  SpendPolicy
+} from '../shared/spendDeskTypes'
+import type { FailureExplainLang } from '../shared/renderFailureExplainer'
 import type {
   AgentDownloadConfirmationRequest,
   DirectCutTelaApi,
@@ -16,6 +36,7 @@ import type {
   TelaImportCustomModelRequest,
   TelaInstallVersionRequest
 } from '../shared/telaIpcTypes'
+import type { DirectCutMusicApi, Yue2ConfigPatch } from '../shared/musicStudioTypes'
 
 const telaApi: DirectCutTelaApi = {
   getStatus: (gpu?: GpuHardwareProfile) => ipcRenderer.invoke('tela:get-status', gpu),
@@ -31,9 +52,11 @@ const telaApi: DirectCutTelaApi = {
   listPacks: (opts?: { quantVariant?: ModelQuantVariant; gpu?: GpuHardwareProfile }) =>
     ipcRenderer.invoke('tela:list-packs', opts),
   downloadPacks: (req: TelaDownloadPacksRequest) => ipcRenderer.invoke('tela:download-packs', req),
-  pauseDownload: (id: string) => ipcRenderer.invoke('tela:pause-download', id),
-  resumeDownload: (id: string) => ipcRenderer.invoke('tela:resume-download', id),
+  pauseDownload: (id?: string) => ipcRenderer.invoke('tela:pause-download', id),
+  resumeDownload: (id?: string) => ipcRenderer.invoke('tela:resume-download', id),
   cancelDownload: (id?: string) => ipcRenderer.invoke('tela:cancel-download', id),
+  clearFinishedDownloads: () => ipcRenderer.invoke('tela:clear-finished-downloads'),
+  removeDownload: (id: string) => ipcRenderer.invoke('tela:remove-download', id),
   inspectDeletePackImpact: (packId: string) => ipcRenderer.invoke('tela:inspect-delete-pack-impact', packId),
   deletePack: (packId: string, opts?: { deleteDiskFiles?: boolean }) =>
     ipcRenderer.invoke('tela:delete-pack', packId, opts),
@@ -354,8 +377,14 @@ const api = {
 
   // v1.5.0: In-App Local Model Manager (shared <ai_cache_root>/Models/registry.json)
   listModels: () => ipcRenderer.invoke('models:list'),
+  getModelDownloadQueue: () => ipcRenderer.invoke('models:queue'),
   downloadModel: (id: string) => ipcRenderer.invoke('models:download', id),
+  pauseModelDownload: (id?: string) => ipcRenderer.invoke('models:pause', id),
+  resumeModelDownload: (id?: string) => ipcRenderer.invoke('models:resume', id),
   cancelModelDownload: (id: string) => ipcRenderer.invoke('models:cancel', id),
+  cancelAllModelDownloads: () => ipcRenderer.invoke('models:cancel-all'),
+  clearFinishedModelDownloads: () => ipcRenderer.invoke('models:clear-finished'),
+  removeModelDownloadTask: (taskId: string) => ipcRenderer.invoke('models:remove-download', taskId),
   activateModel: (id: string) => ipcRenderer.invoke('models:activate', id),
   deleteModel: (id: string) => ipcRenderer.invoke('models:delete', id),
   setModelMirror: (mirror: 'official' | 'hf-mirror') => ipcRenderer.invoke('models:set-mirror', mirror),
@@ -367,6 +396,11 @@ const api = {
     const fn = (_ev: Electron.IpcRendererEvent, progress: unknown): void => cb(progress)
     ipcRenderer.on('models:progress', fn)
     return () => ipcRenderer.removeListener('models:progress', fn)
+  },
+  onModelQueue: (cb: (queue: unknown) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, queue: unknown): void => cb(queue)
+    ipcRenderer.on('models:queue', fn)
+    return () => ipcRenderer.removeListener('models:queue', fn)
   },
 
   // v1.6.0: Bidirectional Disk Watch Folders
@@ -414,7 +448,32 @@ const api = {
   }) => ipcRenderer.invoke('versions:action', req),
 
   // v2.0.0: External Tela AI Engine & Local Model Library Manager (lazy)
-  tela: telaApi
+  tela: telaApi,
+
+  // v2.4.0+: External YuE2 Music Studio bridge (lazy)
+  music: {
+    getStatus: () => ipcRenderer.invoke('music:get-status'),
+    configure: (patch: Yue2ConfigPatch) => ipcRenderer.invoke('music:configure', patch),
+    pickDir: () => ipcRenderer.invoke('music:pick-dir')
+  } satisfies DirectCutMusicApi,
+
+  // v2.3.0: Render ETA Predictor, Plain-Language Failure Explainer & Spend Desk
+  estimateRenderEta: (req?: RenderEtaRequest) =>
+    ipcRenderer.invoke('v23:estimate-render-eta', req) as Promise<RenderEtaResult>,
+  explainRenderFailure: (rawError: string, lang?: FailureExplainLang) =>
+    ipcRenderer.invoke('v23:explain-render-failure', rawError, lang) as Promise<ExplainedFailure>,
+  getSpendDeskSnapshot: () =>
+    ipcRenderer.invoke('v23:get-spend-snapshot') as Promise<SpendDeskSnapshot>,
+  setSpendDeskPolicy: (policy: Partial<SpendPolicy>) =>
+    ipcRenderer.invoke('v23:set-spend-policy', policy) as Promise<SpendDeskSnapshot>,
+  approveSpendRequest: (approvalId: string, note?: string) =>
+    ipcRenderer.invoke('v23:approve-spend', approvalId, note) as Promise<SpendApproveResult>,
+  rejectSpendRequest: (approvalId: string, note?: string) =>
+    ipcRenderer.invoke('v23:reject-spend', approvalId, note) as Promise<{
+      ok: boolean
+      error?: string
+      approval?: SpendPendingApproval
+    }>
 }
 
 const directStudioApi = {
@@ -454,5 +513,67 @@ const directStudioApi = {
     filePath ? `directstudio-media://local?path=${encodeURIComponent(filePath)}` : ''
 }
 
+const directCutCrewApi = {
+  getState: () => ipcRenderer.invoke('crew:get-state') as Promise<CrewStateSnapshot>,
+  spawnDesk: (opts?: CrewSpawnDeskOptions) =>
+    ipcRenderer.invoke('crew:spawn-desk', opts) as Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>,
+  sendPrompt: (
+    deskId: string,
+    prompt: string,
+    projectSummary = '',
+    opts?: { agentId?: string; model?: string; dryRun?: boolean }
+  ) =>
+    ipcRenderer.invoke('crew:send-prompt', deskId, prompt, projectSummary, opts) as Promise<{
+      ok: boolean
+      desk?: CrewDeskSession
+      error?: string
+    }>,
+  cancelDesk: (deskId: string) => ipcRenderer.invoke('crew:cancel-desk', deskId) as Promise<boolean>,
+  closeDesk: (deskId: string) =>
+    ipcRenderer.invoke('crew:close-desk', deskId) as Promise<{ ok: boolean; closed?: string; error?: string }>,
+  resolveNeedsYou: (deskId: string, approved: boolean) =>
+    ipcRenderer.invoke('crew:resolve-needs-you', deskId, approved) as Promise<{
+      ok: boolean
+      desk?: CrewDeskSession
+      error?: string
+    }>,
+  compareDrafts: (deskIdA?: string, deskIdB?: string) =>
+    ipcRenderer.invoke('crew:compare-drafts', deskIdA, deskIdB) as Promise<CrewDraftComparisonResult>,
+  mergeDraft: (deskId: string, opts?: { saveSnapshot?: boolean; discardLoserDeskId?: string }) =>
+    ipcRenderer.invoke('crew:merge-draft', deskId, opts) as Promise<{
+      ok: boolean
+      diff?: Record<string, unknown>
+      snapshotSaved?: boolean
+      error?: string
+    }>,
+  cancelGpuQueued: (ticketId: string) => ipcRenderer.invoke('crew:cancel-gpu-queued', ticketId) as Promise<boolean>,
+  addNote: (input: DirectorNoteInput) => ipcRenderer.invoke('crew:add-note', input) as Promise<DirectorNote>,
+  updateNote: (noteId: string, patch: { comment?: string; deskId?: string; status?: DirectorNoteStatus }) =>
+    ipcRenderer.invoke('crew:update-note', noteId, patch) as Promise<DirectorNote>,
+  removeNote: (noteId: string) => ipcRenderer.invoke('crew:remove-note', noteId) as Promise<boolean>,
+  dispatchNotes: (noteIds?: string[], deskId?: string) =>
+    ipcRenderer.invoke('crew:dispatch-notes', noteIds, deskId) as Promise<{
+      ok: boolean
+      count: number
+      notes: DirectorNote[]
+      prompt: string
+      sendResult?: { ok: boolean; error?: string } | null
+    }>,
+  resolveNotes: (noteIds?: string[], singleNoteId?: string) =>
+    ipcRenderer.invoke('crew:resolve-notes', noteIds, singleNoteId) as Promise<DirectorNote[]>,
+  clearResolvedNotes: () => ipcRenderer.invoke('crew:clear-resolved-notes') as Promise<number>,
+  onStateUpdated: (cb: (snap: CrewStateSnapshot) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, payload: CrewStateSnapshot): void => cb(payload)
+    ipcRenderer.on('crew:state-updated', fn)
+    return () => ipcRenderer.removeListener('crew:state-updated', fn)
+  },
+  onGpuLockUpdated: (cb: (snap: GpuLockSnapshot) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, payload: GpuLockSnapshot): void => cb(payload)
+    ipcRenderer.on('crew:gpu-lock-updated', fn)
+    return () => ipcRenderer.removeListener('crew:gpu-lock-updated', fn)
+  }
+}
+
 contextBridge.exposeInMainWorld('directCut', api)
 contextBridge.exposeInMainWorld('directStudio', directStudioApi)
+contextBridge.exposeInMainWorld('directCutCrew', directCutCrewApi)

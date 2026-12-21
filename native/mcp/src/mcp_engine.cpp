@@ -23,16 +23,16 @@ namespace {
 std::string resolve_default_export_dir_utf8() {
     std::error_code ec;
 #ifdef _WIN32
-    if (const char* up = std::getenv("USERPROFILE"); up && *up) {
-        return directcut::path_to_generic_utf8(fs::path(up) / "Videos" / "DirectCut");
+    if (const std::string up = directcut::get_env_utf8("USERPROFILE"); !up.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(up) / "Videos" / "DirectCut");
     }
 #elif defined(__APPLE__)
-    if (const char* hm = std::getenv("HOME"); hm && *hm) {
-        return directcut::path_to_generic_utf8(fs::path(hm) / "Movies" / "DirectCut");
+    if (const std::string hm = directcut::get_env_utf8("HOME"); !hm.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(hm) / "Movies" / "DirectCut");
     }
 #else
-    if (const char* hm = std::getenv("HOME"); hm && *hm) {
-        return directcut::path_to_generic_utf8(fs::path(hm) / "Videos" / "DirectCut");
+    if (const std::string hm = directcut::get_env_utf8("HOME"); !hm.empty()) {
+        return directcut::path_to_generic_utf8(directcut::utf8_to_path(hm) / "Videos" / "DirectCut");
     }
 #endif
     return directcut::path_to_generic_utf8(fs::temp_directory_path(ec) / "DirectCutExports");
@@ -219,9 +219,15 @@ void McpEngine::set_telemetry_hooks(McpTelemetryHooks hooks) {
 std::string McpEngine::open_draft() {
     std::lock_guard<std::mutex> lk(mu_);
     while (drafts_.size() >= kMaxDrafts) {
-        auto victim = drafts_.begin();
+        auto victim = drafts_.end();
         for (auto it = drafts_.begin(); it != drafts_.end(); ++it) {
-            if (it->second.last_used < victim->second.last_used) victim = it;
+            if (it->second.pinned) continue;
+            if (victim == drafts_.end() || it->second.last_used < victim->second.last_used) {
+                victim = it;
+            }
+        }
+        if (victim == drafts_.end()) {
+            throw std::runtime_error("DRAFT_SLOTS_EXHAUSTED: all draft slots are currently pinned by active crew desks.");
         }
         drafts_.erase(victim);
     }
@@ -231,6 +237,15 @@ std::string McpEngine::open_draft() {
     auto [it, _] = drafts_.emplace(tok, DraftSession(tok, model_.project()));
     it->second.last_used = ++draft_tick_;
     return tok;
+}
+
+bool McpEngine::set_draft_pinned(const std::string& token, bool pinned, const std::string& owner) {
+    std::lock_guard<std::mutex> lk(mu_);
+    auto it = drafts_.find(token);
+    if (it == drafts_.end()) return false;
+    it->second.pinned = pinned;
+    if (!owner.empty()) it->second.owner = owner;
+    return true;
 }
 
 bool McpEngine::has_draft(const std::string& token) const {
@@ -1658,33 +1673,65 @@ nlohmann::json McpEngine::execute_tool_locked(
         const std::string action = to_lower(trim_str(args.value("action", "")));
         if (action == "open") {
             while (drafts_.size() >= kMaxDrafts) {
-                auto victim = drafts_.begin();
+                auto victim = drafts_.end();
                 for (auto it = drafts_.begin(); it != drafts_.end(); ++it) {
-                    if (it->second.last_used < victim->second.last_used) victim = it;
+                    if (it->second.pinned) continue;
+                    if (victim == drafts_.end() || it->second.last_used < victim->second.last_used) {
+                        victim = it;
+                    }
+                }
+                if (victim == drafts_.end()) {
+                    throw ToolError("DRAFT_SLOTS_EXHAUSTED: all draft slots are currently pinned by active crew desks.");
                 }
                 drafts_.erase(victim);
             }
+            const bool pin_on_open = args.value("pin", false);
+            const std::string owner_label = trim_str(args.value("owner", ""));
             std::string raw = generate_uuid();
             std::string tok;
             for (char ch : raw) if (ch != '-') tok.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
             auto [it, _] = drafts_.emplace(tok, DraftSession(tok, model_.project()));
             it->second.last_used = ++draft_tick_;
+            it->second.pinned = pin_on_open;
+            it->second.owner = owner_label;
             return json_content({
                 {"ok", true},
                 {"token", tok},
                 {"endpoint_query", "?draft=" + tok},
+                {"pinned", it->second.pinned},
+                {"owner", it->second.owner},
                 {"active_drafts", drafts_.size()}
             });
         }
         if (action == "list") {
             nlohmann::json arr = nlohmann::json::array();
             for (const auto& [tok, ds] : drafts_) {
-                arr.push_back({{"token", tok}, {"calls", ds.calls}, {"last_tool", ds.last_tool}, {"clips", ds.model.project().clips.size()}});
+                arr.push_back({
+                    {"token", tok},
+                    {"calls", ds.calls},
+                    {"last_tool", ds.last_tool},
+                    {"clips", ds.model.project().clips.size()},
+                    {"pinned", ds.pinned},
+                    {"owner", ds.owner}
+                });
             }
             return json_content({{"drafts", arr}});
         }
         const std::string tok = trim_str(args.value("token", ""));
         if (tok.empty()) throw ToolError("token is required for " + action + ".");
+        if (action == "pin" || action == "unpin") {
+            auto it = drafts_.find(tok);
+            if (it == drafts_.end()) throw ToolError("Unknown draft token: " + tok);
+            it->second.pinned = (action == "pin");
+            const std::string owner_label = trim_str(args.value("owner", ""));
+            if (!owner_label.empty()) it->second.owner = owner_label;
+            return json_content({
+                {"ok", true},
+                {"token", tok},
+                {"pinned", it->second.pinned},
+                {"owner", it->second.owner}
+            });
+        }
         if (action == "diff") {
             return json_content(compute_draft_diff_locked(tok));
         }
@@ -1703,7 +1750,7 @@ nlohmann::json McpEngine::execute_tool_locked(
             if (erased == 0) throw ToolError("Unknown draft token: " + tok);
             return json_content({{"discarded", true}, {"token", tok}, {"active_drafts", drafts_.size()}});
         }
-        throw ToolError("action is open, diff, commit, discard or list.");
+        throw ToolError("action is open, diff, commit, discard, list, pin or unpin.");
     }
 
     // ---- 54. set_ui_state ----
@@ -2875,6 +2922,285 @@ nlohmann::json McpEngine::execute_tool_locked(
             {"packaged", false},
             {"mode", "headless"}
         });
+    }
+
+    // ---- 138. manage_agent_crew (headless C++ fallback; allowed inside ?draft=) ----
+    if (name == "manage_agent_crew") {
+        const std::string action = to_lower(trim_str(args.value("action", "list_desks")));
+        auto desk_to_json = [](const HeadlessCrewDesk& d) -> nlohmann::json {
+            return {
+                {"deskId", d.desk_id},
+                {"title", d.title},
+                {"role", d.role},
+                {"color", d.color},
+                {"agentId", d.agent_id},
+                {"model", d.model},
+                {"mcpGroups", d.mcp_groups},
+                {"isolationMode", d.isolation_mode},
+                {"draftToken", d.draft_token.empty() ? nlohmann::json(nullptr) : nlohmann::json(d.draft_token)},
+                {"status", d.status},
+                {"pendingQuestion", d.pending_question},
+                {"lastPrompt", d.last_prompt},
+                {"createdAt", d.created_ms}
+            };
+        };
+        auto find_desk = [&](const std::string& id) -> HeadlessCrewDesk* {
+            for (auto& d : crew_desks_) {
+                if (d.desk_id == id) return &d;
+            }
+            return nullptr;
+        };
+
+        if (action == "list_agents") {
+            const nlohmann::json agents = nlohmann::json::array({
+                {{"id", "codex"}, {"label", "Codex CLI"}, {"installed", false}},
+                {{"id", "claude"}, {"label", "Claude Code"}, {"installed", false}},
+                {{"id", "agy"}, {"label", "Antigravity CLI"}, {"installed", false}},
+                {{"id", "dsh"}, {"label", "DeepSeek Harness"}, {"installed", false}},
+                {{"id", "workbuddy"}, {"label", "WorkBuddy"}, {"installed", false}},
+                {{"id", "opencode"}, {"label", "OpenCode"}, {"installed", false}},
+                {{"id", "gemini"}, {"label", "Gemini CLI"}, {"installed", false}},
+                {{"id", "kimi"}, {"label", "Kimi Code"}, {"installed", false}},
+                {{"id", "cursor"}, {"label", "Cursor Agent"}, {"installed", false}}
+            });
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"agents", agents}});
+        }
+        if (action == "list_desks") {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& d : crew_desks_) arr.push_back(desk_to_json(d));
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"desks", arr}});
+        }
+        if (action == "gpu_lock_status") {
+            return json_content({
+                {"ok", true},
+                {"action", action},
+                {"mode", "headless"},
+                {"concurrency", 1},
+                {"active", nlohmann::json::array()},
+                {"queued", nlohmann::json::array()}
+            });
+        }
+        if (action == "spawn_desk") {
+            const std::string role = to_lower(trim_str(args.value("role", "editor")));
+            const std::string iso = args.contains("isolation_mode") && args["isolation_mode"].is_string()
+                ? to_lower(trim_str(args["isolation_mode"].get<std::string>()))
+                : ((role == "editor" || role == "race") ? "draft" : "live");
+            const std::string default_groups =
+                role == "director" ? "all" :
+                role == "storyboard" ? "studio" :
+                role == "producer" ? "studio,media" :
+                role == "race" ? "edit,media" :
+                role == "qa" ? "edit,export,system" : "edit,export,media";
+            static const char* kPalette[] = {"#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ec4899", "#14b8a6"};
+            HeadlessCrewDesk d;
+            d.desk_id = trim_str(args.value("desk_id", ""));
+            if (d.desk_id.empty()) {
+                d.desk_id = "desk-" + role + "-" + std::to_string(++crew_seq_);
+            } else {
+                ++crew_seq_;
+            }
+            d.title = trim_str(args.value("title", d.desk_id));
+            d.role = role;
+            d.color = kPalette[crew_seq_ % 6];
+            d.agent_id = trim_str(args.value("agent_id", "codex"));
+            d.model = trim_str(args.value("model", ""));
+            d.mcp_groups = trim_str(args.value("mcp_groups", default_groups));
+            d.isolation_mode = iso;
+            d.created_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count());
+            if (iso == "draft") {
+                while (drafts_.size() >= kMaxDrafts) {
+                    auto victim = drafts_.end();
+                    for (auto it = drafts_.begin(); it != drafts_.end(); ++it) {
+                        if (it->second.pinned) continue;
+                        if (victim == drafts_.end() || it->second.last_used < victim->second.last_used) victim = it;
+                    }
+                    if (victim == drafts_.end()) {
+                        throw ToolError("DRAFT_SLOTS_EXHAUSTED: all draft slots are currently pinned by active crew desks.");
+                    }
+                    drafts_.erase(victim);
+                }
+                std::string raw = generate_uuid();
+                std::string tok;
+                for (char ch : raw) if (ch != '-') tok.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+                auto [it, _] = drafts_.emplace(tok, DraftSession(tok, model_.project()));
+                it->second.last_used = ++draft_tick_;
+                it->second.pinned = true;
+                it->second.owner = d.desk_id;
+                d.draft_token = tok;
+            }
+            crew_desks_.push_back(d);
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"desk", desk_to_json(d)}});
+        }
+        const std::string desk_id = trim_str(args.value("desk_id", ""));
+        if (action == "compare_drafts") {
+            auto resolve_tok = [&](const std::string& id_or_tok) -> std::string {
+                if (id_or_tok.empty()) return "";
+                if (auto* dk = find_desk(id_or_tok); dk && !dk->draft_token.empty()) return dk->draft_token;
+                if (drafts_.count(id_or_tok)) return id_or_tok;
+                return "";
+            };
+            const std::string tok_a = resolve_tok(desk_id);
+            const std::string tok_b = resolve_tok(trim_str(args.value("desk_id_b", "")));
+            nlohmann::json out = {{"ok", true}, {"action", action}, {"mode", "headless"}};
+            if (!tok_a.empty()) out["diff_a"] = compute_draft_diff_locked(tok_a);
+            if (!tok_b.empty()) out["diff_b"] = compute_draft_diff_locked(tok_b);
+            if (tok_a.empty() && tok_b.empty()) throw ToolError("No valid draft token found for compare_drafts.");
+            return json_content(out);
+        }
+        auto* dk = find_desk(desk_id);
+        if (!dk) throw ToolError("Unknown crew desk: " + desk_id);
+        if (action == "send_prompt") {
+            dk->last_prompt = trim_str(args.value("prompt", ""));
+            dk->status = "idle";
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"desk", desk_to_json(*dk)}});
+        }
+        if (action == "cancel_desk") {
+            dk->status = "idle";
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"desk", desk_to_json(*dk)}});
+        }
+        if (action == "resolve_needs_you") {
+            dk->pending_question.clear();
+            dk->status = "idle";
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"approved", args.value("approved", false)}, {"desk", desk_to_json(*dk)}});
+        }
+        if (action == "merge_draft") {
+            if (dk->draft_token.empty()) throw ToolError("Desk has no draft sandbox to merge: " + desk_id);
+            auto it = drafts_.find(dk->draft_token);
+            if (it == drafts_.end()) throw ToolError("Draft token missing for desk: " + dk->draft_token);
+            const auto diff = compute_draft_diff_locked(dk->draft_token);
+            Project final_proj = it->second.model.project();
+            model_.mutate([&](Project& q) { q = final_proj; });
+            drafts_.erase(it);
+            dk->draft_token.clear();
+            dk->status = "done";
+            meta.live_project_mutated = true;
+            const std::string loser = trim_str(args.value("discard_loser_desk_id", ""));
+            if (!loser.empty()) {
+                if (auto* lk = find_desk(loser); lk && !lk->draft_token.empty()) {
+                    drafts_.erase(lk->draft_token);
+                    lk->draft_token.clear();
+                }
+            }
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"merged", true}, {"diff", diff}, {"desk", desk_to_json(*dk)}});
+        }
+        if (action == "close_desk") {
+            if (!dk->draft_token.empty()) {
+                drafts_.erase(dk->draft_token);
+            }
+            crew_desks_.erase(std::remove_if(crew_desks_.begin(), crew_desks_.end(),
+                [&](const HeadlessCrewDesk& item) { return item.desk_id == desk_id; }), crew_desks_.end());
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"closed", desk_id}});
+        }
+        throw ToolError("Unsupported manage_agent_crew action: " + action);
+    }
+
+    // ---- 139. manage_director_notes (headless C++ fallback; allowed inside ?draft=) ----
+    if (name == "manage_director_notes") {
+        const std::string action = to_lower(trim_str(args.value("action", "list")));
+        auto note_to_json = [](const HeadlessDirectorNote& n) -> nlohmann::json {
+            return {
+                {"noteId", n.note_id},
+                {"anchorKind", n.anchor_kind},
+                {"stage", n.stage},
+                {"timecodeSec", n.timecode_sec},
+                {"clipId", n.clip_id},
+                {"track", n.track},
+                {"shotId", n.shot_id},
+                {"takeId", n.take_id},
+                {"nodeId", n.node_id},
+                {"draftToken", n.draft_token},
+                {"comment", n.comment},
+                {"frameDataUrl", n.frame_data_url},
+                {"deskId", n.desk_id},
+                {"status", n.status},
+                {"createdAt", n.created_ms}
+            };
+        };
+        if (action == "list") {
+            const std::string f_desk = trim_str(args.value("desk_id", ""));
+            const std::string f_status = to_lower(trim_str(args.value("status", "")));
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& n : director_notes_) {
+                if (!f_desk.empty() && n.desk_id != f_desk) continue;
+                if (!f_status.empty() && n.status != f_status) continue;
+                arr.push_back(note_to_json(n));
+            }
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"count", arr.size()}, {"notes", arr}});
+        }
+        if (action == "add") {
+            const std::string comment = trim_str(args.value("comment", ""));
+            if (comment.empty()) throw ToolError("comment is required for manage_director_notes(add).");
+            HeadlessDirectorNote n;
+            n.note_id = "note_" + std::to_string(++note_seq_);
+            n.anchor_kind = trim_str(args.value("anchor_kind", "timeline_frame"));
+            n.stage = trim_str(args.value("stage", "edit"));
+            n.timecode_sec = args.value("timecode_sec", 0.0);
+            n.clip_id = trim_str(args.value("clip_id", ""));
+            n.track = trim_str(args.value("track", ""));
+            n.shot_id = trim_str(args.value("shot_id", ""));
+            n.take_id = trim_str(args.value("take_id", ""));
+            n.node_id = trim_str(args.value("node_id", ""));
+            n.draft_token = trim_str(args.value("draft_token", draft ? draft->token : ""));
+            n.comment = comment;
+            n.frame_data_url = trim_str(args.value("frame_data_url", ""));
+            n.desk_id = trim_str(args.value("desk_id", ""));
+            n.status = "open";
+            n.created_ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count());
+            director_notes_.push_back(n);
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"note", note_to_json(n)}});
+        }
+        if (action == "clear_resolved") {
+            const size_t before = director_notes_.size();
+            director_notes_.erase(std::remove_if(director_notes_.begin(), director_notes_.end(),
+                [](const HeadlessDirectorNote& n) { return n.status == "resolved"; }), director_notes_.end());
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"removed", before - director_notes_.size()}});
+        }
+        const std::string nid = trim_str(args.value("note_id", ""));
+        if (action == "update") {
+            for (auto& n : director_notes_) {
+                if (n.note_id != nid) continue;
+                if (args.contains("comment") && args["comment"].is_string()) n.comment = trim_str(args["comment"].get<std::string>());
+                if (args.contains("desk_id") && args["desk_id"].is_string()) n.desk_id = trim_str(args["desk_id"].get<std::string>());
+                if (args.contains("status") && args["status"].is_string()) n.status = to_lower(trim_str(args["status"].get<std::string>()));
+                return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"note", note_to_json(n)}});
+            }
+            throw ToolError("Unknown director note: " + nid);
+        }
+        if (action == "remove") {
+            const size_t before = director_notes_.size();
+            director_notes_.erase(std::remove_if(director_notes_.begin(), director_notes_.end(),
+                [&](const HeadlessDirectorNote& n) { return n.note_id == nid; }), director_notes_.end());
+            if (director_notes_.size() == before) throw ToolError("Unknown director note: " + nid);
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"removed", nid}});
+        }
+        if (action == "dispatch" || action == "resolve") {
+            std::unordered_set<std::string> targets;
+            if (!nid.empty()) targets.insert(nid);
+            if (args.contains("note_ids") && args["note_ids"].is_array()) {
+                for (const auto& v : args["note_ids"]) {
+                    if (v.is_string()) targets.insert(trim_str(v.get<std::string>()));
+                }
+            }
+            const std::string target_desk = trim_str(args.value("desk_id", ""));
+            nlohmann::json updated = nlohmann::json::array();
+            for (auto& n : director_notes_) {
+                const bool hit = targets.empty()
+                    ? (action == "dispatch" ? (n.status == "open" && (target_desk.empty() || n.desk_id.empty() || n.desk_id == target_desk)) : n.status != "resolved")
+                    : (targets.count(n.note_id) > 0);
+                if (!hit) continue;
+                if (action == "dispatch") {
+                    if (!target_desk.empty()) n.desk_id = target_desk;
+                    n.status = "dispatched";
+                } else {
+                    n.status = "resolved";
+                }
+                updated.push_back(note_to_json(n));
+            }
+            return json_content({{"ok", true}, {"action", action}, {"mode", "headless"}, {"count", updated.size()}, {"notes", updated}});
+        }
+        throw ToolError("Unsupported manage_director_notes action: " + action);
     }
 
     throw ToolError("No tool called " + name + ".");

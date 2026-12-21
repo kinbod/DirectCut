@@ -1136,10 +1136,10 @@ describe('v1.7.0 release.mjs version parity, signing gate & update metadata gene
       assert.equal(badRes.ok, false)
       assert.ok(badRes.mismatches.some((m) => m.includes('Version mismatch')))
 
-      // v2.0.0 SSOT kSsotVersion resolution + packaging manifest / forbidden Tela & weights guard
+      // v2.4.0 SSOT kSsotVersion resolution + packaging manifest / forbidden Tela & weights guard
       mkdirSync(join(sandbox, 'native', 'mcp', 'include', 'directcut'), { recursive: true })
-      writeFileSync(join(sandbox, 'package.json'), JSON.stringify({ version: '2.0.0' }), 'utf-8')
-      writeFileSync(join(sandbox, 'apps', 'desktop', 'package.json'), JSON.stringify({ version: '2.0.0' }), 'utf-8')
+      writeFileSync(join(sandbox, 'package.json'), JSON.stringify({ version: '2.4.0' }), 'utf-8')
+      writeFileSync(join(sandbox, 'apps', 'desktop', 'package.json'), JSON.stringify({ version: '2.4.0' }), 'utf-8')
       writeFileSync(
         join(sandbox, 'native', 'mcp', 'src', 'mcp_engine.cpp'),
         '{"version", mcp_ssot::kSsotVersion},',
@@ -1147,12 +1147,12 @@ describe('v1.7.0 release.mjs version parity, signing gate & update metadata gene
       )
       writeFileSync(
         join(sandbox, 'native', 'mcp', 'include', 'directcut', 'mcp_generated_catalog.hpp'),
-        'inline constexpr const char* kSsotVersion = "2.0.0";\n',
+        'inline constexpr const char* kSsotVersion = "2.4.0";\n',
         'utf-8'
       )
       const ssotRes = checkVersionConsistency(sandbox)
       assert.equal(ssotRes.ok, true)
-      assert.equal(ssotRes.version, '2.0.0')
+      assert.equal(ssotRes.version, '2.4.0')
 
       mkdirSync(join(sandbox, 'resources', 'engines'), { recursive: true })
       mkdirSync(join(sandbox, 'resources', 'fx-packages', 'demo'), { recursive: true })
@@ -2941,12 +2941,12 @@ describe('Wave 5: Multi-Mask, ChromaKey V2, Object Matte, Enhance/Stabilize, Voi
 })
 
 describe('Wave 6: MCP SSOT catalog, InteractiveMatteConfig, declarative FX packages & stemEngine', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 135 (v2.0.0 unified) and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 135)
-    assert.equal(MCP_SSOT_TOOLS.length, 135)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 135)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 135)
-    assert.equal(MCP_SSOT_VERSION, '2.0.0')
+  it('enforces MCP_SSOT_TOOL_COUNT === 142 (v2.4.0 unified) and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 142)
+    assert.equal(MCP_SSOT_TOOLS.length, 142)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 142)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 142)
+    assert.equal(MCP_SSOT_VERSION, '2.4.0')
     assert.ok(MCP_SSOT_SHA256.length === 64)
 
     for (const requiredTool of ['interactive_matte', 'manage_fx_packages', 'separate_vocals', 'generate_speech'] as const) {
@@ -3117,12 +3117,12 @@ describe('Wave 6: MCP SSOT catalog, InteractiveMatteConfig, declarative FX packa
 })
 
 describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages & unified SSOT updates', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 135 (v2.0.0 unified) with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 135)
-    assert.equal(MCP_SSOT_TOOLS.length, 135)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 135)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 135)
-    assert.equal(MCP_SSOT_VERSION, '2.0.0')
+  it('enforces MCP_SSOT_TOOL_COUNT === 142 (v2.4.0 unified) with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 142)
+    assert.equal(MCP_SSOT_TOOLS.length, 142)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 142)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 142)
+    assert.equal(MCP_SSOT_VERSION, '2.4.0')
 
     // #96 interactive_matte: track_points + point_tracks / sample_step_sec / window_radius
     const imTool = MCP_SSOT_TOOL_MAP.interactive_matte
@@ -3147,6 +3147,38 @@ describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages 
     assert.ok(mtcTool)
     assert.ok(mtcTool.paramNames.includes('package_id'))
     assert.ok(mtcTool.paramNames.includes('params'))
+
+    // v2.1.0: #136 manage_providers, #137 manage_series_bible, manage_templates remix/sync_feed, adapt_short_drama VLM
+    const mpTool = MCP_SSOT_TOOL_MAP.manage_providers
+    assert.ok(mpTool)
+    assert.equal(mpTool.group, 'studio')
+    assert.ok(mpTool.paramNames.includes('providerId'))
+    assert.ok(mpTool.paramNames.includes('routing'))
+    const msbTool = MCP_SSOT_TOOL_MAP.manage_series_bible
+    assert.ok(msbTool)
+    assert.equal(msbTool.group, 'studio')
+    assert.ok(msbTool.paramNames.includes('bibleId'))
+    assert.ok(msbTool.paramNames.includes('wardrobeOverrides'))
+    const mtplTool = MCP_SSOT_TOOL_MAP.manage_templates
+    assert.ok(mtplTool)
+    assert.ok(mtplTool.paramNames.includes('remixPremise'))
+    assert.ok(mtplTool.paramNames.includes('feedUrlOrPath'))
+    const adpTool = MCP_SSOT_TOOL_MAP.adapt_short_drama
+    assert.ok(adpTool)
+    assert.ok(adpTool.paramNames.includes('useVlm'))
+    assert.ok(adpTool.paramNames.includes('frameCount'))
+    // v2.2.0: #138 manage_agent_crew, #139 manage_director_notes, draft_session pin/owner
+    const crewTool = MCP_SSOT_TOOL_MAP.manage_agent_crew
+    assert.ok(crewTool)
+    assert.equal(crewTool.group, 'system')
+    assert.ok(crewTool.paramNames.includes('desk_id'))
+    assert.ok(crewTool.paramNames.includes('save_snapshot'))
+    const notesTool = MCP_SSOT_TOOL_MAP.manage_director_notes
+    assert.ok(notesTool)
+    assert.equal(notesTool.group, 'system')
+    assert.ok(notesTool.paramNames.includes('anchor_kind'))
+    assert.ok(notesTool.paramNames.includes('comment'))
+    assert.ok(MCP_SSOT_TOOL_MAP.draft_session.paramNames.includes('pin'))
   })
 
   it('round-trips InteractiveMatteConfig.pointTracks (camelCase & snake_case) and evaluates linear interpolation boundaries 1:1 with C++', () => {

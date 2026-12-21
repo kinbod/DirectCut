@@ -61,6 +61,11 @@ std::string sha256_file_hex(const std::string& utf8_path);
 /// Checks whether adjacent shots satisfy cross-shot continuity pairing rules.
 bool can_connect_continuity(const StudioShot& curr, const StudioShot& next);
 
+/// Finds `@Name` mentions in `shot.prompt` that do not match any bound reference asset on the shot.
+std::vector<AuditIssue> find_unbound_at_mentions(
+    const StudioShot& shot,
+    const std::vector<StudioAsset>& assets);
+
 /// Compiles final shot prompt with bidirectional `cutToNext` cues from adjacent shots.
 std::string compile_shot_prompt_with_continuity(
     const StudioShot& shot,

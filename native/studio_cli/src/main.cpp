@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
@@ -26,16 +27,20 @@
 #endif
 
 #include "directcut/room_io.hpp"
+#include "directstudio/blocking_and_sizzle.hpp"
 #include "directstudio/directcut_bridge.hpp"
 #include "directstudio/kitty_preview.hpp"
 #include "directstudio/prompt_compiler.hpp"
 #include "directstudio/studio_audit.hpp"
 #include "directstudio/studio_extensions.hpp"
 #include "directstudio/studio_features.hpp"
+#include "directstudio/studio_providers.hpp"
+#include "directstudio/studio_series_bible.hpp"
 #include "directstudio/studio_templates.hpp"
 #include "directstudio/studio_mcp_engine.hpp"
 #include "directstudio/studio_model.hpp"
 #include "directstudio/studio_types.hpp"
+#include "directstudio/take_ranker.hpp"
 #include "directstudio/tela_runtime.hpp"
 
 namespace fs = std::filesystem;
@@ -596,8 +601,8 @@ int run_selftest_cmd() {
         const auto schemas = StudioMcpEngine::all_tool_schemas();
         std::set<std::string> names;
         for (const auto& t : schemas) names.insert(t.value("name", ""));
-        tr.check("mcp.schema_51_tools_unique",
-                 schemas.is_array() && schemas.size() == 51 && names.size() == 51,
+        tr.check("mcp.schema_53_tools_unique",
+                 schemas.is_array() && schemas.size() == 53 && names.size() == 53,
                  "got size=" + std::to_string(schemas.size()) + " unique=" + std::to_string(names.size()));
 
         StudioMcpEngine engine(directcut::path_to_utf8(tmp_dir / "mcp_ws"));
@@ -605,7 +610,7 @@ int run_selftest_cmd() {
         const auto list_res = engine.handle_jsonrpc({{"jsonrpc", "2.0"}, {"id", 2}, {"method", "tools/list"}});
         tr.check("mcp.jsonrpc_initialize_and_list",
                  init_res.response["result"]["serverInfo"]["name"] == "directstudio" &&
-                 list_res.response["result"]["tools"].size() == 51);
+                 list_res.response["result"]["tools"].size() == 53);
 
         engine.call_tool("new_studio_project", {{"name", "AtomicTest"}});
         engine.call_tool("add_shot", {{"title", "InitialShot"}});
@@ -759,11 +764,15 @@ int run_selftest_cmd() {
                  canvas_txt.find("\"canvas\"") != std::string::npos);
 
         const auto tpls = list_studio_templates();
-        bool all_tpl_ok = (tpls.size() == 18);
+        bool all_tpl_ok = (tpls.size() == 24);
         for (const auto& info : tpls) {
             auto inst = instantiate_studio_template(info.id);
             if (!inst.has_value() || static_cast<int>(inst->shots.size()) != info.shot_count || info.author.empty() || info.poster_gradient.empty()) {
                 all_tpl_ok = false;
+            } else {
+                for (const auto& s : inst->shots) {
+                    if (!lint_h3_prompt(s.prompt, s.mode, 1.0).ok) all_tpl_ok = false;
+                }
             }
         }
         auto p_rom = instantiate_studio_template("tpl_period_romance_9x16");
@@ -1086,7 +1095,7 @@ int run_selftest_cmd() {
         const auto cloned_proj = feng.snapshot_project();
         tr.check("features.templates_custom_roundtrip_and_fresh_uuids",
                  tpl_save["ok"] == true &&
-                 tpl_list["builtinCount"] == 18 &&
+                 tpl_list["builtinCount"] == 24 &&
                  tpl_list["customCount"] == 1 &&
                  tpl_del["ok"] == true &&
                  !fs::exists(directcut::utf8_to_path(custom_file)) &&
@@ -1157,6 +1166,104 @@ int run_selftest_cmd() {
                  ad_build["subtitleCount"] == 4 &&
                  ad_build["canvasNodes"].get<int>() >= 6);
 
+        // v2.1.0: Template remix + feed sync + providers masked CRUD + series bible wardrobe/revision/export
+        const auto rmx = parse_ok(feng.call_tool("manage_templates", {
+            {"action", "remix"},
+            {"templateId", "tpl_ecommerce_ugc_15s_9x16"},
+            {"remixPremise", "Portable solar lantern camping pitch"},
+            {"useProviderVlm", false}
+        }));
+        const fs::path feed_file = ws_feat / "feed_v21.json";
+        {
+            const auto exp_b = parse_ok(feng.call_tool("manage_templates", {
+                {"action", "export_json"},
+                {"templateId", "tpl_luxury_product_hero_16x9"}
+            }));
+            std::ofstream fofs(feed_file, std::ios::binary);
+            fofs << nlohmann::json{{"templates", nlohmann::json::array({exp_b["bundle"]})}}.dump(2);
+        }
+        const auto sync_r = parse_ok(feng.call_tool("manage_templates", {
+            {"action", "sync_feed"},
+            {"feedUrlOrPath", directcut::path_to_utf8(feed_file)}
+        }));
+        tr.check("v210.templates_24_remix_and_feed_sync",
+                 rmx["ok"] == true && rmx["shotCount"] == 4 && rmx["subtitleCount"] == 4 &&
+                 sync_r["ok"] == true && sync_r["importedCount"].get<int>() >= 1);
+
+        // Providers masked storage isolation
+        const std::string iso_p = directcut::path_to_utf8(ws_feat / "providers_cli.json");
+        const std::string prev_p = test_get_env("DIRECTCUT_PROVIDERS_CONFIG_PATH");
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_PROVIDERS_CONFIG_PATH", iso_p.c_str());
+#endif
+        const std::string raw_secret = "sk-studio-cli-secret-9988";
+        const auto pv_up = parse_ok(feng.call_tool("manage_providers", {
+            {"action", "upsert"},
+            {"provider", {
+                {"id", "lan-test"},
+                {"name", "LAN Test"},
+                {"kind", "openai_compatible"},
+                {"baseUrl", "http://127.0.0.1:19876"},
+                {"apiKey", raw_secret},
+                {"capabilities", {"image", "vlm"}}
+            }}
+        }));
+        const auto pv_ls = feng.call_tool("manage_providers", {{"action", "list"}});
+        const std::string pv_txt = pv_ls.dump();
+        const auto pv_del = parse_ok(feng.call_tool("manage_providers", {{"action", "delete"}, {"providerId", "lan-test"}}));
+        tr.check("v210.providers_masked_crud",
+                 pv_up["ok"] == true && pv_up["provider"]["apiKeyMasked"] == "****9988" &&
+                 pv_txt.find(raw_secret) == std::string::npos && pv_del["ok"] == true);
+#ifdef _WIN32
+        _putenv_s("DIRECTCUT_PROVIDERS_CONFIG_PATH", prev_p.c_str());
+#endif
+
+        // Series Bible create -> mount -> switch wardrobe -> update revision -> check_sync drift -> export SERIES_BIBLE.md
+        const auto sb_c = parse_ok(feng.call_tool("manage_series_bible", {
+            {"action", "create"},
+            {"bibleId", "cli-drama-bible"},
+            {"title", "CLI Drama"},
+            {"visualStyleLock", "crisp 5400K daylight matte skin"},
+            {"characters", nlohmann::json::array({{
+                {"id", "lead"},
+                {"name", "Lin"},
+                {"basePrompt", "East Asian woman"},
+                {"wardrobes", nlohmann::json::array({
+                    {{"id", "day"}, {"label", "Day"}, {"promptFragment", "white shirt"}, {"isDefault", true}},
+                    {{"id", "night"}, {"label", "Night"}, {"promptFragment", "navy coat"}, {"isDefault", false}}
+                })}
+            }})}
+        }));
+        const auto sb_m1 = parse_ok(feng.call_tool("manage_series_bible", {
+            {"action", "mount_to_project"},
+            {"bibleId", "cli-drama-bible"},
+            {"applyStyleLock", true}
+        }));
+        const auto sb_m2 = parse_ok(feng.call_tool("manage_series_bible", {
+            {"action", "mount_to_project"},
+            {"bibleId", "cli-drama-bible"},
+            {"wardrobeOverrides", {{"lead", "night"}}},
+            {"applyStyleLock", true}
+        }));
+        const auto sb_u = parse_ok(feng.call_tool("manage_series_bible", {
+            {"action", "update"},
+            {"bibleId", "cli-drama-bible"},
+            {"visualStyleLock", "crisp 5600K daylight soft contrast"}
+        }));
+        const auto sb_drift = parse_ok(feng.call_tool("manage_series_bible", {{"action", "check_sync"}}));
+        const auto sb_exp = parse_ok(feng.call_tool("manage_series_bible", {
+            {"action", "export_bundle"},
+            {"bibleId", "cli-drama-bible"},
+            {"outputPath", directcut::path_to_utf8(ws_feat / "bible_export")}
+        }));
+        tr.check("v210.series_bible_wardrobe_revision_and_export",
+                 sb_c["ok"] == true && sb_m1["addedCount"] == 1 &&
+                 sb_m2["addedCount"] == 0 && sb_m2["updatedCount"] == 1 &&
+                 sb_u["bible"]["revision"].get<int>() == 2 &&
+                 sb_drift["inSync"] == false &&
+                 sb_exp["ok"] == true &&
+                 fs::exists(directcut::utf8_to_path(sb_exp["markdownPath"].get<std::string>())));
+
         // Recent projects & share manifest export
         const std::string rec_proj_file = directcut::path_to_utf8(ws_feat / "saved_adapt.dstudio");
         feng.call_tool("save_studio_project", {{"path", rec_proj_file}});
@@ -1223,7 +1330,8 @@ int run_selftest_cmd() {
                  contains_arg(vg_args, "--pins") &&
                  contains_arg(vg_args, "12,24") &&
                  contains_arg(sp_args, "--spectral") &&
-                 contains_arg(sp_args, "fixed:0.65@0,1.0@2") &&
+                 contains_arg(sp_args, "on") &&
+                 !contains_arg(sp_args, "fixed:0.65@0,1.0@2") &&
                  !contains_arg(sp_args, "--cuda-graph") &&
                  srv_sp.ok && srv_sp.payload.dump().find("spectral") == std::string::npos &&
                  saw_sp_warn);
@@ -1879,6 +1987,509 @@ int run_selftest_cmd() {
                  " redo=" + std::to_string(ok_redo_pos) +
                  " takeStale=" + std::to_string(ok_take_switch_stale) +
                  " page=" + std::to_string(ok_page_persist));
+    }
+
+    // 42. DirectCut v2.3.0: Quiet-shot voice ref stripping, Auto-fix prompt lint, 6D take ranker & review memory
+    {
+        const std::string old_rw_env = test_get_env("DIRECTCUT_RANK_WEIGHTS_PATH");
+        const fs::path tmp_weights = tmp_dir / "rank-weights.json";
+        test_set_env("DIRECTCUT_RANK_WEIGHTS_PATH", directcut::path_to_utf8(tmp_weights), false);
+
+        // 42a. shot_has_spoken_dialogue & --audio stripping
+        StudioAsset voice_a;
+        voice_a.id = "voice_hero";
+        voice_a.kind = AssetKind::Audio;
+        voice_a.name = "HeroVoice";
+        voice_a.file_path = directcut::path_to_utf8(tmp_dir / "hero_voice.wav");
+        touch_mock_file(directcut::utf8_to_path(voice_a.file_path), "wav");
+
+        StudioShot silent_shot;
+        silent_shot.id = "sh_silent";
+        silent_shot.code = "S01";
+        silent_shot.mode = ShotMode::Ref2VA;
+        silent_shot.prompt = "A quiet courier speaking in this scene while walking down a sunlit lane.";
+        silent_shot.generate_audio = true;
+        silent_shot.refs.push_back({voice_a.id, "audio", "match", 1.0});
+
+        StudioShot spoken_shot = silent_shot;
+        spoken_shot.id = "sh_spoken";
+        spoken_shot.dialogue = "Hello, morning train is arriving.";
+
+        StudioShot keep_audio_shot = silent_shot;
+        keep_audio_shot.id = "sh_keep_audio";
+        keep_audio_shot.dials.push_back("keep_audio_ref");
+
+        StudioShot tag_shot = silent_shot;
+        tag_shot.prompt = "Warm café <d>Ready?</d> close-up.";
+
+        StudioShot forced_silent = spoken_shot;
+        forced_silent.dials.push_back("silent_shot");
+
+        TelaConfig tcfg;
+        const auto silent_args = build_tela_render_args(silent_shot, QualityTier::Draft, tcfg, "out_s.mp4", {voice_a});
+        const auto spoken_args = build_tela_render_args(spoken_shot, QualityTier::Draft, tcfg, "out_d.mp4", {voice_a});
+        const auto keep_args = build_tela_render_args(keep_audio_shot, QualityTier::Draft, tcfg, "out_k.mp4", {voice_a});
+        const std::string silent_compiled = compile_shot_prompt_with_continuity(silent_shot, nullptr, nullptr);
+
+        const bool ok_quiet =
+            !shot_has_spoken_dialogue(silent_shot) &&
+            shot_has_spoken_dialogue(spoken_shot) &&
+            shot_has_spoken_dialogue(tag_shot) &&
+            !shot_has_spoken_dialogue(forced_silent) &&
+            !contains_arg_ending_with(silent_args, "hero_voice.wav") &&
+            contains_arg_ending_with(spoken_args, "hero_voice.wav") &&
+            contains_arg_ending_with(keep_args, "hero_voice.wav") &&
+            silent_compiled.find("in this scene, silent without speaking") != std::string::npos;
+
+        // 42b. Auto-fix prompt lint (CFG=1.0 negative, LoRA face over-description, dialogue pacing overload, unbound @mention)
+        const auto lint_neg = lint_h3_prompt(
+            "Bright street walk, no background music, without blur, no subtitle",
+            ShotMode::FL2VA, 1.0, 3.0, "", false);
+        const bool ok_lint_neg =
+            !lint_neg.ok &&
+            lint_neg.auto_fixable &&
+            lint_neg.fixed_prompt.find("quiet ambient room tone") != std::string::npos &&
+            lint_neg.fixed_prompt.find("crisp sharp focus") != std::string::npos &&
+            lint_neg.fixed_prompt.find("clean unobstructed frame") != std::string::npos &&
+            lint_neg.fixed_prompt.find("no subtitle") == std::string::npos;
+
+        const auto lint_lora = lint_h3_prompt(
+            "Portrait with oval face, double eyelids, high nose bridge, thin lips in sunlit studio",
+            ShotMode::FL2VA, 1.0, 3.0, "", true);
+        const bool ok_lint_lora =
+            lint_lora.auto_fixable &&
+            lint_lora.fixed_prompt.find("oval face") == std::string::npos &&
+            lint_lora.fixed_prompt.find("double eyelids") == std::string::npos &&
+            lint_lora.fixed_prompt.find("high nose bridge") == std::string::npos;
+
+        const auto lint_pace = lint_h3_prompt(
+            "Close up reaction shot.",
+            ShotMode::FL2VA, 1.0, 1.0,
+            "One two three four five six seven eight nine ten eleven twelve", false);
+        const bool ok_lint_pace =
+            lint_pace.recommended_frames >= 5 &&
+            ((lint_pace.recommended_frames - 5) % 17 == 0);
+
+        StudioAsset hero_a;
+        hero_a.id = "asset_hero";
+        hero_a.kind = AssetKind::Character;
+        hero_a.name = "Hero";
+        hero_a.file_path = directcut::path_to_utf8(tmp_dir / "hero.png");
+        StudioShot mention_shot;
+        mention_shot.id = "sh_mention";
+        mention_shot.code = "S02";
+        mention_shot.prompt = "@Hero greets @Ghost under warm sun.";
+        mention_shot.first_frame_asset_id = hero_a.id;
+        const auto unbound = find_unbound_at_mentions(mention_shot, {hero_a});
+        const bool ok_mention = (unbound.size() == 1 && unbound[0].code == "unbound_at_mention");
+
+        // 42c. 6D Take Auto-Ranker, CleanStretch, adaptive weights, and memory-backed review
+        StudioShot rank_shot = spoken_shot;
+        rank_shot.frames = 90; // ~3.75s @ 24fps
+        rank_shot.fps = 24.0;
+
+        ShotTake good_tk;
+        good_tk.id = "tk_good";
+        good_tk.duration_sec = 3.75;
+        good_tk.has_audio = true;
+        good_tk.extra_fields = {
+            {"transcriptMatch", 0.95},
+            {"frameDiffs", {0.04, 0.05, 0.04, 0.05, 0.04, 0.05, 0.04, 0.05, 0.04, 0.05, 0.04, 0.05, 0.04, 0.05}},
+            {"sampleFps", 4.0},
+            {"sharpnessVar", 140.0},
+            {"consistencyScore", 92.0}
+        };
+
+        ShotTake bad_tk;
+        bad_tk.id = "tk_bad";
+        bad_tk.duration_sec = 4.0;
+        bad_tk.has_audio = true;
+        bad_tk.extra_fields = {
+            {"transcriptMatch", 0.50}, // squared penalty -> 25
+            {"frameDiffs", {0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.62, 0.04, 0.04, 0.04, 0.04}},
+            {"sampleFps", 4.0},
+            {"sharpnessVar", 40.0},
+            {"consistencyScore", 60.0}
+        };
+        rank_shot.takes = {bad_tk, good_tk};
+
+        const RankWeights def_w = load_rank_weights();
+        const auto ranked = rank_shot_takes(rank_shot, {}, def_w);
+        const bool ok_rank =
+            ranked.size() == 2 &&
+            ranked[0].take_id == "tk_good" &&
+            std::abs(ranked[1].scores.words - 25.0) < 0.05 &&
+            ranked[1].scores.cuts <= 55.0 &&
+            ranked[1].clean_stretch.trimmed_artifact &&
+            ranked[1].clean_stretch.duration_sec >= 1.5;
+
+        const RankWeights updated_w = record_pick_and_update_weights(ranked[0].scores, {ranked[1].scores});
+        const RankWeights reloaded_w = load_rank_weights();
+        const bool ok_weights =
+            updated_w.words > def_w.words &&
+            updated_w.cuts > def_w.cuts &&
+            std::abs(reloaded_w.words - updated_w.words) < 1e-4 &&
+            reloaded_w.words >= 0.5 && reloaded_w.words <= 6.0;
+
+        StudioShot mem_shot = rank_shot;
+        const auto r1 = evaluate_review_memory(mem_shot, {{"unexpected_cut", "error", "hard cut"}}, {}, "revise_prompt");
+        const auto r2_clean = evaluate_review_memory(mem_shot, {{"unexpected_cut", "error", "hard cut again"}}, ranked[1].clean_stretch, "revise_prompt");
+
+        StudioShot mem_shot_split = rank_shot;
+        evaluate_review_memory(mem_shot_split, {{"unexpected_cut", "error", "hard cut"}}, {}, "revise_prompt");
+        const auto r2_split = evaluate_review_memory(mem_shot_split, {{"unexpected_cut", "error", "hard cut again"}}, {}, "revise_prompt");
+
+        StudioShot mem_shot_ref = rank_shot;
+        evaluate_review_memory(mem_shot_ref, {{"identity", "warning", "face drift"}}, {}, "revise_prompt");
+        const auto r2_ref = evaluate_review_memory(mem_shot_ref, {{"identity", "warning", "face drift again"}}, {}, "revise_prompt");
+
+        const bool ok_memory =
+            !r1.recurring && r1.recommended_strategy == "revise_prompt" &&
+            r2_clean.recurring && r2_clean.recommended_strategy == "use_clean_stretch" &&
+            r2_split.recurring && r2_split.recommended_strategy == "split_action" &&
+            r2_ref.recurring && r2_ref.recommended_strategy == "change_reference" &&
+            r2_clean.history_count == 2;
+
+        // 42d. MCP wiring check (lint_h3_prompt apply_fix + manage_takes rank/record_pick/review_memory)
+        StudioMcpEngine v230_eng(directcut::path_to_utf8(tmp_dir / "v230_ws"));
+        auto parse_v230 = [](const nlohmann::json& env) {
+            return nlohmann::json::parse(env.at("content").at(0).at("text").get<std::string>());
+        };
+        const auto add_s = parse_v230(v230_eng.call_tool("add_shot", {
+            {"mode", "fl2va"},
+            {"prompt", "Sunlit room, no music, without blur"}
+        }));
+        const std::string v230_sid = add_s.value("shotId", "");
+        const auto lint_applied = parse_v230(v230_eng.call_tool("lint_h3_prompt", {
+            {"shot_id", v230_sid},
+            {"apply_fix", true}
+        }));
+        const auto t_a = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "add"},
+            {"shot_id", v230_sid},
+            {"take", {{"outputPath", "a.mp4"}, {"tier", "draft"}, {"durationSec", 2.5}}}
+        }));
+        const auto t_b = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "add"},
+            {"shot_id", v230_sid},
+            {"take", {{"outputPath", "b.mp4"}, {"tier", "draft"}, {"durationSec", 1.0}}}
+        }));
+        const auto rank_mcp = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "rank"},
+            {"shot_id", v230_sid},
+            {"hintsByTake", {
+                {t_a.value("takeId", ""), {{"consistencyScore", 95.0}}},
+                {t_b.value("takeId", ""), {{"consistencyScore", 50.0}}}
+            }}
+        }));
+        const auto pick_mcp = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "record_pick"},
+            {"shot_id", v230_sid},
+            {"take_id", t_a.value("takeId", "")}
+        }));
+        const auto mem1_mcp = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "review_memory"},
+            {"shot_id", v230_sid},
+            {"issues", nlohmann::json::array({{{"kind", "identity"}, {"message", "drift"}}})}
+        }));
+        const auto mem2_mcp = parse_v230(v230_eng.call_tool("manage_takes", {
+            {"action", "review_memory"},
+            {"shot_id", v230_sid},
+            {"issues", nlohmann::json::array({{{"kind", "identity"}, {"message", "drift again"}}})},
+            {"clean_stretch", {{"inSec", 0.0}, {"outSec", 1.0}, {"durationSec", 1.0}, {"trimmedArtifact", true}, {"reason", "cut"}}}
+        }));
+        const bool ok_mcp =
+            lint_applied.value("appliedFix", false) &&
+            rank_mcp.value("bestTakeId", "") == t_a.value("takeId", "") &&
+            pick_mcp.value("updated", false) &&
+            !mem1_mcp.value("recurring", true) &&
+            mem2_mcp.value("recurring", false) &&
+            mem2_mcp.value("recommendedStrategy", "") == "change_reference";
+
+        if (old_rw_env.empty()) test_set_env("DIRECTCUT_RANK_WEIGHTS_PATH", "", true);
+        else test_set_env("DIRECTCUT_RANK_WEIGHTS_PATH", old_rw_env, false);
+
+        tr.check("v230.quiet_shots_autofix_lint_and_6d_ranker",
+                 ok_quiet && ok_lint_neg && ok_lint_lora && ok_lint_pace && ok_mention &&
+                 ok_rank && ok_weights && ok_memory && ok_mcp,
+                 "quiet=" + std::to_string(ok_quiet) +
+                 " lintNeg=" + std::to_string(ok_lint_neg) +
+                 " lintLora=" + std::to_string(ok_lint_lora) +
+                 " lintPace=" + std::to_string(ok_lint_pace) +
+                 " mention=" + std::to_string(ok_mention) +
+                 " rank=" + std::to_string(ok_rank) +
+                 " weights=" + std::to_string(ok_weights) +
+                 " memory=" + std::to_string(ok_memory) +
+                 " mcp=" + std::to_string(ok_mcp));
+    }
+
+    // 57. v2.4.0: 8m x 8m 2D blocking compiler, 12 coverage plans, overnight batch hunt & dailies,
+    // website sizzle extractor/blueprint, and 5 remote/cloud provider presets.
+    {
+        // 57a. 2D blocking geometry compiler & Stage3D bidirectional sync
+        const nlohmann::json blk_raw = {
+            {"environment", "Sunlit courtyard pavilion"},
+            {"actors", nlohmann::json::array({
+                {{"id", "a1"}, {"name", "Lin"}, {"roleTag", "lead"}, {"x", -0.75}, {"z", 0.9},
+                 {"yawDeg", 120}, {"moveToX", -0.2}, {"moveToZ", 0.6}, {"gazeTargetId", "a2"}, {"color", "#38bdf8"}},
+                {{"id", "a2"}, {"name", "Su"}, {"roleTag", "rival"}, {"x", 0.85}, {"z", -1.0},
+                 {"yawDeg", -120}, {"moveToX", 0.85}, {"moveToZ", -1.0}, {"gazeTargetId", "a1"}, {"color", "#f59e0b"}},
+                {{"id", "a3"}, {"name", "Guard"}, {"roleTag", "bg"}, {"x", 0.0}, {"z", 3.8},
+                 {"yawDeg", 0}, {"moveToX", 0.0}, {"moveToZ", 3.8}, {"gazeTargetId", "a1"}, {"color", "#64748b"}}
+            })},
+            {"camera", {{"id", "cam_a"}, {"label", "Main 28mm"}, {"x", 0.0}, {"z", 2.4},
+                        {"yawDeg", 0.0}, {"focalMm", 28.0}, {"heightM", 1.55}}},
+            {"expectedAxisSide", "positive"}
+        };
+        const auto norm_b = normalize_blocking_2d_json(blk_raw);
+        const auto comp_b = compile_2d_blocking_prompt(blk_raw);
+        const auto lint_b = lint_h3_prompt(comp_b.value("promptEn", ""), ShotMode::FL2VA, 1.0);
+
+        nlohmann::json blk_cross = blk_raw;
+        blk_cross["camera"]["z"] = -3.8;
+        const auto comp_cross = compile_2d_blocking_prompt(blk_cross);
+
+        const auto s3_sync = sync_blocking_2d_with_stage3d(norm_b, "2d_to_3d");
+        const auto b2_sync = sync_blocking_2d_with_stage3d(s3_sync.at("stage3d"), "3d_to_2d");
+
+        bool ok_zones = false;
+        if (comp_b.contains("actors") && comp_b.at("actors").size() == 3) {
+            const auto& pa0 = comp_b.at("actors")[0];
+            const auto& pa1 = comp_b.at("actors")[1];
+            const auto& pa2 = comp_b.at("actors")[2];
+            ok_zones = pa0.value("screenZone", "") == "screen-left" &&
+                       pa0.value("depthBand", "") == "foreground" &&
+                       pa0.value("inFrustum", false) &&
+                       pa1.value("screenZone", "") == "center-right" &&
+                       pa1.value("depthBand", "") == "midground" &&
+                       pa1.value("inFrustum", false) &&
+                       !pa2.value("inFrustum", true);
+        }
+        const bool ok_blocking =
+            norm_b.value("stageWidthM", 0.0) == 8.0 &&
+            norm_b.value("stageDepthM", 0.0) == 8.0 &&
+            comp_b.value("ok", false) &&
+            comp_b.value("axis180Ok", false) &&
+            !comp_cross.value("axis180Ok", true) &&
+            ok_zones &&
+            lint_b.ok &&
+            s3_sync.value("ok", false) &&
+            s3_sync.at("stage3d").at("actors").size() == 3 &&
+            b2_sync.value("ok", false) &&
+            b2_sync.at("blocking2d").at("actors").size() == 3;
+
+        // 57b. 12 classic coverage plans
+        const auto cov_list = list_coverage_plans_json();
+        const std::vector<std::string> expected_plans = {
+            "dialogue_ots_pair", "three_way_standoff", "corridor_walk_and_talk", "reveal_push_in",
+            "table_negotiation", "chase_intercept", "solo_monologue_arc", "doorway_entrance_hook",
+            "product_hero_tvc", "stage_performance_cut", "martial_clash_exchange", "cliffhanger_exit"
+        };
+        std::set<std::string> got_plans;
+        bool ok_cov_meta = (cov_list.is_array() && cov_list.size() == 12);
+        for (const auto& p : cov_list) {
+            got_plans.insert(p.value("id", ""));
+            const int sc = p.value("shotCount", 0);
+            if (sc < 3 || sc > 4) ok_cov_meta = false;
+        }
+        for (const auto& id : expected_plans) {
+            if (!got_plans.count(id)) ok_cov_meta = false;
+        }
+
+        StudioProject cov_proj = StudioProject::make_default("v240_cov");
+        StudioAsset char_a;
+        char_a.id = "asset_lead";
+        char_a.kind = AssetKind::Character;
+        char_a.name = "LeadA";
+        cov_proj.assets.push_back(char_a);
+
+        std::string cov_err;
+        const auto cov_apply = apply_coverage_plan_to_project(cov_proj, "dialogue_ots_pair", {{"aspectRatio", "9:16"}}, &cov_err);
+        std::string cov_bad_err;
+        const auto cov_bad = apply_coverage_plan_to_project(cov_proj, "nonexistent_plan", {}, &cov_bad_err);
+
+        std::set<std::string> node_ids;
+        for (const auto& n : cov_proj.canvas.nodes) node_ids.insert(n.id);
+        bool ok_cov_edges = !cov_proj.canvas.edges.empty();
+        bool has_flow_edge = false;
+        bool has_ref_edge = false;
+        for (const auto& e : cov_proj.canvas.edges) {
+            if (!node_ids.count(e.from_node_id) || !node_ids.count(e.to_node_id)) ok_cov_edges = false;
+            if (e.port == "flow") has_flow_edge = true;
+            if (e.port == "ref") has_ref_edge = true;
+        }
+        bool ok_cov_shots = (cov_proj.shots.size() == 4);
+        for (const auto& sh : cov_proj.shots) {
+            if (!sh.extra_fields.contains("blocking2d") ||
+                sh.extra_fields.value("coveragePlanId", "") != "dialogue_ots_pair" ||
+                !lint_h3_prompt(sh.prompt, sh.mode, 1.0).ok) {
+                ok_cov_shots = false;
+            }
+        }
+        const bool ok_coverage =
+            ok_cov_meta &&
+            cov_apply.value("ok", false) &&
+            !cov_bad.value("ok", true) &&
+            !cov_bad_err.empty() &&
+            ok_cov_shots &&
+            cov_proj.shots[0].cut_to_next.kind == "action" &&
+            ok_cov_edges && has_flow_edge && has_ref_edge;
+
+        // 57c. Overnight Batch Hunt & Morning Dailies Report (isolated weights path)
+        const std::string iso_weights_path = directcut::path_to_utf8(tmp_dir / "v240_overnight_weights.json");
+        std::string hunt_err;
+        const auto hunt_low = plan_overnight_hunt_variants(cov_proj, {{"variantsPerShot", 1}, {"strategy", "balanced"}}, &hunt_err);
+        const auto hunt_high = plan_overnight_hunt_variants(cov_proj, {{"variantsPerShot", 20}, {"strategy", "lighting_micro"}}, &hunt_err);
+        bool ok_hunt_prompts = hunt_low.value("ok", false) && hunt_low.value("variantsPerShot", 0) == 2 &&
+                               hunt_high.value("ok", false) && hunt_high.value("variantsPerShot", 0) == 12 &&
+                               hunt_low.value("totalVariants", 0) == 8;
+        for (const auto& j : hunt_low.at("jobs")) {
+            if (!lint_h3_prompt(j.value("prompt", ""), ShotMode::FL2VA, 1.0).ok) ok_hunt_prompts = false;
+        }
+
+        auto& s0 = cov_proj.shots[0];
+        ShotTake t_win;
+        t_win.id = "tk_win";
+        t_win.output_path = "win.mp4";
+        t_win.duration_sec = 3.0;
+        t_win.has_audio = true;
+        t_win.extra_fields = {
+            {"transcriptMatch", 0.98},
+            {"sharpnessVar", 300.0},
+            {"consistencyScore", 96.0},
+            {"frameDiffs", {0.06, 0.08, 0.07, 0.09, 0.08, 0.07, 0.08, 0.07, 0.08, 0.07, 0.08}},
+            {"sampleFps", 4.0}
+        };
+        ShotTake t_lose;
+        t_lose.id = "tk_lose";
+        t_lose.output_path = "lose.mp4";
+        t_lose.duration_sec = 3.0;
+        t_lose.has_audio = true;
+        t_lose.extra_fields = {
+            {"transcriptMatch", 0.45},
+            {"sharpnessVar", 35.0},
+            {"consistencyScore", 55.0},
+            {"frameDiffs", {0.03, 0.03, 0.03, 0.03, 0.65, 0.03, 0.03, 0.03, 0.03, 0.03, 0.03}},
+            {"sampleFps", 4.0}
+        };
+        s0.dialogue = "Hold steady right there";
+        s0.takes = {t_lose, t_win};
+
+        const auto dailies = build_overnight_dailies_report(cov_proj, {{"weightsPath", iso_weights_path}});
+        const auto applied = apply_overnight_dailies_winners(cov_proj, {{"weightsPath", iso_weights_path}});
+        const bool ok_overnight =
+            ok_hunt_prompts &&
+            dailies.value("ok", false) &&
+            dailies.value("shotsWithTakes", 0) == 1 &&
+            dailies.at("shots")[0].value("recommendedTakeId", "") == "tk_win" &&
+            dailies.at("shots")[0].at("top3").size() == 2 &&
+            dailies.value("summaryMarkdown", "").find("Overnight Dailies Report") != std::string::npos &&
+            applied.value("ok", false) &&
+            applied.value("appliedCount", 0) == 1 &&
+            applied.value("weightsUpdated", false) &&
+            s0.active_take_id.has_value() && *s0.active_take_id == "tk_win" &&
+            s0.extra_fields.contains("cleanStretch") &&
+            fs::exists(directcut::utf8_to_path(iso_weights_path));
+
+        // 57d. Website Sizzle grounded extractor & 5-act blueprint
+        const std::string sample_html =
+            "<!doctype html><html><head>"
+            "<title>PulseBoard &amp; Co</title>"
+            "<meta name=\"description\" content=\"Fast local sprint tracking &mdash; built for small teams\">"
+            "<meta property=\"og:title\" content=\"PulseBoard\">"
+            "<meta name=\"theme-color\" content=\"#1e40af\">"
+            "<style>.btn{color:#1e40af;background:#10b981;} .bad{color:#ffffff;}</style>"
+            "<script>window.secret='IGNORE_ME_SCRIPT';</script>"
+            "</head><body>"
+            "<h1>PulseBoard</h1>"
+            "<h2>Offline-first planning board</h2>"
+            "<ul><li>Instant keyboard triage</li><li>Zero-latency local search</li></ul>"
+            "</body></html>";
+        std::string siz_err;
+        const auto siz_info = analyze_website_sizzle_source({{"html", sample_html}, {"url", "https://pulseboard.example"}}, &siz_err);
+        StudioProject siz_proj = StudioProject::make_default("v240_sizzle");
+        const auto siz_bp = build_sizzle_storyboard_and_timeline_spec(
+            &siz_proj,
+            {{"analysis", siz_info}, {"durationSec", 15}, {"aspectRatio", "9:16"}},
+            &siz_err);
+        bool ok_sizzle_acts = siz_bp.value("ok", false) &&
+                              siz_bp.at("acts").size() == 5 &&
+                              siz_bp.at("acts")[0].value("title", "") == "01 Hook Headline" &&
+                              siz_bp.at("acts")[4].value("title", "") == "05 Brand CTA End Card" &&
+                              siz_proj.shots.size() == 5 &&
+                              siz_proj.canvas.nodes.size() == 5 &&
+                              siz_proj.canvas.edges.size() == 4;
+        for (const auto& act : siz_bp.at("acts")) {
+            if (!lint_h3_prompt(act.value("prompt", ""), ShotMode::T2VA, 1.0).ok) ok_sizzle_acts = false;
+        }
+        const std::string siz_dump = siz_info.dump();
+        const bool ok_sizzle =
+            siz_info.value("ok", false) &&
+            siz_info.value("productName", "") == "PulseBoard" &&
+            siz_info.value("title", "") == "PulseBoard & Co" &&
+            siz_info.value("description", "").find("\xE2\x80\x94") != std::string::npos &&
+            siz_info.value("brandColor", "") == "#1e40af" &&
+            siz_info.value("accentColor", "") == "#10b981" &&
+            siz_dump.find("IGNORE_ME_SCRIPT") == std::string::npos &&
+            siz_info.at("highlights").size() >= 2 &&
+            siz_bp.at("timelineSpec").at("tracks").at("video").size() == 5 &&
+            std::abs(siz_bp.value("durationSec", 0.0) - 15.0) < 0.01 &&
+            ok_sizzle_acts;
+
+        // 57e. 5 remote/cloud provider quick presets
+        const auto presets = list_provider_presets_json();
+        const std::vector<std::string> expected_presets = {
+            "self_hosted_cloud_tela", "lan_workstation_tela", "openrouter_vlm",
+            "openai_compatible_vlm", "local_ollama_vlm"
+        };
+        std::set<std::string> got_presets;
+        bool ok_presets = (presets.is_array() && presets.size() == 5);
+        for (const auto& pr : presets) {
+            got_presets.insert(pr.value("id", ""));
+            if (!pr.value("zeroBundledWeights", false)) ok_presets = false;
+        }
+        for (const auto& pid : expected_presets) {
+            if (!got_presets.count(pid)) ok_presets = false;
+        }
+
+        tr.check("v240.blocking2d_coverage12_overnight_and_sizzle",
+                 ok_blocking && ok_coverage && ok_overnight && ok_sizzle && ok_presets,
+                 "blocking=" + std::to_string(ok_blocking) +
+                 " coverage=" + std::to_string(ok_coverage) +
+                 " overnight=" + std::to_string(ok_overnight) +
+                 " sizzle=" + std::to_string(ok_sizzle) +
+                 " presets=" + std::to_string(ok_presets));
+    }
+
+    // 58. Tela v0.5.26: inplace_refine (--latent-upscaler none:denoise=0.40:steps=4), --stop-preview, --save-request & fixed->on
+    {
+        TelaConfig cfg26;
+        StudioShot s26;
+        s26.mode = ShotMode::T2VA;
+        s26.video_engine = "h3_fl2va";
+        s26.two_stage_upscaler = "inplace_refine";
+        s26.spectral_mode = "fixed";
+        s26.prompt = "Calm coastal sunrise with gentle wave ripples.";
+        s26.frames = 39;
+        s26.extra_fields = {
+            {"stopAfterStep", 2},
+            {"stopPreviewPath", "early_preview.mp4"},
+            {"saveRequestPath", "cached_req.safetensors"}
+        };
+        const auto a26 = build_tela_render_args(s26, QualityTier::Draft, cfg26, "out26.mp4", {});
+        auto has_pair = [&](const std::string& flag, const std::string& val) {
+            for (size_t i = 0; i + 1 < a26.size(); ++i) {
+                if (a26[i] == flag && a26[i + 1] == val) return true;
+            }
+            return false;
+        };
+        const bool ok26 =
+            has_pair("--latent-upscaler", "none:denoise=0.40:steps=4") &&
+            has_pair("--stop-after-step", "2") &&
+            has_pair("--stop-preview", "early_preview.mp4") &&
+            has_pair("--save-request", "cached_req.safetensors") &&
+            has_pair("--spectral", "on");
+        tr.check("v0526.tela_pull_serve_free_inplace_refine_and_stop_preview", ok26);
     }
 
     fs::remove_all(tmp_dir, ec);

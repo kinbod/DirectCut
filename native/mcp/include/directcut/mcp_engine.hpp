@@ -54,9 +54,45 @@ struct DraftSession {
     int calls = 0;
     std::string last_tool;
     uint64_t last_used = 0;
+    bool pinned = false;
+    std::string owner;
 
     explicit DraftSession(std::string tok, Project initial)
         : token(std::move(tok)), base(initial), model(std::move(initial)) {}
+};
+
+struct HeadlessCrewDesk {
+    std::string desk_id;
+    std::string title;
+    std::string role;
+    std::string color;
+    std::string agent_id;
+    std::string model;
+    std::string mcp_groups;
+    std::string isolation_mode;
+    std::string draft_token;
+    std::string status = "idle";
+    std::string pending_question;
+    std::string last_prompt;
+    uint64_t created_ms = 0;
+};
+
+struct HeadlessDirectorNote {
+    std::string note_id;
+    std::string anchor_kind = "timeline_frame";
+    std::string stage = "edit";
+    double timecode_sec = 0.0;
+    std::string clip_id;
+    std::string track;
+    std::string shot_id;
+    std::string take_id;
+    std::string node_id;
+    std::string draft_token;
+    std::string comment;
+    std::string frame_data_url;
+    std::string desk_id;
+    std::string status = "open"; // open | dispatched | resolved
+    uint64_t created_ms = 0;
 };
 
 /// Optional host telemetry hooks so `get_telemetry` returns live AudioEngine meters,
@@ -136,6 +172,7 @@ public:
     nlohmann::json compute_draft_diff(const std::string& token) const;
     bool commit_draft(const std::string& token);
     void close_draft(const std::string& token);
+    bool set_draft_pinned(const std::string& token, bool pinned, const std::string& owner = "");
 
     // Main JSON-RPC 2.0 dispatcher. Returns `mutated = true` if the live project changed.
     struct DispatchResult {
@@ -243,6 +280,10 @@ private:
     std::vector<std::thread> export_threads_;
     std::unordered_map<std::string, DraftSession> drafts_;
     uint64_t draft_tick_ = 0;
+    std::vector<HeadlessCrewDesk> crew_desks_;
+    std::vector<HeadlessDirectorNote> director_notes_;
+    uint64_t crew_seq_ = 0;
+    uint64_t note_seq_ = 0;
     std::unique_lock<std::mutex>* active_mu_lock_ = nullptr;
     // Lazily initialized AI Studio sub-engine (zero cold-start overhead; never created in constructor)
     mutable std::unique_ptr<directstudio::StudioMcpEngine> studio_mcp_;

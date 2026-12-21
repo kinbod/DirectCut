@@ -4,11 +4,11 @@
 
 # DirectCut
 
-**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 & 4K60 전문 NLE 단일 데스크톱 앱 —— 6단계 워크벤치, 차세대 스트리밍 캔버스 `v2.5`, 135개 통합 MCP(`:47920` · `?compact=1` -54% 토큰), 외부 Tela `v0.5.25` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너 및 `.room` / `.dstudio` 100% 무손실 호환.**
+**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 & 4K60 전문 NLE 단일 데스크톱 앱 —— 6단계 워크벤치, 2D 탑다운 블로킹 & 12종 클래식 커버리지, Overnight Batch Hunt 야간 배치 & 모닝 데일리즈, 크로스 모델 컬러 자동 매칭 / BGM 마디 정렬 루프 / FCP7·EDL·ZIP 교환 내보내기, 원클릭 Website Sizzle(`#141`), 타임라인 제자리 생성 편집(`#140`)·6차원 Take 랭커·자동 수정 Lint, Spend Desk 예산 차단·로컬 ETA 예측, 멀티 Agent 크루 & 단일 GPU 직렬 락, 차세대 스트리밍 캔버스 `v2.5`, 141개 통합 MCP(`:47920` · `?compact=1` ~54% 토큰 절감), 듀얼 트랙 게이트웨이(`manage_providers`, 5 프리셋), 시리즈 성경(`manage_series_bible`), 24 템플릿 + Agent-Remix, 외부 Tela `v0.5.25` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너 및 `.room` / `.dstudio` 100% 무손실 호환.**
 
-[![Release v2.0.0](https://img.shields.io/badge/Release-v2.0.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
+[![Version v2.4.0](https://img.shields.io/badge/Version-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
 [![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP Tools 135/135](https://img.shields.io/badge/MCP%20Tools-135%2F135%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
+[![MCP Tools 141/141](https://img.shields.io/badge/MCP%20Tools-141%2F141%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
 [![6-Stage Unified App](https://img.shields.io/badge/Workflow-6--Stage%20AI%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-ko)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-ko)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)

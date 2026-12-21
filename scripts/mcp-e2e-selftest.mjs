@@ -384,6 +384,39 @@ async function startLocalModelTestServer() {
       res.end('not found')
       return
     }
+    res.setHeader('Accept-Ranges', 'bytes')
+    if (req.method === 'HEAD') {
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(buf.length)
+      })
+      res.end()
+      return
+    }
+    const rangeHdr = req.headers.range
+    if (typeof rangeHdr === 'string') {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(rangeHdr.trim())
+      if (!m) {
+        res.writeHead(416, { 'Content-Range': `bytes */${buf.length}` })
+        res.end()
+        return
+      }
+      const start = Number(m[1])
+      const end = m[2] ? Math.min(buf.length - 1, Number(m[2])) : buf.length - 1
+      if (start >= buf.length || start > end) {
+        res.writeHead(416, { 'Content-Range': `bytes */${buf.length}` })
+        res.end()
+        return
+      }
+      const slice = buf.subarray(start, end + 1)
+      res.writeHead(206, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Range': `bytes ${start}-${end}/${buf.length}`,
+        'Content-Length': String(slice.length)
+      })
+      res.end(slice)
+      return
+    }
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Length': String(buf.length)
@@ -611,10 +644,10 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
   }
 
   try {
-    // 1. Handshake & Tool Surface Count (v2.0.0: 135 unified tools across 5 groups + 9 Resources + 14 aliases)
+    // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.0.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.4.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -622,12 +655,12 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const hasResourcesCap = Boolean(init.data?.result?.capabilities?.resources)
     const hasToolsListChanged = init.data?.result?.capabilities?.tools?.listChanged === true
     assertCheck(
-      'MCP.initialize_v2_0_0',
+      'MCP.initialize_v2_4_0',
       init.status === 200 &&
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.0.0' &&
+        serverVer === '2.4.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -686,12 +719,19 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'manage_engine',
       'manage_tela_workers',
       'manage_localization',
-      'list_recent_projects'
+      'list_recent_projects',
+      'manage_providers',
+      'manage_series_bible',
+      'manage_agent_crew',
+      'manage_director_notes',
+      'timeline_generative_edit',
+      'build_website_sizzle',
+      'manage_music_studio'
     ]
-    const expectedToolCount = 135
+    const expectedToolCount = 142
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_135',
+      'MCP.tools_list_142',
       toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
@@ -1064,8 +1104,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.0.0' &&
-        wsSys?.tool_count === 135 &&
+        wsSys?.version === '2.4.0' &&
+        wsSys?.tool_count === 142 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2054,7 +2094,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.0.0',
+            ok: !r.isError && r.parsed?.version === '2.4.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3689,8 +3729,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.0.0' ||
-        upSt.parsed?.version === '2.0.0') &&
+        upSt.parsed?.current_version === '2.4.0' ||
+        upSt.parsed?.version === '2.4.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -6756,7 +6796,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // =========================================================================
     // 12m. Merge Phase 2 Full-Stack E2E:
     //      5-Group ?groups= Filter, 9 Resources (+ 7 directstudio:// compat),
-    //      36 Unique Studio Tools, studio_shots_to_timeline, manage_engine 5GB/License Gates,
+    //      37 Unique Studio Tools, studio_shots_to_timeline, manage_engine 5GB/License Gates,
     //      ENGINE_NOT_CONFIGURED on Tela-dependent tools, and 14/14 A2 Deprecation Aliases
     // =========================================================================
     {
@@ -6770,13 +6810,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const gAllAliases = (await rpcQuery('groups=all&include_aliases=true', 'tools/list', {})).data?.result?.tools || []
       assertCheck(
         'MERGE_P2.http_groups_filter_and_aliases',
-        gEditPack.length === 101 &&
+        gEditPack.length === 103 &&
           gEdit.length === 61 &&
-          gStudio.length === 34 &&
+          gStudio.length === 39 &&
           gMedia.length === 12 &&
           gExport.length === 7 &&
-          gSystem.length === 21 &&
-          gAllAliases.length === 149,
+          gSystem.length === 23 &&
+          gAllAliases.length === 156,
         `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
       )
 
@@ -6787,8 +6827,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const fullBytes = JSON.stringify(gAllFull).length
       const compactBytes = JSON.stringify(gAllCompactQ).length
       const compactMatch =
-        gAllCompactQ.length === 135 &&
-        gAllCompactP.length === 135 &&
+        gAllCompactQ.length === 142 &&
+        gAllCompactP.length === 142 &&
         JSON.stringify(gAllCompactQ) === JSON.stringify(gAllCompactP)
       let compactSchemaOk = compactMatch
       for (let i = 0; compactSchemaOk && i < gAllFull.length; i++) {
@@ -6840,7 +6880,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
       assertCheck(
         'MERGE_P2.resources_9_and_legacy_7_read',
-        all9Ok && all7LegacyOk && grpDoc.total_tools === 135 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 142 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
         `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases} compactUsage=${Boolean(grpDoc.usage?.compact_query)}`
       )
 
@@ -7203,10 +7243,76 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         'pikaH3Flex' in payload.videoCapabilities &&
         'taomateRefvsr' in payload.videoCapabilities
       const hasV0525 = Array.isArray(engVersions.parsed?.releases)
-        ? engVersions.parsed.releases.some((r) => String(r?.version || r?.id || '').includes('0.5.25'))
+        ? engVersions.parsed.releases.some((r) => String(r?.version || r?.id || '').includes('0.5.26'))
         : Array.isArray(engVersions.parsed?.versions)
-          ? engVersions.parsed.versions.some((r) => String(r?.version || r?.id || '').includes('0.5.25'))
-          : String(engVersions.parsed?.recommendedTelaVersion || engVersions.parsed?.recommendedVersion || '').includes('0.5.25')
+          ? engVersions.parsed.versions.some((r) => String(r?.version || r?.id || '').includes('0.5.26'))
+          : String(engVersions.parsed?.recommendedTelaVersion || engVersions.parsed?.recommendedVersion || '').includes('0.5.26')
+      // v0.5.26 actions: list_recipes / verify_recipe / manage_tela_workers(free_all)
+      const engRecipes = await callTool('manage_engine', { action: 'list_recipes' })
+      const engVerifyRecipe = await callTool('manage_engine', { action: 'verify_recipe', recipe: 'ref2va' })
+      const wrkFreeAll = await callTool('manage_tela_workers', { action: 'free_all' })
+      assertCheck(
+        'TELA_V0526.recipes_and_worker_free_all',
+        (engRecipes.parsed?.code === 'ENGINE_NOT_CONFIGURED' || !engRecipes.isError) &&
+          (engVerifyRecipe.parsed?.code === 'ENGINE_NOT_CONFIGURED' || engVerifyRecipe.parsed?.ok === true) &&
+          !wrkFreeAll.isError &&
+          wrkFreeAll.parsed?.ok === true,
+        `recipes=${engRecipes.parsed?.code || engRecipes.parsed?.ok} freeAll=${wrkFreeAll.parsed?.freedCount}`
+      )
+      // v2.4.0 Download manager & queue actions (#135 manage_engine + #66 model_manager)
+      const meListDl = await callTool('manage_engine', { action: 'list_downloads' })
+      const mePauseDl = await callTool('manage_engine', { action: 'pause_download' })
+      const meResumeDl = await callTool('manage_engine', { action: 'resume_download' })
+      const meRetryDl = await callTool('manage_engine', { action: 'retry_download' })
+      const meClearDl = await callTool('manage_engine', { action: 'clear_downloads' })
+      const mmListDl = await callTool('model_manager', { action: 'list_downloads' })
+      const mmPauseDl = await callTool('model_manager', { action: 'pause_download' })
+      const mmResumeDl = await callTool('model_manager', { action: 'resume_download' })
+      const mmCancelDl = await callTool('model_manager', { action: 'cancel_download' })
+      const mmClearDl = await callTool('model_manager', { action: 'clear_downloads' })
+      let asyncEnqOk = true
+      if (testCtx.modelServer) {
+        const enqRes = await callTool('model_manager', {
+          action: 'download',
+          model_id: 'whisper-tiny',
+          async_enqueue: true
+        })
+        const enqTid = Array.isArray(enqRes.parsed?.task_ids) ? enqRes.parsed.task_ids[0] : ''
+        let completedTask = null
+        if (!enqRes.isError && enqRes.parsed?.ok === true && enqTid) {
+          for (let i = 0; i < 60; i++) {
+            await new Promise((r) => setTimeout(r, 100))
+            const poll = await callTool('model_manager', { action: 'list_downloads' })
+            const t = (poll.parsed?.queue?.tasks || []).find((x) => x.id === enqTid)
+            if (t && ['completed', 'failed', 'cancelled'].includes(t.state)) {
+              completedTask = t
+              break
+            }
+          }
+        }
+        asyncEnqOk = Boolean(completedTask && completedTask.state === 'completed')
+        await callTool('model_manager', { action: 'clear_downloads' })
+        await callTool('model_manager', { action: 'delete', model_id: 'whisper-tiny', remove_file: true })
+      }
+      assertCheck(
+        'DOWNLOAD_RESUME_MGR.queue_actions_and_contract',
+        !meListDl.isError &&
+          meListDl.parsed?.ok === true &&
+          Array.isArray(meListDl.parsed?.queue?.tasks) &&
+          !mePauseDl.isError &&
+          !meResumeDl.isError &&
+          !meRetryDl.isError &&
+          !meClearDl.isError &&
+          !mmListDl.isError &&
+          mmListDl.parsed?.ok === true &&
+          Array.isArray(mmListDl.parsed?.queue?.tasks) &&
+          !mmPauseDl.isError &&
+          !mmResumeDl.isError &&
+          !mmCancelDl.isError &&
+          !mmClearDl.isError &&
+          asyncEnqOk,
+        `meTasks=${meListDl.parsed?.queue?.tasks?.length ?? -1} mmTasks=${mmListDl.parsed?.queue?.tasks?.length ?? -1} asyncEnq=${asyncEnqOk}`
+      )
       const newEnumShotRes = await callTool('add_shot', {
         title: 'Tela v0.5.25 New Engine E2E',
         mode: 'ref2va',
@@ -7292,22 +7398,979 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         calledAliases.size === 14 && failedAliasList.length === 0,
         `aliases=${calledAliases.size}/14 failed=${failedAliasList.join(',') || 'none'}`
       )
+
+      // 12m-8: v2.1.0 OpenTV+ Suite (#136 manage_providers, #137 manage_series_bible, 24 templates + remix + sync_feed, adapt video contact sheet)
+      const mockProvServer = http.createServer((req, res) => {
+        if (req.url === '/v1/models') {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ data: [{ id: 'mock-image-v1' }, { id: 'mock-vlm-v1' }] }))
+          return
+        }
+        res.writeHead(404)
+        res.end('{}')
+      })
+      await new Promise((resolve) => mockProvServer.listen(0, '127.0.0.1', resolve))
+      const mockProvAddr = mockProvServer.address()
+      const mockProvUrl = `http://127.0.0.1:${mockProvAddr.port}`
+      let provOk = false
+      try {
+        const secretKey = 'sk-e2e-masked-secret-7788'
+        const pUp = await callTool('manage_providers', {
+          action: 'upsert',
+          provider: {
+            id: 'e2e-lan-gpu',
+            name: 'E2E LAN GPU',
+            kind: 'openai_compatible',
+            baseUrl: mockProvUrl,
+            apiKey: secretKey,
+            defaultImageModel: 'mock-image-v1',
+            defaultVlmModel: 'mock-vlm-v1',
+            capabilities: ['image', 'vlm']
+          }
+        })
+        const pList = await callTool('manage_providers', { action: 'list' })
+        const pGet = await callTool('manage_providers', { action: 'get', providerId: 'e2e-lan-gpu' })
+        const pRoute = await callTool('manage_providers', {
+          action: 'set_routing',
+          routing: { vlmProviderId: 'e2e-lan-gpu', preferLocal: true }
+        })
+        const pTest = await callTool('manage_providers', {
+          action: 'test_connection',
+          providerId: 'e2e-lan-gpu',
+          timeoutMs: 4000
+        })
+        const pDel = await callTool('manage_providers', { action: 'delete', providerId: 'e2e-lan-gpu' })
+        const listRaw = JSON.stringify(pList.parsed || {})
+        provOk =
+          !pUp.isError &&
+          !pList.isError &&
+          !pGet.isError &&
+          !pRoute.isError &&
+          !pTest.isError &&
+          !pDel.isError &&
+          pGet.parsed?.provider?.hasApiKey === true &&
+          pGet.parsed?.provider?.apiKeyMasked === '****7788' &&
+          !listRaw.includes(secretKey) &&
+          pTest.parsed?.ok === true &&
+          pTest.parsed?.modelCount === 2
+      } finally {
+        await new Promise((resolve) => mockProvServer.close(() => resolve()))
+      }
+
+      const sbCreate = await callTool('manage_series_bible', {
+        action: 'create',
+        bibleId: 'e2e-series-bible',
+        title: 'E2E Drama Series',
+        visualStyleLock: 'natural daylight 5600K matte skin',
+        characters: [
+          {
+            id: 'hero',
+            name: 'Lin',
+            basePrompt: 'East Asian investigator',
+            wardrobes: [
+              { id: 'look_a', label: 'Look A', promptFragment: 'charcoal coat', isDefault: true },
+              { id: 'look_b', label: 'Look B', promptFragment: 'navy blazer', isDefault: false }
+            ]
+          }
+        ]
+      })
+      const sbMount1 = await callTool('manage_series_bible', {
+        action: 'mount_to_project',
+        bibleId: 'e2e-series-bible',
+        applyStyleLock: true
+      })
+      const sbMount2 = await callTool('manage_series_bible', {
+        action: 'mount_to_project',
+        bibleId: 'e2e-series-bible',
+        wardrobeOverrides: { hero: 'look_b' },
+        applyStyleLock: true
+      })
+      const sbUpd = await callTool('manage_series_bible', {
+        action: 'update',
+        bibleId: 'e2e-series-bible',
+        visualStyleLock: 'natural daylight 5600K soft film contrast'
+      })
+      const sbDrift = await callTool('manage_series_bible', { action: 'check_sync' })
+      const sbMount3 = await callTool('manage_series_bible', {
+        action: 'mount_to_project',
+        bibleId: 'e2e-series-bible',
+        applyStyleLock: true
+      })
+      const sbSynced = await callTool('manage_series_bible', { action: 'check_sync' })
+      const sbExportDir = join(outDir, 'sb_export')
+      const sbExp = await callTool('manage_series_bible', {
+        action: 'export_bundle',
+        bibleId: 'e2e-series-bible',
+        outputPath: sbExportDir
+      })
+      const sbImp = sbExp.parsed?.bundle
+        ? await callTool('manage_series_bible', {
+            action: 'import_bundle',
+            bundleJson: { ...sbExp.parsed.bundle, id: 'e2e-series-bible-copy', title: 'E2E Copy' }
+          })
+        : { isError: true }
+      const sbList = await callTool('manage_series_bible', { action: 'list' })
+      const sbDel = await callTool('manage_series_bible', { action: 'delete', bibleId: 'e2e-series-bible-copy' })
+      const sbOk =
+        !sbCreate.isError &&
+        sbMount1.parsed?.addedCount === 1 &&
+        sbMount2.parsed?.addedCount === 0 &&
+        sbMount2.parsed?.updatedCount === 1 &&
+        sbUpd.parsed?.bible?.revision === 2 &&
+        sbDrift.parsed?.inSync === false &&
+        sbMount3.parsed?.bibleRevision === 2 &&
+        sbSynced.parsed?.inSync === true &&
+        !sbExp.isError &&
+        existsSync(String(sbExp.parsed?.markdownPath || '')) &&
+        !sbImp.isError &&
+        !sbList.isError &&
+        !sbDel.isError
+
+      const tplList24 = await callTool('manage_templates', { action: 'list' })
+      const tplRemix = await callTool('manage_templates', {
+        action: 'remix',
+        templateId: 'tpl_ecommerce_ugc_15s_9x16',
+        remixPremise: 'Solar desk lamp product showcase',
+        useProviderVlm: false
+      })
+      const tplExpLux = await callTool('manage_templates', {
+        action: 'export_json',
+        templateId: 'tpl_luxury_product_hero_16x9'
+      })
+      const feedPath = join(outDir, 'v21_feed.json')
+      writeFileSync(feedPath, JSON.stringify({ templates: [tplExpLux.parsed?.bundle] }, null, 2), 'utf-8')
+      const tplFeed = await callTool('manage_templates', {
+        action: 'sync_feed',
+        feedUrlOrPath: feedPath
+      })
+      const adpVid = await callTool('adapt_short_drama', {
+        action: 'analyze',
+        referenceVideoPath: takeVideoA,
+        useVlm: 'off',
+        frameCount: 4
+      })
+      const tplOk =
+        !tplList24.isError &&
+        tplList24.parsed?.builtinCount === 24 &&
+        !tplRemix.isError &&
+        tplRemix.parsed?.shotCount === 4 &&
+        !tplFeed.isError &&
+        tplFeed.parsed?.importedCount >= 1 &&
+        !adpVid.isError &&
+        Boolean(adpVid.parsed?.contactSheetPath) &&
+        existsSync(String(adpVid.parsed?.contactSheetPath || ''))
+
+      assertCheck(
+        'V210_OPENTV_PLUS.providers_series_bible_templates24_and_adapt_sheet',
+        provOk && sbOk && tplOk,
+        `prov=${provOk} sb=${sbOk} tpl24=${tplList24.parsed?.builtinCount} remix=${!tplRemix.isError} feed=${tplFeed.parsed?.importedCount} sheet=${Boolean(adpVid.parsed?.contactSheetPath)}`
+      )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 135 advertised MCP tools MUST be called & verified
+    // 12m-9: v2.2.0 Multi-Agent Crew Desks, Draft Race, GPU Mutex & Director Notes (#138 / #139)
+    {
+      await callTool('new_project', { title: 'V220_CrewRace.room', width: 1280, height: 720, fps: 24 })
+      const agentsR = await callTool('manage_agent_crew', { action: 'list_agents' })
+      const spA = await callTool('manage_agent_crew', { action: 'spawn_desk', desk_id: 'e2e-race-a', role: 'editor', title: 'Race A' })
+      const spB = await callTool('manage_agent_crew', { action: 'spawn_desk', desk_id: 'e2e-race-b', role: 'race', title: 'Race B' })
+      const tokA = spA.parsed?.desk?.draftToken || ''
+      const tokB = spB.parsed?.desk?.draftToken || ''
+      const titleA = await rpcQuery(`draft=${encodeURIComponent(tokA)}`, 'tools/call', {
+        name: 'add_title',
+        arguments: { text: 'Race A Title', start: 0, duration: 2 }
+      })
+      const liveCheckBefore = await callTool('get_project', {})
+      const liveUntouched = (liveCheckBefore.parsed?.clips || []).length === 0
+      const cmpR = await callTool('manage_agent_crew', {
+        action: 'compare_drafts',
+        desk_id: 'e2e-race-a',
+        desk_id_b: 'e2e-race-b'
+      })
+      const gpuSt = await callTool('manage_agent_crew', { action: 'gpu_lock_status' })
+      const mrgR = await callTool('manage_agent_crew', {
+        action: 'merge_draft',
+        desk_id: 'e2e-race-a',
+        save_snapshot: true,
+        discard_loser_desk_id: 'e2e-race-b'
+      })
+      const liveCheckAfter = await callTool('get_project', {})
+      const liveMerged = (liveCheckAfter.parsed?.clips || []).length >= 1
+      await callTool('manage_agent_crew', { action: 'close_desk', desk_id: 'e2e-race-a' })
+      await callTool('manage_agent_crew', { action: 'close_desk', desk_id: 'e2e-race-b' })
+
+      const nAdd = await callTool('manage_director_notes', {
+        action: 'add',
+        anchor_kind: 'timeline_frame',
+        stage: 'edit',
+        timecode_sec: 1.5,
+        comment: 'Tighten intro cut'
+      })
+      const noteId = nAdd.parsed?.note?.noteId || ''
+      const nList = await callTool('manage_director_notes', { action: 'list', status: 'open' })
+      const nDisp = await callTool('manage_director_notes', { action: 'dispatch', note_ids: [noteId] })
+      const nRes = await callTool('manage_director_notes', { action: 'resolve', note_id: noteId })
+      const nClr = await callTool('manage_director_notes', { action: 'clear_resolved' })
+
+      const v220Ok =
+        !agentsR.isError &&
+        Array.isArray(agentsR.parsed?.agents) &&
+        agentsR.parsed.agents.length >= 9 &&
+        Boolean(tokA) &&
+        Boolean(tokB) &&
+        !titleA.data?.result?.isError &&
+        liveUntouched &&
+        !cmpR.isError &&
+        cmpR.parsed?.diffA?.addedCount >= 1 &&
+        !gpuSt.isError &&
+        gpuSt.parsed?.concurrency >= 1 &&
+        !mrgR.isError &&
+        mrgR.parsed?.ok === true &&
+        liveMerged &&
+        Boolean(noteId) &&
+        nList.parsed?.count >= 1 &&
+        nDisp.parsed?.count === 1 &&
+        nRes.parsed?.count === 1 &&
+        nClr.parsed?.removed >= 1
+
+      assertCheck(
+        'V220_AGENT_CREW.desks_draft_race_gpu_lock_and_director_notes',
+        v220Ok,
+        `agents=${agentsR.parsed?.agents?.length} toks=${Boolean(tokA)}/${Boolean(tokB)} isolated=${liveUntouched} merged=${liveMerged} gpuConc=${gpuSt.parsed?.concurrency} notes=${nClr.parsed?.removed}`
+      )
+    }
+
+    // 12m-10: v2.3.0 Set-Smart-Loop Suite (#140 timeline_generative_edit, #122 lint_h3_prompt, #114 manage_takes 6D/memory, #135 ETA/failure, #136 Spend Desk)
+    {
+      await callTool('new_project', { title: 'V230_SmartLoop.room', width: 1280, height: 720, fps: 24 })
+      await callTool('load_demo_media', {})
+      const lmV23 = (await callTool('list_media', {})).parsed
+      const mediaV23 = Array.isArray(lmV23) ? lmV23 : lmV23?.media || []
+      const vidV23 = mediaV23.find((m) => m.kind === 'video' && m.path && existsSync(m.path))
+      const vidPathV23 = vidV23?.path || ''
+      const vidAssetId = vidV23?.id || ''
+
+      // Add 2 video clips with a 3s gap on V1
+      const c1 = await callTool('add_clip', { asset_id: vidAssetId, track: 'V1', start: 0.0, duration: 2.0 })
+      const c2 = await callTool('add_clip', { asset_id: vidAssetId, track: 'V1', start: 5.0, duration: 2.0 })
+      const clip1Id = c1.parsed?.added?.[0]?.id || ''
+      const clip2Id = c2.parsed?.added?.[0]?.id || ''
+
+      // #140 timeline_generative_edit: bridge_gap / extend_clip / dub_or_retake / list_ops / apply_take + undo
+      const tgeBridge = await callTool('timeline_generative_edit', {
+        action: 'bridge_gap',
+        track: 'V1',
+        gap_time: 3.5,
+        left_clip_id: clip1Id,
+        right_clip_id: clip2Id,
+        duration_sec: 3.0,
+        prompt: 'Smooth sunlit pan connecting rooftop beat.',
+        plan_only: true
+      })
+      const tgeExtend = await callTool('timeline_generative_edit', {
+        action: 'extend_clip',
+        clip_id: clip1Id,
+        extend_sec: 2.5,
+        prompt: 'Continue forward camera dolly in bright morning light.',
+        dry_run: true
+      })
+      const tgeDub = await callTool('timeline_generative_edit', {
+        action: 'dub_or_retake',
+        clip_id: clip2Id,
+        retake_mode: 'dub_lipsync',
+        dialogue: 'Let us lock this scene now.',
+        speaker: 'Lin',
+        dry_run: true
+      })
+      const tgeList = await callTool('timeline_generative_edit', { action: 'list_ops' })
+      const bridgeShotId = tgeBridge.parsed?.shotId || ''
+      const beforeApplyCount = ((await callTool('get_project', {})).parsed?.clips || []).length
+      const tgeApply = await callTool('timeline_generative_edit', {
+        action: 'apply_take',
+        shot_id: bridgeShotId,
+        media_path: vidPathV23,
+        ripple: false
+      })
+      const afterApplyCount = ((await callTool('get_project', {})).parsed?.clips || []).length
+      await callTool('history', { action: 'undo' })
+      const afterUndoApplyCount = ((await callTool('get_project', {})).parsed?.clips || []).length
+      const tgeOk =
+        !tgeBridge.isError &&
+        Boolean(bridgeShotId) &&
+        !tgeExtend.isError &&
+        !tgeDub.isError &&
+        !tgeList.isError &&
+        Number(tgeList.parsed?.count ?? 0) >= 3 &&
+        !tgeApply.isError &&
+        afterApplyCount >= beforeApplyCount + 1 &&
+        afterUndoApplyCount === beforeApplyCount
+
+      // #122 lint_h3_prompt: CFG=1 negative + over-described face (with LoRA) + dialogue pacing overload + apply_fix
+      await callTool('build_drama_workflow', {
+        projectName: 'V230_SmartShots',
+        aspectRatio: '16:9',
+        resolution: '768p',
+        resetProject: true,
+        shots: [
+          {
+            code: 'S01',
+            title: 'LintTarget',
+            prompt: 'Medium shot of Lin smiling warmly, high cheekbones, almond eyes, sharp jawline, no music, without blur.'
+          }
+        ]
+      })
+      const v23Shots = (await callTool('list_shots', {})).parsed?.shots || []
+      const v23ShotId = v23Shots[0]?.id || ''
+      const lintRes = await callTool('lint_h3_prompt', {
+        scope: 'prompt',
+        shotId: v23ShotId,
+        prompt: 'Medium shot of Lin smiling warmly, high cheekbones, almond eyes, sharp jawline, no music, without blur.',
+        dialogue: 'This spoken line is intentionally way too long to fit comfortably inside a very short two second shot window at normal speaking pace.',
+        durationSec: 2.0,
+        has_identity_lora: true,
+        cfg: 1.0,
+        apply_fix: true
+      })
+      const lintOk =
+        !lintRes.isError &&
+        lintRes.parsed?.autoFixable === true &&
+        typeof lintRes.parsed?.fixedPrompt === 'string' &&
+        lintRes.parsed.fixedPrompt.length > 0 &&
+        !/\bno music\b|\bwithout blur\b/i.test(lintRes.parsed.fixedPrompt) &&
+        Number(lintRes.parsed?.recommendedFrames ?? 0) > 0 &&
+        lintRes.parsed?.appliedFix === true
+
+      // #114 manage_takes: 6D rank + cleanStretch + record_pick adaptive weights + review_memory escalation
+      const weightsPath = join(outDir, 'v23_rank_weights.json')
+      await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'add',
+        take: { id: 'V23-TK1', outputPath: vidPathV23, durationSec: 2.0, hasAudio: true }
+      })
+      await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'add',
+        take: { id: 'V23-TK2', outputPath: vidPathV23, durationSec: 2.0, hasAudio: true }
+      })
+      const rkRes = await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'rank',
+        weights_path: weightsPath
+      })
+      const rankedArr = Array.isArray(rkRes.parsed?.ranked) ? rkRes.parsed.ranked : (Array.isArray(rkRes.parsed?.takes) ? rkRes.parsed.takes : [])
+      const hasCleanStretch = rankedArr.length >= 2 && Boolean(rankedArr[0]?.cleanStretch)
+      const pickRes = await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'record_pick',
+        takeId: 'V23-TK1',
+        weights_path: weightsPath
+      })
+      const mem1 = await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'review_memory',
+        issues: [{ kind: 'identity_drift', severity: 'warning', note: 'Face drifts at tail' }],
+        strategy_hint: 'revise_prompt'
+      })
+      const mem2 = await callTool('manage_takes', {
+        shotId: v23ShotId,
+        action: 'review_memory',
+        issues: [{ kind: 'identity_drift', severity: 'warning', note: 'Face drifts again at tail' }],
+        strategy_hint: 'revise_prompt'
+      })
+      const memRecurring =
+        mem2.parsed?.recurring === true ||
+        (Array.isArray(mem2.parsed?.recurringKinds) && mem2.parsed.recurringKinds.includes('identity_drift'))
+      const memStrategy = String(mem2.parsed?.recommendedStrategy || '')
+      const rankMemOk =
+        !rkRes.isError &&
+        rkRes.parsed?.ok === true &&
+        hasCleanStretch &&
+        !pickRes.isError &&
+        pickRes.parsed?.ok === true &&
+        Boolean(pickRes.parsed?.weights) &&
+        !mem1.isError &&
+        !mem2.isError &&
+        memRecurring &&
+        memStrategy.length > 0 &&
+        memStrategy !== 'revise_prompt'
+
+      // #135 manage_engine: estimate_eta -> record_render_sample -> estimate_eta + explain_failure(OOM)
+      const etaBefore = await callTool('manage_engine', {
+        action: 'estimate_eta',
+        kind: 'video',
+        mode: 't2va',
+        megapixels: 0.5,
+        frames: 73,
+        steps: 4,
+        takes: 1
+      })
+      const etaRec = await callTool('manage_engine', {
+        action: 'record_render_sample',
+        kind: 'video',
+        mode: 't2va',
+        megapixels: 0.5,
+        frames: 73,
+        steps: 4,
+        takes: 1,
+        wall_sec: 42.5
+      })
+      const etaAfter = await callTool('manage_engine', {
+        action: 'estimate_eta',
+        kind: 'video',
+        mode: 't2va',
+        megapixels: 0.5,
+        frames: 73,
+        steps: 4,
+        takes: 1
+      })
+      const expFail = await callTool('manage_engine', {
+        action: 'explain_failure',
+        raw_error: 'CUDA out of memory. Tried to allocate 4.20 GiB on GPU 0 (VRAM exhausted)',
+        lang: 'en'
+      })
+      const etaFailOk =
+        !etaBefore.isError &&
+        !etaRec.isError &&
+        !etaAfter.isError &&
+        etaAfter.parsed?.source === 'exact_median' &&
+        Math.abs(Number(etaAfter.parsed?.estimatedSec ?? 0) - 42.5) < 1.0 &&
+        etaAfter.parsed?.estimatedSec !== etaBefore.parsed?.estimatedSec &&
+        !expFail.isError &&
+        expFail.parsed?.failure?.category === 'oom_vram' &&
+        Array.isArray(expFail.parsed?.failure?.fixes) &&
+        expFail.parsed.failure.fixes.length > 0
+
+      // #136 manage_providers: get_budget -> set_budget -> estimate_cost (remote > $0) -> restore policy
+      const origBudget = await callTool('manage_providers', { action: 'get_budget' })
+      const origPolicy = origBudget.parsed?.policy || {
+        enabled: true,
+        autoApproveWithinBudget: false,
+        perStepLimitUsd: 0.5,
+        dailyBudgetUsd: 5.0
+      }
+      const setBud = await callTool('manage_providers', {
+        action: 'set_budget',
+        policy: { autoApproveWithinBudget: false, perStepLimitUsd: 0.5, dailyBudgetUsd: 5.0 }
+      })
+      await callTool('manage_providers', {
+        action: 'upsert',
+        provider: {
+          id: 'e2e-v23-cloud',
+          name: 'E2E V23 Cloud',
+          kind: 'openai_compatible',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: 'sk-e2e-dummy-key-never-called',
+          defaultImageModel: 'img-std',
+          defaultVideoModel: 'vid-std',
+          enabled: true
+        }
+      })
+      const estRemote = await callTool('manage_providers', {
+        action: 'estimate_cost',
+        provider_id: 'e2e-v23-cloud',
+        provider_kind: 'openai_compatible',
+        tool_name: 'render_shot_draft',
+        duration_sec: 5,
+        candidates: 1
+      })
+      await callTool('manage_providers', { action: 'delete', providerId: 'e2e-v23-cloud' })
+      await callTool('manage_providers', { action: 'set_budget', policy: origPolicy })
+      const spendOk =
+        !origBudget.isError &&
+        !setBud.isError &&
+        setBud.parsed?.policy?.autoApproveWithinBudget === false &&
+        !estRemote.isError &&
+        Number(estRemote.parsed?.estimatedUsd ?? 0) > 0
+
+      assertCheck(
+        'V230_SMART_SET.timeline_gen_ranker_quiet_lint_and_spend_eta',
+        tgeOk && lintOk && rankMemOk && etaFailOk && spendOk,
+        `tge=${tgeOk}(ops=${tgeList.parsed?.count},apply=${beforeApplyCount}->${afterApplyCount}->${afterUndoApplyCount}) lint=${lintOk}(recF=${lintRes.parsed?.recommendedFrames}) rankMem=${rankMemOk}(strat=${memStrategy}) etaFail=${etaFailOk}(${etaBefore.parsed?.estimatedSec}->${etaAfter.parsed?.estimatedSec},src=${etaAfter.parsed?.source},cat=${expFail.parsed?.failure?.category}) spend=${spendOk}(est=$${estRemote.parsed?.estimatedUsd})`
+      )
+    }
+
+    // 12m-11: v2.4.0 Finale Suite (2D Blocking & 12 Coverage Plans, Overnight Hunt & Dailies,
+    //         Color Auto-Match & As-Shot Toggle, BGM Bar-Aligned Loop, Website Sizzle One-Click & SSRF,
+    //         FCP7 XML / CMX3600 EDL / Interchange ZIP, Provider Presets)
+    {
+      // (a) #127 manage_stage3d: compile_blocking_2d, list_coverage_plans (12), apply_coverage_plan
+      await callTool('build_drama_workflow', {
+        projectName: 'V240_FinaleStudio',
+        aspectRatio: '16:9',
+        resolution: '768p',
+        resetProject: true,
+        shots: [
+          {
+            code: 'S01',
+            title: 'BaseShot',
+            prompt: 'Bright sunlit courtyard establishing frame.'
+          }
+        ]
+      })
+      const b2d = await callTool('manage_stage3d', {
+        action: 'compile_blocking_2d',
+        blocking2d: {
+          actors: [
+            { id: 'a1', name: 'Lin', x: -2.0, z: -1.5, facingDeg: 30, color: '#2563EB' },
+            { id: 'a2', name: 'Chen', x: 2.0, z: 1.0, facingDeg: -140, color: '#10B981' }
+          ],
+          camera: { x: 0.0, z: 3.5, yawDeg: 0, fovDeg: 55, label: 'Cam A' },
+          preserve180Rule: true
+        }
+      })
+      const b2dText = JSON.stringify(b2d.parsed || {})
+      const b2dCompileOk =
+        !b2d.isError &&
+        b2d.parsed?.ok === true &&
+        /screen-left/i.test(b2dText) &&
+        /screen-right/i.test(b2dText) &&
+        /foreground|midground|background/i.test(b2dText)
+
+      const covLs = await callTool('manage_stage3d', { action: 'list_coverage_plans' })
+      const covPlans = Array.isArray(covLs.parsed?.plans) ? covLs.parsed.plans : []
+      const firstPlanId = covPlans[0]?.id || ''
+      const shotsBeforeCov = ((await callTool('list_shots', {})).parsed?.shots || []).length
+      const covApply = await callTool('manage_stage3d', {
+        action: 'apply_coverage_plan',
+        planId: firstPlanId
+      })
+      const cgAfterCov = (await callTool('get_canvas_graph', { autoSync: false })).parsed || {}
+      const shotsAfterCov = (await callTool('list_shots', {})).parsed?.shots || []
+      const covShotIds = Array.isArray(covApply.parsed?.createdShotIds) ? covApply.parsed.createdShotIds : []
+      const covEdgeIds = Array.isArray(covApply.parsed?.createdEdgeIds) ? covApply.parsed.createdEdgeIds : []
+      const hasCutToNext = shotsAfterCov.some((s) => Boolean(s?.cutToNext?.kind || s?.cut_to_next?.kind))
+      const edgeCount = Array.isArray(cgAfterCov.edges) ? cgAfterCov.edges.length : covEdgeIds.length
+      const covOk =
+        !covLs.isError &&
+        covPlans.length === 12 &&
+        Boolean(firstPlanId) &&
+        !covApply.isError &&
+        covApply.parsed?.ok === true &&
+        shotsAfterCov.length >= shotsBeforeCov + 3 &&
+        (covShotIds.length >= 3 || shotsAfterCov.length > shotsBeforeCov) &&
+        hasCutToNext &&
+        edgeCount >= 1
+
+      // (b) #117 batch_render_shots: plan_overnight, start_overnight(dryRun=true), overnight_status, dailies_report, apply_dailies_winners
+      const ovWeightsPath = join(outDir, 'v24_overnight_weights.json')
+      const ovBatchId = `e2e_v24_ov_${Date.now()}`
+      const ovPlan = await callTool('batch_render_shots', {
+        action: 'plan_overnight',
+        variantsPerShot: 3,
+        variationStrategy: 'balanced'
+      })
+      const ovStart = await callTool('batch_render_shots', {
+        action: 'start_overnight',
+        variantsPerShot: 3,
+        variationStrategy: 'balanced',
+        dryRun: true,
+        preventSleep: true,
+        batchId: ovBatchId
+      })
+      const ovStatus = await callTool('batch_render_shots', {
+        action: 'overnight_status',
+        batchId: ovBatchId
+      })
+      const ovDailies = await callTool('batch_render_shots', { action: 'dailies_report' })
+      const ovApply = await callTool('batch_render_shots', {
+        action: 'apply_dailies_winners',
+        weightsPath: ovWeightsPath
+      })
+      const ovOk =
+        !ovPlan.isError &&
+        ovPlan.parsed?.ok === true &&
+        !ovStart.isError &&
+        ovStart.parsed?.ok === true &&
+        !ovStatus.isError &&
+        ovStatus.parsed?.ok === true &&
+        !ovDailies.isError &&
+        ovDailies.parsed?.ok === true &&
+        !ovApply.isError &&
+        ovApply.parsed?.ok === true
+
+      // (c) #136 manage_providers: list_presets (5 quick templates)
+      const prPresets = await callTool('manage_providers', { action: 'list_presets' })
+      const presetArr = Array.isArray(prPresets.parsed?.presets) ? prPresets.parsed.presets : []
+      const presetsOk =
+        !prPresets.isError &&
+        prPresets.parsed?.ok === true &&
+        presetArr.length === 5 &&
+        prPresets.parsed?.zeroBundledWeights === true
+
+      // (d) #19 set_grade: auto_match_timeline + toggle_as_shot on two distinct-color clips
+      await callTool('new_project', { title: 'V240_ColorAndBgm.room', width: 640, height: 360, fps: 24 })
+      const warmMp4 = join(outDir, 'v24_warm.mp4')
+      const coolMp4 = join(outDir, 'v24_cool.mp4')
+      const shortBgmMp4 = join(outDir, 'v24_short_bgm.mp4')
+      execSync(
+        `ffmpeg -y -f lavfi -i color=c=0xD88240:s=320x180:r=24:d=3.0 -c:v libx264 -pix_fmt yuv420p "${warmMp4}"`,
+        { stdio: 'pipe', timeout: 15000 }
+      )
+      execSync(
+        `ffmpeg -y -f lavfi -i color=c=0x3068B8:s=320x180:r=24:d=3.0 -c:v libx264 -pix_fmt yuv420p "${coolMp4}"`,
+        { stdio: 'pipe', timeout: 15000 }
+      )
+      execSync(
+        `ffmpeg -y -f lavfi -i sine=frequency=330:duration=2.5 -ar 48000 -ac 2 -c:a aac -b:a 128k "${shortBgmMp4}"`,
+        { stdio: 'pipe', timeout: 15000 }
+      )
+      const impV24 = await callTool('import_media', { paths: [warmMp4, coolMp4, shortBgmMp4] })
+      const impArrV24 = Array.isArray(impV24.parsed?.imported) ? impV24.parsed.imported : []
+      const warmAid = impArrV24.find((m) => String(m.path || '').includes('v24_warm'))?.id || impArrV24[0]?.id || ''
+      const coolAid = impArrV24.find((m) => String(m.path || '').includes('v24_cool'))?.id || impArrV24[1]?.id || ''
+      const bgmAid = impArrV24.find((m) => String(m.path || '').includes('v24_short_bgm'))?.id || impArrV24[2]?.id || ''
+
+      await callTool('add_clip', { asset_id: warmAid, track: 'V1', start: 0.0, duration: 3.0 })
+      await callTool('add_clip', { asset_id: coolAid, track: 'V1', start: 3.0, duration: 5.0 })
+
+      const amRes = await callTool('set_grade', { action: 'auto_match_timeline', strength: 0.8 })
+      const tgAsShot = await callTool('set_grade', { action: 'toggle_as_shot', mode: 'as_shot' })
+      const tgMatched = await callTool('set_grade', { action: 'toggle_as_shot', mode: 'matched' })
+      const gradeOk =
+        !amRes.isError &&
+        amRes.parsed?.action === 'auto_match_timeline' &&
+        Number(amRes.parsed?.matched_count ?? 0) >= 2 &&
+        !tgAsShot.isError &&
+        tgAsShot.parsed?.mode === 'as_shot' &&
+        !tgMatched.isError &&
+        tgMatched.parsed?.mode === 'matched'
+
+      // (e) #27 auto_edit: fit_bgm_bars over longer video track (8s video vs 2.5s audio)
+      const fitRes = await callTool('auto_edit', {
+        action: 'fit_bgm_bars',
+        asset_id: bgmAid,
+        target_duration: 8.0,
+        bpm: 120.0,
+        beats_per_bar: 4,
+        outro_fade_sec: 1.2
+      })
+      const fitSegs = Array.isArray(fitRes.parsed?.segments) ? fitRes.parsed.segments : []
+      const lastSegFadeOut = fitSegs.length > 0 ? Number(fitSegs[fitSegs.length - 1]?.fade_out ?? 0) : 0
+      const bgmOk =
+        !fitRes.isError &&
+        fitRes.parsed?.ok === true &&
+        Number(fitRes.parsed?.loop_count ?? 0) >= 2 &&
+        fitSegs.length >= 2 &&
+        lastSegFadeOut >= 0.4
+
+      // (f) #29 export: fcp7_xml, edl, interchange_zip
+      const v24Fcp7 = join(outDir, 'v24_export.xml')
+      const v24Edl = join(outDir, 'v24_export.edl')
+      const v24Zip = join(outDir, 'v24_interchange.zip')
+      const exFcp7 = await callTool('export', { format: 'fcp7_xml', output_path: v24Fcp7, name: 'V240E2E' })
+      const exEdl = await callTool('export', { format: 'edl', output_path: v24Edl, name: 'V240E2E' })
+      const exZip = await callTool('export', { format: 'interchange_zip', output_path: v24Zip, name: 'V240E2E', copy_media: true })
+      const fcp7Text = existsSync(v24Fcp7) ? readFileSync(v24Fcp7, 'utf8') : ''
+      const edlText = existsSync(v24Edl) ? readFileSync(v24Edl, 'utf8') : ''
+      let zipListText = ''
+      if (existsSync(v24Zip) && statSync(v24Zip).size > 0) {
+        zipListText = execFileSync('tar', ['-tf', v24Zip], { encoding: 'utf8', timeout: 10000 })
+      }
+      const exOk =
+        !exFcp7.isError &&
+        fcp7Text.includes('<xmeml version="4">') &&
+        !exEdl.isError &&
+        edlText.includes('TITLE:') &&
+        edlText.includes('FCM:') &&
+        /\b001\b/.test(edlText) &&
+        !exZip.isError &&
+        Number(exZip.parsed?.zip_bytes ?? 0) > 0 &&
+        zipListText.includes('project.fcpxml') &&
+        zipListText.includes('project_fcp7.xml') &&
+        zipListText.includes('project.edl') &&
+        zipListText.includes('README.txt')
+
+      // (g) #141 build_website_sizzle: offline HTML extraction (no fabrication) + one_click + non-black get_frame + SSRF block
+      await callTool('new_project', { title: 'V240_Sizzle.room', width: 1280, height: 720, fps: 24 })
+      const sizzleHtml = [
+        '<html><head><title>HeliosDeck Pro</title>',
+        '<meta name="description" content="Deterministic GPU video workflows on your workstation.">',
+        '<meta name="theme-color" content="#E11D48">',
+        '<script>window.__secret = "DO_NOT_LEAK_SCRIPT";</script>',
+        '</head><body>',
+        '<h1>HeliosDeck Pro</h1>',
+        '<ul><li>Sub-millisecond WGSL compositing</li><li>Local-first timeline archive</li><li>Zero subscription lock-in</li></ul>',
+        '</body></html>'
+      ].join('')
+      const szOneClick = await callTool('build_website_sizzle', {
+        action: 'one_click',
+        html: sizzleHtml,
+        aspect_ratio: '16:9',
+        duration_sec: 15.0
+      })
+      const szJson = JSON.stringify(szOneClick.parsed || {})
+      const szFrame = await callTool('get_frame', { time: 1.5, format: 'png' })
+      const szPngBytes = szFrame.image?.data ? Buffer.from(szFrame.image.data, 'base64') : Buffer.alloc(0)
+      const szDecoded = szPngBytes.length > 0 ? decodePngRgba(szPngBytes) : null
+      let szMeanLuma = 0
+      if (szDecoded && szDecoded.data && szDecoded.bpp >= 3) {
+        let sumL = 0
+        let sampled = 0
+        const pxCount = Math.floor(szDecoded.data.length / szDecoded.bpp)
+        for (let i = 0; i < pxCount; i += 16) {
+          const p = i * szDecoded.bpp
+          const r = szDecoded.data[p]
+          const g = szDecoded.data[p + 1]
+          const b = szDecoded.data[p + 2]
+          sumL += 0.2126 * r + 0.7152 * g + 0.0722 * b
+          sampled++
+        }
+        szMeanLuma = sampled > 0 ? sumL / sampled : 0
+      }
+      const szStats = { meanLuma: szMeanLuma }
+      const ssrfLoop = await callTool('build_website_sizzle', {
+        action: 'analyze_and_plan',
+        url: 'http://127.0.0.1:9999/internal'
+      })
+      const ssrfMeta = await callTool('build_website_sizzle', {
+        action: 'analyze_and_plan',
+        url: 'http://169.254.169.254/latest/meta-data/'
+      })
+      const sizzleOk =
+        !szOneClick.isError &&
+        szOneClick.parsed?.ok === true &&
+        szOneClick.parsed?.assembled === true &&
+        /HeliosDeck Pro/i.test(szJson) &&
+        /#e11d48/i.test(szJson) &&
+        !/DO_NOT_LEAK_SCRIPT/i.test(szJson) &&
+        Number(szOneClick.parsed?.created_video_clips ?? 0) >= 5 &&
+        Number(szOneClick.parsed?.created_title_clips ?? 0) >= 5 &&
+        szPngBytes.length > 0 &&
+        szStats.meanLuma > 5 &&
+        ssrfLoop.isError &&
+        ssrfMeta.isError
+
+      assertCheck(
+        'V240_FINALE.blocking2d_overnight_color_bgm_sizzle_interchange_presets',
+        b2dCompileOk && covOk && ovOk && presetsOk && gradeOk && bgmOk && exOk && sizzleOk,
+        `b2d=${b2dCompileOk} cov=${covOk}(n=${covPlans.length},e=${edgeCount},cut=${hasCutToNext}) ov=${ovOk} presets=${presetsOk}(n=${presetArr.length}) grade=${gradeOk}(m=${amRes.parsed?.matched_count}) bgm=${bgmOk}(loops=${fitRes.parsed?.loop_count},outro=${lastSegFadeOut}) ex=${exOk}(zip=${exZip.parsed?.zip_bytes}) sizzle=${sizzleOk}(luma=${szStats.meanLuma.toFixed(1)},ssrf=${ssrfLoop.isError}/${ssrfMeta.isError})`
+      )
+    }
+
+    // =========================================================================
+    // 12s. V240_MUSIC_STUDIO_YUE2: #142 manage_music_studio + #92 separate_vocals fallback
+    // =========================================================================
+    {
+      const sampleAbcVocal =
+        'X:1\nT:\nM:4/4\nL:1/32\nQ:1/4=96\n' +
+        'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n' +
+        'V: Ins clef=treble name="Ins Melody" snm="Inst."\n' +
+        'K:C\n% verse\nV: Vocal\n"C"C8D8E8G8|"F"F8E8D8z8|\nV: Ins\nz32|z32|\n'
+      const sampleAbcAfter =
+        'X:1\nT:\nM:4/4\nL:1/32\nQ:1/4=96\n' +
+        'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"\n' +
+        'V: Ins clef=treble name="Ins Melody" snm="Inst."\n' +
+        'K:C\n% verse\nV: Vocal\n"C"C8E8G8c8|"F"F8E8D8z8|\nV: Ins\nz32|z32|\n'
+
+      const msStatus = await callTool('manage_music_studio', { action: 'status' })
+      const msStyle = await callTool('manage_music_studio', {
+        action: 'compile_style',
+        instrumental: true,
+        style_spec: {
+          genre: 'cinematic ambient',
+          mood: 'uplifting warm',
+          bpm: 96,
+          instruments: 'piano, strings'
+        }
+      })
+      const msStyleText = String(msStyle.parsed?.style ?? msStyle.parsed?.styleText ?? msStyle.text ?? '')
+      const msStyleOk =
+        !msStyle.isError &&
+        msStyle.parsed?.ok === true &&
+        /instrumental/i.test(msStyleText) &&
+        /no vocals/i.test(msStyleText)
+
+      const msInspect = await callTool('manage_music_studio', { action: 'abc_inspect', abc: sampleAbcVocal })
+      const msInspectOk =
+        !msInspect.isError &&
+        msInspect.parsed?.ok === true &&
+        Number(msInspect.parsed?.report?.voices?.Vocal?.measures ?? 0) >= 2 &&
+        Number(msInspect.parsed?.report?.voices?.Vocal?.sounding_notes ?? 0) >= 1
+
+      const msCompare = await callTool('manage_music_studio', {
+        action: 'abc_compare',
+        abc: sampleAbcVocal,
+        abc_after: sampleAbcAfter
+      })
+      const msCompareOk =
+        !msCompare.isError &&
+        msCompare.parsed?.ok === true &&
+        msCompare.parsed?.report?.match === false &&
+        Array.isArray(msCompare.parsed?.report?.differences) &&
+        msCompare.parsed.report.differences.length > 0
+
+      const msStrip = await callTool('manage_music_studio', { action: 'abc_strip_chords', abc: sampleAbcVocal })
+      const msStripOk =
+        !msStrip.isError &&
+        msStrip.parsed?.ok === true &&
+        typeof msStrip.parsed?.abc === 'string' &&
+        !msStrip.parsed.abc.includes('"C"')
+
+      const msCompile = await callTool('manage_music_studio', {
+        action: 'abc_compile',
+        events: {
+          bpm: 96,
+          key: 'C',
+          bars: [
+            { meter: '4/4', key: 'C', section: 'verse' },
+            { meter: '4/4', key: 'C' }
+          ],
+          notes: [
+            [0, 1, 60],
+            [1, 1, 64]
+          ],
+          chords: [[0, 'C']]
+        }
+      })
+      const msCompileOk =
+        !msCompile.isError &&
+        msCompile.parsed?.ok === true &&
+        typeof msCompile.parsed?.abc === 'string' &&
+        msCompile.parsed.abc.includes('V: Vocal')
+
+      const msInst = await callTool('manage_music_studio', {
+        action: 'abc_instrumentalize',
+        abc: sampleAbcVocal,
+        overlap: 'vocal',
+        keep_chords: true
+      })
+      const msInstOk =
+        !msInst.isError &&
+        msInst.parsed?.ok === true &&
+        typeof msInst.parsed?.abc === 'string' &&
+        msInst.parsed.abc.includes('V: Ins')
+
+      // Synthesize a 2s 48kHz stereo PCM16 WAV for slice_vocals_for_shots & #92 fallback
+      const vocalSrcPath = join(outDir, 'v240_yue2_vocal_2s.wav')
+      {
+        const sr = 48000
+        const ch = 2
+        const bps = 16
+        const frames = sr * 2
+        const dataBytes = frames * ch * (bps / 8)
+        const wav = Buffer.alloc(44 + dataBytes)
+        wav.write('RIFF', 0)
+        wav.writeUInt32LE(36 + dataBytes, 4)
+        wav.write('WAVE', 8)
+        wav.write('fmt ', 12)
+        wav.writeUInt32LE(16, 16)
+        wav.writeUInt16LE(1, 20)
+        wav.writeUInt16LE(ch, 22)
+        wav.writeUInt32LE(sr, 24)
+        wav.writeUInt32LE(sr * ch * (bps / 8), 28)
+        wav.writeUInt16LE(ch * (bps / 8), 32)
+        wav.writeUInt16LE(bps, 34)
+        wav.write('data', 36)
+        wav.writeUInt32LE(dataBytes, 40)
+        for (let i = 0; i < frames; i++) {
+          const s = Math.round(Math.sin((2 * Math.PI * 330 * i) / sr) * 0.4 * 32767)
+          wav.writeInt16LE(s, 44 + i * 4)
+          wav.writeInt16LE(s, 44 + i * 4 + 2)
+        }
+        writeFileSync(vocalSrcPath, wav)
+      }
+
+      await callTool('new_project', { title: 'V240_MusicStudio.room', width: 640, height: 360, fps: 24 })
+      const msShotAdd = await callTool('add_shot', {
+        title: 'VocalSliceShot',
+        code: 'S01',
+        prompt: 'Warm sunlit studio portrait singing gently.'
+      })
+      const msShotId = msShotAdd.parsed?.shot?.id || msShotAdd.parsed?.id || ''
+      const msSliceDir = join(outDir, 'v240_yue2_slices')
+      mkdirSync(msSliceDir, { recursive: true })
+      const msSlice = await callTool('manage_music_studio', {
+        action: 'slice_vocals_for_shots',
+        vocal_path: vocalSrcPath,
+        out_dir: msSliceDir,
+        shots: [{ shotId: msShotId || 'S01', startSec: 0, endSec: 1.5 }],
+        bind_to_shots: Boolean(msShotId)
+      })
+      const msSlices = Array.isArray(msSlice.parsed?.slices) ? msSlice.parsed.slices : []
+      const firstSliceWav = msSlices[0]?.path ? analyzePcm16Wav(msSlices[0].path) : { ok: false, sampleRate: 0, durationSec: 0 }
+      const msSliceOk =
+        !msSlice.isError &&
+        msSlice.parsed?.ok === true &&
+        msSlices.length >= 1 &&
+        firstSliceWav.ok &&
+        firstSliceWav.sampleRate === 48000 &&
+        firstSliceWav.durationSec > 0.4
+
+      // #92 separate_vocals(action="export_stems", stem_engine="bsroformer") graceful fallback when YuE2 isolated
+      const impWav = await callTool('import_media', { paths: [vocalSrcPath] })
+      const impWavArr = Array.isArray(impWav.parsed?.imported)
+        ? impWav.parsed.imported
+        : Array.isArray(impWav.parsed?.assets)
+          ? impWav.parsed.assets
+          : []
+      const impWavId = impWavArr[0]?.id || impWavArr[0]?.asset_id || ''
+      const addedWav = impWavId ? await callTool('add_clip', { asset_id: impWavId, track: 'A1', start: 0, duration: 2.0 }) : { parsed: null }
+      const wavClipId = addedWav.parsed?.added?.[0]?.id || addedWav.parsed?.clip?.id || addedWav.parsed?.id || ''
+      const fbOutV = join(outDir, 'v240_bs_fb_v.wav')
+      const fbOutB = join(outDir, 'v240_bs_fb_b.wav')
+      const sepBsFb = wavClipId
+        ? await callTool('separate_vocals', {
+            action: 'export_stems',
+            clip_id: wavClipId,
+            stem_engine: 'bsroformer',
+            out_vocals_path: fbOutV,
+            out_background_path: fbOutB,
+            import_to_timeline: false
+          })
+        : { isError: true, parsed: null }
+      const sepBsFallbackOk = Boolean(
+        wavClipId &&
+          sepBsFb.parsed &&
+          (
+            (!sepBsFb.isError && sepBsFb.parsed?.ok === true && existsSync(fbOutV) && existsSync(fbOutB)) ||
+            (sepBsFb.parsed?.ok === false && /bs.?roformer|yue2|not installed|unavailable|config/i.test(String(sepBsFb.parsed?.error || '')))
+          )
+      )
+
+      const msEng = await callTool('manage_music_studio', { action: 'list_music_engines' })
+      const msUnload = await callTool('manage_music_studio', { action: 'music_pair_unload' })
+      const msInstGate = await callTool('manage_music_studio', {
+        action: 'install_music_recipe',
+        recipe_engine: 'acemusic-cpp',
+        recipe_model: 'acemusic-flash-bf16'
+      })
+      const msMultiOk =
+        !msEng.isError &&
+        msEng.parsed?.ok === true &&
+        Array.isArray(msEng.parsed?.presets) &&
+        msEng.parsed.presets.length === 5 &&
+        !msUnload.isError &&
+        msUnload.parsed?.ok === true &&
+        !msInstGate.isError &&
+        msInstGate.parsed?.status === 'PENDING_USER_CONFIRMATION'
+
+      const msStatusOk =
+        !msStatus.isError &&
+        msStatus.parsed?.ok === true &&
+        msStatus.parsed?.configured === false &&
+        msStatus.parsed?.isolated === true &&
+        msStatus.parsed?.bsroformerReady === false
+
+      assertCheck(
+        'V240_MUSIC_STUDIO_YUE2.all_core_actions_and_fallback',
+        msStatusOk && msMultiOk && msStyleOk && msInspectOk && msCompareOk && msStripOk && msCompileOk && msInstOk && msSliceOk && sepBsFallbackOk,
+        `status=${msStatusOk} multi=${msMultiOk}(presets=${msEng.parsed?.presets?.length ?? 0},gate=${msInstGate.parsed?.status}) style=${msStyleOk}(txt=${msStyleText.slice(0, 48)}) inspect=${msInspectOk} compare=${msCompareOk} strip=${msStripOk} compile=${msCompileOk} inst=${msInstOk} slice=${msSliceOk}(sr=${firstSliceWav.sampleRate},dur=${firstSliceWav.durationSec.toFixed(2)},n=${msSlices.length}) sepBsFb=${sepBsFallbackOk}(err=${sepBsFb.isError},fb=${Boolean(sepBsFb.parsed?.headless_fallback)})`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 142 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all135Covered =
+    const all142Covered =
       listedToolNames.length === expectedToolCount &&
       calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_135_tools_called_and_passed',
-      all135Covered,
+      'MCP.100pct_all_142_tools_called_and_passed',
+      all142Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all135Covered) {
+    if (!all142Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )
@@ -7340,7 +8403,12 @@ async function main() {
       const extraLaunchEnv = {
         DIRECTCUT_CACHE_DIR: isolatedCacheDir,
         DIRECTCUT_MODEL_BASE_URL: modelServer.baseUrl,
-        DIRECTCUT_TELA_CONFIG_PATH: 'none'
+        DIRECTCUT_TELA_CONFIG_PATH: 'none',
+        DIRECTCUT_YUE2_CONFIG_PATH: 'none',
+        DIRECTCUT_PROVIDERS_CONFIG_PATH: join(isolatedCacheDir, 'providers_e2e.json'),
+        DIRECTCUT_RENDER_TIMING_PATH: join(isolatedCacheDir, 'render_timing_e2e.json'),
+        DIRECTCUT_SPENDING_CONFIG_PATH: join(isolatedCacheDir, 'spending_e2e.json'),
+        DIRECTCUT_OVERNIGHT_STATE_PATH: join(isolatedCacheDir, 'overnight_e2e.json')
       }
       if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
         const hostModelsDir = join(process.env.LOCALAPPDATA, 'DirectCut', 'Models')

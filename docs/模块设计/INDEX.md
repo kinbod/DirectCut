@@ -1,4 +1,4 @@
-# 模块设计索引（`DirectCut v2.0.0`）
+# 模块设计索引（`DirectCut v2.4.0`）
 
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
@@ -19,6 +19,11 @@
 - [15-DirectStudio-Tela新引擎路由与互动影游Sculta本地化设计.md](15-DirectStudio-Tela新引擎路由与互动影游Sculta本地化设计.md) — **`DirectStudio` 迁入 · Tela 新引擎路由与互动影游、Sculta、本地化模块设计**：`pi-H3 1.5` 与两段式 1088p、`Viggle-Remake` NVFP4、`--spectral` 隔离、`manage_interactive_story` BFS 校验与单文件离线 HTML、`manage_sculta_3d` `.glb` 生成与 `manage_localization` 多语种配音字幕导出
 - [16-DirectStudio-五阶段工作台与共享组件设计.md](16-DirectStudio-五阶段工作台与共享组件设计.md) — **`DirectStudio` 迁入 · 五阶段工作台与共享组件架构设计**：原 `StageRail` / 精简 `TopBar` / `StatusBar` / `CommandPalette` / 共享 `AssetBrowser`/`MediaViewer`/`UpscaleDrawer` 与 `ShotInspector` 架构设计（`v2.0.0` 已升级为 6 阶段单应用统一壳层，详见 [11-DirectCut-v2.0.0-合并详细实施规划.md](../计划/11-DirectCut-v2.0.0-合并详细实施规划.md) 与 [25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md](../总结/25-DirectCut-v2.0.0-DirectStudio单应用大合并工程总结.md)）
 - [17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md](17-DirectCut-v2.0.0-对标OpenTV新一代流式创作画布架构设计.md) — **对标 OpenTV 新一代流式创作画布架构设计（Phase 1–3 + `v2.5` 六项微交互全面反超）**：根治协议错位与断线复活 Bug，落地 `createLinkedEntities`、DAG `stale` 传播、对齐/A-B 分支/3D 机位扇出、语义流光边、自适应富媒体卡、`QuickConnectMenu`、悬浮 `NodeParamDock`、`@` 原子退格与自动建边、卡面 `< Take m/n >` 轮播 + 视频定格帧续写、`CanvasRunReviewModal` 预检纠偏、画布原子 `Undo/Redo`、多子画布页签 `CanvasPagesBar` 与 `Auto/Mouse/Pad` 手势切换
+- [18-DirectCut-v2.1.0-双轨算力网关剧集圣经与模板Remix架构设计.md](18-DirectCut-v2.1.0-双轨算力网关剧集圣经与模板Remix架构设计.md) — **`DirectCut v2.1.0` 双轨算力网关、剧集圣经与模板 Remix 架构设计**：`studio_providers`（4 类协议 + 掩码脱敏 + `needs_tela` 放行）、`studio_series_bible`（原子读写/多衣橱幂等挂载/`revision` 漂移检测/`SERIES_BIBLE.md` 导出）、24 套内置模板 + `remix`/`sync_feed` + FFmpeg 关键帧接触表 VLM 拉片架构
+- [19-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁架构设计.md](19-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁架构设计.md) — **`DirectCut v2.2.0` 多 Agent 剧组指挥舱与单卡 GPU 串行锁架构设计（已完成验收）**：零 `node-pty` 多工位引擎、`GpuSerialMutex` 异步渲染真锁与全入口收口、C++ `DraftSession` `kMaxDrafts=32` / `pin/unpin` 防淘汰、`Shift+C` 导演批注闭环与 `#138–#139` SSOT MCP 契约
+- [20-DirectCut-v2.3.0-时间轴原地生成6维排分与预算熔断架构设计.md](20-DirectCut-v2.3.0-时间轴原地生成6维排分与预算熔断架构设计.md) — **`DirectCut v2.3.0` 时间轴原地生成、6 维排分与预算熔断架构设计（已完成验收）**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断、本地 ETA 预测与白话报错解释架构设计
+- [21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md](21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md) — **`DirectCut v2.4.0` 2D 走位场记覆盖、夜间挂机选片、色彩匹配与 Website Sizzle 宣传片架构设计（已完成验收）**：`#19`/`#27`/`#29`/`#117`/`#127`/`#136` 扩展与 `#141 build_website_sizzle` 全栈契约
+- [22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md](22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与原生 ABC 分轨集成架构设计（已完成验收）**：SSOT 升版 `142`、`#142 manage_music_studio` 19 actions、`#92 separate_vocals` 扩展、纯 TS BigInt 有理数原生双声部 ABC 引擎、外挂 `MusicStudioManager` 与 `mode-music` 桌面工作台
 
 ## 未完成
-- `DirectCut v2.0.0` 单应用大合并及创作画布 `v2.5` 的全部核心模块设计已完整归档并随 `v2.0.0` 正式发版上线；后续若推进 `v2.1+` 制片监看器直连 WebGPU 管线或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。
+- 后续若推进制片监看器直连 WebGPU 管线、多卡 GPU 并行调度或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

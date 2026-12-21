@@ -16,6 +16,7 @@
 
 #include "directcut/room_io.hpp"
 #include "directstudio/prompt_compiler.hpp"
+#include "directstudio/studio_providers.hpp"
 #include "directstudio/tela_runtime.hpp"
 
 namespace fs = std::filesystem;
@@ -613,6 +614,12 @@ nlohmann::json analyze_adapt_source(const nlohmann::json& args, std::string* err
     }
 
     nlohmann::json video_meta = nullptr;
+    nlohmann::json extracted_frames = nlohmann::json::array();
+    std::string contact_sheet_path;
+    std::string analysis_engine = "deterministic_offline";
+    const std::string use_vlm_mode = lower_ascii_f(args.value("useVlm", "auto"));
+    const std::string explicit_vlm_provider = args.value("providerId", "");
+    const int req_frame_count = std::clamp(args.value("frameCount", 4), 2, 9);
     if (!video_path.empty()) {
         std::error_code ec;
         if (!fs::exists(directcut::utf8_to_path(video_path), ec)) {
@@ -628,6 +635,46 @@ nlohmann::json analyze_adapt_source(const nlohmann::json& args, std::string* err
             {"fps", pb.fps > 0.0 ? pb.fps : 24.0},
             {"hasAudio", pb.has_audio}
         };
+        // Extract keyframes + build contact sheet via FFmpeg into temp cache dir
+        const std::string ffmpeg = resolve_ffmpeg_executable();
+        if (!ffmpeg.empty() && pb.ok && pb.width > 0) {
+            const fs::path cache_dir = fs::temp_directory_path(ec) / "directcut_adapt_frames" / directcut::generate_uuid().substr(0, 8);
+            fs::create_directories(cache_dir, ec);
+            const double dur = pb.duration_sec > 0.4 ? pb.duration_sec : 2.0;
+            std::vector<std::string> frame_files;
+            for (int i = 0; i < req_frame_count; ++i) {
+                const double t = (dur * (static_cast<double>(i) + 0.5)) / static_cast<double>(req_frame_count);
+                std::ostringstream ts;
+                ts << std::fixed << std::setprecision(3) << t;
+                const fs::path fpath = cache_dir / ("kf_" + std::to_string(i + 1) + ".jpg");
+                const ProcessRunResult fr = run_external_process(
+                    ffmpeg,
+                    {"-y", "-ss", ts.str(), "-i", video_path, "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", directcut::path_to_utf8(fpath)},
+                    {}, {}, 20, nullptr);
+                if (fr.exit_code == 0 && fs::exists(fpath, ec) && fs::file_size(fpath, ec) > 0) {
+                    const std::string fp_u8 = directcut::path_to_utf8(fpath);
+                    frame_files.push_back(fp_u8);
+                    extracted_frames.push_back(fp_u8);
+                }
+            }
+            if (!frame_files.empty()) {
+                const int cols = (frame_files.size() <= 4) ? 2 : 3;
+                const int rows = static_cast<int>((frame_files.size() + cols - 1) / cols);
+                const fs::path sheet_path = cache_dir / "contact_sheet.jpg";
+                std::ostringstream tstr;
+                tstr << "tile=" << cols << "x" << rows << ":margin=4:padding=4";
+                const fs::path pattern_path = cache_dir / "kf_%d.jpg";
+                const ProcessRunResult sr = run_external_process(
+                    ffmpeg,
+                    {"-y", "-start_number", "1", "-i", directcut::path_to_utf8(pattern_path), "-vf", tstr.str(), "-frames:v", "1", "-q:v", "3", directcut::path_to_utf8(sheet_path)},
+                    {}, {}, 20, nullptr);
+                if (sr.exit_code == 0 && fs::exists(sheet_path, ec) && fs::file_size(sheet_path, ec) > 0) {
+                    contact_sheet_path = directcut::path_to_utf8(sheet_path);
+                } else {
+                    contact_sheet_path = frame_files.front();
+                }
+            }
+        }
         source_type = "video";
         if (rec_ratio.empty() && pb.width > 0 && pb.height > 0) {
             rec_ratio = (pb.height > pb.width) ? "9:16" : "16:9";
@@ -777,12 +824,46 @@ nlohmann::json analyze_adapt_source(const nlohmann::json& args, std::string* err
         }
     });
 
+    // Optional VLM breakdown when keyframe contact sheet exists and useVlm != "off"
+    std::string vlm_summary;
+    if (use_vlm_mode != "off" && !contact_sheet_path.empty()) {
+        const auto prov_opt = resolve_active_provider("vlm", explicit_vlm_provider);
+        if (prov_opt.has_value()) {
+            const std::string sys_p =
+                "You are a senior short-drama story analyst. Inspect the attached video keyframe contact sheet and respond with strict JSON containing {\"logline\":string,\"genre\":string,\"causalSummary\":string}.";
+            const std::string usr_p = "Analyze the visual beats, framing, lighting, and narrative hook of this reference video. Context hint: " + story_text;
+            const ProviderCallResult vr = chat_vlm_via_provider(sys_p, usr_p, {contact_sheet_path}, explicit_vlm_provider, 45000);
+            if (vr.ok && !vr.text.empty()) {
+                analysis_engine = "provider_vlm:" + vr.provider_id;
+                vlm_summary = vr.text;
+                try {
+                    const size_t lb = vr.text.find('{');
+                    const size_t rb = vr.text.rfind('}');
+                    if (lb != std::string::npos && rb != std::string::npos && rb > lb) {
+                        const nlohmann::json vj = nlohmann::json::parse(vr.text.substr(lb, rb - lb + 1));
+                        if (vj.contains("logline") && vj.at("logline").is_string() && !vj.at("logline").get<std::string>().empty()) {
+                            beats[0] = vj.at("logline").get<std::string>();
+                        }
+                        if (vj.contains("genre") && vj.at("genre").is_string() && !vj.at("genre").get<std::string>().empty()) {
+                            genre = vj.at("genre").get<std::string>();
+                        }
+                    }
+                } catch (...) {
+                }
+            }
+        }
+    }
+
     return {
         {"ok", true},
         {"title", title},
         {"sourceType", source_type},
         {"sampleId", sample_id},
         {"videoMeta", video_meta},
+        {"extractedFrames", std::move(extracted_frames)},
+        {"contactSheetPath", contact_sheet_path},
+        {"analysisEngine", analysis_engine},
+        {"vlmSummary", vlm_summary},
         {"logline", beats[0]},
         {"genre", genre},
         {"causalChain", causal},

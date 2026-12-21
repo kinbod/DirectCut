@@ -15,6 +15,7 @@ import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../..
 import { StudioIcon } from '../../components/Icons'
 import { formatComboDisplay } from '../../utils/shortcuts'
 import { TemplateDetailModal } from './TemplateDetailModal'
+import { WebsiteSizzleModal, type WebsiteSizzlePlanResult } from './WebsiteSizzleModal'
 import '../styles/studio-workbenches-a.css'
 
 export interface HomeStudioViewProps {
@@ -115,6 +116,9 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('')
   const [detailTemplate, setDetailTemplate] = useState<StudioTemplateInfo | null>(null)
   const [filterOpen, setFilterOpen] = useState(false)
+  const [sizzleOpen, setSizzleOpen] = useState(false)
+  const [sizzleBusy, setSizzleBusy] = useState(false)
+  const [sizzlePlan, setSizzlePlan] = useState<WebsiteSizzlePlanResult | null>(null)
 
   useEffect(() => {
     if (!filterOpen) return
@@ -324,15 +328,23 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   const handleRemixTemplate = async (
     tpl: StudioTemplateInfo,
     projectName: string,
-    targetMode: 'canvas' | 'video'
+    targetMode: 'canvas' | 'video',
+    remixPremise?: string
   ) => {
     setLocalBusy(true)
     try {
-      const res = await window.directStudio.callTool('manage_templates', {
-        action: 'instantiate',
-        templateId: tpl.id,
-        projectName
-      })
+      const res = remixPremise
+        ? await window.directStudio.callTool('manage_templates', {
+            action: 'remix',
+            templateId: tpl.id,
+            remixPremise,
+            useProviderVlm: true
+          })
+        : await window.directStudio.callTool('manage_templates', {
+            action: 'instantiate',
+            templateId: tpl.id,
+            projectName
+          })
       if (!res.ok) {
         const fallback = await window.directStudio.callTool('new_studio_project', {
           templateId: tpl.id,
@@ -352,6 +364,26 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
         onChangeWorkspaceMode(targetMode)
       }
       onNotify(t('homeNotifyRemixSuccess', { name: projectName }))
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleSyncTemplateFeed = async () => {
+    const feedUrlOrPath = window.prompt(t('homeSyncFeedPrompt'), '')?.trim()
+    if (!feedUrlOrPath) return
+    setLocalBusy(true)
+    try {
+      const res = await window.directStudio.callTool<{ importedCount?: number }>('manage_templates', {
+        action: 'sync_feed',
+        feedUrlOrPath
+      })
+      if (!res.ok) {
+        onNotify(res.error || t('homeSyncFeedFailed'), true)
+        return
+      }
+      await loadTemplatesAndRecent()
+      onNotify(t('homeSyncFeedSuccess', { count: res.data?.importedCount ?? 0 }))
     } finally {
       setLocalBusy(false)
     }
@@ -591,6 +623,18 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
 
               <button
                 className="home-quick-card"
+                data-testid="btn-v24-open-website-sizzle"
+                disabled={effectiveBusy}
+                onClick={() => setSizzleOpen(true)}
+                title={t('v24SizTitle')}
+              >
+                <span className="home-quick-icon"><StudioIcon name="spark" size={18} /></span>
+                <span className="home-quick-title">{t('v24SizTitle')}</span>
+                <span className="home-quick-sub">{t('v24SizSubtitle')}</span>
+              </button>
+
+              <button
+                className="home-quick-card"
                 data-testid="btn-home-open-project"
                 disabled={effectiveBusy}
                 onClick={() => void onOpenProjectFile()}
@@ -676,6 +720,14 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
                   style={{ display: 'none' }}
                   onChange={(e) => void handleImportTemplateFile(e)}
                 />
+                <button
+                  className="btn btn-xs"
+                  data-testid="btn-home-sync-feed"
+                  disabled={effectiveBusy}
+                  onClick={() => void handleSyncTemplateFeed()}
+                >
+                  <StudioIcon name="refresh" size={12} /> {t('homeSyncFeedBtn')}
+                </button>
                 <button
                   className="btn btn-xs"
                   data-testid="btn-import-template-json"
@@ -849,6 +901,87 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
         onRemix={handleRemixTemplate}
         onExportJson={handleExportTemplateJson}
         onDeleteCustom={handleDeleteCustomTemplate}
+      />
+
+      <WebsiteSizzleModal
+        open={sizzleOpen}
+        lang={activeLang}
+        busy={sizzleBusy}
+        plan={sizzlePlan}
+        onClose={() => setSizzleOpen(false)}
+        onNotify={onNotify}
+        onPlan={async (req) => {
+          setSizzleBusy(true)
+          try {
+            const payload: Record<string, unknown> = {
+              action: 'analyze_and_plan',
+              aspect_ratio: req.aspectRatio,
+              duration_sec: req.durationSec,
+              brand_color: req.brandColor
+            }
+            if (req.url.trim()) payload.url = req.url.trim()
+            if (req.offlineClaims.trim()) {
+              if (/<[a-z][\s\S]*>/i.test(req.offlineClaims)) payload.html = req.offlineClaims
+              else payload.highlights = req.offlineClaims.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+            }
+            const res = await window.directCut?.callMcpTool?.('build_website_sizzle', payload)
+            const data = (res?.data ?? {}) as Record<string, unknown>
+            if (res && res.ok) {
+              const analysis = (data.analysis ?? {}) as Record<string, unknown>
+              const blueprint = (data.blueprint ?? {}) as Record<string, unknown>
+              const actsRaw = Array.isArray(blueprint.acts) ? blueprint.acts : []
+              const built: WebsiteSizzlePlanResult = {
+                ok: true,
+                title: String(analysis.productName || req.url || 'Sizzle'),
+                tagline: String(analysis.tagline || ''),
+                brandColor: String(analysis.brandColor || req.brandColor),
+                highlights: Array.isArray(analysis.highlights) ? analysis.highlights.map(String) : [],
+                sourceUrl: req.url || undefined,
+                acts: actsRaw.map((a, idx) => {
+                  const ao = a as Record<string, unknown>
+                  return {
+                    index: idx + 1,
+                    label: String(ao.label || ao.title || `Act ${idx + 1}`),
+                    headline: String(ao.headline || ao.title || ''),
+                    subcopy: ao.subheadline ? String(ao.subheadline) : undefined,
+                    startSec: Number(ao.startSec ?? idx * (req.durationSec / Math.max(1, actsRaw.length))),
+                    durationSec: Number(ao.durationSec ?? req.durationSec / Math.max(1, actsRaw.length))
+                  }
+                })
+              }
+              setSizzlePlan(built)
+              return built
+            }
+            if (res && !res.ok) onNotify(res.error || 'Sizzle plan failed', true)
+          } finally {
+            setSizzleBusy(false)
+          }
+        }}
+        onAssemble={async (planRes, req) => {
+          setSizzleBusy(true)
+          try {
+            const res = await window.directCut?.callMcpTool?.('build_website_sizzle', {
+              action: 'one_click',
+              product_name: planRes.title,
+              tagline: planRes.tagline || '',
+              highlights: planRes.highlights,
+              brand_color: planRes.brandColor || req.brandColor,
+              aspect_ratio: req.aspectRatio,
+              duration_sec: req.durationSec,
+              url: req.url.trim() || undefined,
+              html: /<[a-z][\s\S]*>/i.test(req.offlineClaims) ? req.offlineClaims : undefined
+            })
+            if (res && !res.ok) {
+              onNotify(res.error || 'Assemble failed', true)
+              return
+            }
+            onNotify(t('v24SizAssembledToast'))
+            setSizzleOpen(false)
+            await onRefreshState()
+          } finally {
+            setSizzleBusy(false)
+          }
+        }}
       />
     </div>
   )

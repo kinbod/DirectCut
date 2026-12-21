@@ -1,4 +1,4 @@
-# 总结文档索引（`DirectCut v2.0.0`）
+# 总结文档索引（`DirectCut v2.4.0`）
 
 ## 已完成
 - [01-Phase0骨架搭建与WGSL首测复盘.md](01-Phase0骨架搭建与WGSL首测复盘.md) — Phase 0 真机编译、WGSL 像素真值测试与 Electron 构建复盘
@@ -32,6 +32,10 @@
 - [29-DirectCut-v2.0.0-渲染层UI组件化重构总结.md](29-DirectCut-v2.0.0-渲染层UI组件化重构总结.md) — **`DirectCut v2.0.0` 渲染层 UI 组件化重构总结（Wave 1 + Wave 2）**：新建 `components/ui/`（`ModalShell` / `ConfirmDialog`）复用至 6 弹窗 + 2 确认框，拆分 `TelaEngineSettingsTabs`（`3,157 → 556` 行）与 `InspectorEffects`（`3,872 → 277` 行）为独立 `React.memo` 子模块，抽离 `useCommandPaletteActions` 与 `AppModalsHost`（`App.tsx` 净减 `521` 行）；全量静态、`100/100` 单测、`109/109` MCP E2E 与 `37/37` CDP UI E2E（0 异常/0 控制台错误）一次性全绿
 - [30-DirectCut-v2.0.0-Tela全量模型接入与全栈性能优化总结.md](30-DirectCut-v2.0.0-Tela全量模型接入与全栈性能优化总结.md) — **`DirectCut v2.0.0` Tela 全量模型接入与全栈性能优化总结**：升级 Tela 目录至 `0.5.25` 与 8 个模型包、补齐 Ideogram 原生 Inpaint / H3-Image `4K`/`16MP` & Ostris VAE / 6 个视频引擎 / `TaoMate-RefVSR` / 长视频滑窗 & 步缓存，修复状态吞字段 Bug（含未配置 Tela 兜底），解耦 MCP 双重全局锁并完成 `tela.json`/快照缓存、主进程 I/O 异步化、`ETag/304` 与画布 RAF/Memo 优化（`selftest 334/334`、`studio:selftest 50/50`、`unit 101/101`、`test:mcp 110/110 [135/135]`、`test:ui 37/37` 全绿）
 - [31-DirectCut-v2.0.0-对标OpenTV创作画布全量升级总结.md](31-DirectCut-v2.0.0-对标OpenTV创作画布全量升级总结.md) — **`DirectCut v2.0.0` 对标 OpenTV 新一代创作画布全量升级总结（Phase 1–3 + `v2.5` 六项反超微交互）**：根治协议错位与删边复活 P0 Bug，落地双向解绑、级联 `stale`、对齐/A-B 分支/3D 扇出、富媒体卡、`QuickConnectMenu`、悬浮 `NodeParamDock`、`@` 原子退格、`< Take m/n >` 轮播 + 视频定格帧续写、`CanvasRunReviewModal` 预检纠偏、画布原子 `Undo/Redo`、多子画布页签与手势模式，并修复 `M07`/`M13` 竞态（`selftest 334/334`、`studio:selftest 52/52`、`unit 101/101`、`test:mcp 111/111 [135/135]`、`test:ui 38/38` 全绿）
+- [32-DirectCut-v2.1.0-吸纳OpenDesignTV三大长处升级总结.md](32-DirectCut-v2.1.0-吸纳OpenDesignTV三大长处升级总结.md) — **`DirectCut v2.1.0` 吸纳 OpenDesign TV 三大长处升级总结**：双轨算力网关（`#136 manage_providers`）、跨集剧集资产圣经（`#137 manage_series_bible`）、24 套内置模板 + `Agent-Remix` + 静态源订阅 + 参考视频 FFmpeg 关键帧接触表 VLM 拉片，SSOT `137/137`（`studio[36]`），仅剪辑模式维持 `101` 工具零开销
+- [33-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁升级总结.md](33-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁升级总结.md) — **`DirectCut v2.2.0` 多 Agent 剧组指挥舱与单卡 GPU 串行锁升级总结**：多工位并发 BYOA 编排、单卡 GPU 串行锁（含异步渲染真锁与远程豁免）、C++ `DraftSession` `pin/unpin` 扩容与赛马合并、`Shift+C` 导演批注闭环，SSOT `139/139`（`system[23]`）
+- [34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md](34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md) — **`DirectCut v2.3.0` 片场智能闭环三件套升级总结**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断 / 本地 ETA 预测 / 白话报错解释器，SSOT `140/140`（`studio[37]`）
+- [35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md](35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块升级总结**：2D 俯视走位与 12 套经典场记机位覆盖、Overnight Batch Hunt 夜间挂机选片与晨报、色彩中值拉齐/BGM 小节对齐/FCP7·EDL·ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设，SSOT `141/141`（`studio[38]`）
 
 ## 未完成
-- `DirectCut v2.0.0` 已通过 PR #1 线性快进合入 `main` 并正式发布 GitHub Release（含 Windows x64 安装包与便携版）；后续社区反馈与 `v2.1+` 演进将在下一里程碑继续沉淀。
+- `DirectCut v2.4.0` 核心升级已全部完成并通过 11 大双轨门禁验证；后续多卡并行调度与下一里程碑演进将按序沉淀。

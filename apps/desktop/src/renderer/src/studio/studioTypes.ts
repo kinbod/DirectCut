@@ -38,6 +38,7 @@ export type TwoStageUpscalerId =
   | 'relayvsr_x4'
   | 'taomate_refvsr'
   | 'h3_latent_upscaler'
+  | 'inplace_refine'
 export type ViggleQuantMode = 'auto' | 'nvfp4' | 'nvfp4a8' | 'int8' | 'int4' | 'w4a8'
 export type SpectralMode = 'off' | 'on' | 'fixed' | 'speed'
 export type WorkspaceMode =
@@ -592,6 +593,10 @@ export interface AdaptAnalysisResult {
     fps: number
     hasAudio: boolean
   }
+  extractedFrames?: string[]
+  contactSheetPath?: string
+  analysisEngine?: string
+  vlmSummary?: string
   logline: string
   genre: string
   causalChain: AdaptCausalLink[]
@@ -1081,6 +1086,120 @@ export function getStudioTemplates(lang?: UILanguage): StudioTemplateInfo[] {
       builtin: true,
       workflowHighlights: splitPipe(tStudio(lang, 'tplPiH3FastHighlights')),
       samplePremise: tStudio(lang, 'tplPiH3FastPremise')
+    },
+    {
+      id: 'tpl_ecommerce_ugc_15s_9x16',
+      name: tStudio(lang, 'tplEcommerceUgcName'),
+      category: 'commercial',
+      aspectRatio: '9:16',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplEcommerceUgcDesc'),
+      tags: splitPipe(tStudio(lang, 'tplEcommerceUgcTags')),
+      author: original,
+      badge: tStudio(lang, 'tplEcommerceUgcBadge'),
+      posterGradient: 'linear-gradient(135deg, #0f172a 0%, #be123c 55%, #fb7185 100%)',
+      posterAccent: '#fb7185',
+      posterTag: tStudio(lang, 'tplEcommerceUgcPosterTag'),
+      estTimeHint: tStudio(lang, 'tplEcommerceUgcTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplEcommerceUgcHighlights')),
+      samplePremise: tStudio(lang, 'tplEcommerceUgcPremise')
+    },
+    {
+      id: 'tpl_game_pv_hybrid_16x9',
+      name: tStudio(lang, 'tplGamePvName'),
+      category: 'music-mv',
+      aspectRatio: '16:9',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplGamePvDesc'),
+      tags: splitPipe(tStudio(lang, 'tplGamePvTags')),
+      author: original,
+      badge: tStudio(lang, 'tplGamePvBadge'),
+      posterGradient: 'linear-gradient(135deg, #0c1220 0%, #3730a3 55%, #38bdf8 100%)',
+      posterAccent: '#38bdf8',
+      posterTag: tStudio(lang, 'tplGamePvPosterTag'),
+      estTimeHint: tStudio(lang, 'tplGamePvTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplGamePvHighlights')),
+      samplePremise: tStudio(lang, 'tplGamePvPremise')
+    },
+    {
+      id: 'tpl_suspense_hook_duel_9x16',
+      name: tStudio(lang, 'tplSuspenseDuelName'),
+      category: 'short-drama',
+      aspectRatio: '9:16',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplSuspenseDuelDesc'),
+      tags: splitPipe(tStudio(lang, 'tplSuspenseDuelTags')),
+      author: original,
+      badge: tStudio(lang, 'tplSuspenseDuelBadge'),
+      posterGradient: 'linear-gradient(135deg, #111827 0%, #334155 55%, #f59e0b 100%)',
+      posterAccent: '#fbbf24',
+      posterTag: tStudio(lang, 'tplSuspenseDuelPosterTag'),
+      estTimeHint: tStudio(lang, 'tplSuspenseDuelTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplSuspenseDuelHighlights')),
+      samplePremise: tStudio(lang, 'tplSuspenseDuelPremise')
+    },
+    {
+      id: 'tpl_guofeng_motion_comic_16x9',
+      name: tStudio(lang, 'tplGuofengComicName'),
+      category: 'comic-drama',
+      aspectRatio: '16:9',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplGuofengComicDesc'),
+      tags: splitPipe(tStudio(lang, 'tplGuofengComicTags')),
+      author: original,
+      badge: tStudio(lang, 'tplGuofengComicBadge'),
+      posterGradient: 'linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #eab308 100%)',
+      posterAccent: '#2dd4bf',
+      posterTag: tStudio(lang, 'tplGuofengComicPosterTag'),
+      estTimeHint: tStudio(lang, 'tplGuofengComicTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplGuofengComicHighlights')),
+      samplePremise: tStudio(lang, 'tplGuofengComicPremise')
+    },
+    {
+      id: 'tpl_multilang_knowledge_host_9x16',
+      name: tStudio(lang, 'tplMultilangHostName'),
+      category: 'commercial',
+      aspectRatio: '9:16',
+      resolution: '768p',
+      shotCount: 3,
+      description: tStudio(lang, 'tplMultilangHostDesc'),
+      tags: splitPipe(tStudio(lang, 'tplMultilangHostTags')),
+      author: original,
+      badge: tStudio(lang, 'tplMultilangHostBadge'),
+      posterGradient: 'linear-gradient(135deg, #1e1b4b 0%, #2563eb 55%, #10b981 100%)',
+      posterAccent: '#34d399',
+      posterTag: tStudio(lang, 'tplMultilangHostPosterTag'),
+      estTimeHint: tStudio(lang, 'tplMultilangHostTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplMultilangHostHighlights')),
+      samplePremise: tStudio(lang, 'tplMultilangHostPremise')
+    },
+    {
+      id: 'tpl_luxury_product_hero_16x9',
+      name: tStudio(lang, 'tplLuxuryProductName'),
+      category: 'commercial',
+      aspectRatio: '16:9',
+      resolution: '768p',
+      shotCount: 3,
+      description: tStudio(lang, 'tplLuxuryProductDesc'),
+      tags: splitPipe(tStudio(lang, 'tplLuxuryProductTags')),
+      author: original,
+      badge: tStudio(lang, 'tplLuxuryProductBadge'),
+      posterGradient: 'linear-gradient(135deg, #18181b 0%, #3f3f46 55%, #d4af37 100%)',
+      posterAccent: '#eab308',
+      posterTag: tStudio(lang, 'tplLuxuryProductPosterTag'),
+      estTimeHint: tStudio(lang, 'tplLuxuryProductTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplLuxuryProductHighlights')),
+      samplePremise: tStudio(lang, 'tplLuxuryProductPremise')
     }
   ]
 }

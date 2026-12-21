@@ -83,6 +83,7 @@ struct ProcessRunResult {
 struct HttpResponse {
     int status_code = 0;
     std::string body;
+    std::map<std::string, std::string> headers;
     std::string error;
     bool ok() const { return error.empty() && status_code >= 200 && status_code < 300; }
 };
@@ -93,6 +94,11 @@ struct ServeWorkerStatus {
     int port = 0;
     bool running = false;
     bool ready = false;
+    bool weights_loaded = false;
+    bool start_free = false;
+    int idle_unload_seconds = 0;
+    int vram_free_mb = 0;
+    int jobs_in_progress = 0;
     std::string log_path;
 };
 
@@ -135,6 +141,11 @@ struct LocalTelaConfig {
     std::map<std::string, std::string> registered_files;
     std::string indextts_dir;
     std::string voxcpm2_dir;
+    std::string yue2_dir;
+    std::string yue2_mcp_url;
+    bool yue2_auto_pause_vram = true;
+    std::string hf_endpoint;
+    std::string hf_token;
 };
 
 /// Returns the local machine Tela config path (`%APPDATA%\DirectCut\engines\tela.json`,
@@ -184,9 +195,11 @@ ExecutionPlan plan_execution(const TelaHardwareInfo& hw);
 /// Parses `[tela:perf]` and `upscaler deloaded` markers from Tela log output.
 TelaPerfStats parse_tela_perf(const std::string& text);
 
-/// WinHTTP GET / POST helpers for local `127.0.0.1` servers (`tela serve` and DirectCut MCP).
+/// WinHTTP GET / POST / generic helpers for local `127.0.0.1` servers and BYOK / LAN remote providers.
 HttpResponse http_get(const std::string& url, const std::map<std::string, std::string>& headers = {}, int timeout_ms = 5000);
 HttpResponse http_post_json(const std::string& url, const nlohmann::json& body, const std::map<std::string, std::string>& headers = {}, int timeout_ms = 120000);
+HttpResponse http_delete(const std::string& url, const std::map<std::string, std::string>& headers = {}, int timeout_ms = 5000);
+HttpResponse http_download_bytes(const std::string& url, const std::map<std::string, std::string>& headers = {}, int timeout_ms = 60000);
 
 class TelaRuntime {
 public:
@@ -238,8 +251,12 @@ public:
         const std::vector<std::string>& serve_args,
         const std::string& api_key,
         const std::string& log_path,
-        std::string& out_error);
+        std::string& out_error,
+        bool start_free = false,
+        int idle_unload_seconds = 0);
 
+    bool free_serve_worker(const std::string& worker_id, nlohmann::json* out_resp = nullptr);
+    int free_all_workers();
     bool stop_serve_worker(const std::string& worker_id);
     void stop_all_workers();
     std::vector<ServeWorkerStatus> list_workers() const;

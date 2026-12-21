@@ -382,7 +382,7 @@ bool is_readonly_mcp_tool(const std::string& name, const nlohmann::json& args) {
     if (name == "ffmpeg_filter" && (act == "inspect_capabilities" || act == "list_presets")) return true;
     if (name == "interactive_matte" && (act == "status" || act == "preview")) return true;
     if (name == "manage_fx_packages" && (act == "list" || act == "inspect" || act == "run_fixtures")) return true;
-    if (name == "manage_engine" && (act == "status" || act == "list_tela_versions" || act == "list_models")) return true;
+    if (name == "manage_engine" && (act == "status" || act == "list_tela_versions" || act == "list_models" || act == "list_recipes" || act == "verify_recipe")) return true;
     if (name == "studio_shots_to_timeline" && act == "sync_status") return true;
     if (name == "manage_tela_workers" && act == "list") return true;
     return false;
@@ -524,7 +524,7 @@ Napi::Value GetCoreInfo(const Napi::CallbackInfo& info) {
     Napi::Env env = info.Env();
     Napi::Object obj = Napi::Object::New(env);
     obj.Set("name", "directcut_core");
-    obj.Set("version", "2.0.0");
+    obj.Set("version", "2.3.0");
     obj.Set("cppStandard", "C++20");
     obj.Set("gpuEngine", "wgpu-native + WGSL");
     obj.Set("mediaEngine", "FFmpeg 9.1 LGPL (D3D11VA/NVENC)");
@@ -617,7 +617,7 @@ Napi::Value InitEngineAsync(const Napi::CallbackInfo& info) {
             obj.Set("backendName", out.summary.backend_name);
             obj.Set("gpuError", out.summary.error);
             obj.Set("audioAvailable", out.audio_ok);
-            obj.Set("version", "2.0.0");
+            obj.Set("version", "2.3.0");
             obj.Set("ffmpegVersion", out.ff.avfilter_version.empty() ? std::string("9.1") : out.ff.avfilter_version);
             obj.Set("avfilterAvailable", out.ff.avfilter_available);
             obj.Set("libassAvailable", out.ff.filters.count("ass") ? out.ff.filters.at("ass") : false);

@@ -28,6 +28,7 @@ export interface ComposeStageProps {
   subMode: ShellSubModeId
   studio: StudioWorkspaceController
   onNavigateSubMode: (mode: ShellSubModeId) => void
+  onOpenMusicStudio?: () => void
   onOpenTelaSettings: () => void
   onNotify: (msg: string, err?: boolean) => void
 }
@@ -37,60 +38,61 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
   subMode,
   studio,
   onNavigateSubMode,
+  onOpenMusicStudio,
   onOpenTelaSettings,
   onNotify
 }) => {
   const zh = language === 'zh-CN'
 
-  const renderTelaGate = () => (
-    <>
-      {studio.showTelaUnconfiguredBanner && (
-        <div className="dc-tela-banner">
-          <div className="dc-tela-banner-main">
-            <StudioIcon name="alert" size={13} />
-            <span>
-              {zh
-                ? '编排画布与 3D 预演支持离线设计；渲染视频前请配置 Tela AI 引擎。'
-                : 'Canvas and 3D previz work offline; configure Tela before rendering video.'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
-              {zh ? '打开四步引导' : 'Setup Wizard'}
-            </button>
-            <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
-              {zh ? '配置 AI 引擎' : 'AI Engine'}
-            </button>
-          </div>
+  const renderTelaBanner = () =>
+    studio.showTelaUnconfiguredBanner ? (
+      <div className="dc-tela-banner">
+        <div className="dc-tela-banner-main">
+          <StudioIcon name="alert" size={13} />
+          <span>
+            {zh
+              ? '编排画布与 3D 预演支持离线设计；渲染视频前请配置 Tela AI 引擎。'
+              : 'Canvas and 3D previz work offline; configure Tela before rendering video.'}
+          </span>
         </div>
-      )}
-      {studio.showTelaFirstRunWizard && (
-        <div className="dc-tela-wizard-overlay">
-          <Suspense fallback={null}>
-            <LazyTelaFirstRunWizard
-              language={language}
-              status={studio.telaStatus}
-              onDismiss={() => studio.setWizardDismissed(true)}
-              onConfigured={(st) => {
-                studio.setTelaStatus(st)
-                studio.setWizardDismissed(true)
-              }}
-              onOpenSettings={onOpenTelaSettings}
-              onToast={(m) => onNotify(m, false)}
-            />
-          </Suspense>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button type="button" className="tool-btn" onClick={() => studio.setWizardDismissed(false)}>
+            {zh ? '打开四步引导' : 'Setup Wizard'}
+          </button>
+          <button type="button" className="pill-btn" onClick={onOpenTelaSettings}>
+            {zh ? '配置 AI 引擎' : 'AI Engine'}
+          </button>
         </div>
-      )}
-    </>
-  )
+      </div>
+    ) : null
+
+  const renderTelaWizardOverlay = () =>
+    studio.showTelaFirstRunWizard ? (
+      <div className="dc-tela-wizard-overlay">
+        <Suspense fallback={null}>
+          <LazyTelaFirstRunWizard
+            language={language}
+            status={studio.telaStatus}
+            onDismiss={() => studio.setWizardDismissed(true)}
+            onConfigured={(st) => {
+              studio.setTelaStatus(st)
+              studio.setWizardDismissed(true)
+            }}
+            onOpenSettings={onOpenTelaSettings}
+            onToast={(m) => onNotify(m, false)}
+          />
+        </Suspense>
+      </div>
+    ) : null
 
   if (subMode === 'mode-director3d') {
     return (
       <StudioI18nProvider lang={language}>
         <div className="dc-stage-page" data-testid="stage-view-director3d">
-          {renderTelaGate()}
+          {renderTelaWizardOverlay()}
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyDirector3DStageView
+              topBanner={renderTelaBanner()}
               lang={language}
               initialStage3d={studio.project?.stage3d}
               shots={studio.shots}
@@ -121,9 +123,10 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
     return (
       <StudioI18nProvider lang={language}>
         <div className="dc-stage-page" data-testid="stage-view-interactive">
-          {renderTelaGate()}
+          {renderTelaWizardOverlay()}
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyInteractiveStoryView
+              topBanner={renderTelaBanner()}
               lang={language}
               initialStory={studio.project?.interactiveStory || null}
               assets={studio.assets}
@@ -146,9 +149,10 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
   return (
     <StudioI18nProvider lang={language}>
       <div className="dc-stage-page" data-testid="stage-view-canvas">
-        {renderTelaGate()}
+        {renderTelaWizardOverlay()}
         <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
           <LazyCanvasStudioView
+        topBanner={renderTelaBanner()}
         lang={language}
         graph={studio.canvasGraph}
         subtitles={(studio.project?.subtitles || []) as StudioSubtitleCue[]}
@@ -185,6 +189,7 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
           void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
           onNavigateSubMode('mode-video')
         }}
+        onOpenMusicStudio={onOpenMusicStudio}
         onSynthesizeAndLipSync={async (shotId, text, speaker) => {
           const vo = await studio.runAction<{ outputPath: string; durationSec: number }>('synthesize_voiceover', {
             shotId,
