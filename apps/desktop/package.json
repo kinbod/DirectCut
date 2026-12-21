@@ -1,6 +1,6 @@
 {
   "name": "@directcut/desktop",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "DirectCut Electron Desktop Application",
   "author": "方知微 (@superfang119)",
@@ -12,7 +12,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "pnpm run test:unit",
-    "test:unit": "node --test --experimental-strip-types src/renderer/src/types/__tests__/project.test.ts src/renderer/src/types/__tests__/property.test.ts src/renderer/src/types/__tests__/clipMotion.test.ts src/renderer/src/types/__tests__/transitionClip.test.ts src/main/__tests__/telaEngineManager.test.ts src/main/__tests__/modelDownloadResume.test.ts src/main/__tests__/gpuSerialMutex.test.ts src/main/__tests__/agentCrewAndNotes.test.ts src/main/__tests__/spendEtaFailure.test.ts src/main/__tests__/v24OvernightAndSizzle.test.ts src/main/__tests__/musicStudio.test.ts src/renderer/src/studio/__tests__/i18nStudio.test.ts",
+    "test:unit": "node --test --experimental-strip-types src/renderer/src/types/__tests__/project.test.ts src/renderer/src/types/__tests__/property.test.ts src/renderer/src/types/__tests__/clipMotion.test.ts src/renderer/src/types/__tests__/transitionClip.test.ts src/main/__tests__/telaEngineManager.test.ts src/main/__tests__/modelDownloadResume.test.ts src/main/__tests__/gpuSerialMutex.test.ts src/main/__tests__/agentCrewAndNotes.test.ts src/main/__tests__/spendEtaFailure.test.ts src/main/__tests__/v24OvernightAndSizzle.test.ts src/main/__tests__/musicStudio.test.ts src/main/__tests__/voiceStudio.test.ts src/renderer/src/studio/__tests__/i18nStudio.test.ts",
     "make-icon": "node ../../scripts/make-icon.mjs"
   },
   "dependencies": {

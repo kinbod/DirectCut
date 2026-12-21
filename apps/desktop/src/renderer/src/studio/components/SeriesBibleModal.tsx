@@ -19,7 +19,15 @@ interface SeriesCharItem {
   name: string
   basePrompt?: string
   wardrobes?: SeriesWardrobeItem[]
-  voiceProfile?: { engine?: string; voiceId?: string; toneNotes?: string }
+  voiceProfile?: {
+    engine?: string
+    voiceId?: string
+    toneNotes?: string
+    speakerRefAudio?: string
+    voiceDescription?: string
+    medianF0Hz?: number
+    sampleRate?: number
+  }
 }
 
 export interface SeriesBibleSummary {
@@ -317,9 +325,12 @@ export const SeriesBibleModal: React.FC<SeriesBibleModalProps> = ({
                       >
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 12, fontWeight: 600 }}>{ch.name}</div>
-                          {ch.voiceProfile?.voiceId && (
+                          {(ch.voiceProfile?.voiceId || ch.voiceProfile?.speakerRefAudio || ch.voiceProfile?.voiceDescription) && (
                             <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
-                              {ch.voiceProfile.engine || 'indextts'} · {ch.voiceProfile.voiceId}
+                              {ch.voiceProfile.engine || 'indextts'}
+                              {ch.voiceProfile.voiceId ? ` · ${ch.voiceProfile.voiceId}` : ''}
+                              {ch.voiceProfile.medianF0Hz ? ` · F0 ${ch.voiceProfile.medianF0Hz}Hz` : ''}
+                              {ch.voiceProfile.sampleRate ? ` · ${Math.round(ch.voiceProfile.sampleRate / 1000)}kHz` : ''}
                             </div>
                           )}
                         </div>

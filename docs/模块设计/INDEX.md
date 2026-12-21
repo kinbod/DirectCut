@@ -1,4 +1,4 @@
-# 模块设计索引（`DirectCut v2.4.0`）
+# 模块设计索引（`DirectCut v2.5.0`）
 
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
@@ -23,7 +23,8 @@
 - [19-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁架构设计.md](19-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁架构设计.md) — **`DirectCut v2.2.0` 多 Agent 剧组指挥舱与单卡 GPU 串行锁架构设计（已完成验收）**：零 `node-pty` 多工位引擎、`GpuSerialMutex` 异步渲染真锁与全入口收口、C++ `DraftSession` `kMaxDrafts=32` / `pin/unpin` 防淘汰、`Shift+C` 导演批注闭环与 `#138–#139` SSOT MCP 契约
 - [20-DirectCut-v2.3.0-时间轴原地生成6维排分与预算熔断架构设计.md](20-DirectCut-v2.3.0-时间轴原地生成6维排分与预算熔断架构设计.md) — **`DirectCut v2.3.0` 时间轴原地生成、6 维排分与预算熔断架构设计（已完成验收）**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断、本地 ETA 预测与白话报错解释架构设计
 - [21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md](21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md) — **`DirectCut v2.4.0` 2D 走位场记覆盖、夜间挂机选片、色彩匹配与 Website Sizzle 宣传片架构设计（已完成验收）**：`#19`/`#27`/`#29`/`#117`/`#127`/`#136` 扩展与 `#141 build_website_sizzle` 全栈契约
-- [22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md](22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与原生 ABC 分轨集成架构设计（已完成验收）**：SSOT 升版 `142`、`#142 manage_music_studio` 19 actions、`#92 separate_vocals` 扩展、纯 TS BigInt 有理数原生双声部 ABC 引擎、外挂 `MusicStudioManager` 与 `mode-music` 桌面工作台
+- [22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md](22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与原生 ABC 分轨集成架构设计（已完成验收）**：SSOT 升版 `142`、`#142 manage_music_studio` 22 actions、`#92 separate_vocals` 扩展、五档预设与「ACE 写谱 + YuE2 渲染」组合流、纯 TS BigInt 有理数原生双声部 ABC 引擎、外挂 `MusicStudioManager` 与 `mode-music` 桌面工作台
+- [23-DirectCut-v2.5.0-本地配音与声纹工坊架构设计.md](23-DirectCut-v2.5.0-本地配音与声纹工坊架构设计.md) — **`DirectCut v2.5.0` 本地配音与声纹工坊架构设计（已完成验收）**：SSOT 升版 `143`、`#143 manage_voice_studio` 10 actions、增强 `#93 generate_speech`、常驻 NDJSON 双 Worker（`VoxCPM2` 48kHz + `IndexTTS 2.5`）、纯 TS `voiceQcEngine`、黄金母带与立体声场景混响、`SeriesVoiceProfile` 扩展与 `mode-voice` 工作台
 
 ## 未完成
 - 后续若推进制片监看器直连 WebGPU 管线、多卡 GPU 并行调度或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

@@ -25,6 +25,9 @@ const LazyUpscaleStudioView = React.lazy(() =>
 const LazyMusicStudioView = React.lazy(() =>
   import('../studio/components/MusicStudioView').then((m) => ({ default: m.MusicStudioView }))
 )
+const LazyVoiceStudioView = React.lazy(() =>
+  import('../studio/components/VoiceStudioView').then((m) => ({ default: m.VoiceStudioView }))
+)
 
 export interface AssetsStageProps {
   language: AppLanguage
@@ -369,6 +372,36 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           {renderTelaGate()}
           <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
             <LazyMusicStudioView
+              lang={language}
+              assets={studio.assets}
+              shots={studio.shots}
+              onOpenSettings={onOpenTelaSettings}
+              onRefreshState={studio.refreshState}
+              onNotify={onNotify}
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
+    )
+  }
+
+  if (subMode === 'mode-voice') {
+    return (
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-voice">
+          <StageToolbar
+            testId="assets-stage-toolbar"
+            left={
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {zh
+                  ? '本地配音与声纹工坊：VoxCPM2 48kHz 捏声线/克隆 + IndexTTS 2.5 控演绎 + Voice QC'
+                  : 'Local Voice & Voiceprint Studio: VoxCPM2 48kHz design/clone + IndexTTS 2.5 + Voice QC'}
+              </span>
+            }
+          />
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyVoiceStudioView
               lang={language}
               assets={studio.assets}
               shots={studio.shots}

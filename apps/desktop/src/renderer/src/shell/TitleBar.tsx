@@ -165,7 +165,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
           type="button"
           className="dc-brand-mark"
           onClick={onGoHome}
-          title="DirectCut v2.4.0"
+          title="DirectCut v2.5.0"
           aria-label="DirectCut"
         >
           <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">

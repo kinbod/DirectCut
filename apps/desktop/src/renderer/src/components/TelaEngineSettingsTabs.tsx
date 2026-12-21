@@ -19,6 +19,7 @@ import type { PendingLicenseConfirmState } from './tela/telaSettingsHelpers'
 import { TelaInlineLicenseConfirm } from './tela/TelaInlineLicenseConfirm'
 import { TelaModelsSubTab } from './tela/TelaModelsSubTab'
 import { TelaMusicCard } from './tela/TelaMusicCard'
+import { TelaVoiceCard } from './tela/TelaVoiceCard'
 import { TelaProvidersSubTab } from './tela/TelaProvidersSubTab'
 import { TelaStorageSubTab } from './tela/TelaStorageSubTab'
 import { TelaVersionsSubTab } from './tela/TelaVersionsSubTab'
@@ -587,6 +588,7 @@ export const TelaEngineSettingsTabs: React.FC<TelaEngineSettingsTabsProps> = ({
             onToast={onToast}
           />
           <TelaMusicCard isZh={isZh} onToast={onToast} />
+          <TelaVoiceCard isZh={isZh} onToast={onToast} />
         </>
       )}
 

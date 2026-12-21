@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.4.0' as const
-export const MCP_SSOT_TOOL_COUNT = 142 as const
+export const MCP_SSOT_VERSION = '2.5.0' as const
+export const MCP_SSOT_TOOL_COUNT = 143 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '66dbc8eaa8ac700796c07fce1fadfedfb5a0219b0355b1f1d059356a2ef0d9b2' as const
+export const MCP_SSOT_SHA256 = '59e2d614ae572bac90a9d4c38850c5dbd46d2f61e9421e6a0ca24e00f584f236' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -186,6 +186,7 @@ export type McpToolName =
   | 'timeline_generative_edit'
   | 'build_website_sizzle'
   | 'manage_music_studio'
+  | 'manage_voice_studio'
 
 export interface McpSsotToolMeta {
   readonly index: number
@@ -1228,7 +1229,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Synthesizes speech/voiceover via local ONNX/SAPI TTS or Studio IndexTTS 2.5 / VoxCPM2 backends and optionally adds to timeline or binds to a Studio shot.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'add_to_timeline', 'clone_ref_audio_path', 'engine', 'language', 'out_wav_path', 'pitch_semitones', 'speed', 'text', 'timeline_start', 'track_id', 'voice_id', 'tts_text', 'speaker', 'voice_description', 'shot_id', 'bind_to_shot', 'update_subtitle']
+    paramNames: ['action', 'add_to_timeline', 'clone_ref_audio_path', 'engine', 'language', 'out_wav_path', 'pitch_semitones', 'speed', 'emo_vector', 'emo_audio_prompt', 'emo_alpha', 'duration_factor', 'prompt_text', 'text', 'timeline_start', 'track_id', 'voice_id', 'tts_text', 'speaker', 'voice_description', 'shot_id', 'bind_to_shot', 'update_subtitle']
   },
   {
     index: 94,
@@ -1768,6 +1769,17 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     readOnlyHint: false,
     requiredParams: ['action'],
     paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install']
+  },
+  {
+    index: 143,
+    name: 'manage_voice_studio',
+    title: 'Manage local Voice & Voiceprint Studio (VoxCPM2 48kHz, IndexTTS 2.5, Voice QC, Series Bible)',
+    category: 'audio',
+    group: 'studio',
+    description: 'Zero-bundle local Voice & Voiceprint Studio combining VoxCPM2 (48kHz voice design & zero-shot cloning), IndexTTS 2.5 (persistent NDJSON worker with emotion vector/audio & polyphonic tts_text), natural Voice QC (cps/wpm, speaking ratio, median F0 anti-child guard), Series Bible voice binding, and stereo scene reverb.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'indextts_dir', 'voxcpm2_dir', 'auto_unload_vram', 'worker_idle_timeout_sec', 'default_engine', 'engine', 'speaker', 'text', 'tts_text', 'language', 'voice_description', 'prompt_wav_path', 'prompt_text', 'speaker_audio_path', 'emo_mode', 'emo_audio_prompt', 'emo_alpha', 'emo_vector', 'emo_text', 'duration_factor', 'cfg_value', 'inference_timesteps', 'target_gender', 'master_postprocess', 'reverb_preset', 'audio_path', 'duration_sec', 'shot_id', 'shot_ids', 'bible_id', 'character_id', 'character_name', 'tone_notes', 'median_f0_hz', 'bind_to_shot', 'trigger_lip_sync', 'add_to_timeline', 'out_wav_path', 'output_dir']
   }
 ] as const
 

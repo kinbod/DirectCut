@@ -522,6 +522,8 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
             const nlohmann::json jobj = {
                 {"modelDir", directcut::path_to_utf8(voxcpm_ckpt)},
                 {"cacheDir", directcut::path_to_utf8(directcut::utf8_to_path(voxcpm_dir) / "hf_cache")},
+                {"msCacheDir", directcut::path_to_utf8(directcut::utf8_to_path(voxcpm_dir) / "ms_cache")},
+                {"tmpDir", directcut::path_to_utf8(directcut::utf8_to_path(voxcpm_dir) / "tmp")},
                 {"outWav", directcut::path_to_utf8(raw_wav)},
                 {"txtFile", directcut::path_to_utf8(txt_file)},
                 {"voiceDesc", voice_desc},
@@ -533,9 +535,13 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
                 py_script,
                 "import json, os, sys, soundfile as sf\n"
                 "cfg = json.load(open(sys.argv[1], 'r', encoding='utf-8'))\n"
+                "os.makedirs(cfg['tmpDir'], exist_ok=True)\n"
+                "os.environ['TMP'] = cfg['tmpDir']\n"
+                "os.environ['TEMP'] = cfg['tmpDir']\n"
                 "os.environ['HF_HOME'] = cfg['cacheDir']\n"
+                "os.environ['MODELSCOPE_CACHE'] = cfg['msCacheDir']\n"
                 "from voxcpm import VoxCPM\n"
-                "m = VoxCPM.from_pretrained(cfg['modelDir'], load_denoiser=False, optimize=False)\n"
+                "m = VoxCPM.from_pretrained(cfg['modelDir'], load_denoiser=False, cache_dir=cfg['cacheDir'], local_files_only=True, optimize=False)\n"
                 "txt = open(cfg['txtFile'], 'r', encoding='utf-8').read().strip()\n"
                 "prompt = f\"({cfg['voiceDesc']}){txt}\" if cfg.get('voiceDesc') else txt\n"
                 "wav = m.generate(text=prompt, prompt_wav_path=cfg.get('promptWav') or None, cfg_value=2.2, inference_timesteps=15)\n"
@@ -577,12 +583,9 @@ std::optional<nlohmann::json> StudioMcpEngine::dispatch_byoa_tool(const std::str
             return tool_error("synthesize_voiceover(" + chosen_engine + ") failed: " + tts_res.output);
         }
 
-        // Resample & normalize cleanly to 48000Hz stereo PCM WAV
+        // Resample & normalize cleanly to 48000Hz stereo PCM WAV (natural rhythm: no aggressive atempo speeding)
         std::ostringstream af;
         af << "aresample=48000,aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo";
-        if (chosen_engine != "sapi" && std::abs(speed - 1.0) > 0.02) {
-            af << ",atempo=" << std::fixed << std::setprecision(3) << speed;
-        }
         const ProcessRunResult ff_res = run_external_process(
             resolve_ffmpeg_executable(),
             {"-y", "-i", directcut::path_to_utf8(raw_wav), "-af", af.str(), "-c:a", "pcm_s16le", out_path},

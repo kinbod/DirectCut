@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.4.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.5.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -655,12 +655,12 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const hasResourcesCap = Boolean(init.data?.result?.capabilities?.resources)
     const hasToolsListChanged = init.data?.result?.capabilities?.tools?.listChanged === true
     assertCheck(
-      'MCP.initialize_v2_4_0',
+      'MCP.initialize_v2_5_0',
       init.status === 200 &&
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.4.0' &&
+        serverVer === '2.5.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -726,12 +726,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'manage_director_notes',
       'timeline_generative_edit',
       'build_website_sizzle',
-      'manage_music_studio'
+      'manage_music_studio',
+      'manage_voice_studio'
     ]
-    const expectedToolCount = 142
+    const expectedToolCount = 143
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_142',
+      'MCP.tools_list_143',
       toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
@@ -1104,8 +1105,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.4.0' &&
-        wsSys?.tool_count === 142 &&
+        wsSys?.version === '2.5.0' &&
+        wsSys?.tool_count === 143 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2094,7 +2095,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.4.0',
+            ok: !r.isError && r.parsed?.version === '2.5.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3729,8 +3730,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.4.0' ||
-        upSt.parsed?.version === '2.4.0') &&
+        upSt.parsed?.current_version === '2.5.0' ||
+        upSt.parsed?.version === '2.5.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -6812,11 +6813,11 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         'MERGE_P2.http_groups_filter_and_aliases',
         gEditPack.length === 103 &&
           gEdit.length === 61 &&
-          gStudio.length === 39 &&
+          gStudio.length === 40 &&
           gMedia.length === 12 &&
           gExport.length === 7 &&
           gSystem.length === 23 &&
-          gAllAliases.length === 156,
+          gAllAliases.length === 157,
         `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
       )
 
@@ -6827,8 +6828,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const fullBytes = JSON.stringify(gAllFull).length
       const compactBytes = JSON.stringify(gAllCompactQ).length
       const compactMatch =
-        gAllCompactQ.length === 142 &&
-        gAllCompactP.length === 142 &&
+        gAllCompactQ.length === 143 &&
+        gAllCompactP.length === 143 &&
         JSON.stringify(gAllCompactQ) === JSON.stringify(gAllCompactP)
       let compactSchemaOk = compactMatch
       for (let i = 0; compactSchemaOk && i < gAllFull.length; i++) {
@@ -6880,7 +6881,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
       assertCheck(
         'MERGE_P2.resources_9_and_legacy_7_read',
-        all9Ok && all7LegacyOk && grpDoc.total_tools === 142 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 143 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
         `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases} compactUsage=${Boolean(grpDoc.usage?.compact_query)}`
       )
 
@@ -8357,20 +8358,97 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 142 advertised MCP tools MUST be called & verified
+    // 12t. V250_VOICE_STUDIO: #143 manage_voice_studio (isolated status, Voice QC F0/CPS, scene reverb, bible bind, unload)
+    {
+      const mkVoiceWav = (outPath, freqHz, durSec = 3.0) => {
+        const sr = 48000
+        const frames = Math.round(sr * durSec)
+        const active = Math.round(frames * 0.72)
+        const dataBytes = frames * 2
+        const buf = Buffer.alloc(44 + dataBytes)
+        buf.write('RIFF', 0, 'ascii')
+        buf.writeUInt32LE(36 + dataBytes, 4)
+        buf.write('WAVE', 8, 'ascii')
+        buf.write('fmt ', 12, 'ascii')
+        buf.writeUInt32LE(16, 16)
+        buf.writeUInt16LE(1, 20)
+        buf.writeUInt16LE(1, 22)
+        buf.writeUInt32LE(sr, 24)
+        buf.writeUInt32LE(sr * 2, 28)
+        buf.writeUInt16LE(2, 32)
+        buf.writeUInt16LE(16, 34)
+        buf.write('data', 36, 'ascii')
+        buf.writeUInt32LE(dataBytes, 40)
+        for (let i = 0; i < frames; i++) {
+          const s = i < active ? Math.sin((2 * Math.PI * freqHz * i) / sr) * 0.45 : 0
+          buf.writeInt16LE(Math.round(s * 32767), 44 + i * 2)
+        }
+        writeFileSync(outPath, buf)
+      }
+      const femaleWav = join(outDir, 'v25_female_220.wav')
+      const childWav = join(outDir, 'v25_child_400.wav')
+      const reverbWav = join(outDir, 'v25_room_out.wav')
+      mkVoiceWav(femaleWav, 220, 3.0)
+      mkVoiceWav(childWav, 400, 3.0)
+
+      const vsSt = await callTool('manage_voice_studio', { action: 'status' })
+      const vsQcOk = await callTool('manage_voice_studio', {
+        action: 'analyze_voice_qc',
+        audio_path: femaleWav,
+        text: '今天阳光正好我们一起出发',
+        language: 'zh',
+        target_gender: 'female_adult'
+      })
+      const vsQcChild = await callTool('manage_voice_studio', {
+        action: 'analyze_voice_qc',
+        audio_path: childWav,
+        text: '你好呀欢迎回来',
+        language: 'zh',
+        target_gender: 'female_adult'
+      })
+      const vsRev = await callTool('manage_voice_studio', {
+        action: 'apply_scene_reverb',
+        audio_path: femaleWav,
+        reverb_preset: 'room_045s',
+        out_wav_path: reverbWav
+      })
+      const vsUl = await callTool('manage_voice_studio', { action: 'unload' })
+
+      const vsOk =
+        !vsSt.isError &&
+        vsSt.parsed?.isolated === true &&
+        vsSt.parsed?.zeroBundledWeights === true &&
+        !vsQcOk.isError &&
+        vsQcOk.parsed?.verdict === 'pass' &&
+        !vsQcChild.isError &&
+        vsQcChild.parsed?.verdict === 'fail' &&
+        !vsRev.isError &&
+        vsRev.parsed?.ok === true &&
+        existsSync(reverbWav) &&
+        !vsUl.isError &&
+        vsUl.parsed?.ok === true
+
+      assertCheck(
+        'V250_VOICE_STUDIO.status_qc_reverb_and_unload',
+        vsOk,
+        `iso=${vsSt.parsed?.isolated} f0Pass=${vsQcOk.parsed?.medianF0Hz}(${vsQcOk.parsed?.verdict}) f0Child=${vsQcChild.parsed?.medianF0Hz}(${vsQcChild.parsed?.verdict}) rev=${vsRev.parsed?.ok}(sr=${vsRev.parsed?.sampleRate},ch=${vsRev.parsed?.channels}) ul=${vsUl.parsed?.ok}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 143 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all142Covered =
+    const all143Covered =
       listedToolNames.length === expectedToolCount &&
       calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_142_tools_called_and_passed',
-      all142Covered,
+      'MCP.100pct_all_143_tools_called_and_passed',
+      all143Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all142Covered) {
+    if (!all143Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )
@@ -8405,6 +8483,7 @@ async function main() {
         DIRECTCUT_MODEL_BASE_URL: modelServer.baseUrl,
         DIRECTCUT_TELA_CONFIG_PATH: 'none',
         DIRECTCUT_YUE2_CONFIG_PATH: 'none',
+        DIRECTCUT_VOICE_CONFIG_PATH: 'none',
         DIRECTCUT_PROVIDERS_CONFIG_PATH: join(isolatedCacheDir, 'providers_e2e.json'),
         DIRECTCUT_RENDER_TIMING_PATH: join(isolatedCacheDir, 'render_timing_e2e.json'),
         DIRECTCUT_SPENDING_CONFIG_PATH: join(isolatedCacheDir, 'spending_e2e.json'),

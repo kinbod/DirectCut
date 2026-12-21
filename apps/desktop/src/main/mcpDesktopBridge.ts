@@ -42,6 +42,15 @@ import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
 import { resolveModelsDir } from './modelManager'
 import { getEngineStatus, getNativeAddon, markNativeProjectTouched } from './nativeBridge'
 import type { MusicStudioManager } from './musicStudioManager'
+import type { VoiceStudioManager } from './voiceStudioManager'
+import { clampKokoroSpeed } from '../shared/voiceQcEngine'
+import type {
+  VoiceBatchShotInput,
+  VoiceEmotionMode,
+  VoiceEngineMode,
+  VoiceReverbPreset,
+  VoiceTargetGender
+} from '../shared/voiceStudioTypes'
 import {
   compareAbc,
   compileEventsToAbc,
@@ -84,6 +93,7 @@ export interface DesktopMcpBridgeDeps {
   getUpdater: () => DesktopUpdater | null
   getTelaEngineManager?: () => TelaEngineManager | null
   getMusicStudioManager?: () => MusicStudioManager | null
+  getVoiceStudioManager?: () => VoiceStudioManager | null
   onProjectMutated?: (updatedRoomJson: string) => void
   onUiStatePatched: (patch: Record<string, unknown>) => void
 }
@@ -777,6 +787,313 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           }
         }
         return { ok: false, data: { ok: false, action, error: `Unsupported manage_music_studio action: ${action}` } }
+      }
+
+      // #143 manage_voice_studio -> Zero-bundle VoxCPM2 48kHz + IndexTTS 2.5 persistent worker bridge (10 actions)
+      if (toolName === 'manage_voice_studio') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
+        const voiceMgr = deps.getVoiceStudioManager?.() ?? null
+        if (!voiceMgr) {
+          return {
+            ok: false,
+            data: {
+              ok: false,
+              action,
+              error: 'Voice Studio is disabled in edit-only mode (DIRECTCUT_EDIT_ONLY=1).'
+            }
+          }
+        }
+        const pickStr = (k1: string, k2?: string): string => {
+          const v1 = args[k1]
+          if (typeof v1 === 'string' && v1.trim()) return v1.trim()
+          if (k2) {
+            const v2 = args[k2]
+            if (typeof v2 === 'string' && v2.trim()) return v2.trim()
+          }
+          return ''
+        }
+
+        if (action === 'status') {
+          return { ok: true, data: { action, mode: 'desktop', ...voiceMgr.getStatus() } }
+        }
+        if (action === 'configure') {
+          const snap = voiceMgr.configure({
+            indexttsDir: args.indextts_dir !== undefined ? String(args.indextts_dir || '') : (args.indexttsDir !== undefined ? String(args.indexttsDir || '') : undefined),
+            voxcpm2Dir: args.voxcpm2_dir !== undefined ? String(args.voxcpm2_dir || '') : (args.voxcpm2Dir !== undefined ? String(args.voxcpm2Dir || '') : undefined),
+            autoUnloadVram: typeof args.auto_unload_vram === 'boolean' ? args.auto_unload_vram : (typeof args.autoUnloadVram === 'boolean' ? args.autoUnloadVram : undefined),
+            workerIdleTimeoutSec: typeof args.worker_idle_timeout_sec === 'number' ? args.worker_idle_timeout_sec : (typeof args.workerIdleTimeoutSec === 'number' ? args.workerIdleTimeoutSec : undefined),
+            defaultEngine: (pickStr('default_engine', 'defaultEngine') || undefined) as VoiceEngineMode | undefined
+          })
+          return { ok: true, data: { action, mode: 'desktop', ...snap } }
+        }
+        if (action === 'unload') {
+          const rawTarget = pickStr('engine')
+          const target: 'all' | 'voxcpm2' | 'indextts' =
+            rawTarget === 'voxcpm2' || rawTarget === 'indextts' ? rawTarget : 'all'
+          const res = await voiceMgr.unload(target)
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'analyze_voice_qc') {
+          const audioPath = pickStr('audio_path', 'audioPath') || pickStr('speaker_audio_path', 'speakerAudioPath')
+          const text = pickStr('text')
+          const lang = pickStr('language') || 'zh'
+          const targetGender = (pickStr('target_gender', 'targetGender') || 'female_adult') as VoiceTargetGender
+          const durOverride = typeof args.duration_sec === 'number' ? args.duration_sec : (typeof args.durationSec === 'number' ? args.durationSec : undefined)
+          const qc = voiceMgr.analyzeVoiceQc({ audioPath: audioPath || undefined, text, language: lang, targetGender, durationSecOverride: durOverride })
+          return { ok: qc.ok, data: { action, mode: 'desktop', ...qc } }
+        }
+        if (action === 'apply_scene_reverb') {
+          const audioPath = pickStr('audio_path', 'audioPath')
+          const preset = (pickStr('reverb_preset', 'reverbPreset') || 'room_045s') as VoiceReverbPreset
+          const outPath = pickStr('out_wav_path', 'outWavPath') || undefined
+          const res = await voiceMgr.applySceneReverb(audioPath, preset, outPath)
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'design_voice') {
+          const voiceDescription = pickStr('voice_description', 'voiceDescription')
+          const sampleText = pickStr('tts_text', 'text') || '你好，今天阳光很温和，我们一起准备出发吧。'
+          if (!voiceDescription) {
+            return { ok: false, data: { ok: false, action, error: 'voice_description is required for design_voice.' } }
+          }
+          const res = await voiceMgr.designVoice({
+            speaker: pickStr('speaker') || 'character',
+            voiceDescription,
+            sampleText,
+            language: pickStr('language') || 'zh',
+            targetGender: (pickStr('target_gender', 'targetGender') || 'female_adult') as VoiceTargetGender,
+            cfgValue: typeof args.cfg_value === 'number' ? args.cfg_value : undefined,
+            inferenceTimesteps: typeof args.inference_timesteps === 'number' ? args.inference_timesteps : undefined,
+            masterPostprocess: args.master_postprocess !== false,
+            outWavPath: pickStr('out_wav_path', 'outWavPath') || undefined,
+            outputDir: pickStr('output_dir', 'outputDir') || undefined
+          })
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'clone_voice') {
+          const promptWavPath = pickStr('prompt_wav_path', 'promptWavPath') || pickStr('speaker_audio_path', 'speakerAudioPath')
+          const text = pickStr('text')
+          if (!promptWavPath || !text) {
+            return { ok: false, data: { ok: false, action, error: 'prompt_wav_path and text are required for clone_voice.' } }
+          }
+          const res = await voiceMgr.cloneVoice({
+            speaker: pickStr('speaker') || undefined,
+            text,
+            ttsText: pickStr('tts_text', 'ttsText') || undefined,
+            promptWavPath,
+            promptText: pickStr('prompt_text', 'promptText') || undefined,
+            voiceDescription: pickStr('voice_description', 'voiceDescription') || undefined,
+            language: pickStr('language') || 'zh',
+            targetGender: (pickStr('target_gender', 'targetGender') || 'female_adult') as VoiceTargetGender,
+            cfgValue: typeof args.cfg_value === 'number' ? args.cfg_value : undefined,
+            inferenceTimesteps: typeof args.inference_timesteps === 'number' ? args.inference_timesteps : undefined,
+            reverbPreset: (pickStr('reverb_preset', 'reverbPreset') || 'none') as VoiceReverbPreset,
+            outWavPath: pickStr('out_wav_path', 'outWavPath') || undefined,
+            outputDir: pickStr('output_dir', 'outputDir') || undefined
+          })
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'synthesize_line') {
+          const text = pickStr('text')
+          if (!text) {
+            return { ok: false, data: { ok: false, action, error: 'text is required for synthesize_line.' } }
+          }
+          const res = await voiceMgr.synthesizeLine({
+            engine: (pickStr('engine') || undefined) as VoiceEngineMode | undefined,
+            speaker: pickStr('speaker') || undefined,
+            text,
+            ttsText: pickStr('tts_text', 'ttsText') || undefined,
+            language: pickStr('language') || 'zh',
+            voiceDescription: pickStr('voice_description', 'voiceDescription') || undefined,
+            speakerAudioPath: pickStr('speaker_audio_path', 'speakerAudioPath') || undefined,
+            promptWavPath: pickStr('prompt_wav_path', 'promptWavPath') || undefined,
+            promptText: pickStr('prompt_text', 'promptText') || undefined,
+            emoMode: (pickStr('emo_mode', 'emoMode') || 'inherit') as VoiceEmotionMode,
+            emoAudioPrompt: pickStr('emo_audio_prompt', 'emoAudioPrompt') || undefined,
+            emoAlpha: typeof args.emo_alpha === 'number' ? args.emo_alpha : undefined,
+            emoVector: Array.isArray(args.emo_vector) ? (args.emo_vector as number[]) : undefined,
+            emoText: pickStr('emo_text', 'emoText') || undefined,
+            durationFactor: typeof args.duration_factor === 'number' ? args.duration_factor : undefined,
+            cfgValue: typeof args.cfg_value === 'number' ? args.cfg_value : undefined,
+            inferenceTimesteps: typeof args.inference_timesteps === 'number' ? args.inference_timesteps : undefined,
+            targetGender: (pickStr('target_gender', 'targetGender') || 'female_adult') as VoiceTargetGender,
+            masterPostprocess: args.master_postprocess !== false,
+            reverbPreset: (pickStr('reverb_preset', 'reverbPreset') || 'none') as VoiceReverbPreset,
+            outWavPath: pickStr('out_wav_path', 'outWavPath') || undefined,
+            outputDir: pickStr('output_dir', 'outputDir') || undefined
+          })
+          let lipSyncTriggered = false
+          const shotId = pickStr('shot_id', 'shotId')
+          if (res.ok && res.wavPath && shotId && args.bind_to_shot !== false) {
+            await dispatchNativeTool('update_shot', {
+              shotId,
+              audioPath: res.wavPath,
+              dialogue: text,
+              ...(res.speaker ? { speaker: res.speaker } : {})
+            }).catch(() => null)
+            if (args.trigger_lip_sync === true) {
+              await dispatchNativeTool('apply_lip_sync', { shotId, audioPath: res.wavPath }).catch(() => null)
+              lipSyncTriggered = true
+            }
+          }
+          if (res.ok && res.wavPath && args.add_to_timeline === true) {
+            const imp = await dispatchNativeTool('import_media', { paths: [res.wavPath] }).catch(() => null)
+            const imported = Array.isArray(imp?.data?.imported) ? (imp.data.imported as Array<{ id?: string }>) : []
+            if (imported[0]?.id) {
+              await dispatchNativeTool('add_clip', { asset_id: imported[0].id, track: 'A1' }).catch(() => null)
+            }
+          }
+          return {
+            ok: res.ok,
+            data: { action, mode: 'desktop', ...res, ...(shotId ? { shotId, lipSyncTriggered } : {}) }
+          }
+        }
+        if (action === 'batch_synthesize_shots') {
+          const stRes = await dispatchNativeTool('get_studio_state', {}).catch(() => null)
+          const rawShots = Array.isArray(stRes?.data?.shots) ? (stRes.data.shots as Array<Record<string, unknown>>) : []
+          const filterIds = Array.isArray(args.shot_ids) ? new Set(args.shot_ids.map(String)) : null
+          const batchInputs: VoiceBatchShotInput[] = []
+          for (const sh of rawShots) {
+            const sid = String(sh.id || sh.shotId || '')
+            if (!sid) continue
+            if (filterIds && !filterIds.has(sid)) continue
+            const txt = String(sh.dialogue || sh.subtitle || '').trim()
+            if (!txt) continue
+            batchInputs.push({
+              shotId: sid,
+              speaker: typeof sh.speaker === 'string' ? sh.speaker : pickStr('speaker') || undefined,
+              text: txt,
+              speakerAudioPath: pickStr('speaker_audio_path', 'speakerAudioPath') || undefined,
+              voiceDescription: pickStr('voice_description', 'voiceDescription') || undefined,
+              reverbPreset: (pickStr('reverb_preset', 'reverbPreset') || 'none') as VoiceReverbPreset
+            })
+          }
+          const res = await voiceMgr.batchSynthesizeShots(batchInputs, {
+            engine: (pickStr('engine') || 'indextts') as VoiceEngineMode,
+            language: pickStr('language') || 'zh',
+            outputDir: pickStr('output_dir', 'outputDir') || undefined,
+            reverbPreset: (pickStr('reverb_preset', 'reverbPreset') || 'none') as VoiceReverbPreset
+          })
+          return { ok: res.ok, data: { action, mode: 'desktop', ...res } }
+        }
+        if (action === 'bind_bible_voice') {
+          const bibleId = pickStr('bible_id', 'bibleId')
+          const charId = pickStr('character_id', 'characterId')
+          const charName = pickStr('character_name', 'characterName') || pickStr('speaker')
+          const refAudio = pickStr('speaker_audio_path', 'speakerAudioPath') || pickStr('audio_path', 'audioPath')
+          if (!bibleId || (!charId && !charName)) {
+            return { ok: false, data: { ok: false, action, error: 'bible_id and character_id (or character_name) are required.' } }
+          }
+          const curBible = await dispatchNativeTool('manage_series_bible', { action: 'get', bibleId })
+          if (!curBible.ok) {
+            return { ok: false, data: { ok: false, action, error: 'Failed to load Series Bible.' } }
+          }
+          const bibleObj = (curBible.data.bible ?? curBible.data) as Record<string, unknown>
+          const chars = Array.isArray(bibleObj.characters) ? [...(bibleObj.characters as Array<Record<string, unknown>>)] : []
+          let matched = false
+          const nextChars = chars.map((ch) => {
+            const idMatch = charId && String(ch.id || '') === charId
+            const nameMatch = !charId && charName && String(ch.name || '') === charName
+            if (!idMatch && !nameMatch) return ch
+            matched = true
+            const prevVp = (ch.voiceProfile && typeof ch.voiceProfile === 'object' ? ch.voiceProfile : {}) as Record<string, unknown>
+            return {
+              ...ch,
+              voiceProfile: {
+                ...prevVp,
+                engine: pickStr('engine') || String(prevVp.engine || 'indextts'),
+                speakerRefAudio: refAudio || String(prevVp.speakerRefAudio || ''),
+                voiceDescription: pickStr('voice_description', 'voiceDescription') || String(prevVp.voiceDescription || ''),
+                toneNotes: pickStr('tone_notes', 'toneNotes') || String(prevVp.toneNotes || ''),
+                medianF0Hz: typeof args.median_f0_hz === 'number' ? args.median_f0_hz : Number(prevVp.medianF0Hz || 0),
+                sampleRate: 48000
+              }
+            }
+          })
+          if (!matched) {
+            nextChars.push({
+              id: charId || `chr-${charName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'voice'}`,
+              name: charName || charId,
+              voiceProfile: {
+                engine: pickStr('engine') || 'indextts',
+                speakerRefAudio: refAudio,
+                voiceDescription: pickStr('voice_description', 'voiceDescription'),
+                toneNotes: pickStr('tone_notes', 'toneNotes'),
+                medianF0Hz: typeof args.median_f0_hz === 'number' ? args.median_f0_hz : 0,
+                sampleRate: 48000
+              }
+            })
+          }
+          const updated = await dispatchNativeTool('manage_series_bible', {
+            action: 'update',
+            bibleId,
+            characters: nextChars
+          })
+          return { ok: updated.ok, data: { action, mode: 'desktop', bibleId, matched, ...updated.data } }
+        }
+        return { ok: false, data: { ok: false, action, error: `Unsupported manage_voice_studio action: ${action}` } }
+      }
+
+      // #93 generate_speech: route voxcpm2 / indextts / voxcpm2_indextts via VoiceStudioManager & clamp Kokoro natural speed
+      if (toolName === 'generate_speech') {
+        const gsAction = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'synthesize'
+        const gsEngine = typeof args.engine === 'string' ? args.engine.trim().toLowerCase() : 'auto'
+        if (gsAction === 'synthesize' && gsEngine === 'kokoro') {
+          const lang = typeof args.language === 'string' ? args.language : 'zh-CN'
+          const clamped = clampKokoroSpeed(typeof args.speed === 'number' ? args.speed : undefined, lang)
+          if (clamped.clamped) {
+            args.speed = clamped.speed
+          }
+        }
+        if (
+          gsAction === 'synthesize' &&
+          (gsEngine === 'voxcpm2' || gsEngine === 'indextts' || gsEngine === 'voxcpm2_indextts')
+        ) {
+          const voiceMgr = deps.getVoiceStudioManager?.() ?? null
+          if (voiceMgr) {
+            const st = voiceMgr.getStatus()
+            if (
+              !st.isolated &&
+              ((gsEngine === 'voxcpm2' && st.voxcpm2Ready) ||
+                (gsEngine === 'indextts' && st.indexttsReady) ||
+                (gsEngine === 'voxcpm2_indextts' && (st.voxcpm2Ready || st.indexttsReady)))
+            ) {
+              const txt = typeof args.text === 'string' ? args.text.trim() : ''
+              const res = await voiceMgr.synthesizeLine({
+                engine: gsEngine as VoiceEngineMode,
+                speaker: typeof args.speaker === 'string' ? args.speaker : undefined,
+                text: txt,
+                ttsText: typeof args.tts_text === 'string' ? args.tts_text : undefined,
+                language: typeof args.language === 'string' ? args.language : 'zh',
+                voiceDescription: typeof args.voice_description === 'string' ? args.voice_description : undefined,
+                speakerAudioPath: typeof args.clone_ref_audio_path === 'string' ? args.clone_ref_audio_path : undefined,
+                promptWavPath: typeof args.clone_ref_audio_path === 'string' ? args.clone_ref_audio_path : undefined,
+                promptText: typeof args.prompt_text === 'string' ? args.prompt_text : undefined,
+                emoMode: Array.isArray(args.emo_vector)
+                  ? 'vector'
+                  : typeof args.emo_audio_prompt === 'string' && args.emo_audio_prompt.trim()
+                    ? 'audio'
+                    : 'inherit',
+                emoVector: Array.isArray(args.emo_vector) ? (args.emo_vector as number[]) : undefined,
+                emoAudioPrompt: typeof args.emo_audio_prompt === 'string' ? args.emo_audio_prompt : undefined,
+                emoAlpha: typeof args.emo_alpha === 'number' ? args.emo_alpha : undefined,
+                durationFactor: typeof args.duration_factor === 'number' ? args.duration_factor : undefined,
+                outWavPath: typeof args.out_wav_path === 'string' ? args.out_wav_path : undefined
+              })
+              if (res.ok && res.wavPath && args.add_to_timeline !== false) {
+                const imp = await dispatchNativeTool('import_media', { paths: [res.wavPath] }).catch(() => null)
+                const imported = Array.isArray(imp?.data?.imported) ? (imp.data.imported as Array<{ id?: string }>) : []
+                if (imported[0]?.id) {
+                  await dispatchNativeTool('add_clip', {
+                    asset_id: imported[0].id,
+                    track: typeof args.track_id === 'string' ? args.track_id : 'A1',
+                    ...(typeof args.timeline_start === 'number' ? { start: args.timeline_start } : {})
+                  }).catch(() => null)
+                }
+              }
+              return { ok: res.ok, data: { mode: 'desktop', ...res } }
+            }
+          }
+        }
       }
 
       // #92 separate_vocals: route bsroformer / htdemucs_6stems (or auto when ready) through YuE2 MusicStudioManager
@@ -1745,7 +2062,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.4.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.5.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

@@ -3252,6 +3252,97 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
         });
     }
 
+    // ---- NEW #143: manage_voice_studio (Zero-bundle VoxCPM2 48kHz + IndexTTS 2.5 bridge) ----
+    if (name == "manage_voice_studio") {
+        const std::string action = to_lower(trim_str(args.value("action", "status")));
+        static const std::unordered_set<std::string> kValidVoiceActions = {
+            "status", "configure", "unload", "design_voice", "clone_voice",
+            "synthesize_line", "batch_synthesize_shots", "analyze_voice_qc",
+            "bind_bible_voice", "apply_scene_reverb"
+        };
+        if (kValidVoiceActions.count(action) == 0) {
+            throw ToolError("Invalid action for manage_voice_studio: " + action);
+        }
+
+        const std::string voice_cfg_env = to_lower(trim_str(env_str_bridge("DIRECTCUT_VOICE_CONFIG_PATH")));
+        const bool voice_isolated = is_tela_config_disabled_env() ||
+                                    voice_cfg_env == "none" || voice_cfg_env == "off" || voice_cfg_env == "disabled";
+
+        if (action == "status") {
+            const std::string indextts_dir = directstudio::resolve_external_tts_dir("indextts");
+            const std::string voxcpm_dir = directstudio::resolve_external_tts_dir("voxcpm2");
+            std::error_code ec;
+            const bool indextts_ready = !indextts_dir.empty() &&
+                                        fs::exists(utf8_to_path(indextts_dir) / ".venv" / "Scripts" / "python.exe", ec) &&
+                                        fs::exists(utf8_to_path(indextts_dir) / "checkpoints", ec);
+            const bool voxcpm_ready = !voxcpm_dir.empty() &&
+                                      fs::exists(utf8_to_path(voxcpm_dir) / ".venv" / "Scripts" / "python.exe", ec) &&
+                                      fs::exists(utf8_to_path(voxcpm_dir) / "checkpoints" / "VoxCPM2", ec);
+            return json_content({
+                {"ok", true},
+                {"action", "status"},
+                {"configured", !indextts_dir.empty() || !voxcpm_dir.empty()},
+                {"isolated", voice_isolated},
+                {"indexttsDir", indextts_dir},
+                {"voxcpm2Dir", voxcpm_dir},
+                {"indexttsReady", indextts_ready},
+                {"voxcpm2Ready", voxcpm_ready},
+                {"zero_bundled_weights", true},
+                {"headless_mode", true}
+            });
+        }
+
+        if (action == "unload") {
+            return json_content({
+                {"ok", true},
+                {"action", "unload"},
+                {"unloaded", false},
+                {"isolated", voice_isolated},
+                {"headless_mode", true}
+            });
+        }
+
+        if (action == "analyze_voice_qc") {
+            const std::string text = trim_str(args.value("tts_text", args.value("text", "")));
+            const double dur = std::max(0.0, args.value("duration_sec", args.value("durationSec", 0.0)));
+            const std::string lang = to_lower(trim_str(args.value("language", "zh")));
+            // Count CJK characters (UTF-8 3-byte sequences starting 0xE4..0xE9) as approximate Han chars
+            int cjk_chars = 0;
+            for (size_t i = 0; i + 2 < text.size(); ) {
+                const unsigned char b0 = static_cast<unsigned char>(text[i]);
+                if (b0 >= 0xE4 && b0 <= 0xE9) {
+                    ++cjk_chars;
+                    i += 3;
+                } else if (b0 >= 0xC0) {
+                    i += (b0 >= 0xF0 ? 4 : (b0 >= 0xE0 ? 3 : 2));
+                } else {
+                    ++i;
+                }
+            }
+            const double cps = (dur > 0.0 && cjk_chars > 0) ? (static_cast<double>(cjk_chars) / dur) : 0.0;
+            const std::string verdict = (dur > 0.0 && cps > 4.8) ? "warn" : "pass";
+            return json_content({
+                {"ok", true},
+                {"action", "analyze_voice_qc"},
+                {"headless_mode", true},
+                {"language", lang},
+                {"cjkChars", cjk_chars},
+                {"durationSec", dur},
+                {"effectiveCps", cps},
+                {"verdict", verdict},
+                {"issues", verdict == "warn" ? nlohmann::json::array({"speech_too_fast_over_4_8_cps"}) : nlohmann::json::array()}
+            });
+        }
+
+        return json_content({
+            {"ok", false},
+            {"action", action},
+            {"headless_unsupported", true},
+            {"code", "DESKTOP_BRIDGE_REQUIRED"},
+            {"message", "Action '" + action + "' is executed by the DirectCut Desktop Voice Studio bridge (persistent VoxCPM2 / IndexTTS 2.5 NDJSON workers). Run via DirectCut Desktop or the Desktop HTTP MCP server."}
+        });
+    }
+
     // ---- 38 Unique DirectStudio Tools ----
     if (studio_unique_tool_set().count(name) > 0) {
         const nlohmann::json ds_args = normalize_studio_args(args);

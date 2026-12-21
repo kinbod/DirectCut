@@ -14,6 +14,7 @@ export type ShellSubModeId =
   | 'mode-image'
   | 'mode-upscale'
   | 'mode-music'
+  | 'mode-voice'
   | 'mode-canvas'
   | 'mode-director3d'
   | 'mode-interactive'
@@ -144,6 +145,16 @@ export const SHELL_STAGES: StageDef[] = [
         labelEn: 'Music Studio',
         titleZh: 'YuE2 AI 词曲创作、ABC 乐谱、纯净干声与卡拉 OK 歌词字幕',
         titleEn: 'YuE2 AI songwriting, ABC score, clean stems & karaoke captions',
+        requiresAi: true
+      },
+      {
+        id: 'mode-voice',
+        stage: 'assets',
+        icon: 'mic',
+        labelZh: '配音工坊',
+        labelEn: 'Voice Studio',
+        titleZh: 'VoxCPM2 48kHz 捏音色/克隆、IndexTTS 2.5 控演绎、Voice QC 与角色声纹锁',
+        titleEn: 'VoxCPM2 48kHz voice design/clone, IndexTTS 2.5 emotion control, Voice QC & Bible lock',
         requiresAi: true
       }
     ]

@@ -22,6 +22,7 @@ export const LOCAL_GPU_HEAVY_TOOLS: ReadonlySet<string> = new Set([
   'generate_speech',
   'timeline_generative_edit',
   'manage_music_studio',
+  'manage_voice_studio',
   // DirectML / ONNX heavy operators
   'separate_vocals',
   'interactive_matte',
@@ -59,6 +60,17 @@ export function shouldAcquireLocalGpuLock(
       action === 'list_music_engines' ||
       action === 'install_music_recipe' ||
       action === 'music_pair_unload')
+  ) {
+    return false
+  }
+  if (
+    toolName === 'manage_voice_studio' &&
+    (action === 'status' ||
+      action === 'configure' ||
+      action === 'unload' ||
+      action === 'analyze_voice_qc' ||
+      action === 'bind_bible_voice' ||
+      action === 'apply_scene_reverb')
   ) {
     return false
   }

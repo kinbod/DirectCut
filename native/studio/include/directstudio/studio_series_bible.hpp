@@ -29,6 +29,10 @@ struct SeriesVoiceProfile {
     std::string voice_id;
     std::string tone_notes;
     double speed = 1.0;
+    std::string voice_description;
+    double median_f0_hz = 0.0;
+    int sample_rate = 48000;
+    nlohmann::json emo_presets = nlohmann::json::object();
 };
 
 struct SeriesCharacterEntry {

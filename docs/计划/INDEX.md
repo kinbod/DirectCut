@@ -1,4 +1,4 @@
-# 计划文档索引（`DirectCut v2.4.0`）
+# 计划文档索引（`DirectCut v2.5.0`）
 
 ## 已完成
 - [01-总路线图与里程碑.md](01-总路线图与里程碑.md) — Phase 0 至 Phase 5 及 `v1.1.0` 超越版 Windows 优先全量开发路线与验收门禁（**全部已完成 · `v1.1.0`**）
@@ -25,6 +25,7 @@
 - [17-DirectCut-v2.3.0-片场智能闭环三件套实施计划.md](17-DirectCut-v2.3.0-片场智能闭环三件套实施计划.md) — **`DirectCut v2.3.0` 片场智能闭环三件套实施计划（已完成验收）**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断与本地 ETA 预测及白话报错解释，11 大门禁全绿（验收见 [测试 44](../测试/44-DirectCut-v2.3.0-片场智能闭环三件套与140工具验收报告.md)）
 - [18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md](18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块实施计划（已完成验收）**：2D 走位与 12 套机位覆盖、Overnight Batch Hunt 夜间挂机选片、跨模型色彩匹配/BGM 小节对齐/FCP7-EDL-ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设（验收见 [测试 45](../测试/45-DirectCut-v2.4.0-四大片场与破圈收官模块141工具验收报告.md)）
 - [19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md](19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与全链路音频集成实施计划（已完成验收）**：四角色并行交付（`native-ssot`/`music-core`/`music-ui`/`qa-docs`）、SSOT `142` 工具、全量 11 大双轨门禁与真机 `BS-RoFormer` 冒烟联调收口（验收见 [测试 49](../测试/49-DirectCut-v2.4.0-YuE2音乐工坊全栈11大门禁与真机联调验收报告.md)）
+- [20-DirectCut-v2.5.0-本地配音与声纹工坊实施计划.md](20-DirectCut-v2.5.0-本地配音与声纹工坊实施计划.md) — **`DirectCut v2.5.0` 本地配音与声纹工坊实施计划（已完成验收）**：Step 0 锁定 `v2.4.0` 基线、`#143 manage_voice_studio`、`VoxCPM2` + `IndexTTS 2.5` 常驻 Worker、Voice QC、`mode-voice` 工作台、`11/11` 双轨门禁与真机实测收口（验收见 [测试 50](../测试/50-DirectCut-v2.5.0-本地配音与声纹工坊全栈11大门禁与真机实测验收报告.md)）
 
 ## 未完成
-- `DirectCut v2.4.0` 已完成全栈 11 大双轨门禁验收收口；后续多卡并行调度或远程工位协作将在下一里程碑立项规划。
+- `DirectCut v2.5.0` 已完成全栈 11 大双轨门禁与真机实测收口；后续 MV 全自动卡点流水线、法医级视觉 QA 自动返修或正式发版收口将在下一里程碑立项规划。

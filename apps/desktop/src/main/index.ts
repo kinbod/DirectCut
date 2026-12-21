@@ -75,6 +75,7 @@ import { DesktopUpdater, type UpdaterStatus } from './updater'
 import { queryDiskSpace } from './telaDownloadEngine'
 import { TelaEngineManager } from './telaEngineManager'
 import { MusicStudioManager, resolveApolloModelPath, resolveBsroformerPaths, resolveHtdemucsModelPath, resolveYue2ExecutablePath } from './musicStudioManager'
+import { VoiceStudioManager } from './voiceStudioManager'
 import type { Yue2ConfigPatch } from '../shared/musicStudioTypes'
 import type {
   DownloadAuthorizationResult,
@@ -126,6 +127,7 @@ let desktopUpdater: DesktopUpdater | null = null
 let modelManager: DesktopModelManager | null = null
 let telaEngineManager: TelaEngineManager | null = null
 let musicStudioManager: MusicStudioManager | null = null
+let voiceStudioManager: VoiceStudioManager | null = null
 let folderWatcher: DesktopFolderWatcher | null = null
 let mcpDesktopBridge: ReturnType<typeof createDesktopMcpBridge> | null = null
 let desktopToolDelegate: DesktopMcpToolDelegate | null = null
@@ -2919,7 +2921,9 @@ app.whenReady().then(() => {
     'studio_shots_to_timeline',
     'manage_engine',
     // v2.4.0+ External YuE2 Music Studio Bridge
-    'manage_music_studio'
+    'manage_music_studio',
+    // v2.5.0+ External Voice & Voiceprint Studio Bridge (VoxCPM2 + IndexTTS 2.5)
+    'manage_voice_studio'
   ])
 
   ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
@@ -2969,7 +2973,7 @@ app.whenReady().then(() => {
       return { ok: false, error: `Tool not permitted via desktop IPC: ${toolName}` }
     }
     if (
-      (toolName === 'manage_engine' || toolName === 'manage_music_studio' || toolName === 'separate_vocals') &&
+      (toolName === 'manage_engine' || toolName === 'manage_music_studio' || toolName === 'manage_voice_studio' || toolName === 'separate_vocals') &&
       desktopToolDelegate?.interceptToolCall
     ) {
       try {
@@ -3360,6 +3364,16 @@ app.whenReady().then(() => {
     return musicStudioManager
   }
 
+  // Lazily construct VoiceStudioManager on first manage_voice_studio / generate_speech call
+  const getVoiceStudioManager = (): VoiceStudioManager | null => {
+    if (isEditOnlyEnvEnabled()) return null
+    if (voiceStudioManager) return voiceStudioManager
+    voiceStudioManager = new VoiceStudioManager({
+      resolveFfmpegPath: () => getEngineStatus().ffmpegCliPath
+    })
+    return voiceStudioManager
+  }
+
   // Start MCP listener synchronously (zero native blocking) & initialize C++ GPU/audio in background thread
   mcpDesktopBridge = createDesktopMcpBridge({
     getMainWindow: () => mainWin,
@@ -3370,6 +3384,7 @@ app.whenReady().then(() => {
     getUpdater: getDesktopUpdater,
     getTelaEngineManager,
     getMusicStudioManager,
+    getVoiceStudioManager,
     onProjectMutated: magicCallbacks.onProjectMutated,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
@@ -4166,6 +4181,7 @@ app.on('before-quit', () => {
   folderWatcher?.unwatchAll()
   void modelManager?.shutdown()
   void telaEngineManager?.shutdown()
+  void voiceStudioManager?.unload('all')
   mcpServer?.stop()
   shutdownNativeEngine()
 })
@@ -4180,6 +4196,7 @@ app.on('window-all-closed', () => {
     folderWatcher?.unwatchAll()
     void modelManager?.shutdown()
     void telaEngineManager?.shutdown()
+    void voiceStudioManager?.unload('all')
     mcpServer?.stop()
     shutdownNativeEngine()
     app.quit()

@@ -1149,7 +1149,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"2.4.0\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"2.5.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1338,7 +1338,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
           ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
-          ws_j.value("version", "") == "2.4.0");
+          ws_j.value("version", "") == "2.5.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1995,7 +1995,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "2.4.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.5.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -5065,7 +5065,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "2.4.0") version_131_ok = true;
+                if (wj.value("version", "") == "2.5.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -7126,7 +7126,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_200",
               names.size() == mcp_ssot::kSsotMcpToolCount && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "2.4.0" && inst.find("142 MCP tools") != std::string::npos && has_new6,
+              ver == "2.5.0" && inst.find("143 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7364,9 +7364,9 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "2.4.0" &&
+              u1_j.value("current_version", "") == "2.5.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "2.4.0" &&
+              u6_j.value("version", "") == "2.5.0" &&
               u6_j.value("mcp_tools", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
@@ -7656,7 +7656,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.4.0" &&
+              init["result"]["serverInfo"].value("version", "") == "2.5.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
               mm_ok && mm_j["models"].size() == 23 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
@@ -8428,9 +8428,9 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.4.0" &&
+              init["result"]["serverInfo"].value("version", "") == "2.5.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "2.4.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.5.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -15240,7 +15240,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto ws_j = parse_text(ws_res);
         const bool after_edit_only = !engine.is_studio_engine_initialized() &&
             !ws_res.value("isError", true) &&
-            ws_j.value("tool_count", 0) == 142 &&
+            ws_j.value("tool_count", 0) == 143 &&
             ws_j.value("alias_count", 0) == 14 &&
             ws_j.value("resource_count", 0) == 9 &&
             ws_j["studio"].value("initialized", true) == false;
@@ -15270,10 +15270,10 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const size_t n_all_aliases = count_tools("all", true);
         const auto st_call = call_raw("get_studio_state");
         const bool lazy_now_init = !st_call.value("isError", true) && engine.is_studio_engine_initialized();
-        check("MERGE_P2.tools_142_and_5_groups_filter",
-              n_default == 103 && n_all == 142 && n_edit_pack == 103 &&
-              n_edit == 61 && n_studio == 39 && n_media == 12 && n_export == 7 && n_system == 23 &&
-              n_all_aliases == 156 && lazy_now_init,
+        check("MERGE_P2.tools_143_and_5_groups_filter",
+              n_default == 103 && n_all == 143 && n_edit_pack == 103 &&
+              n_edit == 61 && n_studio == 40 && n_media == 12 && n_export == 7 && n_system == 23 &&
+              n_all_aliases == 157 && lazy_now_init,
               "def=" + std::to_string(n_default) + " all=" + std::to_string(n_all) +
               " groups=" + std::to_string(n_edit) + "/" + std::to_string(n_studio) + "/" +
               std::to_string(n_media) + "/" + std::to_string(n_export) + "/" + std::to_string(n_system) +
@@ -15294,7 +15294,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto& arr_cmp = r_cmp1["result"]["tools"];
         const size_t full_bytes = arr_full.dump().size();
         const size_t cmp_bytes = arr_cmp.dump().size();
-        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 142 && arr_cmp.size() == 142 &&
+        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 143 && arr_cmp.size() == 143 &&
                            r_cmp1["result"] == r_cmp2["result"] && r_rev["result"] == r_fwd["result"];
         for (size_t i = 0; contract_ok && i < arr_full.size(); ++i) {
             const auto& tf = arr_full[i];
@@ -15374,7 +15374,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         }
         const auto grp_rr = rpc("resources/read", {{"uri", "directcut://tools/groups"}});
         const auto grp_j = nlohmann::json::parse(grp_rr["result"]["contents"][0].value("text", "{}"));
-        const bool grp_json_ok = grp_j.value("total_tools", 0) == 142 && grp_j.value("total_aliases", 0) == 14 &&
+        const bool grp_json_ok = grp_j.value("total_tools", 0) == 143 && grp_j.value("total_aliases", 0) == 14 &&
                                  grp_j.contains("usage") && grp_j["usage"].contains("compact_query");
         check("MERGE_P2.resources_9_and_legacy_uri_compat",
               caps_ok && all_9_read && all_legacy_read && grp_json_ok,
@@ -15998,6 +15998,29 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         check("V240_MUSIC_STUDIO_YUE2.status_compile_style_headless_and_bsroformer_fallback",
               ms_ok && sep_fb_ok,
               "ms=" + std::to_string(ms_ok) + " sep_fb=" + std::to_string(sep_fb_ok));
+
+        // v2.5.0 Voice & Voiceprint Studio (#143 manage_voice_studio)
+        const auto vs_st = parse_text(call_raw("manage_voice_studio", {{"action", "status"}}));
+        const auto vs_qc_ok = parse_text(call_raw("manage_voice_studio", {
+            {"action", "analyze_voice_qc"}, {"text", "今天天气真不错我们出门散步吧"}, {"duration_sec", 3.0}, {"language", "zh"}
+        }));
+        const auto vs_qc_fast = parse_text(call_raw("manage_voice_studio", {
+            {"action", "analyze_voice_qc"}, {"text", "今天天气真不错我们出门散步吧"}, {"duration_sec", 1.2}, {"language", "zh"}
+        }));
+        const auto vs_ul = parse_text(call_raw("manage_voice_studio", {{"action", "unload"}}));
+        const auto vs_hd = parse_text(call_raw("manage_voice_studio", {{"action", "design_voice"}, {"voice_description", "warm"}}));
+        const auto vs_bad_res = call_raw("manage_voice_studio", {{"action", "bogus_invalid_action"}});
+        const bool vs_bad_err = vs_bad_res.contains("isError") && vs_bad_res["isError"].get<bool>();
+        const bool vs_ok =
+            vs_st.value("ok", false) && vs_st.value("zero_bundled_weights", false) &&
+            vs_qc_ok.value("ok", false) && vs_qc_ok.value("verdict", "") == "pass" &&
+            vs_qc_fast.value("ok", false) && vs_qc_fast.value("verdict", "") == "warn" &&
+            vs_ul.value("ok", false) &&
+            vs_hd.value("headless_unsupported", false) && vs_hd.value("code", "") == "DESKTOP_BRIDGE_REQUIRED" &&
+            vs_bad_err;
+        check("V250_VOICE_STUDIO.status_qc_unload_and_invalid_action_gate",
+              vs_ok,
+              "vs=" + std::to_string(vs_ok));
     }
 
     fs::remove_all(tmp_dir, ec);
@@ -16069,7 +16092,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 2.4.0 (142 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 2.5.0 (143 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, Voice & Voiceprint Studio VoxCPM2+IndexTTS2.5 + YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -16176,7 +16199,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v2.4.0) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v2.5.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -16289,7 +16312,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v2.4.0\n"
+    std::cout << "DirectCut Native CLI v2.5.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

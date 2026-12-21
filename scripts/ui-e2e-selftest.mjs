@@ -432,6 +432,7 @@ async function launchIsolatedDesktopForCdp(extraEnv = {}) {
     DIRECTCUT_CACHE_DIR: isolatedCacheDir,
     DIRECTCUT_TELA_CONFIG_PATH: 'none',
     DIRECTCUT_YUE2_CONFIG_PATH: 'none',
+    DIRECTCUT_VOICE_CONFIG_PATH: 'none',
     DIRECTCUT_RENDER_TIMING_PATH: join(isolatedCacheDir, 'render_timing_ui.json'),
     DIRECTCUT_SPENDING_CONFIG_PATH: join(isolatedCacheDir, 'spending_ui.json'),
     DIRECTCUT_OVERNIGHT_STATE_PATH: join(isolatedCacheDir, 'overnight_ui_e2e.json'),
@@ -5521,6 +5522,102 @@ async function runUiSuite(cdp) {
     'M20_v24_yue2_music_studio_abc_stems_and_settings',
     Boolean(m20StyleOk && m20PresetsOk && m20AbcOk && m20TabsOk && m20NoOverflowOk && m20InspectorOk && m20SettingsCardOk),
     `style=${m20StyleOk} presets=${m20PresetsOk} abc=${m20AbcOk} tabs=${m20TabsOk} noOverflow=${m20NoOverflowOk} inspector=${m20InspectorOk} settingsCard=${m20SettingsCardOk}${m20Detail}`
+  )
+
+  // =========================================================================
+  // 21c. M21: v2.5.0 Voice & Voiceprint Studio (4 modes, dual text, emo sliders,
+  //           isolated badge, 3 tabs, 1280x800 zero overflow & TelaVoiceCard)
+  // =========================================================================
+  let m21ViewOk = false
+  let m21ControlsOk = false
+  let m21TabsOk = false
+  let m21NoOverflowOk = false
+  let m21SettingsCardOk = false
+  let m21Detail = ''
+  try {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    await sleep(150)
+    await clickSelector('[data-testid="stage-assets"]')
+    await waitFor(() => getRect('[data-testid="mode-voice"]'), 'M21 mode-voice visible', 8000)
+    await clickSelector('[data-testid="mode-voice"]')
+    await waitFor(() => getRect('[data-testid="view-voice-studio"]'), 'M21 view-voice-studio visible', 8000)
+    await dismissAnyTelaWizard()
+    await sleep(220)
+
+    const badgeTxt = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const txt = (document.querySelector('[data-testid="voice-status-badge"]')?.textContent || '').trim();
+          return txt && !/探测中|Checking/i.test(txt) ? txt : null;
+        })()`),
+      'M21 voice status badge settled',
+      6000
+    )
+    const modeBarOk = await evalJson(`Boolean(
+      document.querySelector('[data-testid="voice-mode-combo"]') &&
+      document.querySelector('[data-testid="voice-mode-design"]') &&
+      document.querySelector('[data-testid="voice-mode-clone"]') &&
+      document.querySelector('[data-testid="voice-mode-indextts"]')
+    )`)
+    m21ViewOk = Boolean(badgeTxt && modeBarOk)
+
+    await clickSelector('[data-testid="voice-mode-indextts"]')
+    await waitFor(() => getRect('[data-testid="voice-ttstext-input"]'), 'M21 dual text inputs', 5000)
+    await evalJson(`(() => {
+      const sel = document.querySelector('[data-testid="voice-emo-mode-select"]');
+      if (!sel) return false;
+      sel.value = 'vector';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`)
+    const slidersVis = await waitFor(() => getRect('[data-testid="voice-emo-sliders"]'), 'M21 8-dim emotion sliders', 5000)
+    m21ControlsOk = Boolean(slidersVis)
+
+    await clickSelector('[data-testid="voice-tab-bible"]')
+    const biblePane = await waitFor(() => getRect('[data-testid="voice-pane-bible"]'), 'M21 bible pane', 5000)
+    await clickSelector('[data-testid="voice-tab-shots"]')
+    const shotsPane = await waitFor(() => getRect('[data-testid="voice-pane-shots"]'), 'M21 shots pane', 5000)
+    await clickSelector('[data-testid="voice-tab-qc"]')
+    const qcPane = await waitFor(() => getRect('[data-testid="voice-pane-qc"]'), 'M21 qc pane', 5000)
+    m21TabsOk = Boolean(biblePane && shotsPane && qcPane)
+
+    const ov21 = await evalJson(`(() => {
+      const root = document.querySelector('[data-testid="view-voice-studio"]');
+      if (!root) return { ok: false, docOv: -1, rootOv: -1 };
+      const docOv = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      const rootOv = root.scrollWidth - root.clientWidth;
+      return { ok: docOv <= 2 && rootOv <= 2, docOv, rootOv };
+    })()`)
+    m21NoOverflowOk = Boolean(ov21?.ok)
+    if (!m21NoOverflowOk) m21Detail += ` ov(doc=${ov21?.docOv},root=${ov21?.rootOv})`
+
+    await clickSelector('[data-testid="top-bar-settings"]')
+    await waitFor(() => getRect('[data-testid="settings-tab-tela"]'), 'M21 settings tela tab', 6000)
+    await clickSelector('[data-testid="settings-tab-tela"]')
+    await waitFor(() => getRect('[data-testid="tela-subtab-storage"]'), 'M21 tela storage subtab', 6000)
+    await clickSelector('[data-testid="tela-subtab-storage"]')
+    const vCardOk = await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="tela-voice-bridge-card"]'))`),
+      'M21 tela-voice-bridge-card mounted',
+      6000
+    )
+    m21SettingsCardOk = Boolean(vCardOk)
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+    await sleep(180)
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+  } catch (err) {
+    m21Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M21 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M21_v25_voice_studio_qc_and_settings',
+    Boolean(m21ViewOk && m21ControlsOk && m21TabsOk && m21NoOverflowOk && m21SettingsCardOk),
+    `view=${m21ViewOk} controls=${m21ControlsOk} tabs=${m21TabsOk} noOverflow=${m21NoOverflowOk} settingsCard=${m21SettingsCardOk}${m21Detail}`
   )
 
   // =========================================================================

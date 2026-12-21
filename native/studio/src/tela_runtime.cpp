@@ -875,6 +875,21 @@ std::string resolve_tela_model_file(
 }
 
 std::string resolve_external_tts_dir(const std::string& engine_id) {
+    const std::string voice_cfg_env = lower_ascii_rt(read_env_str("DIRECTCUT_VOICE_CONFIG_PATH"));
+    const std::string tela_cfg_env = lower_ascii_rt(read_env_str("DIRECTCUT_TELA_CONFIG_PATH"));
+    if (voice_cfg_env == "none" || voice_cfg_env == "off" || voice_cfg_env == "disabled" ||
+        tela_cfg_env == "none" || tela_cfg_env == "off" || tela_cfg_env == "disabled") {
+        // Explicit isolation sentinel suppresses filesystem/config auto-discovery unless env dir is explicitly injected.
+        const std::string low = lower_ascii_rt(engine_id);
+        if (low == "indextts" || low == "index-tts") {
+            if (const std::string v = read_env_str("DIRECTCUT_INDEXTTS_DIR"); !v.empty()) return v;
+            if (const std::string v = read_env_str("DIRECTSTUDIO_INDEXTTS_DIR"); !v.empty()) return v;
+        } else if (low == "voxcpm2" || low == "voxcpm") {
+            if (const std::string v = read_env_str("DIRECTCUT_VOXCPM2_DIR"); !v.empty()) return v;
+            if (const std::string v = read_env_str("DIRECTSTUDIO_VOXCPM2_DIR"); !v.empty()) return v;
+        }
+        return {};
+    }
     const std::string low = lower_ascii_rt(engine_id);
     const LocalTelaConfig local = load_local_tela_config();
     if (low == "indextts" || low == "index-tts") {

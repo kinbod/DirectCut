@@ -116,7 +116,11 @@ nlohmann::json voice_to_json(const SeriesVoiceProfile& v) {
         {"speakerRefAudio", v.speaker_ref_audio},
         {"voiceId", v.voice_id},
         {"toneNotes", v.tone_notes},
-        {"speed", v.speed}
+        {"speed", v.speed},
+        {"voiceDescription", v.voice_description},
+        {"medianF0Hz", v.median_f0_hz},
+        {"sampleRate", v.sample_rate},
+        {"emoPresets", v.emo_presets.is_object() ? v.emo_presets : nlohmann::json::object()}
     };
 }
 
@@ -128,6 +132,16 @@ SeriesVoiceProfile voice_from_json(const nlohmann::json& j) {
     v.voice_id = j.value("voiceId", j.value("voice_id", ""));
     v.tone_notes = j.value("toneNotes", j.value("tone_notes", ""));
     v.speed = std::clamp(j.value("speed", 1.0), 0.5, 2.0);
+    v.voice_description = j.value("voiceDescription", j.value("voice_description", ""));
+    v.median_f0_hz = std::max(0.0, j.value("medianF0Hz", j.value("median_f0_hz", 0.0)));
+    v.sample_rate = std::max(8000, j.value("sampleRate", j.value("sample_rate", 48000)));
+    if (j.contains("emoPresets") && j.at("emoPresets").is_object()) {
+        v.emo_presets = j.at("emoPresets");
+    } else if (j.contains("emo_presets") && j.at("emo_presets").is_object()) {
+        v.emo_presets = j.at("emo_presets");
+    } else {
+        v.emo_presets = nlohmann::json::object();
+    }
     return v;
 }
 
@@ -663,9 +677,10 @@ nlohmann::json export_series_bible_bundle(
     for (const auto& c : bible.characters) {
         md << "### " << c.name << " (`" << c.id << "`)\n";
         if (!c.base_prompt.empty()) md << "- Base prompt: " << c.base_prompt << "\n";
-        if (!c.voice_profile.voice_id.empty() || !c.voice_profile.speaker_ref_audio.empty()) {
+        if (!c.voice_profile.voice_id.empty() || !c.voice_profile.speaker_ref_audio.empty() || !c.voice_profile.voice_description.empty()) {
             md << "- Voice profile: `" << c.voice_profile.engine << "`";
             if (!c.voice_profile.voice_id.empty()) md << " / voice `" << c.voice_profile.voice_id << "`";
+            if (c.voice_profile.median_f0_hz > 0.0) md << " / F0 `" << c.voice_profile.median_f0_hz << " Hz`";
             if (!c.voice_profile.tone_notes.empty()) md << " (" << c.voice_profile.tone_notes << ")";
             md << "\n";
         }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.4.0",
-  "total": 142,
+  "version": "2.5.0",
+  "total": 143,
   "groups": [
     "edit",
     "studio",
@@ -5766,7 +5766,30 @@
           },
           "speed": {
             "type": "number",
-            "description": "Speech speed multiplier 0.5..2.0 (default 1.0)."
+            "description": "Speech speed multiplier 0.5..2.0 (default 1.0; for Kokoro zh-CN natural rhythm keep 0.90..0.98, max 1.02)."
+          },
+          "emo_vector": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Optional 8-dim IndexTTS 2.5 emotion vector [happy, angry, sad, afraid, disgusted, melancholic, surprised, calm] (sum <= 0.80, sad/melancholic <= 0.12)."
+          },
+          "emo_audio_prompt": {
+            "type": "string",
+            "description": "Optional same-speaker emotion reference WAV path for IndexTTS 2.5."
+          },
+          "emo_alpha": {
+            "type": "number",
+            "description": "Optional emotion blend weight 0.0..1.0 for IndexTTS 2.5 (recommended 0.50..0.65)."
+          },
+          "duration_factor": {
+            "type": "number",
+            "description": "Optional IndexTTS 2.5 duration_factor (prefer shortening text over aggressive acceleration)."
+          },
+          "prompt_text": {
+            "type": "string",
+            "description": "Optional transcript of clone_ref_audio_path for VoxCPM2 48kHz zero-shot voice cloning."
           },
           "text": {
             "type": "string",
@@ -9664,6 +9687,214 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": true
+      }
+    },
+    {
+      "index": 143,
+      "name": "manage_voice_studio",
+      "title": "Manage local Voice & Voiceprint Studio (VoxCPM2 48kHz, IndexTTS 2.5, Voice QC, Series Bible)",
+      "category": "audio",
+      "group": "studio",
+      "description": "Zero-bundle local Voice & Voiceprint Studio combining VoxCPM2 (48kHz voice design & zero-shot cloning), IndexTTS 2.5 (persistent NDJSON worker with emotion vector/audio & polyphonic tts_text), natural Voice QC (cps/wpm, speaking ratio, median F0 anti-child guard), Series Bible voice binding, and stereo scene reverb.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "configure",
+              "unload",
+              "design_voice",
+              "clone_voice",
+              "synthesize_line",
+              "batch_synthesize_shots",
+              "analyze_voice_qc",
+              "bind_bible_voice",
+              "apply_scene_reverb"
+            ]
+          },
+          "indextts_dir": {
+            "type": "string",
+            "description": "Local IndexTTS 2.5 install root directory (zero bundled weights)."
+          },
+          "voxcpm2_dir": {
+            "type": "string",
+            "description": "Local VoxCPM2 install root directory (zero bundled weights)."
+          },
+          "auto_unload_vram": {
+            "type": "boolean",
+            "description": "Auto-unload idle worker processes to free GPU VRAM (default true)."
+          },
+          "worker_idle_timeout_sec": {
+            "type": "integer",
+            "description": "Idle timeout in seconds before unloading persistent Python workers (default 120)."
+          },
+          "default_engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "voxcpm2_indextts",
+              "indextts",
+              "voxcpm2",
+              "kokoro"
+            ]
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "voxcpm2_indextts",
+              "indextts",
+              "voxcpm2",
+              "kokoro"
+            ]
+          },
+          "speaker": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Subtitle display text."
+          },
+          "tts_text": {
+            "type": "string",
+            "description": "Optional pronunciation/polyphonic override text sent to TTS."
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "zh",
+              "en",
+              "ja",
+              "ko"
+            ]
+          },
+          "voice_description": {
+            "type": "string",
+            "description": "Natural timbre description for VoxCPM2 Voice Design."
+          },
+          "prompt_wav_path": {
+            "type": "string",
+            "description": "48kHz reference WAV for VoxCPM2 zero-shot voice cloning."
+          },
+          "prompt_text": {
+            "type": "string",
+            "description": "Transcript of prompt_wav_path for VoxCPM2 cloning."
+          },
+          "speaker_audio_path": {
+            "type": "string",
+            "description": "Character golden master WAV fed into IndexTTS 2.5 spk_audio_prompt."
+          },
+          "emo_mode": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "audio",
+              "vector",
+              "text"
+            ]
+          },
+          "emo_audio_prompt": {
+            "type": "string"
+          },
+          "emo_alpha": {
+            "type": "number"
+          },
+          "emo_vector": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "emo_text": {
+            "type": "string"
+          },
+          "duration_factor": {
+            "type": "number"
+          },
+          "cfg_value": {
+            "type": "number"
+          },
+          "inference_timesteps": {
+            "type": "integer"
+          },
+          "target_gender": {
+            "type": "string",
+            "enum": [
+              "female_adult",
+              "male_adult",
+              "neutral"
+            ]
+          },
+          "master_postprocess": {
+            "type": "boolean",
+            "description": "Apply 48kHz DC-removal, -42dB trim, 15ms fades, 80ms breath padding and -1.5 dBFS peak normalization (default true)."
+          },
+          "reverb_preset": {
+            "type": "string",
+            "enum": [
+              "none",
+              "room_045s",
+              "stage_pa_15s"
+            ]
+          },
+          "audio_path": {
+            "type": "string",
+            "description": "Input WAV path for analyze_voice_qc or apply_scene_reverb."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Optional duration override for headless text-only Voice QC estimate."
+          },
+          "shot_id": {
+            "type": "string"
+          },
+          "shot_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bible_id": {
+            "type": "string"
+          },
+          "character_id": {
+            "type": "string"
+          },
+          "character_name": {
+            "type": "string"
+          },
+          "tone_notes": {
+            "type": "string"
+          },
+          "median_f0_hz": {
+            "type": "number"
+          },
+          "bind_to_shot": {
+            "type": "boolean"
+          },
+          "trigger_lip_sync": {
+            "type": "boolean"
+          },
+          "add_to_timeline": {
+            "type": "boolean"
+          },
+          "out_wav_path": {
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     }
   ]
