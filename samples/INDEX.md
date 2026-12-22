@@ -1,10 +1,11 @@
 > **语言 / Languages**: [English](../docs/i18n/en/samples/INDEX.md) · **简体中文** · [日本語](../docs/i18n/ja/samples/INDEX.md) · [한국어](../docs/i18n/ko/samples/INDEX.md)
 
-# DirectCut 内置默认测试素材与 5 大社区案例库索引（`samples/`）
+# DirectCut 内置默认测试素材与 9 大社区案例库 / 群演示范母表索引（`samples/`）
 
-本目录同时提供两套开箱即用的开源内置资产：
+本目录提供三套开箱即用的开源内置资产（总计 `samples/cases/` **61 文件 / `25,817,367 B` / `24.62 MB`**）：
 1. **`samples/media/`（基础 Demo 素材包，7 项）**：由本机 **MiniMax H3-Image** 与 **MiniMax H3** 原生生成，用于首次启动快速体验与基础功能回归（MEDIA 面板点击 **`Demo`** 或 **`+ Load Demo Media`** 一键导入）。
-2. **`samples/cases/`（内置 5 大真实社区案例库，25 文件，总计 `9,933,046 B` / `9.47 MB`）**：基于全网真实 Editroom 社区高口碑场景打造的专属轻量高清工程包，支持在软件 **Cases / 案例库** 弹窗中一键 **「打开工程」** 或 **「✨ AI 演出复现」**，亦可通过 MCP `#65 case_library` 全程自动化调用（同步打包至 `apps/desktop/electron-builder.yml` `extraResources`）。
+2. **`samples/cases/`（内置 9 大社区案例库）**：包含历史 5 大 Editroom 案例、2 套活人感展示案例（`case6`、`case7`）以及新增 **2 套群演实拍案例（`case8`、`case9`）**，支持在软件 **Cases / 案例库** 弹窗中一键 **「打开工程」** 或 **「✨ AI 演出复现」**，亦可通过 MCP `#65 case_library` 全程自动化调用（随 `apps/desktop/electron-builder.yml` `extraResources` 自动打包分发）。
+3. **`samples/cases/extras/`（群演工坊开箱即用示范母表库，7 文件）**：内置 5 套 `2688×1536`（4MP）JPEG 实拍群演母表与 1 张配套换人样卡（`608×1024`）及 `catalog.json`，可在「资产 → 群演工坊」下拉栏、空蓝图底部快捷胶囊及「单格回贴」Tab 中零配置一键体验。
 
 ---
 
@@ -54,7 +55,42 @@
 | **Case 4** | `case4_podcast_studio_bg_16x9.jpg` | `1920×1080` 阳光橡木播客演播室背景（JPEG Q86） | `245,860 B` |
 | **Case 5** | `case5_hdr_alpine_sunset_16x9.mp4` | `1280×720` 阿尔卑斯金红日落高动态范围航拍（CRF 22） | `1,448,290 B` |
 
-> 通用 124 BPM 音乐轨道统一复用 `samples/media/07_upbeat_124bpm_demo.m4a`（零冗余）。全包总计 **25 文件、`9,933,046 B`（`9.47 MB <= 10 MB`）**。
+> 通用 124 BPM 音乐轨道统一复用 `samples/media/07_upbeat_124bpm_demo.m4a`（零冗余）。含后续新增 `case6`–`case9` 与 `extras/` 后，全 `samples/cases/` 共 **61 文件、`25,817,367 B`（`24.62 MB`）**。
+
+### 2.3 新增轨道 1：群演实拍社区案例（`case8` & `case9` · 15 文件）
+
+- **模板与封面（4 文件）**：
+  - `templates/case8_extras_lifelike_showcase.room.json`（`22,943 B` · `1920×1080` `24fps` · 6 视频 + 6 音轨 + 6 字幕胶囊 + 6 Markers · 挂 `directcut.lifelike-optical` WGSL）
+  - `thumbs/case8_extras_lifelike_showcase.jpg`（`46,049 B` · `640×360`）
+  - `templates/case9_extras_drama_genres.room.json`（`19,223 B` · `1920×1080` `24fps` · 5 视频 + 5 音轨 + 5 字幕胶囊 + 5 Markers · 挂 `directcut.lifelike-optical` WGSL）
+  - `thumbs/case9_extras_drama_genres.jpg`（`45,612 B` · `640×360`）
+- **专属轻量高清媒体包（`samples/cases/media/` · 11 文件，`960×540` `24fps` `H.264` + `48kHz` AAC `96k` `+faststart`，单段 `5.17s`）**：
+
+| 所属案例 | 文件名 | 场景内容 | 体积 |
+|---|---|---|---:|
+| **Case 8** | `case8_extras_01_night_bbq.mp4` | 深夜烧烤摊活人群演实拍 | `793,727 B` |
+| **Case 8** | `case8_extras_02_hospital_er.mp4` | 医院急诊室医护与家属群像 | `840,346 B` |
+| **Case 8** | `case8_extras_03_retro_cafe.mp4` | 90s 港风茶餐厅复古胶片质感 | `738,271 B` |
+| **Case 8** | `case8_extras_04_livehouse.mp4` | Livehouse 暗场演出观众群像 | `720,404 B` |
+| **Case 8** | `case8_extras_05_kitchen.mp4` | 粤菜后厨烟火群像 | `814,299 B` |
+| **Case 8** | `case8_extras_06_seniors.mp4` | 公园银发长辈自然互动群像 | `697,092 B` |
+| **Case 9** | `case9_drama_01_historical.mp4` | 古装朝堂权谋群像 | `825,234 B` |
+| **Case 9** | `case9_drama_02_mythology.mp4` | 玄幻神话群像 | `704,406 B` |
+| **Case 9** | `case9_drama_03_suspense.mp4` | 悬疑刑侦群像 | `770,924 B` |
+| **Case 9** | `case9_drama_04_scifi.mp4` | 硬核科幻群像 | `890,764 B` |
+| **Case 9** | `case9_drama_05_corporate.mp4` | 职场商战群像 | `841,559 B` |
+
+### 2.4 新增轨道 2：群演工坊开箱即用示范母表库（`samples/cases/extras/` · 7 文件）
+
+| 文件名 | 规格 / 模式 | 作用说明 | 体积 |
+|---|---|---|---:|
+| `catalog.json` | JSON 清单（5 项） | 供 `manage_extras_studio(status)` 返回 `builtInSamples` | `2,648 B` |
+| `extras_01_night_bbq_2x6.jpg` | `2688×1536` (`2×6`) | 深夜烧烤摊群演示范母表（预绑换人样卡） | `839,416 B` |
+| `extras_02_historical_court_2x6.jpg` | `2688×1536` (`2×6`) | 古装朝堂权谋群演示范母表 | `691,352 B` |
+| `extras_03_hospital_er_2x6.jpg` | `2688×1536` (`2×6`) | 医院急诊室群演示范母表 | `711,353 B` |
+| `extras_04_silver_seniors_2x6.jpg` | `2688×1536` (`2×6`) | 65–85 岁银发群像示范母表 | `781,631 B` |
+| `extras_05_sitcom_acting_1x6x2.jpg` | `2688×1536` (`1×6+1×6`) | 情景喜剧带戏示范母表（载入自动开启 `M4` 护盾） | `751,931 B` |
+| `extras_patch_candidate_senior.jpg` | `608×1024` 单卡 | 配套银发奶奶示例换人候选卡（供「单格回贴」一键预填） | `132,945 B` |
 
 ---
 

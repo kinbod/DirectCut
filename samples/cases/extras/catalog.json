@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "id": "sample_night_bbq",
+      "presetId": "night_bbq_streetfood",
+      "layoutMode": "grid_2x6",
+      "file": "extras_01_night_bbq_2x6.jpg",
+      "patchCandidateFile": "extras_patch_candidate_senior.jpg",
+      "nameZh": "深夜烧烤摊 (2×6)",
+      "nameEn": "Night BBQ (2×6)",
+      "descZh": "强活人感 12 人标准母表（烤串老板/老板娘/夜宵食客），支持单格精裁与跨表银发奶奶回贴",
+      "descEn": "Lifelike 12-person street BBQ sheet ready for lossless cropping & sample patch-grid",
+      "width": 2688,
+      "height": 1536
+    },
+    {
+      "id": "sample_historical_court",
+      "presetId": "historical_court_drama",
+      "layoutMode": "grid_2x6",
+      "file": "extras_02_historical_court_2x6.jpg",
+      "nameZh": "古装朝堂权谋 (2×6)",
+      "nameEn": "Historical Court (2×6)",
+      "descZh": "朝臣、宫女、禁军、掌柜与布衣货郎，建议多人同框走 V4 两步法首帧防串色",
+      "descEn": "Period court officials, maids, guards & merchants (prefer V4 two-step keyframe)",
+      "width": 2688,
+      "height": 1536
+    },
+    {
+      "id": "sample_hospital_er",
+      "presetId": "hospital_er_crew",
+      "layoutMode": "grid_2x6",
+      "file": "extras_03_hospital_er_2x6.jpg",
+      "nameZh": "医院急诊室 (2×6)",
+      "nameEn": "Hospital ER (2×6)",
+      "descZh": "值班医生、分诊护士、急救员与焦急家属混合编组，写实疲惫神态",
+      "descEn": "ER doctors, triage nurses, EMTs & anxious family members with grounded fatigue",
+      "width": 2688,
+      "height": 1536
+    },
+    {
+      "id": "sample_silver_seniors",
+      "presetId": "silver_generation_seniors",
+      "layoutMode": "grid_2x6",
+      "file": "extras_04_silver_seniors_2x6.jpg",
+      "nameZh": "银发群像 65-85 (2×6)",
+      "nameEn": "Silver Seniors (2×6)",
+      "descZh": "真实老年斑、法令纹与银发质感，告别年轻磨皮假白发",
+      "descEn": "Authentic 65-85 seniors with real wrinkles, age spots & dignified poise",
+      "width": 2688,
+      "height": 1536
+    },
+    {
+      "id": "sample_sitcom_acting",
+      "presetId": "sitcom_comedy_acting",
+      "layoutMode": "acting_1x6_1x6",
+      "file": "extras_05_sitcom_acting_1x6x2.jpg",
+      "nameZh": "情景喜剧带戏 (1×6×2)",
+      "nameEn": "Sitcom Acting (1×6×2)",
+      "descZh": "上排全身 + 下排对应表情特写，载入自动开启 M4 带戏防呆护盾",
+      "descEn": "Top full-body + bottom matching expression close-ups with M4 guard enabled",
+      "width": 2688,
+      "height": 1536
+    }
+  ]
+}

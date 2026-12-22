@@ -1177,6 +1177,226 @@ std::optional<nlohmann::json> McpEngine::dispatch_media_ai_tools_locked(
             });
         }
 
+        if (ae_action == "beat_onset_cut") {
+            const std::string req_drum_path = trim_str(args.value("drum_stem_path", ""));
+            const std::string req_drum_aid = trim_str(args.value("drum_asset_id", ""));
+            const std::string req_audio_aid = trim_str(args.value("audio_asset_id", args.value("asset_id", "")));
+
+            auto find_audio_asset_opt = [&](const std::string& q) -> const MediaAsset* {
+                if (q.empty()) return nullptr;
+                const std::string qu = to_upper(q);
+                for (const auto& a : p.assets) {
+                    if (to_upper(a.id) == qu || a.name == q) return &a;
+                }
+                return nullptr;
+            };
+
+            const MediaAsset* bgm_asset = find_audio_asset_opt(req_audio_aid);
+            if (!bgm_asset) {
+                for (const auto& a : p.assets) {
+                    if (a.kind == MediaKind::Audio) { bgm_asset = &a; break; }
+                }
+            }
+            if (!bgm_asset) {
+                for (const auto& a : p.assets) {
+                    if (a.has_audio) { bgm_asset = &a; break; }
+                }
+            }
+
+            const MediaAsset* drum_asset = find_audio_asset_opt(req_drum_aid);
+            std::string analysis_path;
+            bool drum_mode = false;
+            if (!req_drum_path.empty()) {
+                analysis_path = req_drum_path;
+                drum_mode = true;
+            } else if (drum_asset) {
+                analysis_path = drum_asset->playable_path.value_or(drum_asset->path);
+                drum_mode = true;
+            } else if (bgm_asset) {
+                analysis_path = bgm_asset->playable_path.value_or(bgm_asset->path);
+                drum_mode = false;
+            }
+            if (analysis_path.empty()) {
+                throw ToolError("beat_onset_cut needs drum_stem_path, drum_asset_id, audio_asset_id, or an audio asset in the library.");
+            }
+            if (!fs::exists(utf8_to_path(analysis_path))) {
+                throw ToolError("Audio file not found for beat_onset_cut: " + analysis_path);
+            }
+
+            const double min_shot = std::clamp(opt_num(args, "min_shot_sec").value_or(0.70), 0.25, 5.0);
+            const double max_dur = std::clamp(opt_num(args, "max_duration_sec").value_or(30.0), 1.0, 600.0);
+            const double snap_fps = opt_num(args, "snap_fps").value_or(p.fps > 1.0 ? p.fps : 24.0);
+            const double bgm_gain = std::clamp(opt_num(args, "bgm_gain_db").value_or(-14.0), -60.0, 12.0);
+            const bool mute_src_audio = args.value("mute_source_audio", true);
+            const bool plan_only = args.value("plan_only", false);
+
+            const auto plan = plan_drum_onset_cuts(analysis_path, max_dur, snap_fps, min_shot, drum_mode);
+            if (!plan.ok || plan.cuts.empty()) {
+                throw ToolError("beat_onset_cut failed to detect cuts: " + plan.note);
+            }
+
+            nlohmann::json cuts_json = nlohmann::json::array();
+            for (const auto& c : plan.cuts) {
+                cuts_json.push_back({
+                    {"index", c.index},
+                    {"start_sec", round3(c.start_sec)},
+                    {"end_sec", round3(c.end_sec)},
+                    {"duration_sec", round3(c.duration_sec)},
+                    {"start_frame", c.start_frame},
+                    {"end_frame", c.end_frame},
+                    {"onset_strength", round3(c.onset_strength)}
+                });
+            }
+
+            if (plan_only) {
+                return json_content({
+                    {"ok", true},
+                    {"action", "beat_onset_cut"},
+                    {"plan_only", true},
+                    {"drum_mode", plan.drum_mode},
+                    {"used_fallback_grid", plan.used_fallback_grid},
+                    {"analysis_source", analysis_path},
+                    {"fps", round3(plan.fps)},
+                    {"estimated_bpm", round3(plan.estimated_bpm)},
+                    {"intro_skipped_sec", round3(plan.intro_skipped_sec)},
+                    {"duration_sec", round3(plan.analyzed_duration_sec)},
+                    {"max_frame_snap_error_frames", round3(plan.max_frame_snap_error_frames)},
+                    {"cut_count", plan.cuts.size()},
+                    {"cuts", cuts_json},
+                    {"note", plan.note}
+                });
+            }
+
+            // Collect visual assets to cycle across detected drum cuts
+            std::vector<MediaAsset> visuals;
+            if (args.contains("video_asset_ids") && args["video_asset_ids"].is_array() && !args["video_asset_ids"].empty()) {
+                for (const auto& idj : args["video_asset_ids"]) {
+                    if (!idj.is_string()) continue;
+                    const std::string q = idj.get<std::string>();
+                    const std::string qu = to_upper(q);
+                    for (const auto& a : p.assets) {
+                        if ((to_upper(a.id) == qu || a.name == q) && a.kind != MediaKind::Audio) {
+                            visuals.push_back(a);
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (const auto& a : p.assets) {
+                    if (a.kind != MediaKind::Audio) visuals.push_back(a);
+                }
+            }
+            if (visuals.empty()) {
+                throw ToolError("beat_onset_cut needs at least one video or image asset in the library (or pass plan_only:true).");
+            }
+
+            // Ensure BGM asset is registered if user only passed drum_stem_path
+            std::optional<MediaAsset> placed_bgm;
+            if (bgm_asset) {
+                placed_bgm = *bgm_asset;
+            } else if (drum_asset) {
+                placed_bgm = *drum_asset;
+            } else {
+                const auto probed = probe_media_file(analysis_path);
+                if (probed.ok) placed_bgm = probed.asset;
+            }
+
+            std::vector<std::string> created_video_ids;
+            std::string created_bgm_id;
+            std::vector<double> asset_cursor(visuals.size(), 0.0);
+
+            mutate([&](Project& q) {
+                if (q.video_tracks.empty()) q.video_tracks.push_back(Track::make(TrackKind::Video));
+                if (q.audio_tracks.empty()) q.audio_tracks.push_back(Track::make(TrackKind::Audio));
+                const std::string v1_id = q.video_tracks[0].id;
+                const std::string a1_id = q.audio_tracks[0].id;
+                if (q.video_tracks[0].locked) throw ToolError("V1 is locked.");
+                if (q.audio_tracks[0].locked) throw ToolError("A1 is locked.");
+
+                if (placed_bgm.has_value() && !q.find_asset(placed_bgm->id)) {
+                    q.assets.push_back(*placed_bgm);
+                }
+
+                // Clear V1 and A1 so beat-synced cut lands cleanly with atomic Undo
+                q.clips.erase(std::remove_if(q.clips.begin(), q.clips.end(), [&](const Clip& c) {
+                    return c.track_id == v1_id || c.track_id == a1_id;
+                }), q.clips.end());
+
+                if (mute_src_audio && q.audio_tracks.size() >= 2 && !q.audio_tracks[1].locked) {
+                    q.audio_tracks[1].muted = true;
+                }
+
+                for (size_t i = 0; i < plan.cuts.size(); ++i) {
+                    const auto& cut = plan.cuts[i];
+                    const size_t vi = i % visuals.size();
+                    const auto& va = visuals[vi];
+                    Clip vc;
+                    vc.id = generate_uuid();
+                    vc.track_id = v1_id;
+                    vc.kind = (va.kind == MediaKind::Image) ? ClipKind::Image : ClipKind::Video;
+                    vc.asset_id = va.id;
+                    vc.start = cut.start_sec;
+                    vc.duration = std::max(1.0 / plan.fps, cut.duration_sec);
+                    vc.speed = 1.0;
+                    if (va.kind == MediaKind::Video && va.duration > 0.1) {
+                        const double max_ss = std::max(0.0, va.duration - vc.duration);
+                        double ss = asset_cursor[vi];
+                        if (ss > max_ss) ss = std::fmod(ss, std::max(0.05, max_ss + 0.05));
+                        vc.source_start = std::clamp(ss, 0.0, max_ss);
+                        asset_cursor[vi] = vc.source_start + vc.duration * 0.65;
+                    } else {
+                        vc.source_start = 0.0;
+                    }
+                    created_video_ids.push_back(vc.id);
+                    q.clips.push_back(std::move(vc));
+                }
+
+                if (placed_bgm.has_value()) {
+                    Clip ac;
+                    ac.id = generate_uuid();
+                    ac.track_id = a1_id;
+                    ac.kind = ClipKind::Audio;
+                    ac.asset_id = placed_bgm->id;
+                    ac.start = 0.0;
+                    ac.source_start = 0.0;
+                    ac.duration = std::min(plan.analyzed_duration_sec,
+                                           placed_bgm->duration > 0.1 ? placed_bgm->duration : plan.analyzed_duration_sec);
+                    ac.speed = 1.0;
+                    ac.gain_db = bgm_gain;
+                    ac.fade_in = std::min(0.15, ac.duration * 0.1);
+                    ac.fade_out = std::min(1.2, ac.duration * 0.25);
+                    ac.clamp_fades();
+                    created_bgm_id = ac.id;
+                    q.clips.push_back(std::move(ac));
+                }
+
+                if (opt_num(args, "snap_fps").has_value()) {
+                    q.fps = standard_fps(snap_fps);
+                }
+            });
+
+            return json_content({
+                {"ok", true},
+                {"action", "beat_onset_cut"},
+                {"plan_only", false},
+                {"drum_mode", plan.drum_mode},
+                {"used_fallback_grid", plan.used_fallback_grid},
+                {"analysis_source", analysis_path},
+                {"fps", round3(plan.fps)},
+                {"estimated_bpm", round3(plan.estimated_bpm)},
+                {"intro_skipped_sec", round3(plan.intro_skipped_sec)},
+                {"duration_sec", round3(plan.analyzed_duration_sec)},
+                {"max_frame_snap_error_frames", round3(plan.max_frame_snap_error_frames)},
+                {"cut_count", plan.cuts.size()},
+                {"clip_ids", created_video_ids},
+                {"bgm_clip_id", created_bgm_id},
+                {"bgm_gain_db", round3(bgm_gain)},
+                {"mute_source_audio", mute_src_audio},
+                {"cuts", cuts_json},
+                {"note", plan.note}
+            });
+        }
+
         std::vector<std::pair<MediaAsset, ClipAnalysis>> visual_clips;
         std::optional<std::pair<MediaAsset, MusicAnalysis>> music_track;
         for (const auto& a : p.assets) {

@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 #include "mcp_internal.hpp"
+#include "directstudio/studio_mcp_engine.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -51,6 +52,414 @@ bool show_export_path_in_os_folder(const fs::path& target, bool is_dir) {
     (void)is_dir;
     return false;
 #endif
+}
+
+// ---- #148 manage_delivery_pack pure C++20 UTF-8 / RGBA8 / DirectWrite helpers ----
+
+std::vector<std::string> dp_split_utf8_chars(const std::string& s) {
+    std::vector<std::string> out;
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t len = 1;
+        if ((c & 0x80u) == 0x00u) len = 1;
+        else if ((c & 0xE0u) == 0xC0u) len = 2;
+        else if ((c & 0xF0u) == 0xE0u) len = 3;
+        else if ((c & 0xF8u) == 0xF0u) len = 4;
+        if (i + len > s.size()) len = s.size() - i;
+        out.push_back(s.substr(i, len));
+        i += len;
+    }
+    return out;
+}
+
+size_t dp_count_visible_chars(const std::string& s) {
+    size_t n = 0;
+    for (const auto& ch : dp_split_utf8_chars(s)) {
+        if (ch == " " || ch == "\t" || ch == "\r" || ch == "\n") continue;
+        ++n;
+    }
+    return n;
+}
+
+std::string dp_sanitize_filename_stem(const std::string& raw, const std::string& fallback) {
+    std::string out;
+    out.reserve(raw.size());
+    for (unsigned char ch : raw) {
+        if (ch < 32 || ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+            ch == '/' || ch == '\\' || ch == '|' || ch == '?' || ch == '*') {
+            out.push_back('_');
+        } else {
+            out.push_back(static_cast<char>(ch));
+        }
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.' || out.back() == '_')) out.pop_back();
+    while (!out.empty() && (out.front() == ' ' || out.front() == '.' || out.front() == '_')) out.erase(out.begin());
+    return out.empty() ? fallback : out;
+}
+
+std::string dp_pick_installed_font(const std::vector<std::string>& candidates, const std::string& fallback) {
+    for (const auto& name : candidates) {
+        const auto vr = directcut::verify_system_font(name);
+        if (vr.installed && !vr.matched_family.empty()) return vr.matched_family;
+    }
+    return fallback;
+}
+
+inline void dp_blend_pixel(uint8_t* dst, uint8_t sr, uint8_t sg, uint8_t sb, uint8_t sa) {
+    if (sa == 0) return;
+    if (sa == 255) {
+        dst[0] = sr; dst[1] = sg; dst[2] = sb; dst[3] = 255;
+        return;
+    }
+    const float a_s = static_cast<float>(sa) / 255.0f;
+    const float a_d = static_cast<float>(dst[3]) / 255.0f;
+    const float a_out = a_s + a_d * (1.0f - a_s);
+    if (a_out <= 1e-6f) {
+        dst[0] = dst[1] = dst[2] = dst[3] = 0;
+        return;
+    }
+    const float r = (static_cast<float>(sr) * a_s + static_cast<float>(dst[0]) * a_d * (1.0f - a_s)) / a_out;
+    const float g = (static_cast<float>(sg) * a_s + static_cast<float>(dst[1]) * a_d * (1.0f - a_s)) / a_out;
+    const float b = (static_cast<float>(sb) * a_s + static_cast<float>(dst[2]) * a_d * (1.0f - a_s)) / a_out;
+    dst[0] = static_cast<uint8_t>(std::clamp(std::lround(r), 0L, 255L));
+    dst[1] = static_cast<uint8_t>(std::clamp(std::lround(g), 0L, 255L));
+    dst[2] = static_cast<uint8_t>(std::clamp(std::lround(b), 0L, 255L));
+    dst[3] = static_cast<uint8_t>(std::clamp(std::lround(a_out * 255.0f), 0L, 255L));
+}
+
+float dp_rounded_rect_sdf(float px, float py, float cx, float cy, float hx, float hy, float r) {
+    const float qx = std::abs(px - cx) - (hx - r);
+    const float qy = std::abs(py - cy) - (hy - r);
+    const float ox = std::max(qx, 0.0f);
+    const float oy = std::max(qy, 0.0f);
+    return std::hypot(ox, oy) + std::min(std::max(qx, qy), 0.0f) - r;
+}
+
+void dp_fill_rounded_rect(
+    std::vector<uint8_t>& canvas,
+    uint32_t w,
+    uint32_t h,
+    float x0,
+    float y0,
+    float rw,
+    float rh,
+    float radius,
+    uint8_t r,
+    uint8_t g,
+    uint8_t b,
+    uint8_t a
+) {
+    if (rw <= 0.0f || rh <= 0.0f || a == 0) return;
+    const float cx = x0 + rw * 0.5f;
+    const float cy = y0 + rh * 0.5f;
+    const float hx = rw * 0.5f;
+    const float hy = rh * 0.5f;
+    const float rad = std::clamp(radius, 0.0f, std::min(hx, hy));
+    const int ix0 = std::max(0, static_cast<int>(std::floor(x0 - 1.5f)));
+    const int iy0 = std::max(0, static_cast<int>(std::floor(y0 - 1.5f)));
+    const int ix1 = std::min(static_cast<int>(w) - 1, static_cast<int>(std::ceil(x0 + rw + 1.5f)));
+    const int iy1 = std::min(static_cast<int>(h) - 1, static_cast<int>(std::ceil(y0 + rh + 1.5f)));
+    for (int y = iy0; y <= iy1; ++y) {
+        for (int x = ix0; x <= ix1; ++x) {
+            const float d = dp_rounded_rect_sdf(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, cx, cy, hx, hy, rad);
+            const float cov = std::clamp(0.5f - d, 0.0f, 1.0f);
+            if (cov <= 0.0f) continue;
+            const uint8_t eff_a = static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(a) * cov), 0L, 255L));
+            dp_blend_pixel(canvas.data() + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4, r, g, b, eff_a);
+        }
+    }
+}
+
+void dp_stroke_rounded_rect(
+    std::vector<uint8_t>& canvas,
+    uint32_t w,
+    uint32_t h,
+    float x0,
+    float y0,
+    float rw,
+    float rh,
+    float radius,
+    float thickness,
+    uint8_t r,
+    uint8_t g,
+    uint8_t b,
+    uint8_t a
+) {
+    if (rw <= 0.0f || rh <= 0.0f || thickness <= 0.0f || a == 0) return;
+    const float cx = x0 + rw * 0.5f;
+    const float cy = y0 + rh * 0.5f;
+    const float hx = rw * 0.5f;
+    const float hy = rh * 0.5f;
+    const float rad = std::clamp(radius, 0.0f, std::min(hx, hy));
+    const float half_t = thickness * 0.5f;
+    const int ix0 = std::max(0, static_cast<int>(std::floor(x0 - half_t - 2.0f)));
+    const int iy0 = std::max(0, static_cast<int>(std::floor(y0 - half_t - 2.0f)));
+    const int ix1 = std::min(static_cast<int>(w) - 1, static_cast<int>(std::ceil(x0 + rw + half_t + 2.0f)));
+    const int iy1 = std::min(static_cast<int>(h) - 1, static_cast<int>(std::ceil(y0 + rh + half_t + 2.0f)));
+    for (int y = iy0; y <= iy1; ++y) {
+        for (int x = ix0; x <= ix1; ++x) {
+            const float d = std::abs(dp_rounded_rect_sdf(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f, cx, cy, hx, hy, rad)) - half_t;
+            const float cov = std::clamp(0.5f - d, 0.0f, 1.0f);
+            if (cov <= 0.0f) continue;
+            const uint8_t eff_a = static_cast<uint8_t>(std::clamp(std::lround(static_cast<float>(a) * cov), 0L, 255L));
+            dp_blend_pixel(canvas.data() + (static_cast<size_t>(y) * w + static_cast<size_t>(x)) * 4, r, g, b, eff_a);
+        }
+    }
+}
+
+void dp_blit_rgba_over(
+    std::vector<uint8_t>& dst,
+    uint32_t dw,
+    uint32_t dh,
+    const std::vector<uint8_t>& src,
+    uint32_t sw,
+    uint32_t sh,
+    int dst_x,
+    int dst_y
+) {
+    if (src.size() < static_cast<size_t>(sw) * sh * 4) return;
+    const int x_start = std::max(0, -dst_x);
+    const int y_start = std::max(0, -dst_y);
+    const int x_end = std::min(static_cast<int>(sw), static_cast<int>(dw) - dst_x);
+    const int y_end = std::min(static_cast<int>(sh), static_cast<int>(dh) - dst_y);
+    for (int sy = y_start; sy < y_end; ++sy) {
+        const size_t drow = static_cast<size_t>(dst_y + sy) * dw;
+        const size_t srow = static_cast<size_t>(sy) * sw;
+        for (int sx = x_start; sx < x_end; ++sx) {
+            const uint8_t* sp = src.data() + (srow + static_cast<size_t>(sx)) * 4;
+            if (sp[3] == 0) continue;
+            dp_blend_pixel(dst.data() + (drow + static_cast<size_t>(dst_x + sx)) * 4, sp[0], sp[1], sp[2], sp[3]);
+        }
+    }
+}
+
+void dp_draw_glyph_centered(
+    std::vector<uint8_t>& canvas,
+    uint32_t cw,
+    uint32_t ch,
+    const std::string& glyph_utf8,
+    const std::string& font_name,
+    double desired_px,
+    const directcut::RGBA& color,
+    bool bold,
+    int cx,
+    int cy
+) {
+    if (glyph_utf8.empty()) return;
+    // 16:9 tile (320x180) keeps DirectWrite narrow_factor == 1.0 and base_scale == 180/1080 = 1/6.
+    constexpr uint32_t kTw = 320;
+    constexpr uint32_t kTh = 180;
+    directcut::TextStyle ts;
+    ts.text = glyph_utf8;
+    ts.font_name = font_name;
+    ts.bold = bold;
+    ts.size = std::clamp(desired_px * (1080.0 / static_cast<double>(kTh)), 48.0, 720.0);
+    ts.color = color;
+    ts.x = 0.5;
+    ts.y = 0.5;
+    const auto tile = directcut::render_text_layer_rgba(ts, kTw, kTh);
+    if (tile.size() < static_cast<size_t>(kTw) * kTh * 4) return;
+    dp_blit_rgba_over(canvas, cw, ch, tile, kTw, kTh, cx - static_cast<int>(kTw / 2), cy - static_cast<int>(kTh / 2));
+}
+
+void dp_draw_vertical_plaque_onto(
+    std::vector<uint8_t>& canvas,
+    uint32_t cw,
+    uint32_t ch,
+    const std::string& vertical_text,
+    const std::string& seal_text,
+    const std::string& signature_text,
+    const std::string& style_id
+) {
+    const double unit = static_cast<double>(std::min(cw, ch)) / 1080.0;
+    std::vector<std::string> chars;
+    for (const auto& cp : dp_split_utf8_chars(vertical_text)) {
+        if (cp == " " || cp == "\t" || cp == "\r" || cp == "\n") continue;
+        chars.push_back(cp);
+        if (chars.size() >= 10) break;
+    }
+    if (chars.empty()) {
+        chars = dp_split_utf8_chars("全本地卡点");
+    }
+
+    std::vector<std::string> seal_chars;
+    for (const auto& cp : dp_split_utf8_chars(seal_text)) {
+        if (cp == " " || cp == "\t" || cp == "\r" || cp == "\n") continue;
+        seal_chars.push_back(cp);
+        if (seal_chars.size() >= 4) break;
+    }
+
+    // Theme palette
+    uint8_t bg_r = 246, bg_g = 239, bg_b = 224, bg_a = 236;
+    uint8_t border_r = 166, border_g = 52, border_b = 44, border_a = 225;
+    uint8_t inner_r = 194, inner_g = 152, inner_b = 98, inner_a = 170;
+    directcut::RGBA text_col{0.11, 0.10, 0.09, 1.0};
+    uint8_t seal_r = 186, seal_g = 38, seal_b = 34, seal_a = 242;
+    directcut::RGBA seal_text_col{0.98, 0.95, 0.90, 1.0};
+
+    if (style_id == "dark_gold") {
+        bg_r = 18; bg_g = 16; bg_b = 15; bg_a = 228;
+        border_r = 212; border_g = 175; border_b = 95; border_a = 235;
+        inner_r = 150; inner_g = 118; inner_b = 58; inner_a = 180;
+        text_col = directcut::RGBA{0.96, 0.89, 0.72, 1.0};
+        seal_r = 180; seal_g = 36; seal_b = 32; seal_a = 242;
+    } else if (style_id == "minimal_ink") {
+        bg_r = 250; bg_g = 250; bg_b = 248; bg_a = 218;
+        border_r = 38; border_g = 38; border_b = 42; border_a = 215;
+        inner_r = 120; inner_g = 120; inner_b = 128; inner_a = 135;
+        text_col = directcut::RGBA{0.09, 0.09, 0.11, 1.0};
+        seal_r = 192; seal_g = 42; seal_b = 38; seal_a = 238;
+    }
+
+    const double glyph_px = std::clamp(44.0 * unit, 22.0, 72.0);
+    const double step_y = glyph_px * 1.24;
+    const double pad_top = std::max(18.0, 28.0 * unit);
+    const double pad_bot = std::max(18.0, 24.0 * unit);
+    const double seal_box = seal_chars.empty() ? 0.0 : std::clamp(44.0 * unit, 24.0, 68.0);
+    const double seal_gap = seal_chars.empty() ? 0.0 : std::max(10.0, 16.0 * unit);
+
+    const float plaque_w = static_cast<float>(std::clamp(92.0 * unit, 52.0, 150.0));
+    const float plaque_h = static_cast<float>(std::min(
+        static_cast<double>(ch) * 0.78,
+        pad_top + static_cast<double>(chars.size()) * step_y + seal_gap + seal_box + pad_bot
+    ));
+    const float margin_r = static_cast<float>(std::max(28.0, 56.0 * unit));
+    const float margin_t = static_cast<float>(std::max(28.0, 48.0 * unit));
+    const float px0 = std::max(8.0f, static_cast<float>(cw) - margin_r - plaque_w);
+    const float py0 = margin_t;
+    const float radius = static_cast<float>(std::max(4.0, 10.0 * unit));
+
+    // Soft drop shadow
+    dp_fill_rounded_rect(canvas, cw, ch, px0 + static_cast<float>(4.0 * unit), py0 + static_cast<float>(6.0 * unit),
+                         plaque_w, plaque_h, radius + 2.0f, 0, 0, 0, 88);
+    // Plaque body + double traditional border
+    dp_fill_rounded_rect(canvas, cw, ch, px0, py0, plaque_w, plaque_h, radius, bg_r, bg_g, bg_b, bg_a);
+    dp_stroke_rounded_rect(canvas, cw, ch, px0 + 2.0f, py0 + 2.0f, plaque_w - 4.0f, plaque_h - 4.0f,
+                           std::max(2.0f, radius - 2.0f), static_cast<float>(std::max(1.5, 2.4 * unit)),
+                           border_r, border_g, border_b, border_a);
+    dp_stroke_rounded_rect(canvas, cw, ch, px0 + static_cast<float>(7.0 * unit), py0 + static_cast<float>(7.0 * unit),
+                           plaque_w - static_cast<float>(14.0 * unit), plaque_h - static_cast<float>(14.0 * unit),
+                           std::max(1.0f, radius - 5.0f), static_cast<float>(std::max(1.0, 1.2 * unit)),
+                           inner_r, inner_g, inner_b, inner_a);
+
+    const std::string font_serif = dp_pick_installed_font(
+        {"KaiTi", "STKaiti", "FangSong", "STSong", "SimSun", "Noto Serif SC", "Microsoft YaHei"}, "Microsoft YaHei");
+    const std::string font_sans = dp_pick_installed_font(
+        {"Microsoft YaHei", "Noto Sans SC", "PingFang SC", "SimHei"}, "Microsoft YaHei");
+
+    const int cx = static_cast<int>(std::lround(px0 + plaque_w * 0.5f));
+    const double usable_text_h = std::max(step_y, static_cast<double>(plaque_h) - pad_top - pad_bot - seal_gap - seal_box);
+    const double eff_step = std::min(step_y, usable_text_h / static_cast<double>(chars.size()));
+    const double eff_glyph_px = std::min(glyph_px, eff_step * 0.86);
+    const double start_cy = static_cast<double>(py0) + pad_top + eff_step * 0.5;
+    for (size_t i = 0; i < chars.size(); ++i) {
+        const int cy = static_cast<int>(std::lround(start_cy + static_cast<double>(i) * eff_step));
+        dp_draw_glyph_centered(canvas, cw, ch, chars[i], font_serif, eff_glyph_px, text_col, true, cx, cy);
+    }
+
+    // Traditional red square seal stamp at bottom of plaque
+    if (!seal_chars.empty() && seal_box > 10.0) {
+        const float sb = static_cast<float>(seal_box);
+        const float sx0 = px0 + (plaque_w - sb) * 0.5f;
+        const float sy0 = py0 + plaque_h - static_cast<float>(pad_bot) - sb;
+        dp_fill_rounded_rect(canvas, cw, ch, sx0, sy0, sb, sb, static_cast<float>(std::max(2.0, 4.0 * unit)),
+                             seal_r, seal_g, seal_b, seal_a);
+        dp_stroke_rounded_rect(canvas, cw, ch, sx0 + 2.0f, sy0 + 2.0f, sb - 4.0f, sb - 4.0f,
+                               static_cast<float>(std::max(1.0, 3.0 * unit)), 1.2f, 250, 232, 224, 195);
+        if (seal_chars.size() <= 2) {
+            const double spx = std::clamp(sb * 0.42, 11.0, 28.0);
+            for (size_t i = 0; i < seal_chars.size(); ++i) {
+                const float frac = (seal_chars.size() == 1) ? 0.5f : (i == 0 ? 0.30f : 0.72f);
+                dp_draw_glyph_centered(canvas, cw, ch, seal_chars[i], font_serif, spx, seal_text_col, true,
+                                       static_cast<int>(std::lround(sx0 + sb * 0.5f)),
+                                       static_cast<int>(std::lround(sy0 + sb * frac)));
+            }
+        } else {
+            const double spx = std::clamp(sb * 0.36, 10.0, 22.0);
+            const float ox[4] = {0.70f, 0.70f, 0.30f, 0.30f};
+            const float oy[4] = {0.30f, 0.72f, 0.30f, 0.72f};
+            for (size_t i = 0; i < seal_chars.size() && i < 4; ++i) {
+                dp_draw_glyph_centered(canvas, cw, ch, seal_chars[i], font_serif, spx, seal_text_col, true,
+                                       static_cast<int>(std::lround(sx0 + sb * ox[i])),
+                                       static_cast<int>(std::lround(sy0 + sb * oy[i])));
+            }
+        }
+    }
+
+    // Optional subtle bottom-left author signature strip
+    if (!signature_text.empty()) {
+        directcut::TextStyle sig;
+        sig.text = signature_text;
+        sig.font_name = font_sans;
+        sig.bold = false;
+        sig.size = 28.0;
+        sig.color = directcut::RGBA{0.96, 0.96, 0.96, 0.92};
+        sig.x = 0.18;
+        sig.y = 0.935;
+        sig.background = directcut::TextBackground{true, directcut::RGBA{0.05, 0.05, 0.06, 1.0}, 0.56, 22.0, 10.0, 12.0};
+        const auto layer = directcut::render_text_layer_rgba(sig, cw, ch);
+        if (layer.size() == static_cast<size_t>(cw) * ch * 4) {
+            dp_blit_rgba_over(canvas, cw, ch, layer, cw, ch, 0, 0);
+        }
+    }
+}
+
+std::vector<uint8_t> dp_resize_cover_crop_rgba(
+    const uint8_t* src,
+    uint32_t sw,
+    uint32_t sh,
+    uint32_t dw,
+    uint32_t dh
+) {
+    std::vector<uint8_t> out(static_cast<size_t>(dw) * dh * 4, 0);
+    if (!src || sw == 0 || sh == 0 || dw == 0 || dh == 0) return out;
+    const double src_aspect = static_cast<double>(sw) / static_cast<double>(sh);
+    const double dst_aspect = static_cast<double>(dw) / static_cast<double>(dh);
+    double crop_w = static_cast<double>(sw);
+    double crop_h = static_cast<double>(sh);
+    double crop_x = 0.0;
+    double crop_y = 0.0;
+    if (src_aspect > dst_aspect) {
+        crop_w = static_cast<double>(sh) * dst_aspect;
+        crop_x = (static_cast<double>(sw) - crop_w) * 0.5;
+    } else {
+        crop_h = static_cast<double>(sw) / dst_aspect;
+        crop_y = (static_cast<double>(sh) - crop_h) * 0.5;
+    }
+    for (uint32_t y = 0; y < dh; ++y) {
+        const double sy = crop_y + (static_cast<double>(y) + 0.5) * crop_h / static_cast<double>(dh) - 0.5;
+        const int y0 = std::clamp(static_cast<int>(std::floor(sy)), 0, static_cast<int>(sh) - 1);
+        const int y1 = std::min(static_cast<int>(sh) - 1, y0 + 1);
+        const double fy = std::clamp(sy - static_cast<double>(y0), 0.0, 1.0);
+        for (uint32_t x = 0; x < dw; ++x) {
+            const double sx = crop_x + (static_cast<double>(x) + 0.5) * crop_w / static_cast<double>(dw) - 0.5;
+            const int x0 = std::clamp(static_cast<int>(std::floor(sx)), 0, static_cast<int>(sw) - 1);
+            const int x1 = std::min(static_cast<int>(sw) - 1, x0 + 1);
+            const double fx = std::clamp(sx - static_cast<double>(x0), 0.0, 1.0);
+            const uint8_t* p00 = src + (static_cast<size_t>(y0) * sw + static_cast<size_t>(x0)) * 4;
+            const uint8_t* p10 = src + (static_cast<size_t>(y0) * sw + static_cast<size_t>(x1)) * 4;
+            const uint8_t* p01 = src + (static_cast<size_t>(y1) * sw + static_cast<size_t>(x0)) * 4;
+            const uint8_t* p11 = src + (static_cast<size_t>(y1) * sw + static_cast<size_t>(x1)) * 4;
+            uint8_t* dp = out.data() + (static_cast<size_t>(y) * dw + static_cast<size_t>(x)) * 4;
+            for (int c = 0; c < 4; ++c) {
+                const double top = p00[c] * (1.0 - fx) + p10[c] * fx;
+                const double bot = p01[c] * (1.0 - fx) + p11[c] * fx;
+                dp[c] = static_cast<uint8_t>(std::clamp(std::lround(top * (1.0 - fy) + bot * fy), 0L, 255L));
+            }
+        }
+    }
+    return out;
+}
+
+bool dp_write_binary_file(const fs::path& fp, const void* data, size_t len) {
+    std::error_code ec;
+    if (fp.has_parent_path()) fs::create_directories(fp.parent_path(), ec);
+    std::ofstream ofs(fp, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(len));
+    ofs.flush();
+    return static_cast<bool>(ofs);
 }
 
 } // namespace
@@ -2260,6 +2669,705 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 {"cue_count", cue_count}
             });
         }
+    }
+
+    // ---- 148. manage_delivery_pack ----
+    if (name == "manage_delivery_pack") {
+        const std::string action = to_lower(trim_str(args.value("action", "status")));
+        if (action == "status") {
+            return json_content({
+                {"ok", true},
+                {"tool", "manage_delivery_pack"},
+                {"action", "status"},
+                {"capabilities", nlohmann::json::array({
+                    "blind_review",
+                    "generate_vertical_plaque",
+                    "export_dual_versions",
+                    "generate_covers"
+                })},
+                {"plaque_styles", nlohmann::json::array({"xuan_paper", "dark_gold", "minimal_ink"})},
+                {"cover_ratios", nlohmann::json::array({"3:4", "4:3", "16:9"})},
+                {"project_clips", p.clips.size()},
+                {"project_duration_sec", round3(p.duration())},
+                {"studio_initialized", studio_mcp_ != nullptr}
+            });
+        }
+
+        if (action == "blind_review") {
+            const std::string title = trim_str(args.value("title", project_title_));
+            const int max_chars = std::clamp(args.value("max_chars_per_shot", 28), 8, 120);
+
+            struct ReviewShot {
+                std::string id;
+                std::string text;
+                std::string visual;
+            };
+            std::vector<ReviewShot> shots;
+            std::string source_kind = "shots";
+
+            if (args.contains("shots") && args["shots"].is_array() && !args["shots"].empty()) {
+                int idx = 0;
+                for (const auto& sj : args["shots"]) {
+                    ++idx;
+                    if (sj.is_string()) {
+                        shots.push_back({"S" + std::to_string(idx), sj.get<std::string>(), ""});
+                    } else if (sj.is_object()) {
+                        ReviewShot rs;
+                        rs.id = trim_str(sj.value("id", sj.value("code", "S" + std::to_string(idx))));
+                        rs.text = trim_str(sj.value("narration", sj.value("dialogue", sj.value("text", ""))));
+                        rs.visual = trim_str(sj.value("visual", sj.value("prompt", "")));
+                        shots.push_back(std::move(rs));
+                    }
+                }
+            } else if (args.contains("text") && args["text"].is_string() && !trim_str(args["text"].get<std::string>()).empty()) {
+                source_kind = "text";
+                std::istringstream iss(args["text"].get<std::string>());
+                std::string line;
+                int idx = 0;
+                while (std::getline(iss, line)) {
+                    const std::string t = trim_str(line);
+                    if (t.empty()) continue;
+                    ++idx;
+                    shots.push_back({"L" + std::to_string(idx), t, ""});
+                }
+            } else if (studio_mcp_) {
+                source_kind = "studio_storyboard";
+                const auto sp = studio_mcp_->snapshot_project();
+                int idx = 0;
+                for (const auto& st : sp.shots) {
+                    ++idx;
+                    ReviewShot rs;
+                    rs.id = !st.code.empty() ? st.code : ("S" + std::to_string(idx));
+                    rs.text = trim_str(st.dialogue);
+                    rs.visual = trim_str(st.prompt);
+                    shots.push_back(std::move(rs));
+                }
+            } else if (p.captions.has_value() && !p.captions->overrides.empty()) {
+                source_kind = "timeline_captions";
+                int idx = 0;
+                for (const auto& ov : p.captions->overrides) {
+                    ++idx;
+                    shots.push_back({"C" + std::to_string(idx), trim_str(ov.text), ""});
+                }
+            }
+
+            static const std::vector<std::string> kRhetoricalPatterns = {
+                "你是否曾经", "你有没有想过", "你知道吗", "是不是也", "难道不", "想象一下",
+                "你是否也", "你可曾", "have you ever", "did you know", "imagine a world", "what if i told you"
+            };
+            static const std::vector<std::string> kHollowFillerPatterns = {
+                "不仅如此", "总而言之", "众所周知", "毋庸置疑", "在这个快节奏的时代",
+                "令人惊叹", "震撼人心", "揭开神秘面纱", "值得我们深思", "带来前所未有的",
+                "delve into", "tapestry of", "in today's fast-paced world", "game-changing", "testament to"
+            };
+            static const std::vector<std::string> kTemplateTransitionPatterns = {
+                "接下来让我们", "话不多说", "下面我们来看看", "屏幕前的你", "让我们一起来看看",
+                "let's dive in", "without further ado", "stay tuned"
+            };
+
+            nlohmann::json findings = nlohmann::json::array();
+            int flagged_shots = 0;
+            int total_issues = 0;
+
+            for (const auto& s : shots) {
+                const std::string low = to_lower(s.text);
+                nlohmann::json shot_issues = nlohmann::json::array();
+
+                // 1. Rhetorical question / fake engagement opening
+                bool rhetorical_hit = false;
+                for (const auto& pat : kRhetoricalPatterns) {
+                    if (low.find(to_lower(pat)) != std::string::npos) {
+                        shot_issues.push_back({
+                            {"rule", "AI_RHETORICAL_QUESTION"},
+                            {"severity", "error"},
+                            {"matched", pat},
+                            {"suggestion", "Rewrite into a direct visual fact or concrete physical action instead of an AI rhetorical question."}
+                        });
+                        rhetorical_hit = true;
+                        break;
+                    }
+                }
+                if (!rhetorical_hit && !s.text.empty()) {
+                    const bool ends_q = (s.text.back() == '?') ||
+                        (s.text.size() >= 3 && s.text.compare(s.text.size() - 3, 3, "？") == 0);
+                    if (ends_q) {
+                        shot_issues.push_back({
+                            {"rule", "AI_RHETORICAL_QUESTION"},
+                            {"severity", "warning"},
+                            {"matched", "?"},
+                            {"suggestion", "Prefer declarative observational lines over rhetorical questions on opening/body beats."}
+                        });
+                    }
+                }
+
+                // 2. Hollow AI filler
+                for (const auto& pat : kHollowFillerPatterns) {
+                    if (low.find(to_lower(pat)) != std::string::npos) {
+                        shot_issues.push_back({
+                            {"rule", "HOLLOW_FILLER_PHRASE"},
+                            {"severity", "error"},
+                            {"matched", pat},
+                            {"suggestion", "Delete abstract filler; replace with a specific object, number, sound, or action."}
+                        });
+                        break;
+                    }
+                }
+
+                // 3. Template presenter transitions
+                for (const auto& pat : kTemplateTransitionPatterns) {
+                    if (low.find(to_lower(pat)) != std::string::npos) {
+                        shot_issues.push_back({
+                            {"rule", "META_TEMPLATE_TRANSITION"},
+                            {"severity", "warning"},
+                            {"matched", pat},
+                            {"suggestion", "Cut directly into the next visual beat without presenter boilerplate."}
+                        });
+                        break;
+                    }
+                }
+
+                // 4. Per-shot caption character budget
+                const size_t vis_chars = dp_count_visible_chars(s.text);
+                if (vis_chars > static_cast<size_t>(max_chars)) {
+                    shot_issues.push_back({
+                        {"rule", "CAPTION_TOO_LONG"},
+                        {"severity", "warning"},
+                        {"chars", vis_chars},
+                        {"limit", max_chars},
+                        {"suggestion", "Trim or split across two beats so one shot stays crisp and readable."}
+                    });
+                }
+
+                if (!shot_issues.empty()) {
+                    ++flagged_shots;
+                    total_issues += static_cast<int>(shot_issues.size());
+                    findings.push_back({
+                        {"shot_id", s.id},
+                        {"text", s.text},
+                        {"char_count", vis_chars},
+                        {"issues", std::move(shot_issues)}
+                    });
+                }
+            }
+
+            const int total_shots = static_cast<int>(shots.size());
+            const int passed_shots = std::max(0, total_shots - flagged_shots);
+            const double pass_rate = total_shots > 0
+                ? std::round(static_cast<double>(passed_shots) * 1000.0 / static_cast<double>(total_shots)) / 10.0
+                : 100.0;
+            const std::string verdict = total_shots == 0 ? "EMPTY" : (flagged_shots == 0 ? "PASS" : "REVISE");
+
+            return json_content({
+                {"ok", true},
+                {"action", "blind_review"},
+                {"title", title},
+                {"source", source_kind},
+                {"max_chars_per_shot", max_chars},
+                {"total_shots", total_shots},
+                {"passed_shots", passed_shots},
+                {"flagged_shots", flagged_shots},
+                {"issue_count", total_issues},
+                {"pass_rate_pct", pass_rate},
+                {"verdict", verdict},
+                {"findings", std::move(findings)}
+            });
+        }
+
+        if (action == "generate_vertical_plaque") {
+            const std::string vtext = trim_str(args.value("vertical_text", args.value("title", "全本地卡点")));
+            const std::string seal = trim_str(args.value("seal_text", "原创"));
+            const std::string sig = trim_str(args.value("signature_text", ""));
+            std::string style_id = to_lower(trim_str(args.value("plaque_style", "xuan_paper")));
+            if (style_id != "xuan_paper" && style_id != "dark_gold" && style_id != "minimal_ink") {
+                throw ToolError("plaque_style must be xuan_paper, dark_gold or minimal_ink.");
+            }
+            const uint32_t out_w = static_cast<uint32_t>(std::clamp(args.value("width", p.width > 0 ? p.width : 1920), 320, 3840));
+            const uint32_t out_h = static_cast<uint32_t>(std::clamp(args.value("height", p.height > 0 ? p.height : 1080), 180, 2160));
+
+            std::vector<uint8_t> canvas(static_cast<size_t>(out_w) * out_h * 4, 0);
+            dp_draw_vertical_plaque_onto(canvas, out_w, out_h, vtext.empty() ? "全本地卡点" : vtext, seal, sig, style_id);
+            const auto png = encode_rgba_to_png(canvas.data(), out_w, out_h);
+            if (png.empty()) throw ToolError("Failed to encode vertical plaque PNG.");
+
+            fs::path out_fp;
+            const std::string req_out = trim_str(args.value("output_path", ""));
+            if (!req_out.empty()) {
+                out_fp = utf8_to_path(req_out);
+            } else {
+                const fs::path base_dir = !project_file_path_.empty()
+                    ? utf8_to_path(project_file_path_).parent_path()
+                    : (utf8_to_path(ai_cache_root()) / "Exports");
+                out_fp = base_dir / ("vertical_plaque_" + style_id + ".png");
+            }
+            if (!dp_write_binary_file(out_fp, png.data(), png.size())) {
+                throw ToolError("Failed to write vertical plaque PNG: " + path_to_generic_utf8(out_fp));
+            }
+
+            const std::string saved_path = path_to_generic_utf8(out_fp);
+            std::string placed_asset_id;
+            std::string placed_clip_id;
+            std::string placed_track;
+
+            const std::string req_track = to_upper(trim_str(args.value("place_on_track", "")));
+            if (!req_track.empty()) {
+                if (req_track.size() < 2 || req_track[0] != 'V') {
+                    throw ToolError("place_on_track must be a video track such as V2.");
+                }
+                int track_idx = 0;
+                try { track_idx = std::stoi(req_track.substr(1)); } catch (...) { track_idx = 0; }
+                if (track_idx < 1 || track_idx > 16) throw ToolError("place_on_track index must be V1..V16.");
+
+                const auto probed = probe_media_file(saved_path);
+                if (!probed.ok) throw ToolError("Failed to probe generated plaque PNG.");
+
+                mutate([&](Project& q) {
+                    while (static_cast<int>(q.video_tracks.size()) < track_idx) {
+                        q.video_tracks.push_back(Track::make(TrackKind::Video));
+                    }
+                    const auto& target_tr = q.video_tracks[static_cast<size_t>(track_idx - 1)];
+                    if (target_tr.locked) throw ToolError(req_track + " is locked.");
+
+                    std::string aid;
+                    for (const auto& existing : q.assets) {
+                        if (existing.path == saved_path) { aid = existing.id; break; }
+                    }
+                    if (aid.empty()) {
+                        MediaAsset a = probed.asset;
+                        a.kind = MediaKind::Image;
+                        a.width = static_cast<int>(out_w);
+                        a.height = static_cast<int>(out_h);
+                        aid = a.id;
+                        q.assets.push_back(std::move(a));
+                    }
+
+                    // Replace any previous plaque clip on the exact target track at t=0
+                    q.clips.erase(std::remove_if(q.clips.begin(), q.clips.end(), [&](const Clip& c) {
+                        return c.track_id == target_tr.id && c.kind == ClipKind::Image && c.asset_id.value_or("") == aid;
+                    }), q.clips.end());
+
+                    Clip nc;
+                    nc.id = generate_uuid();
+                    nc.track_id = target_tr.id;
+                    nc.kind = ClipKind::Image;
+                    nc.asset_id = aid;
+                    nc.start = 0.0;
+                    nc.duration = std::max(3.0, q.duration());
+                    nc.source_start = 0.0;
+                    nc.speed = 1.0;
+                    placed_asset_id = aid;
+                    placed_clip_id = nc.id;
+                    placed_track = req_track;
+                    q.clips.push_back(std::move(nc));
+                });
+            }
+
+            nlohmann::json resp = {
+                {"ok", true},
+                {"action", "generate_vertical_plaque"},
+                {"path", saved_path},
+                {"width", out_w},
+                {"height", out_h},
+                {"bytes", png.size()},
+                {"plaque_style", style_id},
+                {"vertical_text", vtext.empty() ? "全本地卡点" : vtext},
+                {"seal_text", seal}
+            };
+            if (!placed_clip_id.empty()) {
+                resp["placed"] = true;
+                resp["track"] = placed_track;
+                resp["asset_id"] = placed_asset_id;
+                resp["clip_id"] = placed_clip_id;
+            }
+            return json_content(resp);
+        }
+
+        if (action == "export_dual_versions") {
+            not_in_draft();
+            if (p.clips.empty()) throw ToolError("The timeline is empty.");
+
+            fs::path out_dir;
+            const std::string req_dir = trim_str(args.value("output_dir", ""));
+            if (!req_dir.empty()) {
+                out_dir = utf8_to_path(req_dir);
+            } else if (!project_file_path_.empty()) {
+                out_dir = utf8_to_path(project_file_path_).parent_path();
+            } else {
+                out_dir = utf8_to_path(ai_cache_root()) / "Exports";
+            }
+            std::error_code ec;
+            fs::create_directories(out_dir, ec);
+
+            std::string raw_base = trim_str(args.value("base_name", args.value("title", "")));
+            if (raw_base.empty()) {
+                raw_base = path_to_utf8(utf8_to_path(project_title_).stem());
+            }
+            const std::string base_name = dp_sanitize_filename_stem(raw_base, "directcut_delivery");
+            const std::string overlay_track_name = to_upper(trim_str(args.value("overlay_track", "V2")));
+            const bool save_projects = args.value("save_projects", true);
+
+            // Save editable .room and .dcut project copies first
+            std::string room_path_str;
+            std::string dcut_path_str;
+            if (save_projects) {
+                const fs::path room_fp = out_dir / utf8_to_path(base_name + ".room");
+                const fs::path dcut_fp = out_dir / utf8_to_path(base_name + ".dcut");
+                {
+                    SavedDocument doc_room;
+                    doc_room.version = 1;
+                    doc_room.project = p;
+                    save_room_file(path_to_generic_utf8(room_fp), std::move(doc_room));
+                    room_path_str = path_to_generic_utf8(room_fp);
+                }
+                {
+                    SavedDocument doc_dcut;
+                    const bool embed_studio = (studio_mcp_ && studio_mcp_->has_loaded_studio_content());
+                    doc_dcut.version = embed_studio ? 2 : 1;
+                    doc_dcut.project = p;
+                    if (embed_studio) {
+                        doc_dcut.project.studio_project_path.reset();
+                        nlohmann::json sj = directstudio::to_json(studio_mcp_->snapshot_project());
+                        if (sj.contains("telaConfig") && sj["telaConfig"].is_object()) {
+                            sj["telaConfig"].erase("telaExe");
+                            sj["telaConfig"].erase("modelsDir");
+                            sj["telaConfig"].erase("extraModelDirs");
+                        }
+                        doc_dcut.extra_fields["studio"] = std::move(sj);
+                    }
+                    save_room_file(path_to_generic_utf8(dcut_fp), std::move(doc_dcut));
+                    dcut_path_str = path_to_generic_utf8(dcut_fp);
+                }
+            }
+
+            // Prepare ExportOptions shared across clean & signed builds
+            ExportOptions base_opts;
+            const std::string codec_str = to_lower(args.value("codec", "h264"));
+            if (codec_str == "prores4444") base_opts.codec = ExportCodec::ProRes4444;
+            else if (codec_str == "prores422hq") base_opts.codec = ExportCodec::ProRes422HQ;
+            else if (codec_str == "av1_10bit") base_opts.codec = ExportCodec::Av110;
+            else if (codec_str == "av1") base_opts.codec = ExportCodec::Av1;
+            else if (codec_str == "hevc10") base_opts.codec = ExportCodec::Hevc10;
+            else if (codec_str == "hevc") base_opts.codec = ExportCodec::Hevc;
+            else base_opts.codec = ExportCodec::H264;
+            const bool is_mov = (base_opts.codec == ExportCodec::ProRes422HQ || base_opts.codec == ExportCodec::ProRes4444);
+            base_opts.format = is_mov ? ExportFormat::Mov : ExportFormat::Mp4;
+            base_opts.quality = to_lower(args.value("quality", "high")) == "web" ? "web" : "high";
+            base_opts.target_lufs = std::clamp(opt_num(args, "loudness").value_or(-14.0), -40.0, -5.0);
+            base_opts.include_audio = true;
+            const int h_req = std::clamp(args.value("height", p.height > 0 ? p.height : 1080), 144, 4320);
+            const int w_calc = static_cast<int>(std::lround(static_cast<double>(h_req) * p.width / std::max(1, p.height)));
+            base_opts.width = static_cast<uint32_t>((std::max(16, w_calc) / 2) * 2);
+            base_opts.height = static_cast<uint32_t>((h_req / 2) * 2);
+            base_opts.fps = p.fps > 1.0 ? p.fps : 24.0;
+
+            const std::string ext = is_mov ? ".mov" : ".mp4";
+            ExportOptions opts_clean = base_opts;
+            opts_clean.output_path = path_to_generic_utf8(out_dir / utf8_to_path(base_name + "_clean" + ext));
+            ExportOptions opts_signed = base_opts;
+            opts_signed.output_path = path_to_generic_utf8(out_dir / utf8_to_path(base_name + "_signed" + ext));
+
+            // Clone project into clean (overlay_track hidden) vs signed (overlay_track visible)
+            Project proj_clean = p;
+            Project proj_signed = p;
+            bool overlay_found = false;
+            if (overlay_track_name.size() >= 2 && overlay_track_name[0] == 'V') {
+                int v_idx = 0;
+                try { v_idx = std::stoi(overlay_track_name.substr(1)); } catch (...) { v_idx = 0; }
+                if (v_idx >= 1 && v_idx <= static_cast<int>(proj_clean.video_tracks.size())) {
+                    overlay_found = true;
+                    proj_clean.video_tracks[static_cast<size_t>(v_idx - 1)].hidden = true;
+                    proj_signed.video_tracks[static_cast<size_t>(v_idx - 1)].hidden = false;
+                }
+            }
+
+            ExportResult res_clean;
+            ExportResult res_signed;
+            {
+                std::unique_lock<std::mutex>* held_lock = active_mu_lock_;
+                struct MuUnlockScope {
+                    std::unique_lock<std::mutex>*& slot;
+                    std::unique_lock<std::mutex>* ulk;
+                    MuUnlockScope(std::unique_lock<std::mutex>*& s, std::unique_lock<std::mutex>* u) : slot(s), ulk(u) {
+                        if (ulk && ulk->owns_lock()) {
+                            slot = nullptr;
+                            ulk->unlock();
+                        }
+                    }
+                    ~MuUnlockScope() {
+                        if (ulk) {
+                            ulk->lock();
+                            slot = ulk;
+                        }
+                    }
+                } unlock_scope(active_mu_lock_, held_lock);
+                res_clean = export_project(proj_clean, gpu_, opts_clean);
+                if (res_clean.ok) {
+                    res_signed = export_project(proj_signed, gpu_, opts_signed);
+                }
+            }
+
+            if (!res_clean.ok) throw ToolError("Dual export (clean) failed: " + res_clean.error);
+            if (!res_signed.ok) throw ToolError("Dual export (signed) failed: " + res_signed.error);
+
+            auto pack_res = [](const ExportOptions& o, const ExportResult& r) {
+                nlohmann::json j = {
+                    {"file", o.output_path},
+                    {"size", std::to_string(o.width) + "x" + std::to_string(o.height)},
+                    {"encoder", r.video_encoder_used},
+                    {"status", "done"}
+                };
+                if (r.measured_lufs.has_value()) j["loudness_lufs"] = std::round(*r.measured_lufs * 100.0) / 100.0;
+                if (r.true_peak_dbtp.has_value()) j["true_peak_dbtp"] = std::round(*r.true_peak_dbtp * 100.0) / 100.0;
+                return j;
+            };
+
+            return json_content({
+                {"ok", true},
+                {"action", "export_dual_versions"},
+                {"base_name", base_name},
+                {"overlay_track", overlay_track_name},
+                {"overlay_track_found", overlay_found},
+                {"clean_path", opts_clean.output_path},
+                {"signed_path", opts_signed.output_path},
+                {"room_path", room_path_str},
+                {"dcut_path", dcut_path_str},
+                {"clean", pack_res(opts_clean, res_clean)},
+                {"signed", pack_res(opts_signed, res_signed)}
+            });
+        }
+
+        if (action == "generate_covers") {
+            fs::path out_dir;
+            const std::string req_dir = trim_str(args.value("output_dir", ""));
+            if (!req_dir.empty()) {
+                out_dir = utf8_to_path(req_dir);
+            } else if (!project_file_path_.empty()) {
+                out_dir = utf8_to_path(project_file_path_).parent_path() / "covers";
+            } else {
+                out_dir = utf8_to_path(ai_cache_root()) / "Exports" / "covers";
+            }
+            std::error_code ec;
+            fs::create_directories(out_dir, ec);
+
+            std::string title = trim_str(args.value("title", ""));
+            if (title.empty()) title = path_to_utf8(utf8_to_path(project_title_).stem());
+            if (title.empty()) title = "DirectCut 本地原生交付";
+            const std::string subtitle = trim_str(args.value("subtitle", "全本地原生渲染 · 帧级卡点交付"));
+            std::string vtext = trim_str(args.value("vertical_text", ""));
+            if (vtext.empty()) {
+                const auto cps = dp_split_utf8_chars(title);
+                for (const auto& cp : cps) {
+                    if (cp == " " || cp == "\t") continue;
+                    vtext += cp;
+                    if (dp_count_visible_chars(vtext) >= 6) break;
+                }
+                if (vtext.empty()) vtext = "全本地卡点";
+            }
+            const std::string seal = trim_str(args.value("seal_text", "原创"));
+            std::string style_id = to_lower(trim_str(args.value("plaque_style", "xuan_paper")));
+            if (style_id != "xuan_paper" && style_id != "dark_gold" && style_id != "minimal_ink") {
+                style_id = "xuan_paper";
+            }
+
+            // Render clean hero frame from active timeline (hide overlay_track / upper overlay tracks so plaque isn't doubled)
+            uint32_t hero_w = 1280;
+            uint32_t hero_h = 720;
+            double hero_t = std::max(0.0, opt_num(args, "hero_time_sec").value_or(0.5));
+            std::vector<uint8_t> hero_rgba;
+            bool used_timeline = false;
+            if (!p.clips.empty()) {
+                Project hero_proj = p;
+                const std::string ov_track = to_upper(trim_str(args.value("overlay_track", "V2")));
+                if (ov_track.size() >= 2 && ov_track[0] == 'V') {
+                    int v_idx = 0;
+                    try { v_idx = std::stoi(ov_track.substr(1)); } catch (...) { v_idx = 0; }
+                    if (v_idx >= 2 && v_idx <= static_cast<int>(hero_proj.video_tracks.size())) {
+                        hero_proj.video_tracks[static_cast<size_t>(v_idx - 1)].hidden = true;
+                    }
+                }
+                const double dur = hero_proj.duration();
+                if (dur > 0.05) hero_t = std::clamp(hero_t, 0.0, std::max(0.0, dur - 0.04));
+                const double aspect = static_cast<double>(std::max(1, hero_proj.width)) / static_cast<double>(std::max(1, hero_proj.height));
+                if (aspect >= 1.0) {
+                    hero_w = 1280;
+                    hero_h = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(1280.0 / aspect)) / 2) * 2);
+                } else {
+                    hero_h = 1280;
+                    hero_w = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(1280.0 * aspect)) / 2) * 2);
+                }
+                hero_rgba = render_project_frame(hero_proj, hero_t, hero_w, hero_h, decoders_, gpu_);
+                if (hero_rgba.size() == static_cast<size_t>(hero_w) * hero_h * 4) used_timeline = true;
+            }
+            if (!used_timeline) {
+                hero_w = 1280;
+                hero_h = 720;
+                hero_rgba.resize(static_cast<size_t>(hero_w) * hero_h * 4);
+                for (uint32_t y = 0; y < hero_h; ++y) {
+                    const double fy = static_cast<double>(y) / static_cast<double>(hero_h - 1);
+                    for (uint32_t x = 0; x < hero_w; ++x) {
+                        const double fx = static_cast<double>(x) / static_cast<double>(hero_w - 1);
+                        uint8_t* px = hero_rgba.data() + (static_cast<size_t>(y) * hero_w + static_cast<size_t>(x)) * 4;
+                        px[0] = static_cast<uint8_t>(24 + 58 * fx + 18 * (1.0 - fy));
+                        px[1] = static_cast<uint8_t>(30 + 42 * (1.0 - fx) + 26 * fy);
+                        px[2] = static_cast<uint8_t>(48 + 70 * (1.0 - fy));
+                        px[3] = 255;
+                    }
+                }
+            }
+
+            std::vector<std::string> ratios;
+            if (args.contains("ratios") && args["ratios"].is_array() && !args["ratios"].empty()) {
+                for (const auto& rj : args["ratios"]) {
+                    if (rj.is_string()) {
+                        const std::string rs = trim_str(rj.get<std::string>());
+                        if (rs == "3:4" || rs == "4:3" || rs == "16:9") ratios.push_back(rs);
+                    }
+                }
+            }
+            if (ratios.empty()) ratios = {"3:4", "4:3", "16:9"};
+
+            const std::string font_sans = dp_pick_installed_font(
+                {"Microsoft YaHei", "Noto Sans SC", "PingFang SC", "SimHei"}, "Microsoft YaHei");
+
+            nlohmann::json covers_arr = nlohmann::json::array();
+            std::unordered_map<std::string, std::string> cover_by_ratio;
+
+            for (const auto& ratio : ratios) {
+                uint32_t cw = 1600, ch = 900;
+                std::string fname = "cover_16x9.png";
+                if (ratio == "3:4") { cw = 1080; ch = 1440; fname = "cover_3x4.png"; }
+                else if (ratio == "4:3") { cw = 1440; ch = 1080; fname = "cover_4x3.png"; }
+
+                auto canvas = dp_resize_cover_crop_rgba(hero_rgba.data(), hero_w, hero_h, cw, ch);
+
+                // Bottom soft dark scrim for crisp cover typography readability
+                const uint32_t scrim_y0 = static_cast<uint32_t>(ch * 0.56);
+                for (uint32_t y = scrim_y0; y < ch; ++y) {
+                    const float t = static_cast<float>(y - scrim_y0) / static_cast<float>(std::max<uint32_t>(1, ch - scrim_y0));
+                    const uint8_t a = static_cast<uint8_t>(std::clamp(std::lround(t * t * 212.0f), 0L, 220L));
+                    for (uint32_t x = 0; x < cw; ++x) {
+                        dp_blend_pixel(canvas.data() + (static_cast<size_t>(y) * cw + static_cast<size_t>(x)) * 4, 8, 10, 14, a);
+                    }
+                }
+
+                // Vertical traditional Chinese title plaque on top-right
+                dp_draw_vertical_plaque_onto(canvas, cw, ch, vtext, seal, "", style_id);
+
+                // Main title & subtitle at bottom center-safe area
+                {
+                    TextStyle ts;
+                    ts.text = title;
+                    ts.font_name = font_sans;
+                    ts.bold = true;
+                    ts.size = (ratio == "3:4") ? 76.0 : 84.0;
+                    ts.color = RGBA::white();
+                    ts.x = 0.50;
+                    ts.y = (ratio == "3:4") ? 0.81 : 0.80;
+                    ts.outline = TextOutline{true, RGBA{0.05, 0.05, 0.06, 0.92}, 5.0};
+                    ts.shadow = TextShadow{true, RGBA::black(), 0.78, 16.0, 6.0};
+                    const auto layer = render_text_layer_rgba(ts, cw, ch);
+                    if (layer.size() == static_cast<size_t>(cw) * ch * 4) {
+                        dp_blit_rgba_over(canvas, cw, ch, layer, cw, ch, 0, 0);
+                    }
+                }
+                if (!subtitle.empty()) {
+                    TextStyle ss;
+                    ss.text = subtitle;
+                    ss.font_name = font_sans;
+                    ss.bold = false;
+                    ss.size = (ratio == "3:4") ? 36.0 : 40.0;
+                    ss.color = RGBA{0.96, 0.88, 0.68, 0.96};
+                    ss.x = 0.50;
+                    ss.y = (ratio == "3:4") ? 0.89 : 0.895;
+                    ss.background = TextBackground{true, RGBA{0.06, 0.06, 0.08, 1.0}, 0.62, 24.0, 10.0, 14.0};
+                    const auto layer = render_text_layer_rgba(ss, cw, ch);
+                    if (layer.size() == static_cast<size_t>(cw) * ch * 4) {
+                        dp_blit_rgba_over(canvas, cw, ch, layer, cw, ch, 0, 0);
+                    }
+                }
+
+                const auto png = encode_rgba_to_png(canvas.data(), cw, ch);
+                if (png.empty()) throw ToolError("Failed to encode cover PNG for ratio " + ratio);
+                const fs::path fp = out_dir / fname;
+                if (!dp_write_binary_file(fp, png.data(), png.size())) {
+                    throw ToolError("Failed to write cover PNG: " + path_to_generic_utf8(fp));
+                }
+                const std::string saved_p = path_to_generic_utf8(fp);
+                cover_by_ratio[ratio] = saved_p;
+                covers_arr.push_back({
+                    {"ratio", ratio},
+                    {"width", cw},
+                    {"height", ch},
+                    {"bytes", png.size()},
+                    {"path", saved_p}
+                });
+            }
+
+            std::vector<std::string> tags;
+            if (args.contains("tags") && args["tags"].is_array()) {
+                for (const auto& tj : args["tags"]) {
+                    if (tj.is_string() && !trim_str(tj.get<std::string>()).empty()) {
+                        tags.push_back(trim_str(tj.get<std::string>()));
+                    }
+                }
+            }
+            if (tags.empty()) tags = {"AI视频", "本地工作流", "DirectCut"};
+
+            const std::string c34 = cover_by_ratio.count("3:4") ? cover_by_ratio["3:4"] : "";
+            const std::string c43 = cover_by_ratio.count("4:3") ? cover_by_ratio["4:3"] : "";
+            const std::string c169 = cover_by_ratio.count("16:9") ? cover_by_ratio["16:9"] : "";
+
+            nlohmann::json drafts = {
+                {"title", title},
+                {"subtitle", subtitle},
+                {"tags", tags},
+                {"platforms", {
+                    {"douyin", {
+                        {"preferred_cover_ratio", "3:4"},
+                        {"cover_path", c34},
+                        {"alt_cover_path", c43},
+                        {"title", title},
+                        {"caption", title + " — " + subtitle}
+                    }},
+                    {"xiaohongshu", {
+                        {"preferred_cover_ratio", "3:4"},
+                        {"cover_path", c34},
+                        {"title", title},
+                        {"caption", title + "\n" + subtitle}
+                    }},
+                    {"bilibili", {
+                        {"preferred_cover_ratio", "16:9"},
+                        {"cover_path", c169},
+                        {"alt_cover_path", c43},
+                        {"title", title},
+                        {"caption", subtitle}
+                    }},
+                    {"x_twitter", {
+                        {"preferred_cover_ratio", "16:9"},
+                        {"cover_path", c169},
+                        {"text", title + " | " + subtitle}
+                    }}
+                }}
+            };
+
+            const fs::path drafts_fp = out_dir / "platform_publish_drafts.json";
+            const std::string drafts_str = drafts.dump(2);
+            if (!dp_write_binary_file(drafts_fp, drafts_str.data(), drafts_str.size())) {
+                throw ToolError("Failed to write platform_publish_drafts.json");
+            }
+
+            return json_content({
+                {"ok", true},
+                {"action", "generate_covers"},
+                {"output_dir", path_to_generic_utf8(out_dir)},
+                {"hero_time_sec", round3(hero_t)},
+                {"used_timeline_frame", used_timeline},
+                {"cover_count", covers_arr.size()},
+                {"covers", std::move(covers_arr)},
+                {"publish_drafts_path", path_to_generic_utf8(drafts_fp)}
+            });
+        }
+
+        throw ToolError("manage_delivery_pack action must be status, blind_review, generate_vertical_plaque, export_dual_versions, or generate_covers.");
     }
 
     return std::nullopt;

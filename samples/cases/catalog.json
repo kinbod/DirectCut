@@ -240,7 +240,7 @@
       "width": 1080,
       "height": 1920,
       "fps": 24,
-      "durationSec": 12.0,
+      "durationSec": 12,
       "author": "@superfang119",
       "category": "cinema",
       "title": {
@@ -269,6 +269,82 @@
       "clipCount": 12,
       "assetCount": 6,
       "recommendedExport": "MP4 H.264 · 1080×1920 · -14 LUFS"
+    },
+    {
+      "id": "case8_extras_lifelike_showcase",
+      "template": "templates/case8_extras_lifelike_showcase.room.json",
+      "thumb": "thumbs/case8_extras_lifelike_showcase.jpg",
+      "aspect": "16:9",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "durationSec": 31,
+      "author": "@superfang119",
+      "category": "cinema",
+      "title": {
+        "en": "Lifelike Extras · 6 Real-World Scenes",
+        "zh-CN": "活人感群众演员 · 6 大实景群像成片",
+        "ja": "リアル群衆キャスト・6大実写シーン集",
+        "fr": "Figurants réalistes · 6 scènes du quotidien",
+        "de": "Natürliche Komparsen · 6 Alltagsszenen",
+        "ko": "리얼 보조출연 · 6대 실사 군중 씬 쇼케이스"
+      },
+      "subtitle": {
+        "en": "Night BBQ, ER hospital, 90s HK cafe, indie livehouse, Cantonese kitchen & silver seniors with optical WGSL finish.",
+        "zh-CN": "深夜烧烤、急诊室、90s 港风冰室、Livehouse、粤菜后厨与公园银发 6 支有声群像实拍 + 轻光学收尾。",
+        "ja": "深夜焼鳥、救急病院、90年代香港喫茶、ライブハウス、広東料理厨房、公園シニアの6本構成。",
+        "fr": "BBQ nocturne, urgences, café HK 90s, livehouse, cuisine cantonaise et seniors avec finition optique WGSL.",
+        "de": "Nacht-BBQ, Notaufnahme, 90er-HK-Café, Livehouse, kantonesische Küche & Senioren mit WGSL-Optik.",
+        "ko": "심야 야식, 응급실, 90년대 홍콩 카페, 라이브하우스, 주방, 실버 공원 6개 유성 씬 + 광학 마감."
+      },
+      "prompt": "Assemble a 31s 16:9 lifelike extras showcase across 6 grounded environments with directcut.lifelike-optical WGSL finishing, linked audio, scene markers, and clean bottom labels.",
+      "highlights": [
+        "6 Live Scenes",
+        "Lifelike WGSL",
+        "48kHz Audio",
+        "6 Markers"
+      ],
+      "clipCount": 18,
+      "assetCount": 6,
+      "recommendedExport": "MP4 H.264 · 1920×1080 · -14 LUFS"
+    },
+    {
+      "id": "case9_extras_drama_genres",
+      "template": "templates/case9_extras_drama_genres.room.json",
+      "thumb": "thumbs/case9_extras_drama_genres.jpg",
+      "aspect": "16:9",
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "durationSec": 25.83,
+      "author": "@superfang119",
+      "category": "montage",
+      "title": {
+        "en": "5 Drama Genres · Multi-Extra Casting Reel",
+        "zh-CN": "五大影视剧种 · 群演多品类实拍合集",
+        "ja": "5大ドラマジャンル・群衆キャスト実写リール",
+        "fr": "5 genres fiction · Casting de figuration",
+        "de": "5 Film-Genres · Komparsen-Showreel",
+        "ko": "5대 드라마 장르 · 보조출연 실사 합집"
+      },
+      "subtitle": {
+        "en": "Historical court, Eastern mythology, crime suspense, hard sci-fi & corporate suits stitched with optical polish.",
+        "zh-CN": "古装朝堂、玄幻神话、悬疑刑侦、硬核科幻与职场商战 5 支多品类群像实拍，配分场标记与胶囊标题。",
+        "ja": "時代劇宮廷、東洋神話、サスペンス捜査、SF宇宙船、企業ドラマの5ジャンル実写。",
+        "fr": "Cour historique, mythologie orientale, polar, SF orbitale et finance d’entreprise avec repères.",
+        "de": "Historienhof, Mythologie, Krimi, Hard-Sci-Fi & Wirtschaftsdrama mit Szenenmarkern.",
+        "ko": "사극 궁정, 동양 판타지, 수사 스릴러, SF 우주정거장, 오피스 드라마 5개 장르 실사."
+      },
+      "prompt": "Edit a 26s 16:9 showcase reel spanning 5 drama genres (historical, myth, crime, sci-fi, corporate) with linked stereo audio, scene markers, and clean pill labels.",
+      "highlights": [
+        "5 Drama Genres",
+        "Period & Sci-Fi",
+        "48kHz Audio",
+        "5 Markers"
+      ],
+      "clipCount": 15,
+      "assetCount": 5,
+      "recommendedExport": "MP4 H.264 · 1920×1080 · -14 LUFS"
     }
   ]
 }

@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.8.1' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.9.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -660,7 +660,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.8.1' &&
+        serverVer === '2.9.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -728,12 +728,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'build_website_sizzle',
       'manage_music_studio',
       'manage_voice_studio',
-      'manage_fonts'
+      'manage_fonts',
+      'manage_extras_studio',
+      'manage_delivery_pack'
     ]
-    const expectedToolCount = 146
+    const expectedToolCount = 148
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_146',
+      'MCP.tools_list_148',
       toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
@@ -1106,8 +1108,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.8.1' &&
-        wsSys?.tool_count === 146 &&
+        wsSys?.version === '2.9.0' &&
+        wsSys?.tool_count === 148 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2096,7 +2098,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.8.1',
+            ok: !r.isError && r.parsed?.version === '2.9.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3731,8 +3733,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.8.1' ||
-        upSt.parsed?.version === '2.8.1') &&
+        upSt.parsed?.current_version === '2.9.0' ||
+        upSt.parsed?.version === '2.9.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -6813,13 +6815,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const gAllAliases = (await rpcQuery('groups=all&include_aliases=true', 'tools/list', {})).data?.result?.tools || []
       assertCheck(
         'MERGE_P2.http_groups_filter_and_aliases',
-        gEditPack.length === 104 &&
+        gEditPack.length === 105 &&
           gEdit.length === 61 &&
-          gStudio.length === 42 &&
+          gStudio.length === 43 &&
           gMedia.length === 12 &&
-          gExport.length === 7 &&
+          gExport.length === 8 &&
           gSystem.length === 24 &&
-          gAllAliases.length === 160,
+          gAllAliases.length === 162,
         `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
       )
 
@@ -6830,8 +6832,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const fullBytes = JSON.stringify(gAllFull).length
       const compactBytes = JSON.stringify(gAllCompactQ).length
       const compactMatch =
-        gAllCompactQ.length === 146 &&
-        gAllCompactP.length === 146 &&
+        gAllCompactQ.length === 148 &&
+        gAllCompactP.length === 148 &&
         JSON.stringify(gAllCompactQ) === JSON.stringify(gAllCompactP)
       let compactSchemaOk = compactMatch
       for (let i = 0; compactSchemaOk && i < gAllFull.length; i++) {
@@ -6883,7 +6885,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
       assertCheck(
         'MERGE_P2.resources_9_and_legacy_7_read',
-        all9Ok && all7LegacyOk && grpDoc.total_tools === 146 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 148 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
         `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases} compactUsage=${Boolean(grpDoc.usage?.compact_query)}`
       )
 
@@ -8636,20 +8638,279 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 146 advertised MCP tools MUST be called & verified
+    // 12w. #147 manage_extras_studio: 28 presets, lifelike prompt compiler, lossless PNG crop/patch/downscale, M4 guard & V3 dispatch
+    {
+      const { deflateSync } = await import('node:zlib')
+      const makeTestPng = (w, h, r, g, b) => {
+        const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+        const crcTable = new Uint32Array(256)
+        for (let n = 0; n < 256; n++) {
+          let c = n
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+          crcTable[n] = c >>> 0
+        }
+        const crc32 = (buf) => {
+          let c = 0xffffffff
+          for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+          return (c ^ 0xffffffff) >>> 0
+        }
+        const chunk = (type, data) => {
+          const lb = Buffer.alloc(4)
+          lb.writeUInt32BE(data.length, 0)
+          const tb = Buffer.from(type, 'ascii')
+          const cb = Buffer.alloc(4)
+          cb.writeUInt32BE(crc32(Buffer.concat([tb, data])), 0)
+          return Buffer.concat([lb, tb, data, cb])
+        }
+        const ihdr = Buffer.alloc(13)
+        ihdr.writeUInt32BE(w, 0)
+        ihdr.writeUInt32BE(h, 4)
+        ihdr[8] = 8
+        ihdr[9] = 6
+        const scan = Buffer.alloc(h * (w * 4 + 1))
+        for (let y = 0; y < h; y++) {
+          const base = y * (w * 4 + 1)
+          scan[base] = 0
+          for (let x = 0; x < w; x++) {
+            const p = base + 1 + x * 4
+            scan[p] = (r + ((x * 6) / w) * 20) & 255
+            scan[p + 1] = g
+            scan[p + 2] = b
+            scan[p + 3] = 255
+          }
+        }
+        return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', deflateSync(scan)), chunk('IEND', Buffer.alloc(0))])
+      }
+
+      const sheetPngPath = join(outDir, 'extras_e2e_master_2x6.png')
+      const candPngPath = join(outDir, 'extras_e2e_cand_r1c2.png')
+      writeFileSync(sheetPngPath, makeTestPng(600, 320, 40, 120, 180))
+      writeFileSync(candPngPath, makeTestPng(120, 192, 220, 60, 140))
+
+      const exSt = await callTool('manage_extras_studio', { action: 'status' })
+      const exList = await callTool('manage_extras_studio', { action: 'list_presets', category: 'all' })
+      const exComp = await callTool('manage_extras_studio', {
+        action: 'compile_prompt',
+        preset_id: 'sitcom_comedy_acting',
+        layout_mode: 'acting_1x6_1x6',
+        extra_notes: 'avoid wind-reddened cheeks and porcelain skin'
+      })
+      const exCrop = await callTool('manage_extras_studio', {
+        action: 'crop_cells',
+        sheet_path: sheetPngPath,
+        cells: ['R1C1', 'R1C2'],
+        generate_ref2va_copy: true,
+        auto_import: true
+      })
+      const exPatch = await callTool('manage_extras_studio', {
+        action: 'patch_cell',
+        sheet_path: sheetPngPath,
+        patch_image_path: candPngPath,
+        cell_id: 'R1C2',
+        feather_px: 4,
+        auto_import: true
+      })
+      const exDown = await callTool('manage_extras_studio', {
+        action: 'downscale_sheet',
+        sheet_path: sheetPngPath,
+        target_width: 300,
+        target_height: 160,
+        auto_import: false
+      })
+      const exM4Blocked = await callTool('manage_extras_studio', {
+        action: 'dispatch_to_shot',
+        layout_mode: 'acting_1x6_1x6',
+        cells: ['R1C1', 'R2C1'],
+        asset_ids: ['dummy-1', 'dummy-2']
+      })
+      const croppedIds = (exCrop.parsed?.items || [])
+        .map((it) => it.ref2vaAssetId || it.assetId)
+        .filter(Boolean)
+      const exDispatch = await callTool('manage_extras_studio', {
+        action: 'dispatch_to_shot',
+        dispatch_mode: 'v3_ref2va',
+        layout_mode: 'grid_2x6',
+        cells: ['R1C1', 'R1C2'],
+        asset_ids: croppedIds
+      })
+      const exUiNav = await callTool('set_ui_state', { stage: 'assets', subview: 'extras' })
+      const exOk =
+        !exSt.isError &&
+        exSt.parsed?.presetCount === 28 &&
+        !exList.isError &&
+        exList.parsed?.total === 28 &&
+        !exComp.isError &&
+        exComp.parsed?.m4GuardActive === true &&
+        Array.isArray(exComp.parsed?.sanitizedTerms) &&
+        exComp.parsed.sanitizedTerms.length >= 1 &&
+        !exCrop.isError &&
+        exCrop.parsed?.croppedCount === 2 &&
+        croppedIds.length === 2 &&
+        !exPatch.isError &&
+        exPatch.parsed?.untouchedCellsLossless === true &&
+        existsSync(exPatch.parsed?.outputPath || '') &&
+        !exDown.isError &&
+        exDown.parsed?.width === 300 &&
+        exM4Blocked.parsed?.code === 'M4_VERTICAL_ACTING_PAIR_BLOCKED' &&
+        !exDispatch.isError &&
+        Boolean(exDispatch.parsed?.shotId) &&
+        !exUiNav.isError
+      assertCheck(
+        'MANAGE_EXTRAS_STUDIO.presets_compile_crop_patch_m4_and_dispatch',
+        exOk,
+        `presets=${exList.parsed?.total ?? 0} cropped=${exCrop.parsed?.croppedCount ?? 0} losslessPatch=${exPatch.parsed?.untouchedCellsLossless} m4=${exM4Blocked.parsed?.code} shot=${exDispatch.parsed?.shotId || 'none'}`
+      )
+    }
+
+    // 12x. #148 manage_delivery_pack & #27 auto_edit(beat_onset_cut) full-stack E2E
+    {
+      await callTool('new_project', { title: 'DeliveryPack_E2E.dcut', width: 640, height: 360, fps: 24 })
+      await callTool('load_demo_media', {})
+      const drumWav = join(outDir, 'e2e_drums_kick.wav')
+      {
+        const sr = 22050
+        const totalSamples = sr * 5
+        const dataBytes = totalSamples * 2
+        const buf = Buffer.alloc(44 + dataBytes)
+        buf.write('RIFF', 0)
+        buf.writeUInt32LE(36 + dataBytes, 4)
+        buf.write('WAVE', 8)
+        buf.write('fmt ', 12)
+        buf.writeUInt32LE(16, 16)
+        buf.writeUInt16LE(1, 20)
+        buf.writeUInt16LE(1, 22)
+        buf.writeUInt32LE(sr, 24)
+        buf.writeUInt32LE(sr * 2, 28)
+        buf.writeUInt16LE(2, 32)
+        buf.writeUInt16LE(16, 34)
+        buf.write('data', 36)
+        buf.writeUInt32LE(dataBytes, 40)
+        for (let hit = 0; hit < 4; hit++) {
+          const st = Math.floor((0.6 + hit * 1.0) * sr)
+          for (let k = 0; k < Math.floor(sr * 0.18) && st + k < totalSamples; k++) {
+            const t = k / sr
+            const env = Math.exp(-t * 28.0)
+            const freq = 140.0 * Math.exp(-t * 16.0) + 55.0
+            const val = Math.max(-32767, Math.min(32767, Math.round(Math.sin(2 * Math.PI * freq * t) * env * 30000)))
+            buf.writeInt16LE(val, 44 + (st + k) * 2)
+          }
+        }
+        writeFileSync(drumWav, buf)
+      }
+      await callTool('import_media', { paths: [drumWav] })
+      const beatPlan = await callTool('auto_edit', {
+        action: 'beat_onset_cut',
+        drum_stem_path: drumWav,
+        min_shot_sec: 0.7,
+        max_duration_sec: 5.0,
+        snap_fps: 24,
+        plan_only: true
+      })
+      const beatApply = await callTool('auto_edit', {
+        action: 'beat_onset_cut',
+        drum_stem_path: drumWav,
+        min_shot_sec: 0.7,
+        max_duration_sec: 5.0,
+        snap_fps: 24,
+        bgm_gain_db: -13.0,
+        mute_source_audio: true,
+        plan_only: false
+      })
+
+      const dpSt = await callTool('manage_delivery_pack', { action: 'status' })
+      const dpBad = await callTool('manage_delivery_pack', {
+        action: 'blind_review',
+        title: 'E2E盲审',
+        shots: [
+          { id: 'S01', narration: '你是否曾经想过，总而言之这令人惊叹？' },
+          { id: 'S02', narration: '鼓点一响，镜头切进热锅白烟。' }
+        ]
+      })
+      const dpGood = await callTool('manage_delivery_pack', {
+        action: 'blind_review',
+        shots: [{ id: 'S01', narration: '鼓点一响，镜头切进热锅白烟。' }]
+      })
+      const plaquePath = join(outDir, 'e2e_vertical_plaque.png')
+      const dpPlaque = await callTool('manage_delivery_pack', {
+        action: 'generate_vertical_plaque',
+        vertical_text: '鼓点硬切',
+        seal_text: '原创',
+        signature_text: '方知微 · DirectCut',
+        plaque_style: 'xuan_paper',
+        width: 640,
+        height: 360,
+        output_path: plaquePath,
+        place_on_track: 'V2'
+      })
+      const dualDir = join(outDir, 'e2e_dual')
+      const dpDual = await callTool('manage_delivery_pack', {
+        action: 'export_dual_versions',
+        output_dir: dualDir,
+        base_name: 'e2e_beat_cut',
+        overlay_track: 'V2',
+        height: 180,
+        quality: 'web',
+        loudness: -14.0,
+        save_projects: true
+      })
+      const covDir = join(outDir, 'e2e_covers')
+      const dpCov = await callTool('manage_delivery_pack', {
+        action: 'generate_covers',
+        output_dir: covDir,
+        title: '全本地鼓点卡点',
+        subtitle: '双版成片与三比例封面',
+        vertical_text: '鼓点硬切',
+        seal_text: '原创',
+        hero_time_sec: 0.5
+      })
+
+      const dpOk =
+        !beatPlan.isError &&
+        beatPlan.parsed?.drum_mode === true &&
+        (beatPlan.parsed?.cut_count ?? 0) >= 3 &&
+        Number(beatPlan.parsed?.max_frame_snap_error_frames ?? 9) < 0.01 &&
+        !beatApply.isError &&
+        (beatApply.parsed?.clip_ids?.length ?? 0) >= 3 &&
+        !dpSt.isError &&
+        dpSt.parsed?.tool === 'manage_delivery_pack' &&
+        !dpBad.isError &&
+        dpBad.parsed?.verdict === 'REVISE' &&
+        dpBad.parsed?.flagged_shots === 1 &&
+        !dpGood.isError &&
+        dpGood.parsed?.verdict === 'PASS' &&
+        !dpPlaque.isError &&
+        dpPlaque.parsed?.placed === true &&
+        existsSync(plaquePath) &&
+        !dpDual.isError &&
+        existsSync(dpDual.parsed?.clean_path || '') &&
+        existsSync(dpDual.parsed?.signed_path || '') &&
+        existsSync(dpDual.parsed?.room_path || '') &&
+        existsSync(dpDual.parsed?.dcut_path || '') &&
+        !dpCov.isError &&
+        dpCov.parsed?.cover_count === 3 &&
+        existsSync(dpCov.parsed?.publish_drafts_path || '')
+
+      assertCheck(
+        'MANAGE_DELIVERY_PACK.beat_onset_blind_plaque_dual_and_covers',
+        dpOk,
+        `cuts=${beatApply.parsed?.cut_count ?? 0} bad=${dpBad.parsed?.verdict} plaque=${dpPlaque.parsed?.placed} dual=${!dpDual.isError} covers=${dpCov.parsed?.cover_count ?? 0}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 148 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all146Covered =
+    const all148Covered =
       listedToolNames.length === expectedToolCount &&
       calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_146_tools_called_and_passed',
-      all146Covered,
+      'MCP.100pct_all_148_tools_called_and_passed',
+      all148Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all146Covered) {
+    if (!all148Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

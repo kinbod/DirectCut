@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.8.1",
-  "total": 146,
+  "version": "2.9.0",
+  "total": 148,
   "groups": [
     "edit",
     "studio",
@@ -1476,7 +1476,7 @@
       "name": "auto_edit",
       "title": "Auto edit",
       "category": "ai",
-      "description": "Builds a whole cut automatically from library media, or fits a short BGM clip seamlessly onto timeline bars (action=fit_bgm_bars).",
+      "description": "Builds a whole cut automatically from library media, fits a short BGM clip to timeline bars (action=fit_bgm_bars), or performs frame-locked percussive onset hard-cutting driven by BGM or an isolated YuE2 drum stem (action=beat_onset_cut).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1488,13 +1488,57 @@
             "type": "string",
             "enum": [
               "auto_edit",
-              "fit_bgm_bars"
+              "fit_bgm_bars",
+              "beat_onset_cut"
             ],
-            "description": "auto_edit (default) builds a full cut; fit_bgm_bars loops and aligns a BGM clip to bar boundaries."
+            "description": "auto_edit (default) builds a full cut; fit_bgm_bars loops and aligns BGM to bar boundaries; beat_onset_cut detects drum/BGM transients and snaps hard cuts to exact sequence frames."
           },
           "audio_clip_id": {
             "type": "string",
-            "description": "Target audio clip id for action=fit_bgm_bars (defaults to first audio track clip)."
+            "description": "Target audio clip id for fit_bgm_bars (defaults to first audio track clip)."
+          },
+          "audio_asset_id": {
+            "type": "string",
+            "description": "Audio asset id in library for fit_bgm_bars or beat_onset_cut (placed on A1 when applying beat_onset_cut)."
+          },
+          "drum_stem_path": {
+            "type": "string",
+            "description": "Optional absolute path to an isolated drum stem (e.g. YuE2 drums.wav) for ultra-precise kick/snare onset detection in beat_onset_cut."
+          },
+          "drum_asset_id": {
+            "type": "string",
+            "description": "Optional library audio asset id used solely as the drum-stem onset guide in beat_onset_cut."
+          },
+          "video_asset_ids": {
+            "type": "array",
+            "description": "Optional ordered library video/image asset ids to cycle across detected drum beats in beat_onset_cut (defaults to all visual library assets).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_shot_sec": {
+            "type": "number",
+            "description": "Minimum cut spacing in seconds for beat_onset_cut (default 0.70, range 0.25..5.0)."
+          },
+          "max_duration_sec": {
+            "type": "number",
+            "description": "Maximum total analyzed/cut duration in seconds for beat_onset_cut (default 30.0)."
+          },
+          "snap_fps": {
+            "type": "number",
+            "description": "Optional frame-rate override for frame-locked cuts in beat_onset_cut (defaults to project sequence fps)."
+          },
+          "bgm_gain_db": {
+            "type": "number",
+            "description": "Audio gain in dB for the BGM track placed by beat_onset_cut (default -14.0)."
+          },
+          "mute_source_audio": {
+            "type": "boolean",
+            "description": "Mute linked video-clip audio track (A2) during beat_onset_cut so BGM leads cleanly (default true)."
+          },
+          "plan_only": {
+            "type": "boolean",
+            "description": "When true in beat_onset_cut, returns detected frame-locked cuts without mutating the timeline (default false)."
           },
           "target_duration": {
             "type": "number",
@@ -3049,9 +3093,14 @@
               "interactive",
               "adapt",
               "sculta",
-              "localize"
+              "localize",
+              "assets",
+              "image",
+              "upscale",
+              "voice",
+              "extras"
             ],
-            "description": "Active subview inside studio/compose stages."
+            "description": "Active subview inside studio/assets/compose stages."
           },
           "studio_view_mode": {
             "type": "string",
@@ -10366,6 +10415,370 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": true
+      }
+    },
+    {
+      "index": 147,
+      "name": "manage_extras_studio",
+      "title": "Manage Extras Casting Studio (28 presets, 16MP 2x6 sheet, lossless crop & feathered patch)",
+      "category": "studio",
+      "group": "studio",
+      "description": "Background-extras casting studio across 28 film/TV/commercial presets: two-layer lifelike prompt compilation with toxic-word sanitization, 16MP (5472x3072) 2x6 or 1x6+1x6 acting contact sheets, lossless single-cell cropping with <=1024px 16-aligned Ref2VA cards, bit-exact single-cell feathered patch-grid (PSNR=inf on untouched cells), M4 acting-pair safety guard, and V3 Ref2VA / V4 I2VA shot dispatch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "list_presets",
+              "compile_prompt",
+              "generate_sheet",
+              "crop_cells",
+              "patch_cell",
+              "downscale_sheet",
+              "dispatch_to_shot"
+            ],
+            "description": "Extras Casting Studio action to perform."
+          },
+          "preset_id": {
+            "type": "string",
+            "description": "Genre preset ID from the 28-preset catalog (e.g. 'urban_family_drama', 'historical_court_drama', 'night_bbq_streetfood', 'sitcom_comedy_acting')."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "all",
+              "drama",
+              "commercial",
+              "lifelike"
+            ],
+            "description": "Optional preset category filter for list_presets."
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional keyword search query for list_presets."
+          },
+          "layout_mode": {
+            "type": "string",
+            "enum": [
+              "grid_2x6",
+              "acting_1x6_1x6",
+              "single_replace"
+            ],
+            "description": "Contact sheet layout: 2x6 standard 12-person sheet, 1x6+1x6 acting sheet (M4 guarded), or single-cell replacement."
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "h3_image",
+              "ideogram_4_6"
+            ],
+            "description": "Image generation model (default h3_image for 16MP supersampling)."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "16mp",
+              "4k",
+              "2k"
+            ],
+            "description": "Sheet resolution preset (default 16mp = 5472x3072 on h3_image)."
+          },
+          "lifelike_skin": {
+            "type": "boolean",
+            "description": "Enable lifelike physical skin texture & toxic-word sanitization (default true)."
+          },
+          "sunlit_default": {
+            "type": "boolean",
+            "description": "Prefer bright clear natural daylight tone."
+          },
+          "style_ref_asset_id": {
+            "type": "string",
+            "description": "Optional lead/style reference asset ID (injects anti-contamination clause)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional asset display name for generated/patched sheets."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Optional user-edited prompt override for generate_sheet."
+          },
+          "extra_notes": {
+            "type": "string",
+            "description": "Optional extra casting notes appended before sanitization."
+          },
+          "sheet_path": {
+            "type": "string",
+            "description": "Local PNG path of the 2x6 master sheet for crop_cells / patch_cell / downscale_sheet."
+          },
+          "sheet_asset_id": {
+            "type": "string",
+            "description": "Optional Studio asset ID of the 2x6 master sheet."
+          },
+          "cells": {
+            "type": "array",
+            "description": "Grid cell IDs to crop or dispatch (e.g. ['R1C1', 'R1C4', 'R2C2']).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cell_id": {
+            "type": "string",
+            "description": "Single grid cell ID (R1C1..R2C6) for single_replace or patch_cell."
+          },
+          "replace_description": {
+            "type": "string",
+            "description": "Replacement subject description for single_replace compilation."
+          },
+          "target_cell_framing": {
+            "type": "string",
+            "enum": [
+              "full_body",
+              "upper_body",
+              "closeup"
+            ],
+            "description": "Target cell framing for same-framing anti-shrinkage guard."
+          },
+          "patch_image_path": {
+            "type": "string",
+            "description": "Local PNG path of replacement candidate image for patch_cell."
+          },
+          "feather_px": {
+            "type": "integer",
+            "description": "Linear edge feather width in pixels for patch_cell (default 4)."
+          },
+          "inset_ratio": {
+            "type": "number",
+            "description": "Anti-seam crop inset ratio per cell side (default 0.02)."
+          },
+          "generate_ref2va_copy": {
+            "type": "boolean",
+            "description": "Also emit <=1024px 16-aligned Ref2VA-ready cards during crop_cells (default true)."
+          },
+          "auto_import": {
+            "type": "boolean",
+            "description": "Automatically register cropped/patched outputs as Studio character assets (default true)."
+          },
+          "target_width": {
+            "type": "integer",
+            "description": "Target width for downscale_sheet (default 2688 for 4MP preview)."
+          },
+          "target_height": {
+            "type": "integer",
+            "description": "Optional target height for downscale_sheet."
+          },
+          "dispatch_mode": {
+            "type": "string",
+            "enum": [
+              "v3_ref2va",
+              "v4_firstframe_i2va"
+            ],
+            "description": "Downstream shot dispatch strategy (V3 Ref2VA multi-slot vs V4 First-Frame I2VA)."
+          },
+          "asset_ids": {
+            "type": "array",
+            "description": "Cropped extra character asset IDs (1-3) for dispatch_to_shot.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shot_id": {
+            "type": "string",
+            "description": "Optional existing shot ID to bind in dispatch_to_shot (creates a new shot if omitted)."
+          },
+          "shot_title": {
+            "type": "string",
+            "description": "Optional title when creating a new shot in dispatch_to_shot."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Optional deterministic seed for generation."
+          },
+          "steps": {
+            "type": "integer",
+            "description": "Optional sampling steps override."
+          },
+          "upscaler": {
+            "type": "string",
+            "enum": [
+              "none",
+              "relayvsr_x2",
+              "seedvr2_7b",
+              "seedvr2_7b_sharp"
+            ],
+            "description": "Optional chained upscaler after sheet generation."
+          },
+          "merge_vertical_acting_column": {
+            "type": "boolean",
+            "description": "Explicitly triggers M4 guard rejection if true on acting_1x6_1x6 sheets."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 148,
+      "name": "manage_delivery_pack",
+      "title": "Blind review gate, vertical Chinese plaque overlay, dual clean/signed export & multi-ratio covers",
+      "category": "export",
+      "group": "export",
+      "description": "Native local delivery & quality-gate engine: zero-context storyboard blind review (catching AI rhetorical questions & hollow filler), parameterized vertical Chinese title-plaque transparent PNG overlay, one-click dual clean/signed MP4 export from one editable .room/.dcut project, and automated 3:4 / 4:3 / 16:9 multi-ratio cover + 4-platform publish draft packaging.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "blind_review",
+              "generate_vertical_plaque",
+              "export_dual_versions",
+              "generate_covers"
+            ],
+            "description": "Delivery pack operation to run."
+          },
+          "title": {
+            "type": "string",
+            "description": "Work/series title for blind_review, vertical plaque, covers, or dual export naming."
+          },
+          "subtitle": {
+            "type": "string",
+            "description": "Optional subtitle or tagline rendered on generated multi-ratio covers."
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain narration/script text to audit in blind_review (alternative to shots array)."
+          },
+          "shots": {
+            "type": "array",
+            "description": "Storyboard shots [{id, narration, visual}] to audit in blind_review (defaults to active Studio storyboard when omitted).",
+            "items": {
+              "type": "object"
+            }
+          },
+          "max_chars_per_shot": {
+            "type": "integer",
+            "description": "Maximum allowed CJK/character count per shot caption in blind_review (default 28)."
+          },
+          "vertical_text": {
+            "type": "string",
+            "description": "Vertical Chinese title text rendered top-to-bottom on the plaque (default '全本地卡点')."
+          },
+          "seal_text": {
+            "type": "string",
+            "description": "2-4 character red seal stamp text at the bottom of the vertical plaque (default '原创')."
+          },
+          "signature_text": {
+            "type": "string",
+            "description": "Optional subtle bottom-left author signature strip on the vertical plaque overlay."
+          },
+          "plaque_style": {
+            "type": "string",
+            "enum": [
+              "xuan_paper",
+              "dark_gold",
+              "minimal_ink"
+            ],
+            "description": "Visual theme for the vertical Chinese title plaque (default xuan_paper)."
+          },
+          "width": {
+            "type": "integer",
+            "description": "Output canvas width in pixels for generate_vertical_plaque (default 1920)."
+          },
+          "height": {
+            "type": "integer",
+            "description": "Output canvas height in pixels for generate_vertical_plaque or export_dual_versions (default 1080)."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Explicit PNG output file path for generate_vertical_plaque."
+          },
+          "output_dir": {
+            "type": "string",
+            "description": "Destination directory for export_dual_versions and generate_covers."
+          },
+          "place_on_track": {
+            "type": "string",
+            "description": "Optional timeline video track (e.g. 'V2') to automatically import and place the generated vertical plaque overlay onto."
+          },
+          "overlay_track": {
+            "type": "string",
+            "description": "Overlay track name hidden for the clean export and shown for the signed export in export_dual_versions (default 'V2')."
+          },
+          "base_name": {
+            "type": "string",
+            "description": "Base filename stem for export_dual_versions (produces <base>_clean.mp4, <base>_signed.mp4, <base>.room, <base>.dcut)."
+          },
+          "codec": {
+            "type": "string",
+            "enum": [
+              "h264",
+              "hevc",
+              "hevc10",
+              "av1",
+              "av1_10bit",
+              "prores422hq",
+              "prores4444"
+            ],
+            "description": "Video codec for export_dual_versions (default h264)."
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "high",
+              "web"
+            ],
+            "description": "Encoding quality preset for export_dual_versions (default high)."
+          },
+          "loudness": {
+            "type": "number",
+            "description": "Target loudness in LUFS for export_dual_versions (default -14.0)."
+          },
+          "save_projects": {
+            "type": "boolean",
+            "description": "Save editable .room and .dcut project copies alongside dual MP4 outputs (default true)."
+          },
+          "hero_time_sec": {
+            "type": "number",
+            "description": "Timeline timestamp in seconds from which to render the hero frame in generate_covers (default 0.5)."
+          },
+          "ratios": {
+            "type": "array",
+            "description": "Cover aspect ratios to generate in generate_covers (default ['3:4', '4:3', '16:9']).",
+            "items": {
+              "type": "string",
+              "enum": [
+                "3:4",
+                "4:3",
+                "16:9"
+              ]
+            }
+          },
+          "tags": {
+            "type": "array",
+            "description": "Optional topic tags included in platform_publish_drafts.json.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
       }
     }
   ]

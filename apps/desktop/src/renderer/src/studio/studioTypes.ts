@@ -51,6 +51,7 @@ export type WorkspaceMode =
   | 'video'
   | 'image'
   | 'upscale'
+  | 'extras'
   | 'export'
 export type UpscalerEngineId =
   | 'relayvsr_x2'

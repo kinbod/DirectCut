@@ -3756,6 +3756,158 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
         });
     }
 
+    // ---- NEW #147: manage_extras_studio (28 presets, 16MP 2x6 sheet, lossless crop & feathered patch) ----
+    if (name == "manage_extras_studio") {
+        const std::string action = to_lower(trim_str(args.value("action", "status")));
+        static const std::unordered_set<std::string> kValidExtrasActions = {
+            "status", "list_presets", "compile_prompt", "generate_sheet",
+            "crop_cells", "patch_cell", "downscale_sheet", "dispatch_to_shot"
+        };
+        if (kValidExtrasActions.count(action) == 0) {
+            throw ToolError("Invalid action for manage_extras_studio: " + action);
+        }
+
+        if (action == "status") {
+            return json_content({
+                {"ok", true},
+                {"action", "status"},
+                {"headless_mode", true},
+                {"presetCount", 28},
+                {"categories", nlohmann::json::array({"drama", "commercial", "lifelike"})},
+                {"layouts", nlohmann::json::array({"grid_2x6", "acting_1x6_1x6", "single_replace"})},
+                {"supports16mpSupersampling", true},
+                {"supportsLosslessCellPatch", true},
+                {"m4ActingGuardEnabled", true}
+            });
+        }
+
+        if (action == "list_presets") {
+            const std::string cat = to_lower(trim_str(args.value("category", "all")));
+            static const std::vector<std::tuple<std::string, std::string, std::string, std::string>> kPresets = {
+                {"urban_family_drama", "drama", "Urban Life & Family Drama", "grid_2x6"},
+                {"historical_court_drama", "drama", "Historical & Court Intrigue", "grid_2x6"},
+                {"wuxia_xianxia_drama", "drama", "Wuxia & Xianxia Martial World", "grid_2x6"},
+                {"fantasy_mythology_drama", "drama", "Eastern Fantasy & Mythology", "grid_2x6"},
+                {"suspense_crime_drama", "drama", "Suspense & Crime Investigation", "grid_2x6"},
+                {"romance_youth_drama", "drama", "Romance & Youth Campus", "grid_2x6"},
+                {"sitcom_comedy_acting", "drama", "Sitcom & Comedy (Acting Sheet)", "acting_1x6_1x6"},
+                {"scifi_space_opera", "drama", "Sci-Fi & Orbital Crew", "grid_2x6"},
+                {"thriller_mystery_acting", "commercial", "Psychological Thriller (Acting Sheet)", "acting_1x6_1x6"},
+                {"military_espionage_drama", "commercial", "Military & Period Espionage", "grid_2x6"},
+                {"corporate_finance_war", "commercial", "Corporate & Financial Drama", "grid_2x6"},
+                {"haute_fashion_editorial", "commercial", "High-Fashion & Editorial Crew", "grid_2x6"},
+                {"musical_theater_stage", "commercial", "Musical Theater & Stage Ensemble", "grid_2x6"},
+                {"mv_dance_pop_crew", "commercial", "Music Video & Street Dance Crew", "grid_2x6"},
+                {"commercial_lifestyle_ad", "commercial", "Commercial & Lifestyle Ad", "grid_2x6"},
+                {"city_promo_documentary", "commercial", "City Promo & Civic Film", "grid_2x6"},
+                {"night_bbq_streetfood", "lifelike", "Late-Night BBQ & Street Food", "grid_2x6"},
+                {"hospital_er_crew", "lifelike", "Hospital ER Staff & Families", "grid_2x6"},
+                {"retro_hk_cha_chaan_teng", "lifelike", "1990s Hong Kong Cha Chaan Teng", "grid_2x6"},
+                {"sports_stadium_sideline", "lifelike", "Sports Arena, Coaches & Fans", "grid_2x6"},
+                {"courtroom_legal_drama", "lifelike", "Courtroom & Legal Ensemble", "grid_2x6"},
+                {"unfiltered_campus_life", "lifelike", "Unfiltered Real Campus", "grid_2x6"},
+                {"rural_heritage_village", "lifelike", "Rural Heritage & Village Folk", "grid_2x6"},
+                {"international_airport_hub", "lifelike", "International Airport & Travelers", "grid_2x6"},
+                {"livehouse_indie_night", "lifelike", "Livehouse & Indie Night Crowd", "grid_2x6"},
+                {"rescue_field_expedition", "lifelike", "Rescue & Field Expedition Team", "grid_2x6"},
+                {"cantonese_kitchen_brigade", "lifelike", "Cantonese Kitchen Brigade", "grid_2x6"},
+                {"silver_generation_seniors", "lifelike", "Silver Generation Seniors (65-85)", "grid_2x6"}
+            };
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& [id, pcat, title, lay] : kPresets) {
+                if (cat != "all" && !cat.empty() && pcat != cat) continue;
+                arr.push_back({{"id", id}, {"category", pcat}, {"nameEn", title}, {"recommendedLayout", lay}});
+            }
+            return json_content({
+                {"ok", true},
+                {"action", "list_presets"},
+                {"headless_mode", true},
+                {"total", arr.size()},
+                {"presets", arr}
+            });
+        }
+
+        if (action == "compile_prompt") {
+            const std::string preset_id = trim_str(args.value("preset_id", "urban_family_drama"));
+            const std::string layout = to_lower(trim_str(args.value("layout_mode", "grid_2x6")));
+            const std::string model = to_lower(trim_str(args.value("model", "h3_image")));
+            const std::string res = to_lower(trim_str(args.value("resolution", model == "h3_image" ? "16mp" : "2k")));
+            const bool lifelike = args.value("lifelike_skin", true);
+            const bool has_ref = !trim_str(args.value("style_ref_asset_id", "")).empty();
+            const std::string extra = trim_str(args.value("extra_notes", ""));
+
+            int w = 5472, h = 3072;
+            std::string eff_res = res;
+            if (model != "h3_image" && (res == "16mp" || res == "4k")) {
+                w = 2048; h = 1152; eff_res = "2k";
+            } else if (res == "4k") {
+                w = 2688; h = 1536;
+            } else if (res == "2k") {
+                w = 2048; h = 1152;
+            }
+
+            std::string prompt =
+                (layout == "acting_1x6_1x6"
+                    ? "Seamless 2-row by 6-column acting reference sheet (1x6 full-body + 1x6 matching expression close-ups, zero borders, zero text, neutral light-gray studio backdrop) for "
+                    : (layout == "single_replace"
+                        ? "Single background-extra replacement portrait matching uniform neutral light-gray studio backdrop for "
+                        : "Seamless 2-row by 6-column background-extras casting contact sheet showing 12 distinct ordinary people (zero borders, zero text, uniform neutral light-gray studio backdrop) for ")) +
+                preset_id + ".";
+            if (lifelike) {
+                prompt += " Lifelike natural skin pores, authentic age creases, semi-matte cheeks, relaxed 10-20 degree natural shoulder angle, zero airbrushed influencer symmetry.";
+            }
+            if (has_ref) {
+                prompt += " STYLE-ONLY REFERENCE LOCK: match grain and lighting only; DO NOT copy reference person face, hair or outfit.";
+            }
+            if (!extra.empty()) {
+                prompt += " " + extra;
+            }
+
+            nlohmann::json sanitized = nlohmann::json::array();
+            auto scrub = [&](const std::string& needle, const std::string& repl) {
+                std::string low = to_lower(prompt);
+                std::size_t pos = low.find(needle);
+                if (pos != std::string::npos) {
+                    sanitized.push_back(needle);
+                    while (pos != std::string::npos) {
+                        prompt.replace(pos, needle.size(), repl);
+                        low = to_lower(prompt);
+                        pos = low.find(needle, pos + repl.size());
+                    }
+                }
+            };
+            scrub("wind-reddened cheeks", "natural even complexion");
+            scrub("rosy cheeks", "natural skin tone");
+            scrub("porcelain skin", "authentic natural skin");
+            scrub("airbrushed", "unretouched");
+
+            return json_content({
+                {"ok", true},
+                {"action", "compile_prompt"},
+                {"headless_mode", true},
+                {"presetId", preset_id},
+                {"layoutMode", layout},
+                {"model", model},
+                {"resolution", eff_res},
+                {"width", w},
+                {"height", h},
+                {"cellWidth", w / 6},
+                {"cellHeight", h / 2},
+                {"m4GuardActive", layout == "acting_1x6_1x6"},
+                {"sanitizedTerms", sanitized},
+                {"prompt", prompt}
+            });
+        }
+
+        return json_content({
+            {"ok", false},
+            {"action", action},
+            {"headless_unsupported", true},
+            {"code", "DESKTOP_BRIDGE_REQUIRED"},
+            {"message", "Action '" + action + "' is executed by the DirectCut Desktop Extras Studio bridge (lossless PNG cell crop/patch, 16MP sheet generation & V3/V4 shot dispatch). Run via DirectCut Desktop or the Desktop HTTP MCP server."}
+        });
+    }
+
     // ---- 38 Unique DirectStudio Tools ----
     if (studio_unique_tool_set().count(name) > 0) {
         const nlohmann::json ds_args = normalize_studio_args(args);

@@ -42,6 +42,40 @@ std::optional<MusicAnalysis> analyze_music_beats(const std::vector<float>& mono_
 /// File-level music beat analyzer with FNV-1a on-disk JSON caching.
 std::optional<MusicAnalysis> analyze_music_file(const std::string& file_path, bool use_cache = true);
 
+struct DrumOnsetCut {
+    int index = 0;
+    double start_sec = 0.0;
+    double end_sec = 0.0;
+    double duration_sec = 0.0;
+    int64_t start_frame = 0;
+    int64_t end_frame = 0;
+    double onset_strength = 0.0;
+};
+
+struct DrumOnsetPlan {
+    bool ok = false;
+    bool drum_mode = false;
+    bool used_fallback_grid = false;
+    double fps = 24.0;
+    double audio_duration_sec = 0.0;
+    double analyzed_duration_sec = 0.0;
+    double intro_skipped_sec = 0.0;
+    double estimated_bpm = 120.0;
+    double max_frame_snap_error_frames = 0.0;
+    std::vector<DrumOnsetCut> cuts;
+    std::string note;
+};
+
+/// Detects low-frequency kick / snare percussive transients (optimized for isolated YuE2 drum stems or mixed BGM),
+/// skips silent/drumless intros, enforces `min_shot_sec`, and snaps every cut boundary to exact `1/fps` frames.
+DrumOnsetPlan plan_drum_onset_cuts(
+    const std::string& file_path,
+    double max_duration_sec = 30.0,
+    double fps = 24.0,
+    double min_shot_sec = 0.70,
+    bool drum_mode = false
+);
+
 // ============================================================================
 // 2. Video / Photo 7-Dimension Quality Scoring & Best Moments
 // ============================================================================

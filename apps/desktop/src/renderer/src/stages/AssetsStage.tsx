@@ -25,6 +25,9 @@ const LazyUpscaleStudioView = React.lazy(() =>
 const LazyVoiceStudioView = React.lazy(() =>
   import('../studio/components/VoiceStudioView').then((m) => ({ default: m.VoiceStudioView }))
 )
+const LazyExtrasStudioView = React.lazy(() =>
+  import('../studio/components/ExtrasStudioView').then((m) => ({ default: m.ExtrasStudioView }))
+)
 
 export interface AssetsStageProps {
   language: AppLanguage
@@ -382,6 +385,38 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
     )
   }
 
+  if (subMode === 'mode-extras') {
+    return (
+      <StudioI18nProvider lang={language}>
+        <div className="dc-stage-page" data-testid="stage-view-extras">
+          <StageToolbar
+            testId="assets-stage-toolbar"
+            left={
+              <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                {zh
+                  ? '群众演员工坊：28 大影视垂类 16MP 2×6 活人母表 · 无损单格精裁回贴 · V3/V4 分流推镜'
+                  : 'Extras Casting Studio: 28 presets · 16MP 2x6 lifelike sheets · lossless cell crop/patch · V3/V4 dispatch'}
+              </span>
+            }
+          />
+          {renderTelaGate()}
+          <Suspense fallback={<div className="stage-loading-shell" style={{ flex: 1, minHeight: 0 }} />}>
+            <LazyExtrasStudioView
+              lang={language}
+              assets={studio.assets}
+              shots={studio.shots}
+              selectedShotId={studio.selectedShot?.id}
+              onRefreshState={studio.refreshState}
+              onNavigateImageStudio={() => onNavigateSubMode('mode-image')}
+              onNavigateVideoStudio={() => onNavigateSubMode('mode-video')}
+              onNotify={onNotify}
+            />
+          </Suspense>
+        </div>
+      </StudioI18nProvider>
+    )
+  }
+
   // Default: mode-assets (Unified Reference Assets + DirectCut Editing Media Library)
   const importItems: ImportMenuItem[] =
     sourceTab === 'reference'
@@ -409,6 +444,13 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
             icon: 'palette',
             testId: 'btn-assets-goto-image',
             onSelect: () => onNavigateSubMode('mode-image')
+          },
+          {
+            key: 'extras',
+            label: zh ? '群演工坊 (2×6)' : 'Extras Studio (2×6)',
+            icon: 'grid',
+            testId: 'btn-assets-goto-extras',
+            onSelect: () => onNavigateSubMode('mode-extras')
           }
         ]
       : [

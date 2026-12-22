@@ -1,0 +1,774 @@
+{
+  "project": {
+    "assets": [
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "9652CD02-80D7-4551-861A-B09C85A8A548",
+        "kind": "video",
+        "name": "case9_drama_01_historical.mp4",
+        "path": "{{CASES_MEDIA}}/case9_drama_01_historical.mp4",
+        "relativePath": "../media/case9_drama_01_historical.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "A233D64F-7D83-4E18-B551-BA17D7497E36",
+        "kind": "video",
+        "name": "case9_drama_02_mythology.mp4",
+        "path": "{{CASES_MEDIA}}/case9_drama_02_mythology.mp4",
+        "relativePath": "../media/case9_drama_02_mythology.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "311A3B95-C4AA-43E1-8CA3-C77F2266A903",
+        "kind": "video",
+        "name": "case9_drama_03_suspense.mp4",
+        "path": "{{CASES_MEDIA}}/case9_drama_03_suspense.mp4",
+        "relativePath": "../media/case9_drama_03_suspense.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "8BF54D5F-44D4-4908-B717-4CD502613219",
+        "kind": "video",
+        "name": "case9_drama_04_scifi.mp4",
+        "path": "{{CASES_MEDIA}}/case9_drama_04_scifi.mp4",
+        "relativePath": "../media/case9_drama_04_scifi.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "F1D203EB-6495-4292-8695-15C87732488A",
+        "kind": "video",
+        "name": "case9_drama_05_corporate.mp4",
+        "path": "{{CASES_MEDIA}}/case9_drama_05_corporate.mp4",
+        "relativePath": "../media/case9_drama_05_corporate.mp4",
+        "width": 960
+      }
+    ],
+    "audioTracks": [
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "256464B9-1AEF-4C75-979B-793DED51D574",
+        "kind": "audio",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "clips": [
+      {
+        "assetID": "9652CD02-80D7-4551-861A-B09C85A8A548",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "F20E0DC6-CEC5-4E81-86B5-A5E677CF606A",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "788D1419-F611-4C4B-863B-C7E877FBD27E",
+        "kind": "video",
+        "linkID": "BBBBD656-6A06-48F4-BC65-FF4A6AF51036",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B"
+      },
+      {
+        "assetID": "9652CD02-80D7-4551-861A-B09C85A8A548",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "7786C548-4053-4B31-A5F0-4ED15DD9044A",
+        "kind": "audio",
+        "linkID": "BBBBD656-6A06-48F4-BC65-FF4A6AF51036",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "256464B9-1AEF-4C75-979B-793DED51D574"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "AF647B2F-E181-408E-A8C7-129C01AD165F",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0.15,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "古装历史 / 朝堂权谋群演",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "624B334F-DAE8-46A4-B14B-72B23F9295C6"
+      },
+      {
+        "assetID": "A233D64F-7D83-4E18-B551-BA17D7497E36",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "99A5F7AB-F517-4300-B815-277EC1181664",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "1991B8A3-8005-4A0C-A7CF-19C1953E48E9",
+        "kind": "video",
+        "linkID": "9C332F5D-29F5-4BB0-A0CF-494F2CAB540C",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.1667,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B"
+      },
+      {
+        "assetID": "A233D64F-7D83-4E18-B551-BA17D7497E36",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "A66230A8-5931-47EE-9BF7-CE178291A395",
+        "kind": "audio",
+        "linkID": "9C332F5D-29F5-4BB0-A0CF-494F2CAB540C",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.1667,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "256464B9-1AEF-4C75-979B-793DED51D574"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "99D07DA4-D86F-47C7-B5B2-10AF9D358AEE",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.3167,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "东方玄幻 / 神话市集群像",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "624B334F-DAE8-46A4-B14B-72B23F9295C6"
+      },
+      {
+        "assetID": "311A3B95-C4AA-43E1-8CA3-C77F2266A903",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "20D0E40F-E1B9-45B4-898E-7530BEFDD41D",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "75E23E36-6AB4-4DB8-9344-16E752D7E46B",
+        "kind": "video",
+        "linkID": "FC74E82A-E039-4EB5-B3AE-D7BFF33E7325",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.3334,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B"
+      },
+      {
+        "assetID": "311A3B95-C4AA-43E1-8CA3-C77F2266A903",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "DBC65442-02C7-4E9E-8023-BD02F9CE819F",
+        "kind": "audio",
+        "linkID": "FC74E82A-E039-4EB5-B3AE-D7BFF33E7325",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.3334,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "256464B9-1AEF-4C75-979B-793DED51D574"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "39582C5C-3F8C-4271-807D-567930344D8D",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.4834,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "都市悬疑 / 刑侦涉案群演",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "624B334F-DAE8-46A4-B14B-72B23F9295C6"
+      },
+      {
+        "assetID": "8BF54D5F-44D4-4908-B717-4CD502613219",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "982FB326-5F90-4995-B3EA-2AAACD4FCAFF",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "0625A8FC-7183-4BD7-A325-6673697E7E17",
+        "kind": "video",
+        "linkID": "AD7A955A-881B-492E-8DFA-49ED3CC91D76",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.5001,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B"
+      },
+      {
+        "assetID": "8BF54D5F-44D4-4908-B717-4CD502613219",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "A63059B1-017C-4272-941D-0168E1B9DB2C",
+        "kind": "audio",
+        "linkID": "AD7A955A-881B-492E-8DFA-49ED3CC91D76",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.5001,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "256464B9-1AEF-4C75-979B-793DED51D574"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "884271E6-13F1-4E7B-896E-2C2D9B9325F7",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.6501,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "硬核科幻 / 星际空间站船员",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "624B334F-DAE8-46A4-B14B-72B23F9295C6"
+      },
+      {
+        "assetID": "F1D203EB-6495-4292-8695-15C87732488A",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "91C45017-C4FA-4CA6-82A7-0A9C1E8948D7",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "66687E59-D698-493D-8FD9-8A02B6FD6491",
+        "kind": "video",
+        "linkID": "4308B245-82C5-4192-827D-1172471884E0",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.6668,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B"
+      },
+      {
+        "assetID": "F1D203EB-6495-4292-8695-15C87732488A",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "CF0D61B5-F95B-4D8D-9C03-8A1D6F597729",
+        "kind": "audio",
+        "linkID": "4308B245-82C5-4192-827D-1172471884E0",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.6668,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "256464B9-1AEF-4C75-979B-793DED51D574"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "2E101837-7C58-4393-AF76-CA30B9A65C3C",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.8168,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "现代商战 / 职场金融西装群像",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "624B334F-DAE8-46A4-B14B-72B23F9295C6"
+      }
+    ],
+    "fps": 24,
+    "height": 1080,
+    "markers": [
+      {
+        "id": "71647160-A17A-4248-8DCF-D7A0885FBE21",
+        "name": "01 古装权谋",
+        "time": 0,
+        "tint": "yellow"
+      },
+      {
+        "id": "79C52557-D414-4247-8B4F-297360A5D01F",
+        "name": "02 玄幻神话",
+        "time": 5.1667,
+        "tint": "green"
+      },
+      {
+        "id": "63EBA0A8-E198-410F-8A20-B1BE1AB5F694",
+        "name": "03 悬疑刑侦",
+        "time": 10.3334,
+        "tint": "blue"
+      },
+      {
+        "id": "8269E66D-8476-46A1-90B6-8C6ABFD30B8C",
+        "name": "04 科幻轨站",
+        "time": 15.5001,
+        "tint": "purple"
+      },
+      {
+        "id": "1876AE30-7C85-4264-9C0D-58DAF79EA457",
+        "name": "05 商战金融",
+        "time": 20.6668,
+        "tint": "red"
+      }
+    ],
+    "settingsLocked": true,
+    "videoTracks": [
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "9DF14FCF-E185-427E-AAFB-4FE86BD4D82B",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "624B334F-DAE8-46A4-B14B-72B23F9295C6",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "width": 1920
+  },
+  "version": 1
+}

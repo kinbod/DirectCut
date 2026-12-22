@@ -1,0 +1,919 @@
+{
+  "project": {
+    "assets": [
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "0B3A4D9A-9E7E-444F-B69D-B4F8AE8CE0D9",
+        "kind": "video",
+        "name": "case8_extras_01_night_bbq.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_01_night_bbq.mp4",
+        "relativePath": "../media/case8_extras_01_night_bbq.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "49221A2B-F9E7-4C41-B8C2-79CEC140501F",
+        "kind": "video",
+        "name": "case8_extras_02_hospital_er.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_02_hospital_er.mp4",
+        "relativePath": "../media/case8_extras_02_hospital_er.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "FDA7A30D-C9D8-4DCB-9213-1E01A61B05EB",
+        "kind": "video",
+        "name": "case8_extras_03_retro_cafe.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_03_retro_cafe.mp4",
+        "relativePath": "../media/case8_extras_03_retro_cafe.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "DAC2FB98-51D4-424B-9C9C-AD262C8CF5C8",
+        "kind": "video",
+        "name": "case8_extras_04_livehouse.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_04_livehouse.mp4",
+        "relativePath": "../media/case8_extras_04_livehouse.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "2ADD7E31-E2A1-456A-BD91-7BB5F616EBD3",
+        "kind": "video",
+        "name": "case8_extras_05_kitchen.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_05_kitchen.mp4",
+        "relativePath": "../media/case8_extras_05_kitchen.mp4",
+        "width": 960
+      },
+      {
+        "duration": 5.1667,
+        "fps": 24,
+        "hasAudio": true,
+        "height": 540,
+        "id": "EAD8FEF2-2D1B-4EC4-835F-91A1641EB6CA",
+        "kind": "video",
+        "name": "case8_extras_06_seniors.mp4",
+        "path": "{{CASES_MEDIA}}/case8_extras_06_seniors.mp4",
+        "relativePath": "../media/case8_extras_06_seniors.mp4",
+        "width": 960
+      }
+    ],
+    "audioTracks": [
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D",
+        "kind": "audio",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "clips": [
+      {
+        "assetID": "0B3A4D9A-9E7E-444F-B69D-B4F8AE8CE0D9",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "FA8FF5B6-DACA-4E35-BCD5-39FBDD2D04F8",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "25AD0E08-A90D-474F-A91B-53D5C5BA3CBD",
+        "kind": "video",
+        "linkID": "9628AE49-F79E-4FC8-956A-D038850A49D2",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "0B3A4D9A-9E7E-444F-B69D-B4F8AE8CE0D9",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "4655E5A1-2456-498E-8745-39D70F775F19",
+        "kind": "audio",
+        "linkID": "9628AE49-F79E-4FC8-956A-D038850A49D2",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "FBC73302-FAF2-4343-A7D2-F50453FF3967",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 0.15,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "深夜烧烤摊 · 活人感群演实拍",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      },
+      {
+        "assetID": "49221A2B-F9E7-4C41-B8C2-79CEC140501F",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "C6DA1237-B4B1-4CCD-BDDC-CA1058D67F16",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "FAA8BB60-0986-40A0-A948-BDAD75D81005",
+        "kind": "video",
+        "linkID": "67B765E6-F949-4475-82BD-66C9DC30BA1D",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.1667,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "49221A2B-F9E7-4C41-B8C2-79CEC140501F",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "D37BA340-0380-44C5-AA61-1B1707839953",
+        "kind": "audio",
+        "linkID": "67B765E6-F949-4475-82BD-66C9DC30BA1D",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.1667,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "702A5AFB-C8B6-4905-92B7-F5428870DCD4",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 5.3167,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "医院急诊室 · 医护与家属群像",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      },
+      {
+        "assetID": "FDA7A30D-C9D8-4DCB-9213-1E01A61B05EB",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "FDF743DA-30F6-42D4-B5C0-A4224534ECD1",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "D73844BC-1EF1-44E3-9491-206292A01ED7",
+        "kind": "video",
+        "linkID": "32336607-C847-40FD-8213-CE257DBD1852",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.3334,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "FDA7A30D-C9D8-4DCB-9213-1E01A61B05EB",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "B1DAD33F-C7D8-4735-A22B-99F0BDDB1AAB",
+        "kind": "audio",
+        "linkID": "32336607-C847-40FD-8213-CE257DBD1852",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.3334,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "9B9EDE8A-9889-4EC8-89A5-1A68A8210BB4",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 10.4834,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "90s 港风茶餐厅 · 复古胶片质感",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      },
+      {
+        "assetID": "DAC2FB98-51D4-424B-9C9C-AD262C8CF5C8",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "071F52FF-7540-46AA-9820-F7B92145D409",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "D1110B57-A0B9-495C-9AFB-22C9A68EC4FA",
+        "kind": "video",
+        "linkID": "79ACF2B6-BC12-406F-B6BB-BA40036E077B",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.5001,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "DAC2FB98-51D4-424B-9C9C-AD262C8CF5C8",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "FA76C95D-D1CB-49CF-BB6D-34EE126881F0",
+        "kind": "audio",
+        "linkID": "79ACF2B6-BC12-406F-B6BB-BA40036E077B",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.5001,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "9B9D819E-8A7F-4C7F-9252-E7AA7BBF551E",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 15.6501,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "Livehouse 夜场 · 真实乐迷人群",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      },
+      {
+        "assetID": "2ADD7E31-E2A1-456A-BD91-7BB5F616EBD3",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "A26E73CF-09B0-46B7-9B86-46A4B0D08946",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "7CAB292E-0F4C-4DA6-822D-B879F37EBE27",
+        "kind": "video",
+        "linkID": "2EA1C1A5-9EAF-4F57-ACFF-0A2ABC04540F",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.6668,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "2ADD7E31-E2A1-456A-BD91-7BB5F616EBD3",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "D9DAE90D-AEC1-4A42-B9A7-6557691A7754",
+        "kind": "audio",
+        "linkID": "2EA1C1A5-9EAF-4F57-ACFF-0A2ABC04540F",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.6668,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "71D6F2FD-EFD4-46D0-AF39-A73FB7062C17",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 20.8168,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "粤菜酒楼后厨 · 烟火厨师班底",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      },
+      {
+        "assetID": "EAD8FEF2-2D1B-4EC4-835F-91A1641EB6CA",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "19A2C44D-4A60-4C4E-9EF5-7250A69730D4",
+            "intensity": 1,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.02,
+              "desharpen": 0.14,
+              "grain": 0.011,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0,
+        "id": "46B93DD3-7AC1-4D69-BC7A-0B34B4979D6E",
+        "kind": "video",
+        "linkID": "880D60A3-DB2A-458E-8DAB-227FF1A53CDB",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 25.8335,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "6762E24C-F7D8-4708-A923-EF49EEF4FECB"
+      },
+      {
+        "assetID": "EAD8FEF2-2D1B-4EC4-835F-91A1641EB6CA",
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 5.1667,
+        "fadeIn": 0.08,
+        "fadeOut": 0.08,
+        "gainDB": 0,
+        "id": "9718B24F-EF39-4834-AD1C-EBBE676BDE16",
+        "kind": "audio",
+        "linkID": "880D60A3-DB2A-458E-8DAB-227FF1A53CDB",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 25.8335,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 72,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "3F1EBC7B-D8B8-44B2-925E-EEB20F59014D"
+      },
+      {
+        "color": {
+          "a": 1,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 4.8667,
+        "fadeIn": 0.15,
+        "fadeOut": 0.15,
+        "gainDB": 0,
+        "id": "F564B4A3-6192-409B-992F-ED1E18021EF1",
+        "kind": "text",
+        "sourceStart": 0,
+        "speed": 1,
+        "start": 25.9835,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1,
+              "b": 0,
+              "g": 0,
+              "r": 0
+            },
+            "on": true,
+            "opacity": 0.58,
+            "paddingX": 28,
+            "paddingY": 12,
+            "radius": 18
+          },
+          "bold": true,
+          "color": {
+            "a": 1,
+            "b": 1,
+            "g": 1,
+            "r": 1
+          },
+          "fontName": "Noto Sans SC",
+          "size": 38,
+          "string": "65–85 岁银发群像 · 真实皱纹肌理",
+          "x": 0.5,
+          "y": 0.87
+        },
+        "trackID": "E4B2EB68-573D-4130-A12A-2787E232FDCA"
+      }
+    ],
+    "fps": 24,
+    "height": 1080,
+    "markers": [
+      {
+        "id": "5D9AEF5B-BB2A-4C75-83A0-56154A774365",
+        "name": "01 深夜烧烤",
+        "time": 0,
+        "tint": "yellow"
+      },
+      {
+        "id": "818FACD1-B67A-4704-9E41-83E373EE32E9",
+        "name": "02 急诊室",
+        "time": 5.1667,
+        "tint": "green"
+      },
+      {
+        "id": "4CF8F910-5D7A-4709-B666-DE68A6AABC1B",
+        "name": "03 港风冰室",
+        "time": 10.3334,
+        "tint": "blue"
+      },
+      {
+        "id": "EEF2D444-3828-453D-8DF8-9E870D199320",
+        "name": "04 Livehouse",
+        "time": 15.5001,
+        "tint": "purple"
+      },
+      {
+        "id": "95EB12EB-A3AF-43E9-89D1-5F38C35F9500",
+        "name": "05 粤菜后厨",
+        "time": 20.6668,
+        "tint": "red"
+      },
+      {
+        "id": "7D28D7E2-620D-4230-BDFB-0C890A61BE2F",
+        "name": "06 银发公园",
+        "time": 25.8335,
+        "tint": "orange"
+      }
+    ],
+    "settingsLocked": true,
+    "videoTracks": [
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "6762E24C-F7D8-4708-A923-EF49EEF4FECB",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "duckDB": -12,
+        "gainDB": 0,
+        "hidden": false,
+        "id": "E4B2EB68-573D-4130-A12A-2787E232FDCA",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "width": 1920
+  },
+  "version": 1
+}

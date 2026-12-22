@@ -4,18 +4,18 @@
 
 # DirectCut
 
-**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 · 전용 음악 스튜디오 & 4K60 전문 NLE 단일 데스크톱 앱 —— 7단계 워크벤치(`Ctrl+1–7`), 신규 전용 음악 제작 페이지(중앙 세리프 송북 캔버스 · AI 작사/운율 다듬기 · 클래식 8종 코드 진행 Web Audio 시연 · 회전 바이닐 파형 플레이어 · 560px 슬라이드오버 6-스템 M/S 믹서 / ABC 소프트신스 / 가사 정렬 & MV 드로어), 음반급 AI MV 엔진(`#142–145`) · 보컬 VAD 어택 흡착 / `Qwen3-ForcedAligner 0.6B`, OFL 본고딕/본명조 SC 4대 장르 타이포그래피 & 내장 폰트 관리자(`#146`), 5D 포렌식 시각 QA, 로컬 보이스·성문 스튜디오, 리얼 인물 광학 WGSL 팩, 2D 탑다운 블로킹, Overnight Batch Hunt, Website Sizzle(`#141`), 타임라인 제자리 생성 편집(`#140`), 멀티 Agent 크루 & 단일 GPU 직렬 락, 차세대 캔버스 `v2.5`, 146개 통합 MCP(`:47920` · `?compact=1` ~55% 토큰 절감), 26 템플릿 + Agent-Remix, 외부 Tela `v0.5.26` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너.**
+**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 · 전용 음악 스튜디오 & 4K60 전문 NLE 단일 데스크톱 앱 —— 7단계 워크벤치(`Ctrl+1–7`), 신규 엑스트라 캐스팅 스튜디오(`#147` · 28개 프리셋 · 16MP `2×6`/`1×6+1×6` 리얼 인물 시트 · `M4` 가드 · `PSNR=∞` 무손실 단일 셀 교체), 비트 온셋 드럼 락 컷(`#27 beat_onset_cut`) & 산업 납품 팩(`#148` · 블라인드 검수 · 세로 한자 현판 · 클린/서명 듀얼 익스포트 · 3비율 커버), 전용 음악 제작 페이지(중앙 세리프 송북 캔버스 · AI 작사/운율 다듬기 · 클래식 8종 코드 진행 Web Audio 시연 · 회전 바이닐 파형 플레이어 · 560px 슬라이드오버 6-스템 M/S 믹서 / ABC 소프트신스 / 가사 정렬 & MV 드로어), 음반급 AI MV 엔진(`#142–145`) · 보컬 VAD 어택 흡착 / `Qwen3-ForcedAligner 0.6B`, OFL 본고딕/본명조 SC 4대 장르 타이포그래피 & 내장 폰트 관리자(`#146`), 5D 포렌식 시각 QA, 로컬 보이스·성문 스튜디오, 리얼 인물 광학 WGSL 팩 & 엄선 9개 케이스 + 내장 엑스트라 샘플 시트 5종, 2D 탑다운 블로킹, Overnight Batch Hunt, Website Sizzle(`#141`), 타임라인 제자리 생성 편집(`#140`), 멀티 Agent 크루 & 단일 GPU 직렬 락, 차세대 캔버스 `v2.5`, 148개 통합 MCP(`:47920` · `?compact=1` ~55% 토큰 절감), 26 템플릿 + Agent-Remix, 외부 Tela `v0.5.26` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너.**
 
-[![Version v2.8.1](https://img.shields.io/badge/Version-v2.8.1-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
-[![MCP Tools 146/146](https://img.shields.io/badge/MCP%20Tools-146%2F146%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
+[![Version v2.9.0](https://img.shields.io/badge/Version-v2.9.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0)
+[![MCP Tools 148/148](https://img.shields.io/badge/MCP%20Tools-148%2F148%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
 [![7-Stage Unified App](https://img.shields.io/badge/Workflow-7--Stage%20Video%20%2B%20Music%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-ko)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-ko)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v2.8.1 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) ·
+[v2.9.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0) ·
 [로컬 AI 제작 활성화 (Tela)](#tela-ai-production-ko) ·
 [AI 편집 데모](#demo-ko) ·
 [30초 빠른 시작 (135 MCP)](#quickstart-ko) ·
@@ -109,15 +109,15 @@ DirectCut `v2.0.0`은 **영상 편집**과 **대용량 생성형 AI 추론**을 
 
 ## 🚀 빠른 시작: 다운로드 & 30초 만에 AI 연결 (135 MCP)
 
-### 1. DirectCut `v2.8.1` 다운로드 (Windows x64)
+### 1. DirectCut `v2.9.0` 다운로드 (Windows x64)
 
 별도의 Python 환경, 수동 FFmpeg 설치, 컴파일러 없이 바로 실행됩니다. 동적 링크된 **FFmpeg 9.1(GNU LGPL v3.0)**, `wgpu_native.dll`, 선언형 WGSL 패키지, `tela-catalog.json`, 30종 CC0 오디오 에셋, `directcut-cli.exe`가 포함되어 있습니다(**Tela 바이너리 및 모델 가중치 미포함**).
 
 | 패키지 | 추천 대상 | 다운로드 |
 |---|---|---|
-| **Windows x64 설치 버전 (NSIS Setup)** | 일반 데스크톱 사용, 시작 메뉴 등록 및 `.room`/`.dcut`/`.dstudio` 연결 | [**`DirectCut-2.8.1-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) (`169.61 MiB`) |
-| **Windows x64 포터블 버전 (Portable)** | 설치 없는 단일 실행 파일 | [**`DirectCut-2.8.1-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) (`152.97 MiB`) |
-| **체크섬 및 업데이트 메타데이터** | 다운로드 무결성 검증 (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**릴리스 에셋 전체 보기**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) |
+| **Windows x64 설치 버전 (NSIS Setup)** | 일반 데스크톱 사용, 시작 메뉴 등록 및 `.room`/`.dcut`/`.dstudio` 연결 | [**`DirectCut-2.9.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0) (`181.73 MiB`) |
+| **Windows x64 포터블 버전 (Portable)** | 설치 없는 단일 실행 파일 | [**`DirectCut-2.9.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0) (`165.03 MiB`) |
+| **체크섬 및 업데이트 메타데이터** | 다운로드 무결성 검증 (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**릴리스 에셋 전체 보기**](https://github.com/superfang-119/DirectCut/releases/tag/v2.9.0) |
 
 > **미서명 빌드 안내:** 현재 `v2.0.0` Windows 설치 파일은 `--unsigned` 모드로 빌드되었습니다. `SHA256SUMS.txt` 해시를 확인한 뒤 SmartScreen 표시 시 **추가 정보 → 실행**을 선택하세요. macOS / Linux CI는 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)에 구성되어 있습니다.
 

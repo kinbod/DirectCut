@@ -15,6 +15,7 @@ export type ShellSubModeId =
   | 'mode-upscale'
   | 'mode-music'
   | 'mode-voice'
+  | 'mode-extras'
   | 'mode-canvas'
   | 'mode-director3d'
   | 'mode-interactive'
@@ -145,6 +146,16 @@ export const SHELL_STAGES: StageDef[] = [
         labelEn: 'Voice Studio',
         titleZh: 'VoxCPM2 48kHz 捏音色/克隆、IndexTTS 2.5 控演绎、Voice QC 与角色声纹锁',
         titleEn: 'VoxCPM2 48kHz voice design/clone, IndexTTS 2.5 emotion control, Voice QC & Bible lock',
+        requiresAi: true
+      },
+      {
+        id: 'mode-extras',
+        stage: 'assets',
+        icon: 'grid',
+        labelZh: '群演工坊',
+        labelEn: 'Extras Studio',
+        titleZh: '28 大垂类活人群演 16MP 2×6 母表生成、无损单格精裁回贴与 V3/V4 推镜',
+        titleEn: '28-genre lifelike background extras 16MP 2x6 sheets, lossless crop/patch & V3/V4 dispatch',
         requiresAi: true
       }
     ]

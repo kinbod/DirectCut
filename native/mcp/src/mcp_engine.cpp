@@ -1915,8 +1915,9 @@ nlohmann::json McpEngine::execute_tool_locked(
         if (args.contains("subview") && args["subview"].is_string()) {
             const std::string v = to_lower(trim_str(args["subview"].get<std::string>()));
             if (v != "storyboard" && v != "canvas" && v != "stage3d" && v != "interactive" &&
-                v != "adapt" && v != "sculta" && v != "localize") {
-                throw ToolError("subview is storyboard, canvas, stage3d, interactive, adapt, sculta or localize.");
+                v != "adapt" && v != "sculta" && v != "localize" &&
+                v != "assets" && v != "image" && v != "upscale" && v != "voice" && v != "extras") {
+                throw ToolError("subview is storyboard, canvas, stage3d, interactive, adapt, sculta, localize, assets, image, upscale, voice or extras.");
             }
             patch["subview"] = v;
         }

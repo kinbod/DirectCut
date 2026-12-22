@@ -158,6 +158,8 @@ export type CaseLibraryId =
   | 'case5_alpine_hdr_headless'
   | 'case6_lifelike_ccd_night'
   | 'case7_lifelike_diverse_people'
+  | 'case8_extras_lifelike_showcase'
+  | 'case9_extras_drama_genres'
 
 export interface CaseLibraryItem {
   id: CaseLibraryId

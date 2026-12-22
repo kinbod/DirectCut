@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.8.1' as const
-export const MCP_SSOT_TOOL_COUNT = 146 as const
+export const MCP_SSOT_VERSION = '2.9.0' as const
+export const MCP_SSOT_TOOL_COUNT = 148 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = 'f09ce86919218fd4e689f39d7dc9c01d470c8d47786c49dfca96d161454fcc3a' as const
+export const MCP_SSOT_SHA256 = 'cf2d1b63c19d2ae3a356a3ec235bffb7b399381ece486ddf34fdee5c4857fcf7' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -190,6 +190,8 @@ export type McpToolName =
   | 'build_mv_pipeline'
   | 'forensic_qa_repair'
   | 'manage_fonts'
+  | 'manage_extras_studio'
+  | 'manage_delivery_pack'
 
 export interface McpSsotToolMeta {
   readonly index: number
@@ -503,10 +505,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Auto edit',
     category: 'ai',
     group: 'edit',
-    description: 'Builds a whole cut automatically from library media, or fits a short BGM clip seamlessly onto timeline bars (action=fit_bgm_bars).',
+    description: 'Builds a whole cut automatically from library media, fits a short BGM clip to timeline bars (action=fit_bgm_bars), or performs frame-locked percussive onset hard-cutting driven by BGM or an isolated YuE2 drum stem (action=beat_onset_cut).',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['target_seconds', 'action', 'audio_clip_id', 'target_duration', 'bpm', 'beats_per_bar', 'crossfade_sec', 'outro_fade_sec']
+    paramNames: ['target_seconds', 'action', 'audio_clip_id', 'audio_asset_id', 'drum_stem_path', 'drum_asset_id', 'video_asset_ids', 'min_shot_sec', 'max_duration_sec', 'snap_fps', 'bgm_gain_db', 'mute_source_audio', 'plan_only', 'target_duration', 'bpm', 'beats_per_bar', 'crossfade_sec', 'outro_fade_sec']
   },
   {
     index: 28,
@@ -1816,6 +1818,28 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     readOnlyHint: false,
     requiredParams: ['action'],
     paramNames: ['action', 'font_id', 'pack_id', 'task_id', 'path', 'mirror', 'custom_base_url']
+  },
+  {
+    index: 147,
+    name: 'manage_extras_studio',
+    title: 'Manage Extras Casting Studio (28 presets, 16MP 2x6 sheet, lossless crop & feathered patch)',
+    category: 'studio',
+    group: 'studio',
+    description: 'Background-extras casting studio across 28 film/TV/commercial presets: two-layer lifelike prompt compilation with toxic-word sanitization, 16MP (5472x3072) 2x6 or 1x6+1x6 acting contact sheets, lossless single-cell cropping with <=1024px 16-aligned Ref2VA cards, bit-exact single-cell feathered patch-grid (PSNR=inf on untouched cells), M4 acting-pair safety guard, and V3 Ref2VA / V4 I2VA shot dispatch.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'preset_id', 'category', 'query', 'layout_mode', 'model', 'resolution', 'lifelike_skin', 'sunlit_default', 'style_ref_asset_id', 'name', 'prompt', 'extra_notes', 'sheet_path', 'sheet_asset_id', 'cells', 'cell_id', 'replace_description', 'target_cell_framing', 'patch_image_path', 'feather_px', 'inset_ratio', 'generate_ref2va_copy', 'auto_import', 'target_width', 'target_height', 'dispatch_mode', 'asset_ids', 'shot_id', 'shot_title', 'seed', 'steps', 'upscaler', 'merge_vertical_acting_column']
+  },
+  {
+    index: 148,
+    name: 'manage_delivery_pack',
+    title: 'Blind review gate, vertical Chinese plaque overlay, dual clean/signed export & multi-ratio covers',
+    category: 'export',
+    group: 'export',
+    description: 'Native local delivery & quality-gate engine: zero-context storyboard blind review (catching AI rhetorical questions & hollow filler), parameterized vertical Chinese title-plaque transparent PNG overlay, one-click dual clean/signed MP4 export from one editable .room/.dcut project, and automated 3:4 / 4:3 / 16:9 multi-ratio cover + 4-platform publish draft packaging.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'title', 'subtitle', 'text', 'shots', 'max_chars_per_shot', 'vertical_text', 'seal_text', 'signature_text', 'plaque_style', 'width', 'height', 'output_path', 'output_dir', 'place_on_track', 'overlay_track', 'base_name', 'codec', 'quality', 'loudness', 'save_projects', 'hero_time_sec', 'ratios', 'tags']
   }
 ] as const
 

@@ -44,6 +44,8 @@ export function mapStudioWorkspaceModeToSubMode(mode: WorkspaceMode): ShellSubMo
       return 'mode-image'
     case 'upscale':
       return 'mode-upscale'
+    case 'extras':
+      return 'mode-extras'
     case 'canvas':
       return 'mode-canvas'
     case 'director3d':

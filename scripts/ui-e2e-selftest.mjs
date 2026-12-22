@@ -5803,6 +5803,92 @@ async function runUiSuite(cdp) {
   )
 
   // =========================================================================
+  // 21d. M24: Extras Casting Studio (mode-extras, 28 presets, M4 guard, 1280x800)
+  // =========================================================================
+  let m24NavOk = false
+  let m24PresetsOk = false
+  let m24SanitizeM4Ok = false
+  let m24TabsOk = false
+  let m24NoOverflowOk = false
+  let m24Detail = ''
+  try {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 800,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    await sleep(160)
+    await clickSelector('[data-testid="stage-assets"]')
+    await waitFor(() => getRect('[data-testid="mode-extras"]'), 'M24 mode-extras visible', 8000)
+    await clickSelector('[data-testid="mode-extras"]')
+    await waitFor(() => getRect('[data-testid="view-extras-studio"]'), 'M24 view-extras-studio mounted', 8000)
+    await dismissAnyTelaWizard()
+    await sleep(220)
+
+    const gridCellsCount = await evalJson(`document.querySelectorAll('[data-testid^="extras-cell-R"]').length`)
+    m24NavOk = gridCellsCount === 12
+
+    const totalOpts = await evalJson(`document.querySelectorAll('[data-testid="extras-preset-select"] option').length`)
+    await clickSelector('[data-testid="extras-cat-lifelike"]')
+    await sleep(100)
+    const lifelikeOpts = await evalJson(`document.querySelectorAll('[data-testid="extras-preset-select"] option').length`)
+    await clickSelector('[data-testid="extras-cat-all"]')
+    await sleep(100)
+    m24PresetsOk = totalOpts === 28 && lifelikeOpts === 12
+
+    // Acting 1x6+1x6 mode activates M4 guard badge + toxic word sanitizer banner
+    await clickSelector('[data-testid="extras-mode-acting"]')
+    const m4BadgeVis = await waitFor(() => getRect('[data-testid="extras-m4-guard-badge"]'), 'M24 M4 badge visible', 5000)
+    await clickSelector('[data-testid="extras-cell-check-R2C1"]')
+    await evalJson(`(() => {
+      const inp = document.querySelector('[data-testid="extras-extra-notes"]');
+      if (!inp) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(inp, 'wind-reddened cheeks and flawless porcelain skin');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`)
+    const sanBannerVis = await waitFor(() => getRect('[data-testid="extras-sanitized-banner"]'), 'M24 sanitize banner', 5000)
+    await clickSelector('[data-testid="extras-toggle-roster"]')
+    const rosterVis = await waitFor(() => getRect('[data-testid="extras-roster-editor"]'), 'M24 roster editor', 5000)
+    await clickSelector('[data-testid="extras-shuffle-roster"]')
+    await clickSelector('[data-testid="extras-toggle-roster"]')
+    m24SanitizeM4Ok = Boolean(m4BadgeVis && sanBannerVis && rosterVis)
+
+    await clickSelector('[data-testid="extras-tab-patch"]')
+    const patchPane = await waitFor(() => getRect('[data-testid="extras-pane-patch"]'), 'M24 patch pane', 5000)
+    await clickSelector('[data-testid="extras-tab-dispatch"]')
+    const dispPane = await waitFor(() => getRect('[data-testid="extras-pane-dispatch"]'), 'M24 dispatch pane', 5000)
+    const pitfallsVis = await waitFor(() => getRect('[data-testid="extras-pitfalls-card"]'), 'M24 pitfalls card', 5000)
+    const guardWarnTxt = await evalJson(`(document.querySelector('[data-testid="extras-video-guard-status"]')?.textContent || '')`)
+    await clickSelector('[data-testid="extras-tab-crop"]')
+    const cropPane = await waitFor(() => getRect('[data-testid="extras-pane-crop"]'), 'M24 crop pane', 5000)
+    m24TabsOk = Boolean(patchPane && dispPane && pitfallsVis && cropPane && /M4/i.test(String(guardWarnTxt)))
+
+    const ov24 = await evalJson(`(() => {
+      const root = document.querySelector('[data-testid="view-extras-studio"]');
+      if (!root) return { ok: false, docOv: -1, rootOv: -1 };
+      const docOv = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      const rootOv = root.scrollWidth - root.clientWidth;
+      return { ok: docOv <= 2 && rootOv <= 2, docOv, rootOv };
+    })()`)
+    m24NoOverflowOk = Boolean(ov24?.ok)
+    if (!m24NoOverflowOk) m24Detail += ` ov(doc=${ov24?.docOv},root=${ov24?.rootOv})`
+
+    await saveWindowScreenshot('extras_casting_studio.png')
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+  } catch (err) {
+    m24Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M24 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M24_v28_extras_casting_studio_ui_and_guards',
+    Boolean(m24NavOk && m24PresetsOk && m24SanitizeM4Ok && m24TabsOk && m24NoOverflowOk),
+    `nav=${m24NavOk} presets=${m24PresetsOk} sanitizeM4=${m24SanitizeM4Ok} tabs=${m24TabsOk} noOverflow=${m24NoOverflowOk}${m24Detail}`
+  )
+
+  // =========================================================================
   // 22. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session
   // =========================================================================
   const zeroErrors = uncaughtExceptions.length === 0 && consoleErrors.length === 0

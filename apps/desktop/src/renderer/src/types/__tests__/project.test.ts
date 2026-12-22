@@ -2941,12 +2941,12 @@ describe('Wave 5: Multi-Mask, ChromaKey V2, Object Matte, Enhance/Stabilize, Voi
 })
 
 describe('Wave 6: MCP SSOT catalog, InteractiveMatteConfig, declarative FX packages & stemEngine', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 146 (v2.8.1 unified) and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 146)
-    assert.equal(MCP_SSOT_TOOLS.length, 146)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 146)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 146)
-    assert.equal(MCP_SSOT_VERSION, '2.8.1')
+  it('enforces MCP_SSOT_TOOL_COUNT === 148 (v2.9.0 unified) and contains Wave 6 interactive_matte, manage_fx_packages, separate_vocals & generate_speech', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 148)
+    assert.equal(MCP_SSOT_TOOLS.length, 148)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 148)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 148)
+    assert.equal(MCP_SSOT_VERSION, '2.9.0')
     assert.ok(MCP_SSOT_SHA256.length === 64)
 
     for (const requiredTool of ['interactive_matte', 'manage_fx_packages', 'separate_vocals', 'generate_speech'] as const) {
@@ -3117,12 +3117,12 @@ describe('Wave 6: MCP SSOT catalog, InteractiveMatteConfig, declarative FX packa
 })
 
 describe('Wave 7: InteractiveMatte pointTracks, declarative Transition packages & unified SSOT updates', () => {
-  it('enforces MCP_SSOT_TOOL_COUNT === 146 (v2.8.1 unified) with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
-    assert.equal(MCP_SSOT_TOOL_COUNT, 146)
-    assert.equal(MCP_SSOT_TOOLS.length, 146)
-    assert.equal(MCP_SSOT_TOOL_NAMES.length, 146)
-    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 146)
-    assert.equal(MCP_SSOT_VERSION, '2.8.1')
+  it('enforces MCP_SSOT_TOOL_COUNT === 148 (v2.9.0 unified) with Wave 7 track_points, set_ep, and transition package_id/params schema updates', () => {
+    assert.equal(MCP_SSOT_TOOL_COUNT, 148)
+    assert.equal(MCP_SSOT_TOOLS.length, 148)
+    assert.equal(MCP_SSOT_TOOL_NAMES.length, 148)
+    assert.equal(new Set(MCP_SSOT_TOOL_NAMES).size, 148)
+    assert.equal(MCP_SSOT_VERSION, '2.9.0')
 
     // #96 interactive_matte: track_points + point_tracks / sample_step_sec / window_radius
     const imTool = MCP_SSOT_TOOL_MAP.interactive_matte

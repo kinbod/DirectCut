@@ -1,14 +1,14 @@
 ---
 name: directstudio-director
-description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 — 经唯一 MCP 入口（directcut · http://127.0.0.1:47920/mcp 或 directcut-cli --mcp，全量 141 工具 / 5 分组，其中 studio 分组 38 工具、system 分组 23 工具 + 2D 俯视走位与 12 套场记机位覆盖 + Overnight Batch Hunt 夜间挂机选片与晨报 + 色彩中值拉齐/BGM 小节对齐/FCP7·EDL·ZIP 交换导出 + #141 build_website_sizzle + 5 套算力预设 + #140 timeline_generative_edit + 6 维 Take 排分/自动修复 Lint + Spend Desk 预算熔断与本地 ETA 预测 + #138 manage_agent_crew + #139 manage_director_notes + 24 套模板 Remix + studio_shots_to_timeline 同进程推轨 + manage_engine 外挂 Tela v0.5.25+ 管理 + 14 个 v2.x 兼容别名）让编码 Agent 在无限画布上编排三卡资产、渲染分镜、配音口型同步、多模态读帧 QA、直通剪辑阶段精剪与 -14 LUFS 字幕成片。
+description: DirectCut v2.8.1+ 统一单应用 Headless BYOA 总控导演技能 — 经唯一 MCP 入口（directcut · http://127.0.0.1:47920/mcp 或 directcut-cli --mcp，全量 148 工具 / 5 分组 edit[61]/studio[43]/media[12]/export[8]/system[24]，含 #27 auto_edit(beat_onset_cut) 纯鼓轨帧锁硬切、#148 manage_delivery_pack 盲审门禁/竖排题签/同工程双版导出/三比例封面、#147 manage_extras_studio 群演工坊、#142–#146 音乐/语音/MV/法医QA/字体工坊、#138 manage_agent_crew + #139 manage_director_notes + studio_shots_to_timeline 同进程推轨 + manage_engine 外挂 Tela v0.5.25+ 管理 + 9 Resources + 14 个 v2.x 兼容别名）让编码 Agent 在无限画布上编排三卡资产、盲审分镜、渲染分镜、鼓点硬切、双版导出与 -14 LUFS 字幕成片。
 ---
 
-# DirectCut `v2.4.0` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 141 Tools / `studio` 38 Tools / `system` 23 Tools + 9 Resources + 14 Aliases）
+# DirectCut `v2.8.1+` Native BYOA 总控导演协议（统一单入口 `:47920/mcp` · 148 Tools / `studio` 43 Tools / `export` 8 Tools / `system` 24 Tools + 9 Resources + 14 Aliases）
 
-原独立 `DirectStudio` 已于 **`v2.0.0`** 深度合并进 **`DirectCut`** 单应用（6 阶段工作台：`Ctrl+1–6` 开始 / 资产 / 编排 / 制片 / 剪辑 / 交付）。所有本地编程 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）**统一接入唯一 `directcut` 服务**：
-- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all&compact=1`（全量 141 工具，`?compact=1` 瘦身 **54.5%**）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
+原独立 `DirectStudio` 已于 **`v2.0.0`** 深度合并进 **`DirectCut`** 单应用（6+1 阶段工作台：`Ctrl+1–7` 开始 / 资产 / 编排 / 制片 / 剪辑 / 交付 / 独立音乐工坊）。所有本地编程 Agent（GPT-6.3 Astra / Codex、Claude Code、DeepSeek DSH、Antigravity、WorkBuddy、OpenCode、Cursor 等）**统一接入唯一 `directcut` 服务**：
+- **Streamable HTTP**：`http://127.0.0.1:47920/mcp?groups=all&compact=1`（全量 148 工具，`?compact=1` 瘦身 >50%）或 `?groups=studio,export,system`（按需裁剪上下文；停用旧 `:47921`）；
 - **Headless Stdio**：`directcut-cli.exe --mcp --groups=all`（旧 `directstudio-cli` 已退役）；
-- **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **141** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
+- **向下兼容**：无论 `tools/list` 是否按 `?groups=` 过滤，`tools/call` 始终受理全部 **148** 个主工具以及 **14** 个 v2.x 旧名兼容别名（附带 `_deprecation` 提示，计划于 `v3.0.0` 移除）。
 
 ## 一、核心原则（必读）
 
@@ -31,17 +31,17 @@ description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 �
 6. **同进程零拷贝推轨至剪辑阶段**：
    - 分镜渲染与连戏通过后，直接调用 **`studio_shots_to_timeline`**（`action: "append" | "insert" | "replace_outdated" | "sync_status"`）将分镜 Take 推入同进程「剪辑」时间线 `V1`/`A1`（自动写入 `studioShotId`/`studioTakeId` 溯源元数据、标记与可选字幕同步，支持原子 Undo），无需导出 `.room` 切换外部程序；重渲新 Take 后可调用 `action: "replace_outdated"` 保留入出点原地替换。
 
-## 二、`studio` 分组（34 工具）与核心跨分组工具速查
+## 二、`studio` 分组（43 工具）与核心跨分组工具速查
 
-- **`studio` 分组主工具（34）**：
+- **`studio` 分组主工具（43）**：
   - **状态与三卡资产（7）**：`get_studio_state`, `list_assets`, `import_asset`, `generate_asset_image`, `bake_refmod`, `update_asset`, `delete_asset`
   - **故事板编排（8）**：`list_shots`, `add_shot`, `update_shot`, `reorder_shots`, `delete_shots`, `bind_shot_refs`, `set_shot_prompt`, `manage_takes`
   - **渲染队列、超分与对比（9）**：`render_shot_draft`, `refine_shot`, `upscale_media`, `batch_render_shots`, `get_job_queue`, `cancel_job`, `wait_for_jobs`, `lint_h3_prompt`, `compare_takes`
-  - **画布、口型、3D 预演、模板、互动与上轨（10）**：`get_canvas_graph`, `mutate_canvas_graph`, `build_drama_workflow`, `apply_lip_sync`, `manage_templates`, `manage_stage3d`, `adapt_short_drama`, `manage_interactive_story`, `manage_sculta_3d`, **`studio_shots_to_timeline`**
-- **高频联动跨分组主工具（`system` / `media` / `edit` / `export`）**：
-  - **引擎与热机**：`manage_engine`（Tela `v0.5.24+` 与模型管理）, `manage_tela_workers`
-  - **工程、事务与界面**：`new_project`（`mode: "studio"`）, `open_project`（自动识别 `.dstudio`/`.room`/`.dcut`）, `save_project`（`target: "studio"` 或 `.dcut`/`.room`）, `history`, `batch_edit`（跨剪辑+制片原子回滚）, `set_ui_state`（6 阶段切换）, `project_health_check`（DC 7 维 + 制片 5 维联合体检）
-  - **配音、字幕、读帧、导出与 QA**：`generate_speech`, `import_export_captions`（`scope: "studio"`）, `look_at_media`, `view_contact_sheet`, `export`, `verify_export_qa`, `manage_localization`
+  - **画布、口型、3D 预演、模板、互动、系列圣经、音视工坊与上轨（19）**：`get_canvas_graph`, `mutate_canvas_graph`, `build_drama_workflow`, `apply_lip_sync`, `manage_templates`, `manage_stage3d`, `adapt_short_drama`, `manage_interactive_story`, `manage_sculta_3d`, `manage_providers`, `manage_series_bible`, `timeline_generative_edit`, `build_website_sizzle`, `manage_music_studio`, `manage_voice_studio`, `build_mv_pipeline`, `forensic_qa_repair`, `manage_extras_studio`, **`studio_shots_to_timeline`**
+- **高频联动跨分组主工具（`system` 24 / `media` 12 / `edit` 61 / `export` 8）**：
+  - **多工位协作、导演批注与引擎**：`manage_agent_crew`（单卡 GPU 串行锁）, `manage_director_notes`, `manage_engine`（Tela `v0.5.25+` 与模型管理）, `manage_tela_workers`, `manage_fonts`
+  - **工程、鼓点硬切、事务与界面**：`new_project`, `open_project`, `save_project`, `auto_edit`（含 **`beat_onset_cut`** 纯鼓轨/BGM 24fps 帧锁硬切与 `fit_bgm_bars`）, `history`, `batch_edit`, `set_ui_state`, `project_health_check`
+  - **配音、字幕、读帧、工业交付包与 QA**：`generate_speech`, `import_export_captions`, `look_at_media`, `view_contact_sheet`, **`manage_delivery_pack`**（`blind_review` / `generate_vertical_plaque` / `export_dual_versions` / `generate_covers`）, `export`, `verify_export_qa`, `manage_localization`
 
 ## 三、14 个 v2.x A2 兼容别名对照（v2.x 可用，`v3.0.0` 移除）
 
@@ -75,4 +75,12 @@ description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 �
 ## 独立音乐制作工作台（`v2.8.0` · `stage-music` / `Ctrl+7`）
 
 - 升级为独立一级阶段 `stage-music`（解除 Tela 强拦截，仅剪辑模式零探测），支持思源宋体中心歌本写词、AI 润色与韵脚分析、8 套经典和弦试听、旋转黑胶真声波播控、右侧 560px 分轨混音 / ABC 软合成 / Qwen3+VAD 对词与 6 步唱片级 MV 流水线。
-- `#142 manage_music_studio` 零膨胀扩展 `write_song` / `list_library` / `save_library_item` / `delete_library_item` 4 项轻量动作（豁免单卡 GPU 串行锁），保持 SSOT `146/146` 稳定。
+- `#142 manage_music_studio` 零膨胀扩展 `write_song` / `list_library` / `save_library_item` / `delete_library_item` 4 项轻量动作（豁免单卡 GPU 串行锁）。
+
+## 五步工业交付门禁（`v2.8.1+` · `#27 auto_edit(beat_onset_cut)` + `#148 manage_delivery_pack` · `148` MCP）
+
+1. **独立盲审前置**：`manage_agent_crew(role="qa")` + `manage_delivery_pack({action: "blind_review", title, shots})`（拦截 AI 设问/空洞废词/超 28 字字幕，`PASS` 才放行渲染）；
+2. **纯鼓轨 24fps 帧锁硬切**：`auto_edit({action: "beat_onset_cut", drum_stem_path, min_shot_sec: 0.70, snap_fps: 24, plan_only: true|false})`（35–260Hz 低频底鼓瞬态吸附、自动跳无鼓前奏、0.00 帧误差铺 `V1` + `A1`）；
+3. **导演审看板门禁**：`view_contact_sheet({source: "continuity_strip" | "shot", include_image: true})` 批量审曝光与连戏；
+4. **同工程纯净 + 署名双版导出**：`manage_delivery_pack({action: "generate_vertical_plaque", vertical_text, seal_text, signature_text, plaque_style, place_on_track: "V2"})` → `manage_delivery_pack({action: "export_dual_versions", overlay_track: "V2", save_projects: true, loudness: -14.0})` 同工程输出 `_clean.mp4` + `_signed.mp4` + `.room` + `.dcut`；
+5. **三比例封面与四平台草稿打包**：`manage_delivery_pack({action: "generate_covers", output_dir, title, subtitle, ratios: ["3:4", "4:3", "16:9"]})` 输出三款封面与 `platform_publish_drafts.json`。

@@ -1149,7 +1149,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"2.8.1\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"2.9.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1338,7 +1338,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
           ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
-          ws_j.value("version", "") == "2.8.1");
+          ws_j.value("version", "") == "2.9.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1995,7 +1995,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "2.8.1" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.9.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -5068,7 +5068,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "2.8.1") version_131_ok = true;
+                if (wj.value("version", "") == "2.9.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -7129,7 +7129,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_200",
               names.size() == mcp_ssot::kSsotMcpToolCount && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "2.8.1" && inst.find("146 MCP tools") != std::string::npos && has_new6,
+              ver == "2.9.0" && inst.find("148 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7367,9 +7367,9 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "2.8.1" &&
+              u1_j.value("current_version", "") == "2.9.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "2.8.1" &&
+              u6_j.value("version", "") == "2.9.0" &&
               u6_j.value("mcp_tools", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
@@ -7659,7 +7659,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.8.1" &&
+              init["result"]["serverInfo"].value("version", "") == "2.9.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
               mm_ok && mm_j["models"].size() == 23 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
@@ -8431,9 +8431,9 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.8.1" &&
+              init["result"]["serverInfo"].value("version", "") == "2.9.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "2.8.1" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.9.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -15243,7 +15243,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto ws_j = parse_text(ws_res);
         const bool after_edit_only = !engine.is_studio_engine_initialized() &&
             !ws_res.value("isError", true) &&
-            ws_j.value("tool_count", 0) == 146 &&
+            ws_j.value("tool_count", 0) == 148 &&
             ws_j.value("alias_count", 0) == 14 &&
             ws_j.value("resource_count", 0) == 9 &&
             ws_j["studio"].value("initialized", true) == false;
@@ -15273,10 +15273,10 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const size_t n_all_aliases = count_tools("all", true);
         const auto st_call = call_raw("get_studio_state");
         const bool lazy_now_init = !st_call.value("isError", true) && engine.is_studio_engine_initialized();
-        check("MERGE_P2.tools_146_and_5_groups_filter",
-              n_default == 104 && n_all == 146 && n_edit_pack == 104 &&
-              n_edit == 61 && n_studio == 42 && n_media == 12 && n_export == 7 && n_system == 24 &&
-              n_all_aliases == 160 && lazy_now_init,
+        check("MERGE_P2.tools_148_and_5_groups_filter",
+              n_default == 105 && n_all == 148 && n_edit_pack == 105 &&
+              n_edit == 61 && n_studio == 43 && n_media == 12 && n_export == 8 && n_system == 24 &&
+              n_all_aliases == 162 && lazy_now_init,
               "def=" + std::to_string(n_default) + " all=" + std::to_string(n_all) +
               " groups=" + std::to_string(n_edit) + "/" + std::to_string(n_studio) + "/" +
               std::to_string(n_media) + "/" + std::to_string(n_export) + "/" + std::to_string(n_system) +
@@ -15297,7 +15297,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto& arr_cmp = r_cmp1["result"]["tools"];
         const size_t full_bytes = arr_full.dump().size();
         const size_t cmp_bytes = arr_cmp.dump().size();
-        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 146 && arr_cmp.size() == 146 &&
+        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 148 && arr_cmp.size() == 148 &&
                            r_cmp1["result"] == r_cmp2["result"] && r_rev["result"] == r_fwd["result"];
         for (size_t i = 0; contract_ok && i < arr_full.size(); ++i) {
             const auto& tf = arr_full[i];
@@ -15377,7 +15377,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         }
         const auto grp_rr = rpc("resources/read", {{"uri", "directcut://tools/groups"}});
         const auto grp_j = nlohmann::json::parse(grp_rr["result"]["contents"][0].value("text", "{}"));
-        const bool grp_json_ok = grp_j.value("total_tools", 0) == 146 && grp_j.value("total_aliases", 0) == 14 &&
+        const bool grp_json_ok = grp_j.value("total_tools", 0) == 148 && grp_j.value("total_aliases", 0) == 14 &&
                                  grp_j.contains("usage") && grp_j["usage"].contains("compact_query");
         check("MERGE_P2.resources_9_and_legacy_uri_compat",
               caps_ok && all_9_read && all_legacy_read && grp_json_ok,
@@ -16025,6 +16025,34 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
               vs_ok,
               "vs=" + std::to_string(vs_ok));
 
+        // v2.8.x Extras Casting Studio (#147 manage_extras_studio + set_ui_state subview=extras)
+        {
+            const auto ext_st = parse_text(call_raw("manage_extras_studio", {{"action", "status"}}));
+            const auto ext_lp = parse_text(call_raw("manage_extras_studio", {{"action", "list_presets"}, {"category", "all"}}));
+            const auto ext_cp = parse_text(call_raw("manage_extras_studio", {
+                {"action", "compile_prompt"},
+                {"preset_id", "sitcom_comedy_acting"},
+                {"layout_mode", "acting_1x6_1x6"},
+                {"extra_notes", "avoid wind-reddened cheeks"}
+            }));
+            const auto ext_hd = parse_text(call_raw("manage_extras_studio", {{"action", "crop_cells"}}));
+            const auto ext_bad = call_raw("manage_extras_studio", {{"action", "bogus_extras_action"}});
+            const auto ext_ui = call_raw("set_ui_state", {{"stage", "assets"}, {"subview", "extras"}});
+            const bool ext_bad_err = ext_bad.contains("isError") && ext_bad["isError"].get<bool>();
+            const bool ext_ui_ok = !ext_ui.value("isError", true);
+            const bool extras_ok =
+                ext_st.value("ok", false) && ext_st.value("presetCount", 0) == 28 &&
+                ext_lp.value("ok", false) && ext_lp.value("total", 0) == 28 &&
+                ext_cp.value("ok", false) && ext_cp.value("m4GuardActive", false) &&
+                ext_cp.value("width", 0) == 5472 && ext_cp.value("height", 0) == 3072 &&
+                ext_cp.contains("sanitizedTerms") && !ext_cp["sanitizedTerms"].empty() &&
+                ext_hd.value("headless_unsupported", false) && ext_hd.value("code", "") == "DESKTOP_BRIDGE_REQUIRED" &&
+                ext_bad_err && ext_ui_ok;
+            check("V282_EXTRAS_STUDIO.status_presets_compile_subview_and_invalid_action_gate",
+                  extras_ok,
+                  "extras=" + std::to_string(extras_ok));
+        }
+
         // v2.6.0 MV Beat-Sync Pipeline (#144) & 5-Dimension Forensic QA (#145)
         const auto mv_st = parse_text(call_raw("build_mv_pipeline", {{"action", "status"}}));
         const auto mv_plan = parse_text(call_raw("build_mv_pipeline", {
@@ -16261,6 +16289,198 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
     fs::remove_all(tmp_dir, ec);
 }
 
+void test_v282_beat_onset_and_delivery_pack_suite(WgpuCompositor& gpu) {
+    const fs::path tmp_dir = fs::temp_directory_path() / "directcut_v282_delivery_selftest";
+    std::error_code ec;
+    fs::remove_all(tmp_dir, ec);
+    fs::create_directories(tmp_dir, ec);
+
+    // Synthesize a 6.0s mono 22050Hz drum-kick WAV (0.6s silent intro + 75Hz kick hits every 1.0s)
+    const fs::path drum_wav = tmp_dir / "drums_kick.wav";
+    {
+        constexpr int kSr = 22050;
+        constexpr int kSamples = kSr * 6;
+        std::vector<int16_t> pcm(kSamples, 0);
+        for (int hit = 1; hit <= 5; ++hit) {
+            const int start = static_cast<int>((0.6 + static_cast<double>(hit - 1) * 1.0) * kSr);
+            for (int k = 0; k < kSr / 5 && start + k < kSamples; ++k) {
+                const double t = static_cast<double>(k) / static_cast<double>(kSr);
+                const double env = std::exp(-t * 28.0);
+                const double freq = 140.0 * std::exp(-t * 16.0) + 55.0;
+                const double s = std::sin(2.0 * kPi * freq * t) * env * 0.92;
+                pcm[static_cast<size_t>(start + k)] = static_cast<int16_t>(std::clamp(s * 32767.0, -32767.0, 32767.0));
+            }
+        }
+        std::ofstream ofs(drum_wav, std::ios::binary | std::ios::trunc);
+        const uint32_t data_bytes = static_cast<uint32_t>(pcm.size() * sizeof(int16_t));
+        const uint32_t riff_size = 36u + data_bytes;
+        const uint16_t audio_fmt = 1, channels = 1, block_align = 2, bits = 16;
+        const uint32_t fmt_size = 16, sr_u32 = static_cast<uint32_t>(kSr), byte_rate = sr_u32 * 2;
+        ofs.write("RIFF", 4); ofs.write(reinterpret_cast<const char*>(&riff_size), 4);
+        ofs.write("WAVE", 4); ofs.write("fmt ", 4);
+        ofs.write(reinterpret_cast<const char*>(&fmt_size), 4);
+        ofs.write(reinterpret_cast<const char*>(&audio_fmt), 2);
+        ofs.write(reinterpret_cast<const char*>(&channels), 2);
+        ofs.write(reinterpret_cast<const char*>(&sr_u32), 4);
+        ofs.write(reinterpret_cast<const char*>(&byte_rate), 4);
+        ofs.write(reinterpret_cast<const char*>(&block_align), 2);
+        ofs.write(reinterpret_cast<const char*>(&bits), 2);
+        ofs.write("data", 4); ofs.write(reinterpret_cast<const char*>(&data_bytes), 4);
+        ofs.write(reinterpret_cast<const char*>(pcm.data()), static_cast<std::streamsize>(data_bytes));
+    }
+
+    const std::string vid_a = path_to_generic_utf8(tmp_dir / "shot_a.mp4");
+    const std::string vid_b = path_to_generic_utf8(tmp_dir / "shot_b.mp4");
+    const bool made_vids =
+        generate_synthetic_test_mp4(vid_a, 320, 180, 24.0, 3.0, 330.0) &&
+        generate_synthetic_test_mp4(vid_b, 320, 180, 24.0, 3.0, 440.0);
+
+    DecoderPool decoders(4);
+    McpEngine engine(decoders, gpu);
+    auto call_j = [&](const std::string& tool, const nlohmann::json& args) -> std::pair<bool, nlohmann::json> {
+        const auto res = engine.call_tool(tool, args, "V282-Selftest");
+        const bool ok = !res.value("isError", true);
+        nlohmann::json parsed = nlohmann::json::object();
+        if (res.contains("content") && res["content"].is_array() && !res["content"].empty()) {
+            const std::string txt = res["content"][0].value("text", "");
+            try { parsed = nlohmann::json::parse(txt); } catch (...) {}
+        }
+        return {ok, parsed};
+    };
+
+    // 1. Setup project + import media + auto_edit(beat_onset_cut) plan_only & timeline build
+    (void)call_j("new_project", {{"mode", "edit"}, {"title", "BeatDeliveryTest.dcut"}, {"width", 640}, {"height", 360}, {"fps", 24}});
+    (void)call_j("import_media", {{"paths", nlohmann::json::array({vid_a, vid_b, path_to_generic_utf8(drum_wav)})}});
+
+    auto [p_ok, p_j] = call_j("auto_edit", {
+        {"action", "beat_onset_cut"},
+        {"drum_stem_path", path_to_generic_utf8(drum_wav)},
+        {"min_shot_sec", 0.70},
+        {"max_duration_sec", 6.0},
+        {"snap_fps", 24},
+        {"plan_only", true}
+    });
+    auto [b_ok, b_j] = call_j("auto_edit", {
+        {"action", "beat_onset_cut"},
+        {"drum_stem_path", path_to_generic_utf8(drum_wav)},
+        {"min_shot_sec", 0.70},
+        {"max_duration_sec", 6.0},
+        {"snap_fps", 24},
+        {"bgm_gain_db", -12.0},
+        {"mute_source_audio", true},
+        {"plan_only", false}
+    });
+    check("V282.auto_edit_beat_onset_cut_drum_stem",
+          made_vids && p_ok && b_ok &&
+          p_j.value("drum_mode", false) == true &&
+          p_j.value("cut_count", 0) >= 3 &&
+          p_j.value("max_frame_snap_error_frames", 99.0) < 0.01 &&
+          b_j.value("cut_count", 0) >= 3 &&
+          b_j.contains("clip_ids") && b_j["clip_ids"].is_array() && b_j["clip_ids"].size() >= 3 &&
+          !b_j.value("bgm_clip_id", "").empty(),
+          "cuts=" + std::to_string(b_j.value("cut_count", 0)) +
+          " snapErr=" + std::to_string(p_j.value("max_frame_snap_error_frames", -1.0)) +
+          " introSkip=" + std::to_string(p_j.value("intro_skipped_sec", 0.0)));
+
+    // 2. #148 manage_delivery_pack: status & blind_review (catch AI clichés + pass clean shots)
+    auto [st_ok, st_j] = call_j("manage_delivery_pack", {{"action", "status"}});
+    auto [br_bad_ok, br_bad] = call_j("manage_delivery_pack", {
+        {"action", "blind_review"},
+        {"title", "TestCut"},
+        {"shots", nlohmann::json::array({
+            {{"id", "S01"}, {"narration", "你是否曾经想过，总而言之这真是令人惊叹的画面？"}},
+            {{"id", "S02"}, {"narration", "接下来让我们看看铁锅热油落下的第一秒。"}},
+            {{"id", "S03"}, {"narration", "铁锅冒白烟，蒜末落油滋啦作响。"}}
+        })}
+    });
+    auto [br_good_ok, br_good] = call_j("manage_delivery_pack", {
+        {"action", "blind_review"},
+        {"shots", nlohmann::json::array({
+            {{"id", "S01"}, {"narration", "铁锅冒白烟，蒜末落油滋啦作响。"}},
+            {{"id", "S02"}, {"narration", "鼓点落下，镜头切到刀背拍蒜。"}}
+        })}
+    });
+    check("V282.delivery_pack_status_and_blind_review",
+          st_ok && st_j.value("tool", "") == "manage_delivery_pack" &&
+          br_bad_ok && br_bad.value("verdict", "") == "REVISE" && br_bad.value("flagged_shots", 0) == 2 &&
+          br_good_ok && br_good.value("verdict", "") == "PASS" && br_good.value("flagged_shots", -1) == 0,
+          "badVerdict=" + br_bad.value("verdict", "") + " badFlagged=" + std::to_string(br_bad.value("flagged_shots", -1)) +
+          " goodVerdict=" + br_good.value("verdict", ""));
+
+    // 3. generate_vertical_plaque + auto-place onto V2 + verify PNG magic bytes
+    const fs::path plaque_png = tmp_dir / "plaque_xuan.png";
+    auto [pl_ok, pl_j] = call_j("manage_delivery_pack", {
+        {"action", "generate_vertical_plaque"},
+        {"vertical_text", "鼓点硬切"},
+        {"seal_text", "原创"},
+        {"signature_text", "方知微 · DirectCut"},
+        {"plaque_style", "xuan_paper"},
+        {"width", 640},
+        {"height", 360},
+        {"output_path", path_to_generic_utf8(plaque_png)},
+        {"place_on_track", "V2"}
+    });
+    bool plaque_png_magic = false;
+    if (fs::exists(plaque_png)) {
+        std::ifstream ifs(plaque_png, std::ios::binary);
+        unsigned char sig[8]{};
+        ifs.read(reinterpret_cast<char*>(sig), 8);
+        plaque_png_magic = (ifs.gcount() == 8 && sig[0] == 0x89 && sig[1] == 0x50 && sig[2] == 0x4E && sig[3] == 0x47);
+    }
+    check("V282.delivery_pack_vertical_plaque_and_v2_overlay",
+          pl_ok && plaque_png_magic && pl_j.value("placed", false) == true && pl_j.value("track", "") == "V2",
+          "magic=" + std::to_string(plaque_png_magic) + " bytes=" + std::to_string(pl_j.value("bytes", 0)));
+
+    // 4. export_dual_versions -> clean.mp4 + signed.mp4 + .room + .dcut
+    const fs::path dual_dir = tmp_dir / "dual_out";
+    auto [du_ok, du_j] = call_j("manage_delivery_pack", {
+        {"action", "export_dual_versions"},
+        {"output_dir", path_to_generic_utf8(dual_dir)},
+        {"base_name", "selftest_mv"},
+        {"overlay_track", "V2"},
+        {"height", 180},
+        {"quality", "web"},
+        {"loudness", -14.0},
+        {"save_projects", true}
+    });
+    const bool dual_files_ok =
+        du_ok &&
+        fs::exists(utf8_to_path(du_j.value("clean_path", ""))) &&
+        fs::exists(utf8_to_path(du_j.value("signed_path", ""))) &&
+        fs::exists(utf8_to_path(du_j.value("room_path", ""))) &&
+        fs::exists(utf8_to_path(du_j.value("dcut_path", ""))) &&
+        du_j.value("overlay_track_found", false) == true;
+    check("V282.delivery_pack_export_dual_versions_and_projects",
+          dual_files_ok,
+          "ok=" + std::to_string(du_ok) + " overlayFound=" + std::to_string(du_j.value("overlay_track_found", false)));
+
+    // 5. generate_covers -> 3:4 / 4:3 / 16:9 PNGs + platform_publish_drafts.json
+    const fs::path cov_dir = tmp_dir / "covers_out";
+    auto [cv_ok, cv_j] = call_j("manage_delivery_pack", {
+        {"action", "generate_covers"},
+        {"output_dir", path_to_generic_utf8(cov_dir)},
+        {"title", "全本地鼓点卡点实测"},
+        {"subtitle", "24fps 单帧锁死 · 双版一键出片"},
+        {"vertical_text", "鼓点硬切"},
+        {"seal_text", "原创"},
+        {"hero_time_sec", 0.5}
+    });
+    const bool covers_ok =
+        cv_ok &&
+        cv_j.value("cover_count", 0) == 3 &&
+        cv_j.value("used_timeline_frame", false) == true &&
+        fs::exists(cov_dir / "cover_3x4.png") &&
+        fs::exists(cov_dir / "cover_4x3.png") &&
+        fs::exists(cov_dir / "cover_16x9.png") &&
+        fs::exists(utf8_to_path(cv_j.value("publish_drafts_path", "")));
+    check("V282.delivery_pack_generate_3_ratio_covers_and_drafts",
+          covers_ok,
+          "count=" + std::to_string(cv_j.value("cover_count", 0)) +
+          " usedTimeline=" + std::to_string(cv_j.value("used_timeline_frame", false)));
+
+    fs::remove_all(tmp_dir, ec);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -16327,7 +16547,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 2.8.1 (146 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, Dedicated Music Production Studio Stage (Option B Centered Songbook + Chords + Stems Mixer + ABC Synth) + OFL Font Manager + MV Skills Library & H3 Prompt Compiler + Intra-Glyph Sweep Lyrics & Title Divider + YuNet Lip ROI QA + MV Beat-Sync Pipeline & 5D Forensic QA Auto-Repair + Voice & Voiceprint Studio VoxCPM2+IndexTTS2.5 + YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 2.9.0 (148 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, Delivery Pack (Blind Review Gate, Vertical Chinese Plaque Overlay, Dual Clean/Signed Export & 3-Ratio Covers) + Drum-Stem Beat-Onset Frame-Locked Hard Cutter + Extras Casting Studio (28 Presets, 16MP 2x6 Sheet, Lossless Crop & Patch) + Dedicated Music Production Studio Stage (Option B Centered Songbook + Chords + Stems Mixer + ABC Synth) + OFL Font Manager + MV Skills Library & H3 Prompt Compiler + Intra-Glyph Sweep Lyrics & Title Divider + YuNet Lip ROI QA + MV Beat-Sync Pipeline & 5D Forensic QA Auto-Repair + Voice & Voiceprint Studio VoxCPM2+IndexTTS2.5 + YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -16434,7 +16654,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v2.8.1) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v2.9.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -16485,6 +16705,7 @@ int main(int argc, char** argv) {
         test_wave7_suite(gpu);
         test_merge_p14_studio_lineage_suite();
         test_merge_p2_mcp_unify_suite(gpu);
+        test_v282_beat_onset_and_delivery_pack_suite(gpu);
 
         // Regression guard: 60Hz rAF playback on 24fps video must NEVER misclassify forward ticks as reverse seeks,
         // and McpEngine::set_playhead / set_ui_state_from_host must stay lock-free / isolated from heavy tool locks.
@@ -16547,7 +16768,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v2.8.1\n"
+    std::cout << "DirectCut Native CLI v2.9.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

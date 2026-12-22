@@ -6,6 +6,7 @@ import {
   app,
   clipboard,
   dialog,
+  nativeImage,
   shell,
   type BrowserWindow,
   type OpenDialogOptions,
@@ -77,6 +78,28 @@ import type {
 import type { TelaEngineManager } from './telaEngineManager'
 import type { ModelPresetId } from '../shared/telaEngineTypes'
 import type { DesktopUpdater } from './updater'
+import { EXTRAS_GENRE_PRESETS, getExtrasPresetById } from '../shared/extrasPresets'
+import {
+  compileExtrasPrompt,
+  listExtrasPresetsSummary,
+  parseCellId,
+  sanitizeLifelikeText,
+  validateCellSelectionForVideo
+} from '../shared/extrasStudioEngine'
+import type {
+  ExtrasBuiltInSample,
+  ExtrasCellId,
+  ExtrasDispatchMode,
+  ExtrasImageModel,
+  ExtrasLayoutMode,
+  ExtrasResolutionPreset
+} from '../shared/extrasStudioTypes'
+import { locateCasesDir } from './caseLibrary'
+import {
+  cropExtrasSheetCells,
+  downscaleExtrasSheet,
+  patchExtrasSheetCell
+} from './extrasImageOps'
 
 export interface DesktopMcpRendererRequest {
   requestId: string
@@ -1399,6 +1422,562 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         }
       }
 
+      // #147 manage_extras_studio -> 28 presets, 16MP 2x6 sheet, lossless crop & bit-exact feathered cell patch
+      if (toolName === 'manage_extras_studio') {
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
+        const pickStr = (k1: string, k2?: string): string => {
+          const v1 = args[k1]
+          if (typeof v1 === 'string' && v1.trim()) return v1.trim()
+          if (k2) {
+            const v2 = args[k2]
+            if (typeof v2 === 'string' && v2.trim()) return v2.trim()
+          }
+          return ''
+        }
+        const decodeFallbackToPng = (absPath: string): Buffer | null => {
+          try {
+            const img = nativeImage.createFromPath(absPath)
+            if (img.isEmpty()) return null
+            return img.toPNG()
+          } catch {
+            return null
+          }
+        }
+        const resolveStudioAssetPath = async (assetId: string): Promise<string> => {
+          if (!assetId) return ''
+          const st = await dispatchNativeTool('get_studio_state', {})
+          if (!st.ok) return ''
+          const proj = (st.data.project ?? {}) as Record<string, unknown>
+          const list = Array.isArray(proj.assets) ? (proj.assets as Array<Record<string, unknown>>) : []
+          const hit = list.find((a) => String(a.id || '') === assetId)
+          return hit && typeof hit.filePath === 'string' ? hit.filePath : ''
+        }
+        const resolveExtrasOutputDir = async (): Promise<string> => {
+          const st = await dispatchNativeTool('get_studio_state', {})
+          const ws =
+            st.ok && typeof st.data.workspaceDir === 'string' && st.data.workspaceDir.trim()
+              ? st.data.workspaceDir.trim()
+              : join(app.getPath('userData'), 'extras_studio')
+          const dir = join(ws, 'extras_studio')
+          mkdirSync(dir, { recursive: true })
+          return dir
+        }
+
+        try {
+          if (action === 'status') {
+            const builtInSamples: ExtrasBuiltInSample[] = []
+            try {
+              const casesDir = locateCasesDir()
+              if (casesDir) {
+                const extrasCatPath = join(casesDir, 'extras', 'catalog.json')
+                if (existsSync(extrasCatPath)) {
+                  const parsed = JSON.parse(readFileSync(extrasCatPath, 'utf-8')) as {
+                    samples?: Array<Record<string, unknown>>
+                  }
+                  for (const s of Array.isArray(parsed.samples) ? parsed.samples : []) {
+                    const relFile = typeof s.file === 'string' ? s.file.trim() : ''
+                    if (!relFile) continue
+                    const absFile = join(casesDir, 'extras', relFile)
+                    if (!existsSync(absFile)) continue
+                    const relPatch = typeof s.patchCandidateFile === 'string' ? s.patchCandidateFile.trim() : ''
+                    const absPatch = relPatch ? join(casesDir, 'extras', relPatch) : ''
+                    builtInSamples.push({
+                      id: String(s.id || relFile),
+                      presetId: String(s.presetId || 'urban_family_drama'),
+                      layoutMode: s.layoutMode === 'acting_1x6_1x6' ? 'acting_1x6_1x6' : 'grid_2x6',
+                      nameZh: String(s.nameZh || s.nameEn || s.id || ''),
+                      nameEn: String(s.nameEn || s.nameZh || s.id || ''),
+                      descZh: String(s.descZh || ''),
+                      descEn: String(s.descEn || ''),
+                      width: Number(s.width || 2688),
+                      height: Number(s.height || 1536),
+                      filePath: absFile,
+                      ...(absPatch && existsSync(absPatch) ? { patchCandidatePath: absPatch } : {})
+                    })
+                  }
+                }
+              }
+            } catch {
+              // ignore malformed optional sample catalog
+            }
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                mode: 'desktop',
+                presetCount: EXTRAS_GENRE_PRESETS.length,
+                categories: ['drama', 'commercial', 'lifelike'],
+                layouts: ['grid_2x6', 'acting_1x6_1x6', 'single_replace'],
+                supports16mpSupersampling: true,
+                supportsLosslessCellPatch: true,
+                m4ActingGuardEnabled: true,
+                builtInSamples
+              }
+            }
+          }
+
+          if (action === 'list_presets') {
+            const category = pickStr('category') || 'all'
+            const query = pickStr('query')
+            const presets = listExtrasPresetsSummary({ category, query })
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                mode: 'desktop',
+                total: presets.length,
+                presets
+              }
+            }
+          }
+
+          if (action === 'compile_prompt') {
+            const presetId = pickStr('preset_id', 'presetId') || 'urban_family_drama'
+            const rawLayout = pickStr('layout_mode', 'layoutMode')
+            const layoutMode: ExtrasLayoutMode =
+              rawLayout === 'acting_1x6_1x6' || rawLayout === 'single_replace' ? rawLayout : 'grid_2x6'
+            const rawModel = pickStr('model')
+            const model: ExtrasImageModel = rawModel === 'ideogram_4_6' ? 'ideogram_4_6' : 'h3_image'
+            const rawRes = pickStr('resolution')
+            const resolution: ExtrasResolutionPreset =
+              rawRes === '2k' || rawRes === '4k' || rawRes === '16mp'
+                ? rawRes
+                : model === 'h3_image'
+                  ? '16mp'
+                  : '2k'
+            const parsedCell = parseCellId(pickStr('cell_id', 'cellId'))
+            const compiled = compileExtrasPrompt({
+              presetId,
+              layoutMode,
+              model,
+              resolution,
+              lifelikeSkin: args.lifelike_skin !== false && args.lifelikeSkin !== false,
+              hasStyleReference: Boolean(pickStr('style_ref_asset_id', 'styleRefAssetId')),
+              sunlitDefault: Boolean(args.sunlit_default ?? args.sunlitDefault),
+              targetCellId: parsedCell?.cellId,
+              replaceDescription: pickStr('replace_description', 'replaceDescription'),
+              targetCellFraming: (pickStr('target_cell_framing', 'targetCellFraming') || undefined) as
+                | 'full_body'
+                | 'upper_body'
+                | 'closeup'
+                | undefined,
+              extraNotes: pickStr('extra_notes', 'extraNotes')
+            })
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                mode: 'desktop',
+                ...compiled
+              }
+            }
+          }
+
+          if (action === 'generate_sheet') {
+            const presetId = pickStr('preset_id', 'presetId') || 'urban_family_drama'
+            const preset = getExtrasPresetById(presetId)
+            const rawLayout = pickStr('layout_mode', 'layoutMode')
+            const layoutMode: ExtrasLayoutMode =
+              rawLayout === 'acting_1x6_1x6' || rawLayout === 'single_replace' ? rawLayout : preset.recommendedLayout
+            const rawModel = pickStr('model')
+            const model: ExtrasImageModel = rawModel === 'ideogram_4_6' ? 'ideogram_4_6' : 'h3_image'
+            const rawRes = pickStr('resolution')
+            const resolution: ExtrasResolutionPreset =
+              rawRes === '2k' || rawRes === '4k' || rawRes === '16mp'
+                ? rawRes
+                : model === 'h3_image'
+                  ? '16mp'
+                  : '2k'
+            const styleRefId = pickStr('style_ref_asset_id', 'styleRefAssetId')
+            const parsedCell = parseCellId(pickStr('cell_id', 'cellId'))
+            const compiled = compileExtrasPrompt({
+              presetId,
+              layoutMode,
+              model,
+              resolution,
+              lifelikeSkin: args.lifelike_skin !== false && args.lifelikeSkin !== false,
+              hasStyleReference: Boolean(styleRefId),
+              sunlitDefault: Boolean(args.sunlit_default ?? args.sunlitDefault),
+              targetCellId: parsedCell?.cellId,
+              replaceDescription: pickStr('replace_description', 'replaceDescription'),
+              targetCellFraming: (pickStr('target_cell_framing', 'targetCellFraming') || undefined) as
+                | 'full_body'
+                | 'upper_body'
+                | 'closeup'
+                | undefined,
+              extraNotes: pickStr('extra_notes', 'extraNotes')
+            })
+
+            const rawPromptOverride = pickStr('prompt')
+            const finalPrompt = rawPromptOverride
+              ? sanitizeLifelikeText(rawPromptOverride).text
+              : compiled.prompt
+            const assetName =
+              pickStr('name') ||
+              (layoutMode === 'single_replace'
+                ? `Extras_${presetId}_${parsedCell?.cellId || 'R1C1'}_cand`
+                : `Extras_${presetId}_${layoutMode === 'acting_1x6_1x6' ? '1x6x2' : '2x6'}_${compiled.resolution}`)
+
+            const genArgs: Record<string, unknown> = {
+              kind: 'character',
+              name: assetName,
+              prompt: finalPrompt,
+              model: compiled.model,
+              resolution: compiled.resolution,
+              aspectRatio: layoutMode === 'single_replace' ? '2:3' : '16:9',
+              width: layoutMode === 'single_replace' ? 928 : compiled.width,
+              height: layoutMode === 'single_replace' ? 1536 : compiled.height,
+              task: styleRefId ? 'edit' : 't2i',
+              ...(styleRefId ? { sourceAssetId: styleRefId, refAssetIds: [styleRefId] } : {}),
+              ...(typeof args.steps === 'number' ? { steps: args.steps } : {}),
+              ...(typeof args.seed === 'number' ? { seed: args.seed } : {}),
+              ...(pickStr('upscaler') && pickStr('upscaler') !== 'none' ? { upscaler: pickStr('upscaler') } : {})
+            }
+            const genRes = await dispatchNativeTool('generate_asset_image', genArgs)
+            return {
+              ok: genRes.ok,
+              data: {
+                ok: genRes.ok,
+                action,
+                mode: 'desktop',
+                compiled,
+                ...genRes.data
+              }
+            }
+          }
+
+          if (action === 'crop_cells') {
+            const rawLayout = pickStr('layout_mode', 'layoutMode')
+            const layoutMode: ExtrasLayoutMode =
+              rawLayout === 'acting_1x6_1x6' || rawLayout === 'single_replace' ? rawLayout : 'grid_2x6'
+            if (args.merge_vertical_acting_column === true && layoutMode === 'acting_1x6_1x6') {
+              const guard = validateCellSelectionForVideo(layoutMode, ['R1C1', 'R2C1'], {
+                mergeVerticalActingColumn: true
+              })
+              return {
+                ok: false,
+                data: {
+                  ok: false,
+                  action,
+                  code: guard.code,
+                  error: guard.messageEn,
+                  messageZh: guard.messageZh
+                }
+              }
+            }
+            let sheetPath = pickStr('sheet_path', 'sheetPath')
+            const sheetAssetId = pickStr('sheet_asset_id', 'sheetAssetId')
+            if (!sheetPath && sheetAssetId) {
+              sheetPath = await resolveStudioAssetPath(sheetAssetId)
+            }
+            if (!sheetPath || !existsSync(sheetPath)) {
+              return {
+                ok: false,
+                data: { ok: false, action, error: 'sheet_path (or valid sheet_asset_id) pointing to an existing image is required.' }
+              }
+            }
+            const rawCells = Array.isArray(args.cells) ? args.cells : []
+            const cells: ExtrasCellId[] = []
+            for (const c of rawCells) {
+              const p = parseCellId(String(c || ''))
+              if (p && !cells.includes(p.cellId)) cells.push(p.cellId)
+            }
+            if (cells.length === 0) {
+              return { ok: false, data: { ok: false, action, error: 'At least one valid cell ID (R1C1..R2C6) is required.' } }
+            }
+            const insetRatio =
+              typeof args.inset_ratio === 'number'
+                ? args.inset_ratio
+                : typeof args.insetRatio === 'number'
+                  ? args.insetRatio
+                  : 0.02
+            const generateRef2vaCopy = args.generate_ref2va_copy !== false && args.generateRef2vaCopy !== false
+            const autoImport = args.auto_import !== false && args.autoImport !== false
+            const presetId = pickStr('preset_id', 'presetId') || 'urban_family_drama'
+            const preset = getExtrasPresetById(presetId)
+            const roleLabels: Record<string, string> = {}
+            for (const slot of preset.roster) roleLabels[slot.cellId] = slot.roleEn
+
+            const outDir = await resolveExtrasOutputDir()
+            const cropRes = await cropExtrasSheetCells({
+              sheetPath,
+              cells,
+              outputDir: outDir,
+              insetRatio,
+              layoutMode,
+              generateRef2vaCopy,
+              roleLabels,
+              decodeFallbackToPng
+            })
+
+            if (autoImport) {
+              for (const item of cropRes.items) {
+                const hdImp = await dispatchNativeTool('import_asset', {
+                  path: item.filePath,
+                  kind: 'character',
+                  name: `Extra_${item.cellId}_${item.roleLabel.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 24)}`
+                })
+                if (hdImp.ok && typeof hdImp.data.assetId === 'string') {
+                  item.assetId = hdImp.data.assetId
+                }
+                if (item.ref2vaFilePath) {
+                  const rImp = await dispatchNativeTool('import_asset', {
+                    path: item.ref2vaFilePath,
+                    kind: 'character',
+                    name: `Extra_${item.cellId}_Ref2VA`
+                  })
+                  if (rImp.ok && typeof rImp.data.assetId === 'string') {
+                    item.ref2vaAssetId = rImp.data.assetId
+                  }
+                }
+              }
+            }
+
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                mode: 'desktop',
+                sheetWidth: cropRes.sheetWidth,
+                sheetHeight: cropRes.sheetHeight,
+                croppedCount: cropRes.items.length,
+                items: cropRes.items
+              }
+            }
+          }
+
+          if (action === 'patch_cell') {
+            let sheetPath = pickStr('sheet_path', 'sheetPath')
+            const sheetAssetId = pickStr('sheet_asset_id', 'sheetAssetId')
+            if (!sheetPath && sheetAssetId) sheetPath = await resolveStudioAssetPath(sheetAssetId)
+            const patchPath = pickStr('patch_image_path', 'patchImagePath')
+            const parsedCell = parseCellId(pickStr('cell_id', 'cellId'))
+            if (!sheetPath || !existsSync(sheetPath)) {
+              return { ok: false, data: { ok: false, action, error: 'Valid sheet_path or sheet_asset_id is required.' } }
+            }
+            if (!patchPath || !existsSync(patchPath)) {
+              return { ok: false, data: { ok: false, action, error: 'Valid patch_image_path is required.' } }
+            }
+            if (!parsedCell) {
+              return { ok: false, data: { ok: false, action, error: 'Valid cell_id (R1C1..R2C6) is required.' } }
+            }
+            const featherPx =
+              typeof args.feather_px === 'number'
+                ? args.feather_px
+                : typeof args.featherPx === 'number'
+                  ? args.featherPx
+                  : 4
+            const outDir = await resolveExtrasOutputDir()
+            const patched = await patchExtrasSheetCell({
+              sheetPath,
+              patchImagePath: patchPath,
+              cellId: parsedCell.cellId,
+              outputDir: outDir,
+              featherPx,
+              decodeFallbackToPng
+            })
+            if (patched.ok && args.auto_import !== false && args.autoImport !== false) {
+              const imp = await dispatchNativeTool('import_asset', {
+                path: patched.outputPath,
+                kind: 'character',
+                name: pickStr('name') || `Extras_Patched_${parsedCell.cellId}`
+              })
+              if (imp.ok && typeof imp.data.assetId === 'string') {
+                patched.assetId = imp.data.assetId
+              }
+            }
+            return {
+              ok: patched.ok,
+              data: {
+                action,
+                mode: 'desktop',
+                ...patched
+              }
+            }
+          }
+
+          if (action === 'downscale_sheet') {
+            let sheetPath = pickStr('sheet_path', 'sheetPath')
+            const sheetAssetId = pickStr('sheet_asset_id', 'sheetAssetId')
+            if (!sheetPath && sheetAssetId) sheetPath = await resolveStudioAssetPath(sheetAssetId)
+            if (!sheetPath || !existsSync(sheetPath)) {
+              return { ok: false, data: { ok: false, action, error: 'Valid sheet_path or sheet_asset_id is required.' } }
+            }
+            const targetWidth =
+              typeof args.target_width === 'number'
+                ? args.target_width
+                : typeof args.targetWidth === 'number'
+                  ? args.targetWidth
+                  : 2688
+            const targetHeight =
+              typeof args.target_height === 'number'
+                ? args.target_height
+                : typeof args.targetHeight === 'number'
+                  ? args.targetHeight
+                  : undefined
+            const outDir = await resolveExtrasOutputDir()
+            const downRes = await downscaleExtrasSheet({
+              sheetPath,
+              outputDir: outDir,
+              targetWidth,
+              targetHeight,
+              decodeFallbackToPng
+            })
+            let assetId: string | undefined
+            if (args.auto_import !== false && args.autoImport !== false) {
+              const imp = await dispatchNativeTool('import_asset', {
+                path: downRes.outputPath,
+                kind: 'character',
+                name: pickStr('name') || `Extras_Preview_${downRes.width}x${downRes.height}`
+              })
+              if (imp.ok && typeof imp.data.assetId === 'string') {
+                assetId = imp.data.assetId
+              }
+            }
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                mode: 'desktop',
+                ...downRes,
+                ...(assetId ? { assetId } : {})
+              }
+            }
+          }
+
+          if (action === 'dispatch_to_shot') {
+            const rawLayout = pickStr('layout_mode', 'layoutMode')
+            const layoutMode: ExtrasLayoutMode =
+              rawLayout === 'acting_1x6_1x6' || rawLayout === 'single_replace' ? rawLayout : 'grid_2x6'
+            const rawCells = Array.isArray(args.cells) ? args.cells : []
+            const cells: ExtrasCellId[] = []
+            for (const c of rawCells) {
+              const p = parseCellId(String(c || ''))
+              if (p && !cells.includes(p.cellId)) cells.push(p.cellId)
+            }
+            if (cells.length > 0 || args.merge_vertical_acting_column === true) {
+              const guard = validateCellSelectionForVideo(layoutMode, cells.length > 0 ? cells : ['R1C1'], {
+                mergeVerticalActingColumn: args.merge_vertical_acting_column === true,
+                maxSlots: 3
+              })
+              if (!guard.allowed) {
+                return {
+                  ok: false,
+                  data: {
+                    ok: false,
+                    action,
+                    code: guard.code,
+                    error: guard.messageEn,
+                    messageZh: guard.messageZh
+                  }
+                }
+              }
+            }
+            const assetIds = Array.isArray(args.asset_ids)
+              ? args.asset_ids.map((x) => String(x || '').trim()).filter(Boolean)
+              : Array.isArray(args.assetIds)
+                ? args.assetIds.map((x) => String(x || '').trim()).filter(Boolean)
+                : []
+            if (assetIds.length === 0) {
+              return { ok: false, data: { ok: false, action, error: 'asset_ids (1-3 cropped extra character asset IDs) is required.' } }
+            }
+            if (assetIds.length > 3) {
+              return {
+                ok: false,
+                data: {
+                  ok: false,
+                  action,
+                  code: 'MAX_REF_SLOTS_EXCEEDED',
+                  error: `At most 3 extra reference slots per shot are allowed (got ${assetIds.length}).`
+                }
+              }
+            }
+            const rawDispatch = pickStr('dispatch_mode', 'dispatchMode')
+            const dispatchMode: ExtrasDispatchMode =
+              rawDispatch === 'v4_firstframe_i2va' ? 'v4_firstframe_i2va' : 'v3_ref2va'
+            let shotId = pickStr('shot_id', 'shotId')
+            if (!shotId) {
+              const addRes = await dispatchNativeTool('add_shot', {
+                title:
+                  pickStr('shot_title', 'shotTitle') ||
+                  (dispatchMode === 'v3_ref2va'
+                    ? `Extras Ref2VA (${assetIds.length} cast)`
+                    : `Extras I2VA Keyframe (${assetIds.length} cast)`),
+                mode: dispatchMode === 'v3_ref2va' ? 'ref2va' : 'i2va'
+              })
+              if (!addRes.ok || typeof addRes.data.shotId !== 'string') {
+                return { ok: false, data: { ok: false, action, error: 'Failed to create target shot.' } }
+              }
+              shotId = addRes.data.shotId
+            }
+
+            if (dispatchMode === 'v3_ref2va') {
+              const refs = assetIds.map((id) => ({
+                assetId: id,
+                role: 'ref',
+                sizeMode: 'match',
+                strength: 0.85
+              }))
+              const bindRes = await dispatchNativeTool('bind_shot_refs', { shotId, refs })
+              await dispatchNativeTool('update_shot', { shotId, patch: { mode: 'ref2va' } })
+              return {
+                ok: bindRes.ok,
+                data: {
+                  ok: bindRes.ok,
+                  action,
+                  mode: 'desktop',
+                  dispatchMode,
+                  shotId,
+                  boundAssetIds: assetIds
+                }
+              }
+            }
+
+            const bindRes = await dispatchNativeTool('bind_shot_refs', {
+              shotId,
+              firstFrameAssetId: assetIds[0],
+              ...(assetIds.length > 1
+                ? {
+                    refs: assetIds.slice(1).map((id) => ({
+                      assetId: id,
+                      role: 'ref',
+                      sizeMode: 'match',
+                      strength: 0.8
+                    }))
+                  }
+                : {})
+            })
+            return {
+              ok: bindRes.ok,
+              data: {
+                ok: bindRes.ok,
+                action,
+                mode: 'desktop',
+                dispatchMode,
+                shotId,
+                boundAssetIds: assetIds
+              }
+            }
+          }
+
+          return { ok: false, data: { ok: false, action, error: `Unsupported manage_extras_studio action: ${action}` } }
+        } catch (err) {
+          return {
+            ok: false,
+            data: {
+              ok: false,
+              action,
+              error: err instanceof Error ? err.message : String(err)
+            }
+          }
+        }
+      }
+
       // #145 forensic_qa_repair -> 5-dimension forensic visual/audio QA & bounded auto-repair loop
       if (toolName === 'forensic_qa_repair') {
         const fqMgr = deps.getForensicRepairManager?.() ?? null
@@ -2464,7 +3043,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.8.1'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.9.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

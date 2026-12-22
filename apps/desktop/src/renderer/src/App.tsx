@@ -1829,8 +1829,18 @@ export function App(): React.ReactElement {
         const sv = typeof patch.subview === 'string' ? patch.subview : ''
         let targetMode: ShellSubModeId | null = null
         if (st === 'start') targetMode = sv === 'adapt' ? 'mode-adapt' : 'mode-home'
-        else if (st === 'assets') targetMode = 'mode-assets'
-        else if (st === 'compose') {
+        else if (st === 'assets') {
+          targetMode =
+            sv === 'image'
+              ? 'mode-image'
+              : sv === 'upscale'
+                ? 'mode-upscale'
+                : sv === 'voice'
+                  ? 'mode-voice'
+                  : sv === 'extras'
+                    ? 'mode-extras'
+                    : 'mode-assets'
+        } else if (st === 'compose') {
           targetMode =
             sv === 'stage3d' || sv === 'sculta'
               ? 'mode-director3d'

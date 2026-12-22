@@ -439,6 +439,247 @@ std::optional<MusicAnalysis> analyze_music_file(const std::string& file_path, bo
     return res;
 }
 
+DrumOnsetPlan plan_drum_onset_cuts(
+    const std::string& file_path,
+    double max_duration_sec,
+    double fps,
+    double min_shot_sec,
+    bool drum_mode
+) {
+    DrumOnsetPlan plan;
+    plan.drum_mode = drum_mode;
+    plan.fps = (std::isfinite(fps) && fps >= 1.0 && fps <= 240.0) ? fps : 24.0;
+    const double min_gap = std::clamp(std::isfinite(min_shot_sec) ? min_shot_sec : 0.70, 0.25, 5.0);
+    const double max_dur = std::clamp(std::isfinite(max_duration_sec) ? max_duration_sec : 30.0, 1.0, 600.0);
+
+    constexpr int kSampleRate = 22050;
+    const auto mono = decode_audio_mono(file_path, kSampleRate, max_dur + 2.0);
+    if (mono.empty()) {
+        plan.note = "Failed to decode audio stream for onset analysis.";
+        return plan;
+    }
+
+    const double full_dur = static_cast<double>(mono.size()) / static_cast<double>(kSampleRate);
+    plan.audio_duration_sec = full_dur;
+    const double eff_dur = std::min(full_dur, max_dur);
+    const int64_t total_frames = std::max<int64_t>(1, static_cast<int64_t>(std::llround(eff_dur * plan.fps)));
+    plan.analyzed_duration_sec = static_cast<double>(total_frames) / plan.fps;
+
+    const size_t use_samples = std::min(mono.size(), static_cast<size_t>(std::llround(eff_dur * kSampleRate)));
+    constexpr int kFft = 1024;
+    constexpr int kHop = 256; // 11.6ms resolution (< half of a 24fps frame)
+    const double hop_fps = static_cast<double>(kSampleRate) / static_cast<double>(kHop);
+
+    std::vector<double> candidate_times;
+    std::vector<double> candidate_strengths;
+
+    if (use_samples >= static_cast<size_t>(kFft * 2)) {
+        const int frames = static_cast<int>((use_samples - kFft) / kHop);
+        const int half = kFft / 2;
+        const double bin_hz = static_cast<double>(kSampleRate) / static_cast<double>(kFft);
+        const int kick_lo = std::max(1, static_cast<int>(std::floor(35.0 / bin_hz)));
+        const int kick_hi = std::min(half - 1, static_cast<int>(std::ceil(260.0 / bin_hz)));
+        const int body_hi = std::min(half - 1, static_cast<int>(std::ceil(4000.0 / bin_hz)));
+
+        std::vector<double> window(kFft);
+        for (int i = 0; i < kFft; ++i) {
+            window[i] = 0.5 * (1.0 - std::cos(2.0 * kPi * static_cast<double>(i) / static_cast<double>(kFft)));
+        }
+
+        std::vector<float> prev_mag(half, 0.0f);
+        std::vector<double> onset_env(frames, 0.0);
+        std::vector<double> frame_rms(frames, 0.0);
+        std::vector<double> re(kFft);
+        std::vector<double> im(kFft);
+
+        const double kick_weight = drum_mode ? 2.6 : 1.8;
+        const double mid_weight = drum_mode ? 0.85 : 0.65;
+
+        double max_rms = 0.0;
+        double max_env = 0.0;
+        for (int f = 0; f < frames; ++f) {
+            const size_t base = static_cast<size_t>(f) * kHop;
+            double sq = 0.0;
+            for (int i = 0; i < kFft; ++i) {
+                const double s = static_cast<double>(mono[base + i]);
+                sq += s * s;
+                re[i] = s * window[i];
+                im[i] = 0.0;
+            }
+            frame_rms[f] = std::sqrt(sq / static_cast<double>(kFft));
+            max_rms = std::max(max_rms, frame_rms[f]);
+            radix2_fft(re, im);
+
+            double kick_flux = 0.0;
+            double mid_flux = 0.0;
+            for (int k = 1; k <= body_hi; ++k) {
+                const float mag = static_cast<float>(std::hypot(re[k], im[k]));
+                const float lg = std::log1p(120.0f * mag);
+                const float diff = lg - prev_mag[k];
+                if (diff > 0.0f) {
+                    if (k >= kick_lo && k <= kick_hi) kick_flux += static_cast<double>(diff);
+                    else if (k > kick_hi) mid_flux += static_cast<double>(diff);
+                }
+                prev_mag[k] = lg;
+            }
+            const double val = kick_weight * kick_flux + mid_weight * mid_flux;
+            onset_env[f] = val;
+            max_env = std::max(max_env, val);
+        }
+
+        if (max_env > 1e-6 && max_rms > 1e-5) {
+            // Normalize onset envelope to [0..1]
+            for (double& v : onset_env) v /= max_env;
+
+            // Detect drumless / silent intro end
+            int first_active_frame = 0;
+            const double rms_gate = max_rms * (drum_mode ? 0.14 : 0.10);
+            for (int f = 0; f < frames; ++f) {
+                if (frame_rms[f] >= rms_gate && onset_env[f] >= 0.12) {
+                    first_active_frame = f;
+                    break;
+                }
+            }
+            const double intro_t = (static_cast<double>(first_active_frame) * kHop + kFft * 0.5) / static_cast<double>(kSampleRate);
+            if (intro_t >= 0.35 && intro_t < eff_dur - min_gap) {
+                plan.intro_skipped_sec = intro_t;
+            }
+
+            // Adaptive local mean + std peak picking
+            const int win_r = std::max(4, static_cast<int>(std::lround(hop_fps * 0.35)));
+            const double k_std = drum_mode ? 1.10 : 1.30;
+            const double floor_thr = drum_mode ? 0.18 : 0.22;
+
+            struct RawPeak {
+                double time_sec = 0.0;
+                double strength = 0.0;
+            };
+            std::vector<RawPeak> peaks;
+            for (int f = std::max(1, first_active_frame); f < frames - 1; ++f) {
+                const double v = onset_env[f];
+                if (v < floor_thr) continue;
+                if (v < onset_env[f - 1] || v < onset_env[f + 1]) continue;
+                const int lo = std::max(0, f - win_r);
+                const int hi = std::min(frames, f + win_r + 1);
+                double sum = 0.0;
+                for (int j = lo; j < hi; ++j) sum += onset_env[j];
+                const double mean = sum / static_cast<double>(hi - lo);
+                double var = 0.0;
+                for (int j = lo; j < hi; ++j) {
+                    const double d = onset_env[j] - mean;
+                    var += d * d;
+                }
+                const double sd = std::sqrt(var / static_cast<double>(hi - lo));
+                if (v >= mean + k_std * sd) {
+                    const double t_sec = (static_cast<double>(f) * kHop + kFft * 0.25) / static_cast<double>(kSampleRate);
+                    if (t_sec > min_gap * 0.75 && t_sec < eff_dur - min_gap * 0.65) {
+                        peaks.push_back({t_sec, v});
+                    }
+                }
+            }
+
+            // Greedy strong-peak selection respecting min_gap
+            std::vector<RawPeak> ordered = peaks;
+            std::sort(ordered.begin(), ordered.end(), [](const RawPeak& a, const RawPeak& b) {
+                return a.strength > b.strength;
+            });
+            std::vector<RawPeak> chosen;
+            for (const auto& pk : ordered) {
+                bool too_close = false;
+                for (const auto& c : chosen) {
+                    if (std::abs(pk.time_sec - c.time_sec) < min_gap) {
+                        too_close = true;
+                        break;
+                    }
+                }
+                if (!too_close) chosen.push_back(pk);
+            }
+            std::sort(chosen.begin(), chosen.end(), [](const RawPeak& a, const RawPeak& b) {
+                return a.time_sec < b.time_sec;
+            });
+
+            // Always open with a clean shot boundary at t=0, plus intro hit if skipped cleanly
+            if (plan.intro_skipped_sec >= min_gap && (chosen.empty() || chosen.front().time_sec - plan.intro_skipped_sec >= min_gap * 0.6)) {
+                candidate_times.push_back(plan.intro_skipped_sec);
+                candidate_strengths.push_back(0.9);
+            }
+            for (const auto& c : chosen) {
+                if (!candidate_times.empty() && c.time_sec - candidate_times.back() < min_gap) continue;
+                candidate_times.push_back(c.time_sec);
+                candidate_strengths.push_back(c.strength);
+            }
+        }
+    }
+
+    // Estimate BPM when possible
+    if (auto ma = analyze_music_beats(mono, static_cast<double>(kSampleRate))) {
+        if (std::isfinite(ma->bpm) && ma->bpm >= 40.0 && ma->bpm <= 240.0) {
+            plan.estimated_bpm = ma->bpm;
+        }
+    } else if (candidate_times.size() >= 3) {
+        std::vector<double> gaps;
+        for (size_t i = 1; i < candidate_times.size(); ++i) gaps.push_back(candidate_times[i] - candidate_times[i - 1]);
+        const double med = percentile_sorted(gaps, 0.5);
+        if (med > 0.15) {
+            double bpm = 60.0 / med;
+            while (bpm < 70.0) bpm *= 2.0;
+            while (bpm > 180.0) bpm *= 0.5;
+            plan.estimated_bpm = bpm;
+        }
+    }
+
+    // Fallback regular grid if audio is flat/silent or too short for transients
+    if (candidate_times.empty() && plan.analyzed_duration_sec > min_gap * 1.4) {
+        plan.used_fallback_grid = true;
+        const double step = std::max(min_gap, std::min(2.0, plan.analyzed_duration_sec / 4.0));
+        for (double t = step; t < plan.analyzed_duration_sec - min_gap * 0.5; t += step) {
+            candidate_times.push_back(t);
+            candidate_strengths.push_back(0.5);
+        }
+        plan.note = "No strong percussive transients detected; fell back to evenly spaced frame-locked cuts.";
+    } else {
+        plan.note = drum_mode
+            ? "Drum-stem low-frequency transient onset detection with exact sequence frame-locking."
+            : "Mixed BGM percussive spectral-flux onset detection with exact sequence frame-locking.";
+    }
+
+    // Snap every boundary to integer frames in [0, total_frames]
+    const int64_t min_frames = std::max<int64_t>(1, static_cast<int64_t>(std::llround(min_gap * plan.fps)));
+    std::vector<int64_t> boundaries = {0};
+    std::vector<double> strengths = {1.0};
+    for (size_t i = 0; i < candidate_times.size(); ++i) {
+        const int64_t fr = std::clamp<int64_t>(
+            static_cast<int64_t>(std::llround(candidate_times[i] * plan.fps)),
+            min_frames,
+            std::max<int64_t>(min_frames, total_frames - 1)
+        );
+        if (fr - boundaries.back() >= min_frames && total_frames - fr >= std::max<int64_t>(1, min_frames / 2)) {
+            boundaries.push_back(fr);
+            strengths.push_back(candidate_strengths[i]);
+        }
+    }
+    if (boundaries.back() < total_frames) {
+        boundaries.push_back(total_frames);
+    }
+
+    plan.cuts.reserve(boundaries.size() > 1 ? boundaries.size() - 1 : 1);
+    for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
+        DrumOnsetCut c;
+        c.index = static_cast<int>(i);
+        c.start_frame = boundaries[i];
+        c.end_frame = boundaries[i + 1];
+        c.start_sec = static_cast<double>(c.start_frame) / plan.fps;
+        c.end_sec = static_cast<double>(c.end_frame) / plan.fps;
+        c.duration_sec = static_cast<double>(c.end_frame - c.start_frame) / plan.fps;
+        c.onset_strength = (i < strengths.size()) ? strengths[i] : 0.5;
+        const double err = std::abs(c.start_sec * plan.fps - static_cast<double>(c.start_frame));
+        plan.max_frame_snap_error_frames = std::max(plan.max_frame_snap_error_frames, err);
+        plan.cuts.push_back(c);
+    }
+    plan.ok = !plan.cuts.empty();
+    return plan;
+}
+
 // ============================================================================
 // 2. 7-Dimension Frame Quality Measurement & Scorer
 // ============================================================================

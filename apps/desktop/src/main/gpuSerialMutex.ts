@@ -25,13 +25,15 @@ export const LOCAL_GPU_HEAVY_TOOLS: ReadonlySet<string> = new Set([
   'manage_voice_studio',
   'build_mv_pipeline',
   'forensic_qa_repair',
+  'manage_extras_studio',
   // DirectML / ONNX heavy operators
   'separate_vocals',
   'interactive_matte',
   'enhance_and_stabilize',
   'transcribe_media',
   // Hardware encoder export
-  'export'
+  'export',
+  'manage_delivery_pack'
 ])
 
 /**
@@ -91,6 +93,21 @@ export function shouldAcquireLocalGpuLock(
     toolName === 'forensic_qa_repair' &&
     (action === 'status' || action === 'audit_media' || action === 'audit_project_shots')
   ) {
+    return false
+  }
+  if (
+    toolName === 'manage_extras_studio' &&
+    (action === 'status' ||
+      action === 'list_presets' ||
+      action === 'compile_prompt' ||
+      action === 'crop_cells' ||
+      action === 'patch_cell' ||
+      action === 'downscale_sheet' ||
+      action === 'dispatch_to_shot')
+  ) {
+    return false
+  }
+  if (toolName === 'manage_delivery_pack' && action !== 'export_dual_versions') {
     return false
   }
   if (

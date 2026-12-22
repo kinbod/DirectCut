@@ -2984,7 +2984,11 @@ app.whenReady().then(() => {
     'manage_voice_studio',
     // v2.6.0+ MV Beat-Sync Pipeline & 5D Forensic QA Auto-Repair
     'build_mv_pipeline',
-    'forensic_qa_repair'
+    'forensic_qa_repair',
+    // v2.8.x Extras Casting Studio (28 presets, 16MP 2x6 sheet, lossless crop & feathered patch)
+    'manage_extras_studio',
+    // v2.8.1+ Delivery Pack (blind review, vertical Chinese plaque, dual clean/signed export & 3-ratio covers)
+    'manage_delivery_pack'
   ])
 
   ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
@@ -3034,7 +3038,11 @@ app.whenReady().then(() => {
       return { ok: false, error: `Tool not permitted via desktop IPC: ${toolName}` }
     }
     if (
-      (toolName === 'manage_engine' || toolName === 'manage_music_studio' || toolName === 'manage_voice_studio' || toolName === 'separate_vocals') &&
+      (toolName === 'manage_engine' ||
+        toolName === 'manage_music_studio' ||
+        toolName === 'manage_voice_studio' ||
+        toolName === 'manage_extras_studio' ||
+        toolName === 'separate_vocals') &&
       desktopToolDelegate?.interceptToolCall
     ) {
       try {
