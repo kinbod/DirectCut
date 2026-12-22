@@ -1149,7 +1149,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           init_resp.status_code == 200 && !init_resp.session_id.empty() &&
           init_resp.body.find("\"name\":\"DirectCut\"") != std::string::npos &&
           init_resp.body.find("\"title\":\"DirectCut\"") != std::string::npos &&
-          init_resp.body.find("\"version\":\"2.5.0\"") != std::string::npos,
+          init_resp.body.find("\"version\":\"2.7.0\"") != std::string::npos,
           "session=" + init_resp.session_id.substr(0, 8));
 
     const auto list_resp = loopback_http_request(
@@ -1338,7 +1338,7 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           !r_ui.value("isError", true) && !r_ws.value("isError", true) &&
           ws_j["ui"].value("theme", "") == "amber" && ws_j["ui"].value("tool", "") == "blade" &&
           ws_j["ui"].value("modal", "") == "magic" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
-          ws_j.value("version", "") == "2.5.0");
+          ws_j.value("version", "") == "2.7.0");
 
     // Project lifecycle: save_project(path) -> new_project -> open_project(path) -> remove_media
     const std::string saved_room = path_to_generic_utf8(tmp_dir / "mcp_saved.room");
@@ -1995,7 +1995,7 @@ void test_phase5_v1_contracts_and_invariants(WgpuCompositor& gpu) {
         auto [ws_ok, ws_j] = call_json("get_workspace_state", nlohmann::json::object());
         check("MCP_V1.theme_system_and_shortcuts_modal",
               ui_ok && ui_j.contains("ui_state") && ws_ok &&
-              ws_j.value("version", "") == "2.5.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.7.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("theme", "") == "system" && ws_j["ui"].value("modal", "") == "shortcuts" &&
               ws_j["ui"].value("active_folder", "") == "F1" && ws_j["ui"].value("show_hidden_media", false) == true);
 
@@ -3318,13 +3318,15 @@ void test_magic_animation_contracts_suite(WgpuCompositor& gpu) {
         int total_verified_assets = 0;
         std::string fail_note;
 
+        int expected_cases = 0;
         if (all_loaded_ok) {
             const auto lj = nlohmann::json::parse(list_r["content"][0].value("text", "{}"));
             const auto& cases_arr = lj["cases"];
-            if (!cases_arr.is_array() || cases_arr.size() != 5) {
+            if (!cases_arr.is_array() || cases_arr.size() < 7) {
                 all_loaded_ok = false;
-                fail_note = "expected 5 cases, got " + std::to_string(cases_arr.is_array() ? cases_arr.size() : 0);
+                fail_note = "expected >=7 cases, got " + std::to_string(cases_arr.is_array() ? cases_arr.size() : 0);
             } else {
+                expected_cases = static_cast<int>(cases_arr.size());
                 std::error_code ec;
                 for (const auto& item : cases_arr) {
                     const std::string cid = item.value("id", "");
@@ -3360,8 +3362,9 @@ void test_magic_animation_contracts_suite(WgpuCompositor& gpu) {
                 }
             }
         }
-        check("CASE_LIBRARY.list_and_load_all_5", all_loaded_ok && loaded_cases == 5,
-              "loaded=" + std::to_string(loaded_cases) + "/5 verified_assets=" + std::to_string(total_verified_assets) +
+        check("CASE_LIBRARY.list_and_load_all_5", all_loaded_ok && expected_cases >= 7 && loaded_cases == expected_cases,
+              "loaded=" + std::to_string(loaded_cases) + "/" + std::to_string(expected_cases) +
+              " verified_assets=" + std::to_string(total_verified_assets) +
               (fail_note.empty() ? "" : " err=" + fail_note));
     }
 }
@@ -5065,7 +5068,7 @@ void test_v131_hotfix_and_p1_parity_suite(WgpuCompositor& gpu) {
             if (qr.contains("result") && !qr["result"].value("isError", true)) {
                 ++concurrent_reads_ok;
                 const auto wj = parse_tool_json(qr["result"]);
-                if (wj.value("version", "") == "2.5.0") version_131_ok = true;
+                if (wj.value("version", "") == "2.7.0") version_131_ok = true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -7126,7 +7129,7 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
                               names.count("manage_shortcuts") && names.count("app_updater");
         check("V180_MCP72.tools_list_and_version_200",
               names.size() == mcp_ssot::kSsotMcpToolCount && srv_name == "DirectCut" && srv_title == "DirectCut" &&
-              ver == "2.5.0" && inst.find("143 MCP tools") != std::string::npos && has_new6,
+              ver == "2.7.0" && inst.find("146 MCP tools") != std::string::npos && has_new6,
               "count=" + std::to_string(names.size()) + " name=" + srv_name + " ver=" + ver);
     }
 
@@ -7364,9 +7367,9 @@ void test_v180_mcp72_parity_suite(WgpuCompositor& gpu) {
         auto [u6_ok, u6_j] = call_tool_json("app_updater", {{"action", "about"}});
         check("V180_MCP72.app_updater_all_actions",
               u1_ok && u2_ok && u3_ok && u4_ok && u5_ok && u6_ok &&
-              u1_j.value("current_version", "") == "2.5.0" &&
+              u1_j.value("current_version", "") == "2.7.0" &&
               u2_j.value("auto_check", true) == false &&
-              u6_j.value("version", "") == "2.5.0" &&
+              u6_j.value("version", "") == "2.7.0" &&
               u6_j.value("mcp_tools", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               u6_j.value("license", "") == "GPL-3.0-or-later OR Commercial" &&
               u6_j.value("ffmpeg_compliance", "").find("LGPL v3.0") != std::string::npos);
@@ -7656,7 +7659,7 @@ void test_v190_wave1_suite(WgpuCompositor& gpu) {
                                      mm_j.contains("sherpaOnnx") && mm_j["sherpaOnnx"].is_object();
         check("V190_WAVE1.mcp77_tools_modals_and_8models_silero",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.5.0" &&
+              init["result"]["serverInfo"].value("version", "") == "2.7.0" &&
               mv_ok && mv_j["ui_state"].value("modal", "") == "versions" &&
               mt_ok && mt_j["ui_state"].value("modal", "") == "transcript" &&
               mm_ok && mm_j["models"].size() == 23 && has_silero && has_vad_slot && has_modnet && has_matting_slot && has_sherpa_slot,
@@ -8428,9 +8431,9 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
 
         check("V200_WAVE2.mcp83_version_modals_and_room_compat",
               names.size() >= 103 && has_new5 &&
-              init["result"]["serverInfo"].value("version", "") == "2.5.0" &&
+              init["result"]["serverInfo"].value("version", "") == "2.7.0" &&
               u1_ok && u2_ok && ws_ok &&
-              ws_j.value("version", "") == "2.5.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
+              ws_j.value("version", "") == "2.7.0" && ws_j.value("tool_count", 0) == static_cast<int>(mcp_ssot::kSsotMcpToolCount) &&
               ws_j["ui"].value("modal", "") == "multicam" &&
               ws_j["ui"].value("active_tool", "") == "slip" &&
               ws_j["ui"].value("show_safe_zones", false) == true &&
@@ -8640,9 +8643,9 @@ void test_v200_wave2_suite(WgpuCompositor& gpu) {
                                    sc2_j.value("source_fingerprint", "") != fp1;
 
         check("V200_WAVE2.captions_19_presets_cjk_wrap_bilingual_stale",
-              cp_ok && cp_j.value("count", 0) == 19 && presets_rendered == 19 &&
+              cp_ok && cp_j.value("count", 0) == 23 && presets_rendered == 23 &&
               wrap_ok && fresh_ok && stale_flipped,
-              "rendered=" + std::to_string(presets_rendered) + "/19 fp=" + fp1);
+              "rendered=" + std::to_string(presets_rendered) + "/23 fp=" + fp1);
     }
 
     // 5. #79 manage_keyframes: exact de Casteljau split (< 1e-6) + 5 actions + audio volume automation
@@ -13825,7 +13828,7 @@ void test_wave6_suite(WgpuCompositor& gpu) {
             else if (pk.kind == "audio") ++audio_cnt;
             else if (pk.kind == "transition") ++trans_cnt;
         }
-        const bool discover_ok = (discovered >= 12u && pkgs.size() == 12u && video_cnt == 6 && audio_cnt == 2 && trans_cnt == 4);
+        const bool discover_ok = (discovered >= 13u && pkgs.size() == 13u && video_cnt == 7 && audio_cnt == 2 && trans_cnt == 4);
 
         const auto reports = run_fx_package_fixtures("", &gpu);
         int passed_pkgs = 0;
@@ -13838,7 +13841,7 @@ void test_wave6_suite(WgpuCompositor& gpu) {
                 ++passed_pkgs;
             }
         }
-        const bool fixtures_ok = (reports.size() == 12u && passed_pkgs == 12 && passed_cases == total_cases && total_cases == 28);
+        const bool fixtures_ok = (reports.size() == 13u && passed_pkgs == 13 && passed_cases == total_cases && total_cases == 30);
 
         // Malformed package rejection (illegal id) + bad WGSL safe passthrough
         const fs::path bad_root = tmp_dir / "bad_fx_pkgs";
@@ -14012,7 +14015,7 @@ void test_wave6_suite(WgpuCompositor& gpu) {
         const auto fx_rld = rpc_call(14, "manage_fx_packages", {{"action", "reload"}});
 
         const bool fx_rpc_ok =
-            !is_tool_err(fx_list) && fx_list_j.value("count", 0) == 12 &&
+            !is_tool_err(fx_list) && fx_list_j.value("count", 0) == 13 &&
             !is_tool_err(fx_insp) && parse_tool_json(fx_insp)["package"].value("id", "") == "directcut.crt-phosphor" &&
             !is_tool_err(fx_app) && !fx_app_j.value("fx_id", "").empty() &&
             !is_tool_err(fx_fix) && fx_fix_j.value("all_passed", false) &&
@@ -14783,7 +14786,7 @@ void test_wave7_suite(WgpuCompositor& gpu) {
             else if (pk.kind == "audio") ++a_cnt;
             else if (pk.kind == "transition") ++t_cnt;
         }
-        const bool pkg12_ok = (disc == 12u && pkgs.size() == 12u && v_cnt == 6 && a_cnt == 2 && t_cnt == 4);
+        const bool pkg12_ok = (disc == 13u && pkgs.size() == 13u && v_cnt == 7 && a_cnt == 2 && t_cnt == 4);
 
         const auto reps = run_fx_package_fixtures("", &gpu);
         int pass_pkgs = 0, pass_cases = 0, tot_cases = 0;
@@ -14792,7 +14795,7 @@ void test_wave7_suite(WgpuCompositor& gpu) {
             pass_cases += r.passed_count;
             if (r.ok && r.total_count > 0 && r.passed_count == r.total_count) ++pass_pkgs;
         }
-        const bool fix28_ok = (reps.size() == 12u && pass_pkgs == 12 && pass_cases == 28 && tot_cases == 28);
+        const bool fix28_ok = (reps.size() == 13u && pass_pkgs == 13 && pass_cases == 30 && tot_cases == 30);
 
         // Two-clip WgpuCompositor render with directcut.trans-glitch-slice + .room roundtrip
         constexpr uint32_t RW = 128u, RH = 128u;
@@ -14971,14 +14974,14 @@ void test_wave7_suite(WgpuCompositor& gpu) {
             {"action", "apply"}, {"clip_id", c1_id}, {"package_id", "directcut.trans-ink-bleed"}
         });
         const bool mcp_fx_ok =
-            fxl_ok && fxl_j.value("count", 0) == 12 && fxl_j.value("transition_count", 0) == 4 &&
+            fxl_ok && fxl_j.value("count", 0) == 13 && fxl_j.value("transition_count", 0) == 4 &&
             fxa_ok && fxa_j.value("applied_to", "") == "transition_in" &&
             fxa_j.value("package_id", "") == "directcut.trans-ink-bleed";
 
         check("WAVE7.DECLARATIVE_TRANSITIONS_AND_100PCT_SSOT",
               pkg12_ok && fix28_ok && tr_rt_ok && gpu_blend_ok && ssot_exact_ok &&
               mcp_ep_ok && mcp_st_ok && mcp_mtc_ok && mcp_im_ok && mcp_fx_ok,
-              "pkgs=" + std::to_string(pkgs.size()) + " (6v+2a+4t)" +
+              "pkgs=" + std::to_string(pkgs.size()) + " (7v+2a+4t)" +
               " fix=" + std::to_string(pass_cases) + "/" + std::to_string(tot_cases) +
               " diffA=" + fmt4(diff_a) + " diffB=" + fmt4(diff_b) +
               " ssot=" + std::to_string(ssot_exact_ok ? 1 : 0) +
@@ -15240,7 +15243,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto ws_j = parse_text(ws_res);
         const bool after_edit_only = !engine.is_studio_engine_initialized() &&
             !ws_res.value("isError", true) &&
-            ws_j.value("tool_count", 0) == 143 &&
+            ws_j.value("tool_count", 0) == 146 &&
             ws_j.value("alias_count", 0) == 14 &&
             ws_j.value("resource_count", 0) == 9 &&
             ws_j["studio"].value("initialized", true) == false;
@@ -15270,10 +15273,10 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const size_t n_all_aliases = count_tools("all", true);
         const auto st_call = call_raw("get_studio_state");
         const bool lazy_now_init = !st_call.value("isError", true) && engine.is_studio_engine_initialized();
-        check("MERGE_P2.tools_143_and_5_groups_filter",
-              n_default == 103 && n_all == 143 && n_edit_pack == 103 &&
-              n_edit == 61 && n_studio == 40 && n_media == 12 && n_export == 7 && n_system == 23 &&
-              n_all_aliases == 157 && lazy_now_init,
+        check("MERGE_P2.tools_146_and_5_groups_filter",
+              n_default == 104 && n_all == 146 && n_edit_pack == 104 &&
+              n_edit == 61 && n_studio == 42 && n_media == 12 && n_export == 7 && n_system == 24 &&
+              n_all_aliases == 160 && lazy_now_init,
               "def=" + std::to_string(n_default) + " all=" + std::to_string(n_all) +
               " groups=" + std::to_string(n_edit) + "/" + std::to_string(n_studio) + "/" +
               std::to_string(n_media) + "/" + std::to_string(n_export) + "/" + std::to_string(n_system) +
@@ -15294,7 +15297,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         const auto& arr_cmp = r_cmp1["result"]["tools"];
         const size_t full_bytes = arr_full.dump().size();
         const size_t cmp_bytes = arr_cmp.dump().size();
-        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 143 && arr_cmp.size() == 143 &&
+        bool contract_ok = arr_full.is_array() && arr_cmp.is_array() && arr_full.size() == 146 && arr_cmp.size() == 146 &&
                            r_cmp1["result"] == r_cmp2["result"] && r_rev["result"] == r_fwd["result"];
         for (size_t i = 0; contract_ok && i < arr_full.size(); ++i) {
             const auto& tf = arr_full[i];
@@ -15374,7 +15377,7 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         }
         const auto grp_rr = rpc("resources/read", {{"uri", "directcut://tools/groups"}});
         const auto grp_j = nlohmann::json::parse(grp_rr["result"]["contents"][0].value("text", "{}"));
-        const bool grp_json_ok = grp_j.value("total_tools", 0) == 143 && grp_j.value("total_aliases", 0) == 14 &&
+        const bool grp_json_ok = grp_j.value("total_tools", 0) == 146 && grp_j.value("total_aliases", 0) == 14 &&
                                  grp_j.contains("usage") && grp_j["usage"].contains("compact_query");
         check("MERGE_P2.resources_9_and_legacy_uri_compat",
               caps_ok && all_9_read && all_legacy_read && grp_json_ok,
@@ -16021,6 +16024,238 @@ void test_merge_p2_mcp_unify_suite(WgpuCompositor& gpu) {
         check("V250_VOICE_STUDIO.status_qc_unload_and_invalid_action_gate",
               vs_ok,
               "vs=" + std::to_string(vs_ok));
+
+        // v2.6.0 MV Beat-Sync Pipeline (#144) & 5-Dimension Forensic QA (#145)
+        const auto mv_st = parse_text(call_raw("build_mv_pipeline", {{"action", "status"}}));
+        const auto mv_plan = parse_text(call_raw("build_mv_pipeline", {
+            {"action", "plan_storyboard"}, {"bpm", 120.0}, {"duration_sec", 32.0}, {"aspect_ratio", "16:9"}
+        }));
+        const auto mv_bad = call_raw("build_mv_pipeline", {{"action", "bogus_mv_action"}});
+        const bool mv_bad_err = mv_bad.contains("isError") && mv_bad["isError"].get<bool>();
+        const bool mv_ok =
+            mv_st.value("ok", false) && mv_st.value("ready", false) &&
+            mv_plan.value("ok", false) &&
+            mv_plan.contains("plan") && mv_plan["plan"].value("shotCount", 0) >= 6 &&
+            mv_plan["plan"].value("lipSyncShotCount", 0) >= 1 &&
+            mv_bad_err;
+
+        // Synthesize a 4.0s forensic test MP4 via native export_project: [0..2s] warm skin + [2..4s] dark cyan frozen tail
+        const fs::path fx_mp4 = tmp_dir / "v260_forensic_synth.mp4";
+        bool fx_encoded = false;
+        {
+            Project fp = Project::make_default();
+            fp.width = 320;
+            fp.height = 180;
+            fp.fps = 15.0;
+            fp.video_tracks = {Track{"V1", TrackKind::Video}};
+            Clip c_warm;
+            c_warm.id = "c_warm";
+            c_warm.track_id = "V1";
+            c_warm.kind = ClipKind::Solid;
+            c_warm.start = 0.0;
+            c_warm.duration = 2.0;
+            c_warm.color = RGBA{0.95, 0.79, 0.65, 1.0}; // warm skin tone
+            Clip c_cool;
+            c_cool.id = "c_cool";
+            c_cool.track_id = "V1";
+            c_cool.kind = ClipKind::Solid;
+            c_cool.start = 2.0;
+            c_cool.duration = 2.0;
+            c_cool.color = RGBA{0.10, 0.33, 0.45, 1.0}; // cool cyan dark tone
+            fp.clips = {c_warm, c_cool};
+            ExportOptions eo;
+            eo.output_path = path_to_utf8(fx_mp4);
+            eo.width = 320;
+            eo.height = 180;
+            eo.fps = 15.0;
+            eo.format = ExportFormat::Mp4;
+            const auto eres = export_project(fp, gpu, eo);
+            fx_encoded = eres.ok && fs::exists(fx_mp4, ec);
+        }
+        const auto fq_st = parse_text(call_raw("forensic_qa_repair", {{"action", "status"}}));
+        const auto fq_bad = call_raw("forensic_qa_repair", {{"action", "bogus_fq_action"}});
+        const bool fq_bad_err = fq_bad.contains("isError") && fq_bad["isError"].get<bool>();
+        bool fq_detect_ok = false;
+        std::string fq_diag;
+        if (fx_encoded) {
+            const auto fq_audit = parse_text(call_raw("forensic_qa_repair", {
+                {"action", "audit_media"},
+                {"path", path_to_utf8(fx_mp4)},
+                {"cut_times", nlohmann::json::array({2.0})}
+            }));
+            const auto vq_res = parse_text(call_raw("verify_export_qa", {
+                {"path", path_to_utf8(fx_mp4)},
+                {"cut_times", nlohmann::json::array({2.0})}
+            }));
+            const auto& fobj = fq_audit.value("forensics", nlohmann::json::object());
+            const double skin_clip = fobj.value("skin_clip_pct", 0.0);
+            const double drift = fobj.value("cut_color_drift_max", 0.0);
+            const double max_frz = fobj.value("max_freeze_sec", 0.0);
+            bool has_drift_rx = false;
+            for (const auto& rx : fq_audit.value("prescriptions", nlohmann::json::array())) {
+                if (rx.value("code", "") == "CUT_COLOR_DRIFT") has_drift_rx = true;
+            }
+            const bool vq_has_forensics = vq_res.contains("forensics") && vq_res["forensics"].is_object();
+            fq_detect_ok = fq_audit.value("ok", false) && vq_has_forensics &&
+                           drift > 35.0 && max_frz >= 0.8 && skin_clip >= 0.0 && has_drift_rx;
+            fq_diag = "skin_clip=" + std::to_string(skin_clip) + " drift=" + std::to_string(drift) +
+                      " frz=" + std::to_string(max_frz) + " rx_drift=" + std::to_string(has_drift_rx);
+        }
+        check("V260_MV_AND_FORENSIC_QA.plan_storyboard_and_5d_forensic_audit",
+              mv_ok && fq_st.value("ok", false) && fq_bad_err && fq_detect_ok,
+              "mv=" + std::to_string(mv_ok) + " fx_enc=" + std::to_string(fx_encoded) + " " + fq_diag);
+
+        // v2.7.0 agy-mv-studio built-in skills, intra-glyph sweep (\kf), and title secondary divider overlay
+        const auto sk_res = parse_text(call_raw("build_mv_pipeline", {{"action", "list_skills"}}));
+        const auto chk_res = parse_text(call_raw("build_mv_pipeline", {
+            {"action", "check_storyboard"},
+            {"storyboard", nlohmann::json::array({{{"shotId", "S1"}, {"durationSec", 3.0}}})}
+        }));
+        const bool sk_ok = sk_res.value("ok", false) &&
+                           sk_res.value("styleMotherCount", 0) == 14 &&
+                           sk_res.value("genreCount", 0) == 17 &&
+                           chk_res.value("ok", false) &&
+                           chk_res.value("score", 0) == 100;
+
+        ResolvedCaptionCue sweep_cue;
+        sweep_cue.start = 0.0;
+        sweep_cue.end = 1.0;
+        sweep_cue.text = "海盐晨光";
+        sweep_cue.words = {{0.0, 1.0, "海盐晨光"}};
+        sweep_cue.active_word_index = 0;
+        CaptionStyle sweep_style;
+        sweep_style.size = 72.0;
+        sweep_style.y = 0.80;
+        sweep_style.highlight = true;
+        sweep_style.text_color = RGBA{1.0, 1.0, 1.0, 0.86};
+        sweep_style.highlight_color = RGBA{1.0, 0.894, 0.518, 1.0};
+        sweep_style.motion = "karaoke_pulse";
+        auto count_gold = [](const std::shared_ptr<const std::vector<uint8_t>>& buf) -> size_t {
+            if (!buf) return 0;
+            size_t cnt = 0;
+            const auto* p = buf->data();
+            for (size_t i = 0; i + 3 < buf->size(); i += 4) {
+                if (p[i + 3] > 100 && p[i] > 220 && p[i + 1] > 190 && p[i + 2] < 170) ++cnt;
+            }
+            return cnt;
+        };
+        const size_t gold_early = count_gold(render_caption_cue_rgba_shared(sweep_cue, sweep_style, 640, 360, 0.12));
+        const size_t gold_late = count_gold(render_caption_cue_rgba_shared(sweep_cue, sweep_style, 640, 360, 0.88));
+
+        TextStyle base_title;
+        base_title.text = "海  盐  晨  光";
+        base_title.font_name = "Microsoft YaHei UI";
+        base_title.size = 64.0;
+        base_title.x = 0.5;
+        base_title.y = 0.45;
+        base_title.color = RGBA::white();
+        TextStyle sec_title = base_title;
+        sec_title.secondary_text = "SEA-SALT MORNING · ORIGINAL MV";
+        auto count_lower_alpha = [](const std::shared_ptr<const std::vector<uint8_t>>& buf, uint32_t w, uint32_t h) -> size_t {
+            if (!buf || buf->size() < static_cast<size_t>(w) * h * 4) return 0;
+            size_t cnt = 0;
+            const uint32_t y0 = static_cast<uint32_t>(h * 0.48);
+            for (uint32_t y = y0; y < h; ++y) {
+                const size_t row = static_cast<size_t>(y) * w * 4;
+                for (uint32_t x = 0; x < w; ++x) {
+                    if ((*buf)[row + x * 4 + 3] > 60) ++cnt;
+                }
+            }
+            return cnt;
+        };
+        const size_t base_px = count_lower_alpha(render_text_layer_rgba_shared(base_title, 960, 540), 960, 540);
+        const size_t sec_px = count_lower_alpha(render_text_layer_rgba_shared(sec_title, 960, 540), 960, 540);
+        const size_t extra_sec_px = (sec_px > base_px) ? (sec_px - base_px) : 0;
+
+        check("V270_MV_SKILLS_AND_SWEEP.skills_intra_glyph_sweep_and_title_divider",
+              sk_ok && gold_late > gold_early + 20 && extra_sec_px > 200,
+              "sk=" + std::to_string(sk_ok) + " gold_early=" + std::to_string(gold_early) +
+              " gold_late=" + std::to_string(gold_late) + " extra_sec_px=" + std::to_string(extra_sec_px));
+
+        // OFL 1.1 Source Han SC typography: variable font_weight (200 vs 900) + static letter_spacing + JP isolation
+        {
+            TextStyle ts_light;
+            ts_light.text = "栀子风来时";
+            ts_light.font_name = "Noto Serif SC";
+            ts_light.font_weight = 200;
+            ts_light.size = 64.0;
+            ts_light.x = 0.5;
+            ts_light.y = 0.5;
+            ts_light.color = RGBA::white();
+            TextStyle ts_heavy = ts_light;
+            ts_heavy.font_weight = 900;
+            TextStyle ts_tracked = ts_light;
+            ts_tracked.letter_spacing = 16.0;
+            auto count_ink = [](const std::shared_ptr<const std::vector<uint8_t>>& buf) -> size_t {
+                if (!buf) return 0;
+                size_t c = 0;
+                for (size_t i = 3; i < buf->size(); i += 4) if ((*buf)[i] > 120) ++c;
+                return c;
+            };
+            auto ink_bbox_w = [](const std::shared_ptr<const std::vector<uint8_t>>& buf, uint32_t w, uint32_t h) -> int {
+                if (!buf || buf->size() < static_cast<size_t>(w) * h * 4) return 0;
+                int mn = static_cast<int>(w), mx = -1;
+                for (uint32_t y = 0; y < h; ++y) {
+                    const size_t row = static_cast<size_t>(y) * w * 4;
+                    for (uint32_t x = 0; x < w; ++x) {
+                        if ((*buf)[row + x * 4 + 3] > 80) {
+                            if (static_cast<int>(x) < mn) mn = static_cast<int>(x);
+                            if (static_cast<int>(x) > mx) mx = static_cast<int>(x);
+                        }
+                    }
+                }
+                return (mx >= mn) ? (mx - mn + 1) : 0;
+            };
+            auto b_l = render_text_layer_rgba_shared(ts_light, 960, 240);
+            auto b_h = render_text_layer_rgba_shared(ts_heavy, 960, 240);
+            auto b_t = render_text_layer_rgba_shared(ts_tracked, 960, 240);
+            const size_t ink_l = count_ink(b_l);
+            const size_t ink_h = count_ink(b_h);
+            const int w_norm = ink_bbox_w(b_l, 960, 240);
+            const int w_trk = ink_bbox_w(b_t, 960, 240);
+            const auto mv_p = resolve_caption_preset("source_han_mv");
+            check("OFL_SOURCE_HAN_SC.variable_weight_tracking_and_mv_preset",
+                  ink_l > 200 && ink_h > ink_l * 1.25 && w_trk > w_norm + 10 &&
+                  !mv_p.outline && mv_p.font_name == "Noto Serif SC" && mv_p.font_weight == 500 &&
+                  std::abs(mv_p.letter_spacing - 10.0) < 0.1 && mv_p.license == "SIL OFL 1.1",
+                  "ink_l=" + std::to_string(ink_l) + " ink_h=" + std::to_string(ink_h) +
+                  " w_norm=" + std::to_string(w_norm) + " w_trk=" + std::to_string(w_trk));
+        }
+
+        // Inline enhanced LRC regression: duplicate timestamps must not stretch to cue_end,
+        // leading interlude silence before first word tag must not show early, and tail must clear in interludes.
+        {
+            Project lp;
+            lp.width = 1920;
+            lp.height = 1080;
+            lp.captions = CaptionTrack{};
+            lp.captions->hidden = false;
+            lp.captions->overrides.push_back({14.52, "<00:14.52>巷<00:14.52>口<00:14.66>旧<00:14.94>电<00:15.08>线"});
+            lp.captions->overrides.push_back({21.12, "<00:21.12>木<00:21.30>吉<00:21.50>他"});
+            lp.captions->overrides.push_back({77.85, "<01:22.76>单<01:23.00>车<01:23.25>后<01:23.50>座"});
+            lp.captions->overrides.push_back({85.00, "<01:25.10>汽<01:25.40>水"});
+            const auto c_dup = resolve_caption_cue_at(lp, 14.70);
+            const bool dup_ok = c_dup.words.size() == 5 &&
+                                c_dup.words[0].end < 14.80 &&
+                                c_dup.words[1].end < 14.80 &&
+                                c_dup.active_word_index == 2;
+            const auto c_gap_after = resolve_caption_cue_at(lp, 19.50);
+            const auto c_lead_sil = resolve_caption_cue_at(lp, 79.50);
+            const auto c_lead_on = resolve_caption_cue_at(lp, 82.80);
+            const auto exp_cues = collect_project_export_cues(lp, false);
+            const bool exp_ok = exp_cues.size() == 4 &&
+                                exp_cues[0].end < 17.50 &&
+                                exp_cues[2].start > 82.00;
+            check("LRC_INLINE_SYNC.duplicate_ts_and_interlude_window",
+                  dup_ok && c_gap_after.text.empty() && c_lead_sil.text.empty() &&
+                  !c_lead_on.text.empty() && c_lead_on.active_word_index == 0 && exp_ok,
+                  "dup_ok=" + std::to_string(dup_ok) +
+                  " w0_end=" + std::to_string(c_dup.words.empty() ? -1.0 : c_dup.words[0].end) +
+                  " gap_empty=" + std::to_string(c_gap_after.text.empty()) +
+                  " lead_sil_empty=" + std::to_string(c_lead_sil.text.empty()) +
+                  " lead_on_idx=" + std::to_string(c_lead_on.active_word_index) +
+                  " exp_ok=" + std::to_string(exp_ok));
+        }
     }
 
     fs::remove_all(tmp_dir, ec);
@@ -16092,7 +16327,7 @@ int main(int argc, char** argv) {
     for (size_t i = 1; i < cli_args.size(); ++i) {
         const std::string& arg = cli_args[i];
         if (arg == "--version") {
-            std::cout << "directcut-cli 2.5.0 (143 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, Voice & Voiceprint Studio VoxCPM2+IndexTTS2.5 + YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
+            std::cout << "directcut-cli 2.7.0 (146 Unified MCP Tools across 5 Groups + 9 MCP Resources + 14 v2.x Aliases, OFL Font Manager + MV Skills Library & H3 Prompt Compiler + Intra-Glyph Sweep Lyrics & Title Divider + YuNet Lip ROI QA + MV Beat-Sync Pipeline & 5D Forensic QA Auto-Repair + Voice & Voiceprint Studio VoxCPM2+IndexTTS2.5 + YuE2 Music Studio Bridge + 2D Top-Down Blocking & 12 Coverage Plans + Overnight Batch Hunt & Morning Dailies + Color Auto-Match & BGM Bar Alignment + FCP7 XML/EDL/Interchange ZIP + Website Sizzle One-Click Cut + 5 Remote Provider Presets, Timeline In-Place Generative Edit + 6D Take Ranker + Spend Desk & Local ETA Predictor, Multi-Agent Crew Desks + Single-GPU Serial Mutex + Director Notes, AI Video Studio + Dual-Track AI Providers + Cross-Episode Series Bible + 24 Templates, 44 WGSL FX + 12 Open Declarative FX Packages, 32 Cinematic Transitions, 6-Shape Multi-Mask SDF + ChromaKey V2, SlimSAM/Geodesic Interactive Matte, LK+RANSAC Stabilize & 2K AI Enhance, Dual-Stem Vocal Sep, Local TTS & Voiceover, AV1 8/10-bit & 1/4 Proxies | C++20 + FFmpeg 9.1 LGPL + wgpu-native 16F HDR/64^3 LUT)\n";
             return 0;
         } else if (arg == "--selftest") {
             do_selftest = true;
@@ -16199,7 +16434,7 @@ int main(int argc, char** argv) {
     }
 
     if (do_selftest) {
-        std::cerr << "=== DirectCut Headless Self-Test (v2.5.0) ===\n";
+        std::cerr << "=== DirectCut Headless Self-Test (v2.7.0) ===\n";
         test_room_roundtrip_and_passthrough();
         test_undo_redo_200();
         test_speed_ramp_math();
@@ -16312,7 +16547,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::cout << "DirectCut Native CLI v2.5.0\n"
+    std::cout << "DirectCut Native CLI v2.7.0\n"
               << "Usage:\n"
               << "  directcut-cli --selftest [--allow-no-gpu]\n"
               << "  directcut-cli --format-check [<outDir> <file>...] [--allow-no-gpu]\n"

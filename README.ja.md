@@ -4,18 +4,18 @@
 
 # DirectCut
 
-**オープンソース・ローカルファーストの一体型 AI 映像制作 ＆ 4K60 ノンリニア編集単一アプリ —— 6 ステージ統合ワークベンチ、2D 俯瞰ブロッキング＆12 種クラシックカバレッジ、Overnight Batch Hunt 夜間バッチ選定＆モーニングデイリーズ、異モデル間カラー自動一致 / BGM 小節ループ / FCP7・EDL・ZIP 交換出力、ワンクリック Website Sizzle（`#141`）、タイムライン上インプレイス生成編集（`#140`）・6 次元 Take ランク＆自動修正 Lint、Spend Desk 予算熔断・ローカル ETA 予測、マルチ Agent 制作クルー＆単一 GPU 直列ロック、次世代ストリーミングキャンバス `v2.5`、141 ツール統一 MCP（`:47920` · `?compact=1` 約 54% 削減）、デュアルトラック算力ゲートウェイ（`manage_providers`・5 プリセット）、シリーズ聖書（`manage_series_bible`）、24 テンプレート＋Agent-Remix、外部 Tela `v0.5.25` 全モデル対応、C++20 & WebGPU 4K 145+ FPS（キャッシュ 338+ FPS）、統合単一ファイル `.dcut` v2 コンテナ＆ `.room` / `.dstudio` 100% ロスレス互換。**
+**オープンソース・ローカルファーストの一体型 AI 映像制作 ＆ 4K60 ノンリニア編集単一アプリ —— 6 ステージ統合ワークベンチ、レコード品質 AI MV エンジン（`#142–145`）＆ボーカル VAD アタック吸着 / `Qwen3-ForcedAligner 0.6B` カラオケ同期・間奏自動消去、OFL 思源 SC 4 ジャンルタイポグラフィ＆内蔵フォント管理（`#146`）、5D フォレンジック視覚 QA ＆ YuNet リップシンク検証、ローカル音声・声紋スタジオ（VoxCPM2 48kHz / IndexTTS 2.5）、リアル人物光学 WGSL パック＆ 7 厳選ケース、2D 俯瞰ブロッキング、Overnight Batch Hunt、Website Sizzle（`#141`）、インプレイス生成編集（`#140`）、マルチ Agent クルー＆単一 GPU 直列ロック、次世代キャンバス `v2.5`、146 ツール統一 MCP（`:47920` · `?compact=1` 約 54% 削減）、26 テンプレート＋Agent-Remix、外部 Tela `v0.5.25` 全モデル対応、C++20 & WebGPU 4K 145+ FPS（キャッシュ 338+ FPS）、統合単一 `.dcut` v2 コンテナ。**
 
-[![Version v2.4.0](https://img.shields.io/badge/Version-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP Tools 141/141](https://img.shields.io/badge/MCP%20Tools-141%2F141%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ja)
+[![Version v2.7.0](https://img.shields.io/badge/Version-v2.7.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![MCP Tools 146/146](https://img.shields.io/badge/MCP%20Tools-146%2F146%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ja)
 [![6-Stage Unified App](https://img.shields.io/badge/Workflow-6--Stage%20AI%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-ja)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-ja)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v2.0.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) ·
+[v2.7.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0) ·
 [ローカル AI 制作を有効化（Tela）](#tela-ai-production-ja) ·
 [AI 編集デモ](#demo-ja) ·
 [30 秒セットアップ（135 MCP）](#quickstart-ja) ·

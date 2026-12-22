@@ -237,6 +237,9 @@ struct TextStyle {
     std::optional<TextBackground> background;
     std::optional<std::string> preset;
     std::optional<std::string> writing_direction; // "ltr" | "rtl" (unset = auto-detect)
+    // Open-source OFL typography precision controls (sparse optional; omitted when unset)
+    std::optional<int> font_weight;       // 100..900 (200=ExtraLight, 400=Regular, 500=Medium, 600=SemiBold, 700=Bold, 900=Heavy)
+    std::optional<double> letter_spacing; // static tracking in px @ 1080p short edge (-30..160)
     nlohmann::json extra_fields = nlohmann::json::object();
 
     bool has_animation() const {
@@ -1394,6 +1397,12 @@ struct CaptionStyle {
     std::optional<std::map<std::string, std::string>> bilingual_lines;
     std::optional<std::string> translation_fingerprint;
     std::optional<int> max_chars_per_line; // Optional display-column cap per page (12..80; 0/unset = auto 26 portrait / 36 landscape)
+    // Open-source OFL Source Han SC typography controls (sparse optional; omitted when unset)
+    std::optional<std::string> font_name;
+    std::optional<int> font_weight;        // 100..900 variable weight (e.g. 400/500/600/700/900)
+    std::optional<double> letter_spacing;  // static tracking in px @ 1080p short edge
+    std::optional<TextShadow> shadow;      // custom diffused shadow (e.g. 0px outline MV look)
+    std::optional<double> bilingual_scale; // secondary line font ratio (0.45..0.90, default 0.68)
 
     nlohmann::json extra_fields = nlohmann::json::object();
 
@@ -1402,7 +1411,8 @@ struct CaptionStyle {
             "default", "netflix", "black_bar", "bili", "tiktok_pop", "story_clean",
             "bold_outline", "bubble_pill", "neon_glow", "cinema_gold", "vlog_cream",
             "podcast_box", "news_ticker", "minimal_gray", "retro_arcade", "pastel_soft",
-            "cyber_cyan", "editorial_serif", "cinema_clean"
+            "cyber_cyan", "editorial_serif", "cinema_clean",
+            "source_han_modern", "source_han_guofeng", "source_han_mv", "source_han_tech"
         };
         return kPresets;
     }

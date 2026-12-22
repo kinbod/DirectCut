@@ -1011,6 +1011,55 @@ PromptLintResult lint_h3_prompt(
         }
     }
 
+    // 7. Lifelike portrait empirical guardrails (warning-only, preserves user prompt intent)
+    {
+        const std::string low_orig = lower_ascii(prompt);
+        // 7a. Anti-wax slop keywords
+        static constexpr std::array<const char*, 5> kWaxSlop = {{
+            "flawless porcelain skin", "porcelain skin", "airbrushed", "8k, masterpiece", "ultra-detailed, hyperrealistic"
+        }};
+        for (const char* w : kWaxSlop) {
+            if (low_orig.find(w) != std::string::npos) {
+                res.issues.push_back({
+                    "warning",
+                    "lifelike_wax_slop_term",
+                    std::string("Detected AI wax-skin slop term '") + w + "' which pulls output toward airbrushed plastic.",
+                    "Replace with semi-matte natural skin, pinpoint T-zone sheen, tiny nose-wing pores, and rectangular window catchlights.",
+                    ""
+                });
+                break;
+            }
+        }
+        if (mode != ShotMode::Image) {
+            // 7b. Dynamic blush amplification trap in video diffusion
+            if (low_orig.find("peach flush") != std::string::npos ||
+                low_orig.find("blush appears") != std::string::npos ||
+                prompt.find("脸颊微红") != std::string::npos ||
+                prompt.find("脸颊泛红") != std::string::npos) {
+                res.issues.push_back({
+                    "warning",
+                    "lifelike_dynamic_blush_trap",
+                    "Dynamic blush/flush cue in video prompt often amplifies into exaggerated cheek patches in later frames.",
+                    "Remove dynamic cheek flush words from video motion; convey shyness via gaze shift, half-lowered eyelids, and restrained half-smile.",
+                    ""
+                });
+            }
+            // 7c. Soft piano / no-vocal BGM bleed when non_diegetic_music: N/A is missing
+            if ((prompt.find("轻柔钢琴") != std::string::npos ||
+                 prompt.find("无人声") != std::string::npos ||
+                 low_orig.find("soft piano") != std::string::npos) &&
+                low_orig.find("non_diegetic_music: n/a") == std::string::npos) {
+                res.issues.push_back({
+                    "warning",
+                    "lifelike_bgm_bleed_risk",
+                    "Mentioning piano/no-vocal cues in CFG=1.0 video prompt risks embedding continuous BGM harmonics into the raw stem.",
+                    "Describe pure diegetic room ambience/breath and append 'non_diegetic_music: N/A'; mix music on A2 during editing.",
+                    ""
+                });
+            }
+        }
+    }
+
     if (fixed_any) {
         working = cleanup_prompt_punctuation(working);
         res.fixed_prompt = working;

@@ -309,10 +309,17 @@ describe('yue2AbcEngine — style compiler, CJK detection & enhanced LRC', () =>
     assert.equal(cues.length, 2)
     assert.equal(cues[0].text, '风 吹 过')
     assert.equal(cues[0].start, 1)
-    assert.equal(cues[0].end, 3.5)
+    assert.ok(cues[0].end >= 3.2 && cues[0].end <= 3.5, `expected natural tail end in [3.2, 3.5], got ${cues[0].end}`)
     assert.equal(cues[0].words?.length, 3)
     assert.equal(cues[1].text, '夏夜星光')
     assert.equal(cues[1].start, 3.5)
+
+    // Interlude gap: natural end must retire before a distant next line
+    const gapCues = parseEnhancedLrcToCaptions([
+      '[00:10.00]<00:10.00>声<00:10.30>音<00:10.60>落',
+      '[00:18.00]<00:18.00>再<00:18.30>起'
+    ].join('\n'))
+    assert.ok(gapCues[0].end < 14.0, `expected interlude clear before 14s, got ${gapCues[0].end}`)
   })
 })
 
@@ -503,7 +510,8 @@ describe('MusicStudioManager & gpuSerialMutex', () => {
       'abc_compile',
       'abc_instrumentalize',
       'engine_pause',
-      'slice_vocals_for_shots'
+      'slice_vocals_for_shots',
+      'refine_lrc_vad'
     ]
     for (const action of exemptActions) {
       assert.equal(

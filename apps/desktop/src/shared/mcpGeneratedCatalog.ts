@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.5.0' as const
-export const MCP_SSOT_TOOL_COUNT = 143 as const
+export const MCP_SSOT_VERSION = '2.7.0' as const
+export const MCP_SSOT_TOOL_COUNT = 146 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '59e2d614ae572bac90a9d4c38850c5dbd46d2f61e9421e6a0ca24e00f584f236' as const
+export const MCP_SSOT_SHA256 = '9399cb2421862656e75a05b60aa968c5c018ad97bf6b98ca4b2a9ba2c4bc223d' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -187,6 +187,9 @@ export type McpToolName =
   | 'build_website_sizzle'
   | 'manage_music_studio'
   | 'manage_voice_studio'
+  | 'build_mv_pipeline'
+  | 'forensic_qa_repair'
+  | 'manage_fonts'
 
 export interface McpSsotToolMeta {
   readonly index: number
@@ -327,7 +330,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Adds a text title clip onto a free video track above V1. Returns {clip_id, added: {id, track, start, end}, clips: [...]}.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['animation', 'animation_accent', 'animation_duration', 'animation_loop', 'background', 'bold', 'color', 'duration', 'fade_in', 'fade_out', 'preset', 'secondary_text', 'size', 'start', 'text', 'track', 'writing_direction', 'x', 'y']
+    paramNames: ['animation', 'animation_accent', 'animation_duration', 'animation_loop', 'background', 'bold', 'color', 'duration', 'fade_in', 'fade_out', 'preset', 'secondary_text', 'size', 'start', 'text', 'track', 'writing_direction', 'x', 'y', 'font_weight', 'letter_spacing', 'font_name', 'outline', 'outline_width', 'shadow']
   },
   {
     index: 12,
@@ -379,10 +382,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Set captions',
     category: 'titles_captions',
     group: 'edit',
-    description: 'Adds, styles (19 viral presets including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles, one_click_styled auto-captions & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.',
+    description: 'Adds, styles (23 OFL-safe presets (incl. 4 Source Han SC) including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles, one_click_styled auto-captions & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['action', 'anchor', 'bilingual_enabled', 'bilingual_lines', 'clear_bilingual', 'clear_fixes', 'clear_overrides', 'clip_ids', 'edit', 'fixes', 'hidden', 'highlight', 'highlight_color', 'language', 'max_chars_per_line', 'motion', 'one_click_styled', 'outline', 'outline_color', 'outline_width', 'overrides', 'pill_bg', 'pill_color', 'pill_radius', 'position', 'preset', 'remove', 'size', 'text_color', 'translation_fingerprint', 'update_fingerprint']
+    paramNames: ['action', 'anchor', 'bilingual_enabled', 'bilingual_lines', 'clear_bilingual', 'clear_fixes', 'clear_overrides', 'clip_ids', 'edit', 'fixes', 'hidden', 'highlight', 'highlight_color', 'language', 'max_chars_per_line', 'motion', 'one_click_styled', 'outline', 'outline_color', 'outline_width', 'overrides', 'pill_bg', 'pill_color', 'pill_radius', 'position', 'preset', 'remove', 'size', 'text_color', 'translation_fingerprint', 'update_fingerprint', 'font_name', 'font_weight', 'letter_spacing', 'bilingual_scale', 'shadow']
   },
   {
     index: 17,
@@ -613,7 +616,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Changes a title clip\'s text, font, size, color, position, outline, shadow, rounded backdrop, 15 language presets, writing direction and 12 pro text animations, or queries presets / installed OS fonts (action=\'list_presets\' | \'list_animations\' | \'list_fonts\').',
     readOnlyHint: false,
     requiredParams: [],
-    paramNames: ['action', 'animation', 'animation_accent', 'animation_duration', 'animation_loop', 'background', 'bold', 'clip_id', 'color', 'font', 'outline', 'outline_color', 'outline_width', 'preset', 'query', 'secondary_text', 'shadow', 'shadow_blur', 'shadow_color', 'shadow_distance', 'shadow_opacity', 'size', 'text', 'writing_direction', 'x', 'y']
+    paramNames: ['action', 'animation', 'animation_accent', 'animation_duration', 'animation_loop', 'background', 'bold', 'clip_id', 'color', 'font', 'outline', 'outline_color', 'outline_width', 'preset', 'query', 'secondary_text', 'shadow', 'shadow_blur', 'shadow_color', 'shadow_distance', 'shadow_opacity', 'size', 'text', 'writing_direction', 'x', 'y', 'font_weight', 'letter_spacing']
   },
   {
     index: 38,
@@ -1028,10 +1031,10 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     title: 'Single-pass exported video/audio QA verification & dual-review repair patches',
     category: 'export',
     group: 'export',
-    description: 'Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror).',
+    description: 'Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror, plus 5-dimension forensics: skin_clip_pct, oil_gap, freeze_ratio_pct, cut_color_drift_max, luma_p5/p95/sat_mean, lip_motion_audio_corr).',
     readOnlyHint: true,
     requiredParams: ['path'],
-    paramNames: ['cut_times', 'expected_fps', 'expected_height', 'expected_width', 'include_cut_contact_sheet', 'max_static_shot_sec', 'overexposure_luma_pct', 'path', 'subtitle_jump_ratio', 'target_lufs', 'shot_id', 'max_av_drift_ms', 'check_decode_xerror']
+    paramNames: ['cut_times', 'expected_fps', 'expected_height', 'expected_width', 'include_cut_contact_sheet', 'max_static_shot_sec', 'overexposure_luma_pct', 'path', 'subtitle_jump_ratio', 'target_lufs', 'shot_id', 'max_av_drift_ms', 'check_decode_xerror', 'enable_forensics', 'skin_clip_max_pct', 'oil_gap_max', 'cut_color_drift_threshold']
   },
   {
     index: 76,
@@ -1768,7 +1771,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Zero-bundle local YuE2 Studio bridge for 6-part style compilation, ABC score inspection/comparison/compile/instrumentalize, AI song & score creation, BS-RoFormer/HT-Demucs 6-stem separation, per-shot vocal slicing, CJK-safe karaoke caption alignment, audio restoration, VRAM pause/resume, and raw MCP passthrough.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install']
+    paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install', 'align_engine', 'language', 'lrc_text', 'vad_snap', 'vad_threshold_db']
   },
   {
     index: 143,
@@ -1780,6 +1783,39 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     readOnlyHint: false,
     requiredParams: ['action'],
     paramNames: ['action', 'indextts_dir', 'voxcpm2_dir', 'auto_unload_vram', 'worker_idle_timeout_sec', 'default_engine', 'engine', 'speaker', 'text', 'tts_text', 'language', 'voice_description', 'prompt_wav_path', 'prompt_text', 'speaker_audio_path', 'emo_mode', 'emo_audio_prompt', 'emo_alpha', 'emo_vector', 'emo_text', 'duration_factor', 'cfg_value', 'inference_timesteps', 'target_gender', 'master_postprocess', 'reverb_preset', 'audio_path', 'duration_sec', 'shot_id', 'shot_ids', 'bible_id', 'character_id', 'character_name', 'tone_notes', 'median_f0_hz', 'bind_to_shot', 'trigger_lip_sync', 'add_to_timeline', 'out_wav_path', 'output_dir']
+  },
+  {
+    index: 144,
+    name: 'build_mv_pipeline',
+    title: 'Automated MV beat-sync storyboard, vocal slicing & timeline assembly pipeline',
+    category: 'studio',
+    group: 'studio',
+    description: 'Built-in agy-mv-studio MV skills (14 style mothers, 17 genres, 4 track mixes, GATE-01 routing, H3 5-mode prompt compiler & 6-gate QC), beat-locked storyboards from real detected beats/ABC/lyrics, clean BS-RoFormer vocal slicing, two-step 1344x768 rendering plans, 35mm Look auto-grading and intra-glyph karaoke bilingual captions.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'abc_score', 'lyrics', 'bpm', 'duration_sec', 'song_path', 'vocal_stem_path', 'lrc_text', 'storyboard', 'clip_paths', 'target_shot_count', 'aspect_ratio', 'style_preset', 'caption_style', 'transition_type', 'out_dir', 'sync_shots', 'dry_run', 'skill_key', 'genre_key', 'track_mix', 'render_tier', 'two_step_keyframes', 'use_real_beats', 'apply_film_look', 'subject_desc', 'allow_music_fallback']
+  },
+  {
+    index: 145,
+    name: 'forensic_qa_repair',
+    title: '5-dimension forensic visual/audio QA audit & automated repair loop',
+    category: 'studio',
+    group: 'studio',
+    description: 'Audits media files or project shots across 5 forensic dimensions (skin clip/oil gap, freeze ratio, cross-cut color drift, optical P5/P95/sat, lip-audio correlation + optional Voice QC) and runs bounded auto-repair loops with ReviewMemory safeguards.',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'path', 'cut_times', 'expected_width', 'expected_height', 'expected_fps', 'target_lufs', 'skin_clip_max_pct', 'oil_gap_max', 'freeze_ratio_max_pct', 'cut_color_drift_max', 'target_score', 'max_rounds', 'voice_qc_lang', 'voice_qc_text', 'dry_run']
+  },
+  {
+    index: 146,
+    name: 'manage_fonts',
+    title: 'Manage SIL OFL 1.1 open-source commercial CJK fonts & resumable downloads',
+    category: 'workspace',
+    group: 'system',
+    description: 'Lists 15 verified SIL OFL 1.1 open-source commercial CJK fonts and 3 one-click font packs, scans system fonts for JP Source Han conflicts, downloads fonts via HTTP Range resume with mirror switching (official/gh-proxy/custom), manages download queues, imports local TTF/OTF/TTC files, and safely uninstalls managed fonts (available in Edit-Only mode).',
+    readOnlyHint: false,
+    requiredParams: ['action'],
+    paramNames: ['action', 'font_id', 'pack_id', 'task_id', 'path', 'mirror', 'custom_base_url']
   }
 ] as const
 

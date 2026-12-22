@@ -14,6 +14,7 @@ import {
 } from '../studioTypes'
 import { tStudio, useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { ForensicQaPanel } from './ForensicQaPanel'
 import '../styles/studio-workbenches-b.css'
 
 export type ExportPlatformPresetId =
@@ -813,6 +814,11 @@ export const ExportShareView: React.FC<ExportShareViewProps> = ({
                     </div>
                   )}
                 </div>
+                <ForensicQaPanel
+                  lang={activeLang}
+                  defaultPath={latestRenderedPreview?.outputPath || ''}
+                  onNotify={onNotify}
+                />
               </div>
             </section>
           </div>

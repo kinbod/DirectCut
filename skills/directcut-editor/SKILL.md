@@ -169,3 +169,4 @@ Verify connectivity, protocol version (`2.0.0`), and exact tool catalog (`135 to
 | [scripts/check_directcut_mcp.mjs](scripts/check_directcut_mcp.mjs) | Probing live HTTP MCP health and `Mcp-Session-Id` handshake (use `pnpm mcp:check` in-repo to assert full `135/5/9/14`). |
 | [scripts/dual_review_runner.mjs](scripts/dual_review_runner.mjs) | One-command automated Dual-Review QA (`verify_export_qa` + `view_contact_sheet`) outputting `qa_report.json` + `review_sheet_*.jpg`. |
 | [evals/evals.json](evals/evals.json) | Triggering & functional test suite covering positive and out-of-scope boundaries. |
+| `resources/fx-packages/directcut.lifelike-optical` | Built-in WGSL anti-AI optical finish (`desharpen`, `bloom`, `toe_lift`, mono `grain`); use `standard` (`0.28/0.075/0.025/0.014`) for Ideogram/Z-Image/Qwen or `h3_safe` (`0.14/0.02/0.022/0.011`) for MiniMax H3. |

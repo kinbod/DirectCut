@@ -4,18 +4,18 @@
 
 # DirectCut
 
-**开源、本地优先的一体化 AI 制片与 4K60 专业非编剪辑单应用 —— 6 阶段全流程工作台、2D 俯视走位与 12 套经典场记机位覆盖、Overnight Batch Hunt 夜间挂机选片与晨报、跨模型色彩中值拉齐 / BGM 小节对齐循环 / FCP7·EDL·ZIP 交换导出、一键 Website Sizzle 宣传片（`#141`）、时间轴原地生成（`#140`）与 6 维 Take 排分 / 自动修复 Lint、Spend Desk 预算熔断与本地 ETA 预测、多 Agent 剧组指挥舱与单卡 GPU 串行锁、新一代流式创作画布 `v2.5`、141 工具统一 MCP（`:47920` · `?compact=1` 瘦身 ~54%）、双轨算力网关（`manage_providers` + 5 套预设）、跨集剧集资产圣经（`manage_series_bible`）、24 套内置模板与 Agent-Remix、外挂 Tela `v0.5.25` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS）实时合成、统一单文件 `.dcut` v2 容器并 100% 无损兼容 `.room` / `.dstudio`。**
+**开源、本地优先的一体化 AI 制片与 4K60 专业非编剪辑单应用 —— 6 阶段全流程工作台、唱片级 AI MV 引擎（`#142–145`）与干声 VAD 起音吸附 / `Qwen3-ForcedAligner 0.6B` 逐字卡拉 OK 对齐及间奏自动清场、OFL 开源思源 SC 四大题材排版与内置字体管理器（`#146`）、5D 法医级视觉 QA 与 YuNet 嘴角唇动核验、本地配音与声纹工作室（VoxCPM2 48kHz / IndexTTS 2.5）、活人感光学 WGSL 包与 7 套精选案例、2D 俯视走位与 12 套覆盖、Overnight Batch Hunt、Website Sizzle（`#141`）、时间轴原地生成（`#140`）、多 Agent 剧组指挥舱与单卡 GPU 串行锁、新一代流式创作画布 `v2.5`、146 工具统一 MCP（`:47920` · `?compact=1` 瘦身 ~54%）、双轨算力网关、跨集剧集资产圣经、26 套内置模板与 Agent-Remix、外挂 Tela `v0.5.25` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS），以及统一单文件 `.dcut` v2 容器。**
 
-[![当前版本 v2.4.0](https://img.shields.io/badge/版本-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP 工具 141/141](https://img.shields.io/badge/MCP%20工具-141%2F141%20(5%20分组)-10b981?style=for-the-badge)](#mcp-135-zh)
+[![当前版本 v2.7.0](https://img.shields.io/badge/版本-v2.7.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![MCP 工具 146/146](https://img.shields.io/badge/MCP%20工具-146%2F146%20(5%20分组)-10b981?style=for-the-badge)](#mcp-135-zh)
 [![6 阶段单应用](https://img.shields.io/badge/工作流-6%20阶段%20AI%20制片%20%2B%20非编-f59e0b?style=for-the-badge)](#why-zh)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20缓存%20338.4-8b5cf6?style=for-the-badge)](#benchmarks-zh)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![三端 CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[下载 v2.0.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) ·
+[下载 v2.7.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0) ·
 [启用本地 AI 制片（Tela）](#tela-ai-production-zh) ·
 [AI 实时剪辑演示](#demo-zh) ·
 [30 秒接入智能体（135 MCP）](#quickstart-zh) ·

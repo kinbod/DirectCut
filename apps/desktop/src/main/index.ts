@@ -56,6 +56,8 @@ import {
   type WatchedFolderDescriptor
 } from './folderWatcher'
 import { BUILTIN_MODEL_CATALOG, DesktopModelManager, type ModelDownloadProgress, type ModelMirrorMode } from './modelManager'
+import { FontManager } from './fontManager'
+import type { FontDownloadProgress, FontMirrorMode, FontPackId } from '../shared/fontCatalogTypes'
 import {
   ensureNativeAddonAsync,
   getEngineStatus,
@@ -76,6 +78,8 @@ import { queryDiskSpace } from './telaDownloadEngine'
 import { TelaEngineManager } from './telaEngineManager'
 import { MusicStudioManager, resolveApolloModelPath, resolveBsroformerPaths, resolveHtdemucsModelPath, resolveYue2ExecutablePath } from './musicStudioManager'
 import { VoiceStudioManager } from './voiceStudioManager'
+import { MvPipelineManager } from './mvPipelineManager'
+import { ForensicRepairManager } from './forensicRepairManager'
 import type { Yue2ConfigPatch } from '../shared/musicStudioTypes'
 import type {
   DownloadAuthorizationResult,
@@ -125,9 +129,12 @@ let mcpServer: DesktopMcpServer | null = null
 let exportQueue: DesktopExportQueue | null = null
 let desktopUpdater: DesktopUpdater | null = null
 let modelManager: DesktopModelManager | null = null
+let fontManager: FontManager | null = null
 let telaEngineManager: TelaEngineManager | null = null
 let musicStudioManager: MusicStudioManager | null = null
 let voiceStudioManager: VoiceStudioManager | null = null
+let mvPipelineManager: MvPipelineManager | null = null
+let forensicRepairManager: ForensicRepairManager | null = null
 let folderWatcher: DesktopFolderWatcher | null = null
 let mcpDesktopBridge: ReturnType<typeof createDesktopMcpBridge> | null = null
 let desktopToolDelegate: DesktopMcpToolDelegate | null = null
@@ -2770,6 +2777,57 @@ app.whenReady().then(() => {
     return getModelManager().importLocalModel(id, sourcePath)
   })
 
+  // v2.7.0+: SIL OFL 1.1 Open-Source Commercial CJK Font Download Manager (zero bundled font binaries)
+  const getFontManager = (): FontManager => {
+    if (!fontManager) {
+      fontManager = new FontManager({
+        onProgress: (ev: FontDownloadProgress) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('fonts:progress', ev)
+          }
+        },
+        onQueue: (queue) => {
+          if (mainWin && !mainWin.isDestroyed()) {
+            mainWin.webContents.send('fonts:queue', queue)
+          }
+        },
+        onOpenFolder: async (dirPath) => {
+          await shell.openPath(dirPath)
+        }
+      })
+    }
+    return fontManager
+  }
+  ipcMain.handle('fonts:list', () => getFontManager().getSnapshot())
+  ipcMain.handle('fonts:queue', () => getFontManager().getDownloadQueue())
+  ipcMain.handle('fonts:download', (_ev, id: string) => getFontManager().downloadFont(id))
+  ipcMain.handle('fonts:download-pack', (_ev, packId: FontPackId) => getFontManager().downloadPack(packId))
+  ipcMain.handle('fonts:pause', (_ev, id?: string) => getFontManager().pauseDownload(id))
+  ipcMain.handle('fonts:resume', (_ev, id?: string) => getFontManager().resumeDownload(id))
+  ipcMain.handle('fonts:cancel', (_ev, id: string) => getFontManager().cancelDownload(id))
+  ipcMain.handle('fonts:clear-finished', () => getFontManager().clearFinishedDownloads())
+  ipcMain.handle('fonts:remove', (_ev, id: string) => getFontManager().removeFont(id))
+  ipcMain.handle('fonts:set-mirror', (_ev, mirror: FontMirrorMode, customBaseUrl?: string) =>
+    getFontManager().setMirror(mirror, customBaseUrl)
+  )
+  ipcMain.handle('fonts:open-folder', () => getFontManager().openFontsFolder())
+  ipcMain.handle('fonts:import-local', async (_ev, id: string, explicitPath?: string) => {
+    let sourcePath = explicitPath
+    if (!sourcePath) {
+      const picked = await dialog.showOpenDialog({
+        title: 'Import Local Open-Source Font (.ttf / .otf / .ttc)',
+        filters: [{ name: 'Font Files', extensions: ['ttf', 'otf', 'ttc'] }],
+        properties: ['openFile']
+      })
+      if (picked.canceled || picked.filePaths.length === 0) {
+        return { ok: false, canceled: true, snapshot: getFontManager().getSnapshot() }
+      }
+      sourcePath = picked.filePaths[0]
+    }
+    const res = await getFontManager().importLocalFont(id, sourcePath)
+    return { ...res, snapshot: getFontManager().getSnapshot() }
+  })
+
   folderWatcher = new DesktopFolderWatcher((ev: DiskFolderChangedEvent) => {
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send('folders:disk-changed', ev)
@@ -2923,7 +2981,10 @@ app.whenReady().then(() => {
     // v2.4.0+ External YuE2 Music Studio Bridge
     'manage_music_studio',
     // v2.5.0+ External Voice & Voiceprint Studio Bridge (VoxCPM2 + IndexTTS 2.5)
-    'manage_voice_studio'
+    'manage_voice_studio',
+    // v2.6.0+ MV Beat-Sync Pipeline & 5D Forensic QA Auto-Repair
+    'build_mv_pipeline',
+    'forensic_qa_repair'
   ])
 
   ipcMain.handle('fx-packages:list', () => listFxPackagesSafe())
@@ -3374,17 +3435,55 @@ app.whenReady().then(() => {
     return voiceStudioManager
   }
 
+  const dispatchNativeForManagers = async (
+    name: string,
+    args: Record<string, unknown>
+  ): Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }> => {
+    const res = await callStudioTool(name, args)
+    if (!res || res.ok === false) {
+      return { ok: false, error: res?.error || `Tool ${name} failed` }
+    }
+    return {
+      ok: true,
+      data: res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>) : {}
+    }
+  }
+
+  const getMvPipelineManager = (): MvPipelineManager | null => {
+    if (isEditOnlyEnvEnabled()) return null
+    if (mvPipelineManager) return mvPipelineManager
+    const music = getMusicStudioManager()
+    if (!music) return null
+    mvPipelineManager = new MvPipelineManager({
+      musicStudio: music,
+      dispatchNativeTool: dispatchNativeForManagers
+    })
+    return mvPipelineManager
+  }
+
+  const getForensicRepairManager = (): ForensicRepairManager | null => {
+    if (isEditOnlyEnvEnabled()) return null
+    if (forensicRepairManager) return forensicRepairManager
+    forensicRepairManager = new ForensicRepairManager({
+      dispatchNativeTool: dispatchNativeForManagers
+    })
+    return forensicRepairManager
+  }
+
   // Start MCP listener synchronously (zero native blocking) & initialize C++ GPU/audio in background thread
   mcpDesktopBridge = createDesktopMcpBridge({
     getMainWindow: () => mainWin,
     getRecoveryDir: () => recoveryDir(),
     getExportQueue: () => exportQueue,
     getModelManager,
+    getFontManager,
     getFolderWatcher: () => folderWatcher,
     getUpdater: getDesktopUpdater,
     getTelaEngineManager,
     getMusicStudioManager,
     getVoiceStudioManager,
+    getMvPipelineManager,
+    getForensicRepairManager,
     onProjectMutated: magicCallbacks.onProjectMutated,
     onUiStatePatched: magicCallbacks.onUiStatePatched
   })
@@ -4180,6 +4279,7 @@ app.on('before-quit', () => {
   mcpDesktopBridge?.cancelAllPending()
   folderWatcher?.unwatchAll()
   void modelManager?.shutdown()
+  void fontManager?.shutdown()
   void telaEngineManager?.shutdown()
   void voiceStudioManager?.unload('all')
   mcpServer?.stop()
@@ -4195,6 +4295,7 @@ app.on('window-all-closed', () => {
     mcpDesktopBridge?.cancelAllPending()
     folderWatcher?.unwatchAll()
     void modelManager?.shutdown()
+    void fontManager?.shutdown()
     void telaEngineManager?.shutdown()
     void voiceStudioManager?.unload('all')
     mcpServer?.stop()

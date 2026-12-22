@@ -764,7 +764,7 @@ int run_selftest_cmd() {
                  canvas_txt.find("\"canvas\"") != std::string::npos);
 
         const auto tpls = list_studio_templates();
-        bool all_tpl_ok = (tpls.size() == 24);
+        bool all_tpl_ok = (tpls.size() == 26);
         for (const auto& info : tpls) {
             auto inst = instantiate_studio_template(info.id);
             if (!inst.has_value() || static_cast<int>(inst->shots.size()) != info.shot_count || info.author.empty() || info.poster_gradient.empty()) {
@@ -1095,7 +1095,7 @@ int run_selftest_cmd() {
         const auto cloned_proj = feng.snapshot_project();
         tr.check("features.templates_custom_roundtrip_and_fresh_uuids",
                  tpl_save["ok"] == true &&
-                 tpl_list["builtinCount"] == 24 &&
+                 tpl_list["builtinCount"] == 26 &&
                  tpl_list["customCount"] == 1 &&
                  tpl_del["ok"] == true &&
                  !fs::exists(directcut::utf8_to_path(custom_file)) &&

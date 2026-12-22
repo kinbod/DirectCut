@@ -519,6 +519,8 @@ nlohmann::json McpEngine::clip_to_mcp_json_locked(const Clip& c, const Project& 
         if (c.text.animation_loop.has_value()) st["animation_loop"] = *c.text.animation_loop;
         if (c.text.animation_accent.has_value()) st["animation_accent"] = rgba_to_hex(*c.text.animation_accent);
         if (c.text.secondary_text.has_value() && !c.text.secondary_text->empty()) st["secondary_text"] = *c.text.secondary_text;
+        if (c.text.font_weight.has_value()) st["font_weight"] = *c.text.font_weight;
+        if (c.text.letter_spacing.has_value()) st["letter_spacing"] = round3(*c.text.letter_spacing);
         if (c.text.preset.has_value() && !c.text.preset->empty()) st["preset"] = *c.text.preset;
         if (c.text.writing_direction.has_value() && !c.text.writing_direction->empty()) st["writing_direction"] = *c.text.writing_direction;
         if (c.text.background.has_value() && c.text.background->on) {

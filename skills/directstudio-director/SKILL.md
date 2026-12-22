@@ -60,3 +60,14 @@ description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 �
 | `export_rough_cut` | `export` | `export({source: "storyboard", format: "video", output_path, ...})` |
 | `export_to_directcut` | `export` | 优先改用同进程 `studio_shots_to_timeline`；归档用 `export({source: "storyboard", format: "room" \| "dcut"})` |
 | `verify_media_qa` | `verify_export_qa` | `verify_export_qa({path \| shot_id, max_av_drift_ms, check_decode_xerror: true})` |
+
+---
+
+## 活人感人像与夜场 CCD 内置套件
+
+- **内置模板**（`manage_templates` / `new_project`）：
+  - `tpl_lifelike_ccd_night_reel_9x16`：9:16 复古 CCD 夜场活人感短视频（4 镜 × 3.04s：居酒屋暖光 / 凌晨空地铁 / 电梯镜面直闪 / 夏夜天台仙女棒）
+  - `tpl_lifelike_microexpr_4pack_9x16`：9:16 活人感 3 秒微表情 4 联测试模板（叹息 / 害羞无腮红 / 心动 / 娇嗔）
+- **导演预设抽屉**：`char-lifelike-natural`、`char-lifelike-mature`、`style-lifelike-m8-day`、`style-ccd-night-flash`、`style-iphone-proraw`、`palette-ccd-izakaya`、`palette-ccd-subway`
+- **提示词防呆告警**（`lint_h3_prompt`）：自动告警 `lifelike_wax_slop_term`（8K/flawless/airbrushed 蜡像毒词）、`lifelike_dynamic_blush_trap`（视频动态腮红贴纸坑）与 `lifelike_bgm_bleed_risk`（钢琴/无人声缺 `non_diegetic_music: N/A` 污染风险）。
+- **推轨后收尾**：配合 `set_fx_stack` 挂载 `directcut.lifelike-optical`（通用档 `desharpen=0.28, bloom=0.075, toe_lift=0.025, grain=0.014`；H3 档 `desharpen=0.14, bloom=0.02, toe_lift=0.022, grain=0.011`）。

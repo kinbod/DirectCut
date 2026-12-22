@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.5.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.7.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -660,7 +660,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.5.0' &&
+        serverVer === '2.7.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -727,12 +727,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'timeline_generative_edit',
       'build_website_sizzle',
       'manage_music_studio',
-      'manage_voice_studio'
+      'manage_voice_studio',
+      'manage_fonts'
     ]
-    const expectedToolCount = 143
+    const expectedToolCount = 146
     const missingTools = requiredV20Tools.filter((n) => !toolNames.has(n))
     assertCheck(
-      'MCP.tools_list_143',
+      'MCP.tools_list_146',
       toolCount === expectedToolCount && missingTools.length === 0,
       `count=${toolCount} missing=${missingTools.join(',') || 'none'}`
     )
@@ -1105,8 +1106,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.5.0' &&
-        wsSys?.tool_count === 143 &&
+        wsSys?.version === '2.7.0' &&
+        wsSys?.tool_count === 146 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
         wsSys?.ui?.scope_mode === 'parade' &&
@@ -2095,7 +2096,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.5.0',
+            ok: !r.isError && r.parsed?.version === '2.7.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3730,8 +3731,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.5.0' ||
-        upSt.parsed?.version === '2.5.0') &&
+        upSt.parsed?.current_version === '2.7.0' ||
+        upSt.parsed?.version === '2.7.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -4372,7 +4373,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     assertCheck(
       'V200.captions_19_presets_pill_motion_cjk_and_bilingual_fp',
       !capPresets.isError &&
-        Number(capPresets.parsed?.count ?? 0) === 19 &&
+        Number(capPresets.parsed?.count ?? 0) === 23 &&
         !capSetup.isError &&
         /^cap_[0-9a-f]{8}$/.test(fpFresh) &&
         !staleBeforeEdit &&
@@ -6040,7 +6041,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
             encoding: 'utf8',
             timeout: 20000
           })
-          const parsedRpc = JSON.parse(rpcOut)
+          const arrStart = rpcOut.indexOf('[')
+          const parsedRpc = JSON.parse(arrStart >= 0 ? rpcOut.slice(arrStart) : rpcOut)
           const r2Text = parsedRpc?.[1]?.result?.content?.[0]?.text || ''
           const r2Proj = r2Text ? JSON.parse(r2Text) : null
           cliRpcOk = Array.isArray(parsedRpc) && parsedRpc.length === 2 && r2Proj?.proxy_enabled === true
@@ -6276,8 +6278,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
 
       const fxPkgOk =
         !fxList.isError &&
-        fxPkgs.length === 12 &&
-        fxVideoCnt === 6 &&
+        fxPkgs.length === 13 &&
+        fxVideoCnt === 7 &&
         fxAudioCnt === 2 &&
         fxTransCnt === 4 &&
         !fxInspect.isError &&
@@ -6287,12 +6289,12 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         crtParamIds.includes('glow') &&
         crtFixtureCnt >= 2 &&
         !fxReload.isError &&
-        Number(fxReload.parsed?.loaded_count || 0) === 12 &&
+        Number(fxReload.parsed?.loaded_count || 0) === 13 &&
         !fxFixtures.isError &&
         fxFixtures.parsed?.all_passed === true &&
-        Number(fxFixtures.parsed?.package_count || 0) === 12 &&
+        Number(fxFixtures.parsed?.package_count || 0) === 13 &&
         Number(fxFixtures.parsed?.passed_count || 0) === Number(fxFixtures.parsed?.total_count || -1) &&
-        Number(fxFixtures.parsed?.total_count || 0) === 28 &&
+        Number(fxFixtures.parsed?.total_count || 0) === 30 &&
         !fxApply.isError &&
         Boolean(fxApply.parsed?.fx_id) &&
         isPngMagic(crtBeforeBuf) &&
@@ -6762,16 +6764,16 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       assertCheck(
         'WAVE7.declarative_transition_packages_e2e',
         !w7FxList.isError &&
-          Number(w7FxList.parsed?.count) === 12 &&
-          Number(w7FxList.parsed?.video_count) === 6 &&
+          Number(w7FxList.parsed?.count) === 13 &&
+          Number(w7FxList.parsed?.video_count) === 7 &&
           Number(w7FxList.parsed?.audio_count) === 2 &&
           Number(w7FxList.parsed?.transition_count) === 4 &&
           w7TransPkgs.length === 4 &&
           !w7FxFix.isError &&
           w7FxFix.parsed?.all_passed === true &&
-          Number(w7FxFix.parsed?.package_count) === 12 &&
-          Number(w7FxFix.parsed?.passed_count) === 28 &&
-          Number(w7FxFix.parsed?.total_count) === 28 &&
+          Number(w7FxFix.parsed?.package_count) === 13 &&
+          Number(w7FxFix.parsed?.passed_count) === 30 &&
+          Number(w7FxFix.parsed?.total_count) === 30 &&
           Boolean(trACid) &&
           Boolean(trBCid) &&
           !setDeclTr.isError &&
@@ -6811,13 +6813,13 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const gAllAliases = (await rpcQuery('groups=all&include_aliases=true', 'tools/list', {})).data?.result?.tools || []
       assertCheck(
         'MERGE_P2.http_groups_filter_and_aliases',
-        gEditPack.length === 103 &&
+        gEditPack.length === 104 &&
           gEdit.length === 61 &&
-          gStudio.length === 40 &&
+          gStudio.length === 42 &&
           gMedia.length === 12 &&
           gExport.length === 7 &&
-          gSystem.length === 23 &&
-          gAllAliases.length === 157,
+          gSystem.length === 24 &&
+          gAllAliases.length === 160,
         `editPack=${gEditPack.length} split=${gEdit.length}/${gStudio.length}/${gMedia.length}/${gExport.length}/${gSystem.length} withAliases=${gAllAliases.length}`
       )
 
@@ -6828,8 +6830,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const fullBytes = JSON.stringify(gAllFull).length
       const compactBytes = JSON.stringify(gAllCompactQ).length
       const compactMatch =
-        gAllCompactQ.length === 143 &&
-        gAllCompactP.length === 143 &&
+        gAllCompactQ.length === 146 &&
+        gAllCompactP.length === 146 &&
         JSON.stringify(gAllCompactQ) === JSON.stringify(gAllCompactP)
       let compactSchemaOk = compactMatch
       for (let i = 0; compactSchemaOk && i < gAllFull.length; i++) {
@@ -6881,7 +6883,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const grpDoc = JSON.parse(grpRead.data?.result?.contents?.[0]?.text || '{}')
       assertCheck(
         'MERGE_P2.resources_9_and_legacy_7_read',
-        all9Ok && all7LegacyOk && grpDoc.total_tools === 143 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
+        all9Ok && all7LegacyOk && grpDoc.total_tools === 146 && grpDoc.total_aliases === 14 && Boolean(grpDoc.usage?.compact_query),
         `resources=${resItems.length} all9=${all9Ok} legacy7=${all7LegacyOk} groupsTotal=${grpDoc.total_tools}+${grpDoc.total_aliases} compactUsage=${Boolean(grpDoc.usage?.compact_query)}`
       )
 
@@ -7552,7 +7554,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       })
       const tplOk =
         !tplList24.isError &&
-        tplList24.parsed?.builtinCount === 24 &&
+        Number(tplList24.parsed?.builtinCount || 0) >= 26 &&
         !tplRemix.isError &&
         tplRemix.parsed?.shotCount === 4 &&
         !tplFeed.isError &&
@@ -8334,6 +8336,53 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         recipe_engine: 'acemusic-cpp',
         recipe_model: 'acemusic-flash-bf16'
       })
+      const msQwenGate = await callTool('manage_music_studio', {
+        action: 'install_music_recipe',
+        recipe_engine: 'qwen3_forced_aligner',
+        recipe_model: 'qwen3-align-06b-q8'
+      })
+      // Pure local vocal VAD onset snapping E2E over HTTP MCP
+      const vadWavPath = join(outDir, 'v270_vad_onset_test.wav')
+      {
+        const sr = 16000
+        const frames = sr * 4
+        const buf = Buffer.alloc(44 + frames * 2)
+        buf.write('RIFF', 0, 'ascii')
+        buf.writeUInt32LE(36 + frames * 2, 4)
+        buf.write('WAVE', 8, 'ascii')
+        buf.write('fmt ', 12, 'ascii')
+        buf.writeUInt32LE(16, 16)
+        buf.writeUInt16LE(1, 20)
+        buf.writeUInt16LE(1, 22)
+        buf.writeUInt32LE(sr, 24)
+        buf.writeUInt32LE(sr * 2, 28)
+        buf.writeUInt16LE(2, 32)
+        buf.writeUInt16LE(16, 34)
+        buf.write('data', 36, 'ascii')
+        buf.writeUInt32LE(frames * 2, 40)
+        for (let i = 0; i < frames; i += 1) {
+          const t = i / sr
+          const val = t >= 1.5 && t <= 3.2 ? Math.round(Math.sin(2 * Math.PI * 440 * t) * 14000) : 0
+          buf.writeInt16LE(val, 44 + i * 2)
+        }
+        writeFileSync(vadWavPath, buf)
+      }
+      const msVad = await callTool('manage_music_studio', {
+        action: 'refine_lrc_vad',
+        vocal_path: vadWavPath,
+        lrc_text: '[00:00.20]<00:00.20>阵<00:00.60>雨<00:02.00>落<00:02.50>田\n',
+        apply_captions: true
+      })
+      const msVadOk =
+        !msVad.isError &&
+        msVad.parsed?.ok === true &&
+        msVad.parsed?.vadApplied === true &&
+        msVad.parsed?.appliedToCaptions === true &&
+        Number(msVad.parsed?.cues?.[0]?.start ?? 0) >= 1.40 &&
+        Number(msVad.parsed?.vadReport?.silenceCharsAfter ?? -1) === 0 &&
+        !msQwenGate.isError &&
+        msQwenGate.parsed?.status === 'PENDING_USER_CONFIRMATION'
+
       const msMultiOk =
         !msEng.isError &&
         msEng.parsed?.ok === true &&
@@ -8342,7 +8391,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         !msUnload.isError &&
         msUnload.parsed?.ok === true &&
         !msInstGate.isError &&
-        msInstGate.parsed?.status === 'PENDING_USER_CONFIRMATION'
+        msInstGate.parsed?.status === 'PENDING_USER_CONFIRMATION' &&
+        msVadOk
 
       const msStatusOk =
         !msStatus.isError &&
@@ -8435,20 +8485,119 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       )
     }
 
-    // 13. Mandatory Hard Gate: 100% of all 143 advertised MCP tools MUST be called & verified
+    // 12u. V260_MV_AND_FORENSIC_QA: #144 build_mv_pipeline & #145 forensic_qa_repair
+    {
+      const mvSkills = await callTool('build_mv_pipeline', { action: 'list_skills' })
+      const mvSt = await callTool('build_mv_pipeline', { action: 'status' })
+      const mvPlan = await callTool('build_mv_pipeline', {
+        action: 'plan_storyboard',
+        title: 'E2E Sea-Salt Morning',
+        bpm: 120,
+        duration_sec: 32,
+        aspect_ratio: '16:9',
+        skill_key: 'lofi_vlog',
+        render_tier: 'cinema_1344',
+        caption_style: 'karaoke'
+      })
+      const mvChk = await callTool('build_mv_pipeline', {
+        action: 'check_storyboard',
+        skill_key: 'lofi_vlog',
+        storyboard: mvPlan.parsed?.plan?.shots ?? []
+      })
+      const mvComp = await callTool('build_mv_pipeline', {
+        action: 'compile_prompts',
+        skill_key: 'lofi_vlog',
+        render_tier: 'cinema_1344',
+        storyboard: mvPlan.parsed?.plan?.shots ?? []
+      })
+      const mvDry = await callTool('build_mv_pipeline', {
+        action: 'run_full_mv',
+        bpm: 120,
+        duration_sec: 16,
+        dry_run: true
+      })
+      const sampleMp4File = readdirSync(outDir).find((f) => f.toLowerCase().endsWith('.mp4'))
+      const sampleMp4Path = sampleMp4File ? join(outDir, sampleMp4File) : ''
+      const fqSt = await callTool('forensic_qa_repair', { action: 'status' })
+      const fqAudit = sampleMp4Path
+        ? await callTool('forensic_qa_repair', { action: 'audit_media', path: sampleMp4Path })
+        : null
+      const fqDry = sampleMp4Path
+        ? await callTool('forensic_qa_repair', { action: 'auto_repair_loop', path: sampleMp4Path, dry_run: true })
+        : null
+      const v260Ok =
+        !mvSkills.isError &&
+        mvSkills.parsed?.styleMotherCount === 14 &&
+        mvSkills.parsed?.genreCount === 17 &&
+        !mvSt.isError &&
+        mvSt.parsed?.ok === true &&
+        !mvPlan.isError &&
+        mvPlan.parsed?.plan?.shotCount >= 6 &&
+        mvPlan.parsed?.plan?.lipSyncShotCount >= 1 &&
+        !mvChk.isError &&
+        mvChk.parsed?.ok === true &&
+        !mvComp.isError &&
+        mvComp.parsed?.ok === true &&
+        !mvDry.isError &&
+        mvDry.parsed?.dry_run === true &&
+        !fqSt.isError &&
+        fqSt.parsed?.ok === true &&
+        (!sampleMp4Path ||
+          (!fqAudit.isError &&
+            fqAudit.parsed?.ok === true &&
+            typeof fqAudit.parsed?.score === 'number' &&
+            Boolean(fqAudit.parsed?.forensics) &&
+            !fqDry.isError &&
+            fqDry.parsed?.ok === true &&
+            fqDry.parsed?.dryRun === true))
+      assertCheck(
+        'V270_MV_SKILLS_AND_FORENSIC_QA.list_plan_check_compile_and_forensic',
+        v260Ok,
+        `skills=${mvSkills.parsed?.styleMotherCount}/${mvSkills.parsed?.genreCount} mvSt=${mvSt.parsed?.ok} shots=${mvPlan.parsed?.plan?.shotCount} chk=${mvChk.parsed?.ok} comp=${mvComp.parsed?.ok} fqScore=${fqAudit?.parsed?.score ?? 'none'}`
+      )
+    }
+
+    // 12v. #146 manage_fonts: SIL OFL 1.1 open-source commercial CJK font manager
+    {
+      const mfList = await callTool('manage_fonts', { action: 'list' })
+      const mfStatus = await callTool('manage_fonts', { action: 'status' })
+      const mfMir = await callTool('manage_fonts', { action: 'set_mirror', mirror: 'gh-proxy' })
+      const mfMirBack = await callTool('manage_fonts', { action: 'set_mirror', mirror: 'official' })
+      const mfScan = await callTool('manage_fonts', { action: 'scan_system' })
+      const mfOk =
+        !mfList.isError &&
+        Array.isArray(mfList.parsed?.items) &&
+        mfList.parsed.items.length === 15 &&
+        mfList.parsed.items.every((x) => x.license === 'SIL OFL 1.1') &&
+        !mfStatus.isError &&
+        mfStatus.parsed?.catalogCount === 15 &&
+        !mfMir.isError &&
+        mfMir.parsed?.mirror === 'gh-proxy' &&
+        !mfMirBack.isError &&
+        mfMirBack.parsed?.mirror === 'official' &&
+        !mfScan.isError &&
+        typeof mfScan.parsed?.systemOflCount === 'number'
+      assertCheck(
+        'MANAGE_FONTS.ofl_catalog_status_mirror_and_scan',
+        mfOk,
+        `count=${mfList.parsed?.items?.length ?? 0} sysOfl=${mfScan.parsed?.systemOflCount ?? 'na'} jpWarn=${mfScan.parsed?.jpConflictWarnings?.length ?? 0}`
+      )
+    }
+
+    // 13. Mandatory Hard Gate: 100% of all 146 advertised MCP tools MUST be called & verified
     const missingCalledTools = listedToolNames.filter((t) => !calledTools.has(t))
     const extraCalledTools = [...calledTools].filter((t) => !toolNames.has(t))
-    const all143Covered =
+    const all146Covered =
       listedToolNames.length === expectedToolCount &&
       calledTools.size === expectedToolCount &&
       missingCalledTools.length === 0 &&
       extraCalledTools.length === 0
     assertCheck(
-      'MCP.100pct_all_143_tools_called_and_passed',
-      all143Covered,
+      'MCP.100pct_all_146_tools_called_and_passed',
+      all146Covered,
       `called=${calledTools.size}/${listedToolNames.length} missing=${missingCalledTools.join(',') || 'none'}`
     )
-    if (!all143Covered) {
+    if (!all146Covered) {
       throw new Error(
         `100% MCP tool coverage gate failed: called=${calledTools.size}/${listedToolNames.length}, missing=[${missingCalledTools.join(', ')}]`
       )

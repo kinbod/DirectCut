@@ -403,6 +403,31 @@ const api = {
     return () => ipcRenderer.removeListener('models:queue', fn)
   },
 
+  // v2.7.0+: SIL OFL 1.1 Open-Source Font Download Manager
+  listFonts: () => ipcRenderer.invoke('fonts:list'),
+  getFontDownloadQueue: () => ipcRenderer.invoke('fonts:queue'),
+  downloadFont: (id: string) => ipcRenderer.invoke('fonts:download', id),
+  downloadFontPack: (packId: string) => ipcRenderer.invoke('fonts:download-pack', packId),
+  pauseFontDownload: (id?: string) => ipcRenderer.invoke('fonts:pause', id),
+  resumeFontDownload: (id?: string) => ipcRenderer.invoke('fonts:resume', id),
+  cancelFontDownload: (id: string) => ipcRenderer.invoke('fonts:cancel', id),
+  clearFinishedFontDownloads: () => ipcRenderer.invoke('fonts:clear-finished'),
+  removeFont: (id: string) => ipcRenderer.invoke('fonts:remove', id),
+  setFontMirror: (mirror: 'official' | 'gh-proxy' | 'custom', customBaseUrl?: string) =>
+    ipcRenderer.invoke('fonts:set-mirror', mirror, customBaseUrl),
+  openFontsFolder: () => ipcRenderer.invoke('fonts:open-folder'),
+  importLocalFont: (id: string, explicitPath?: string) => ipcRenderer.invoke('fonts:import-local', id, explicitPath),
+  onFontProgress: (cb: (ev: unknown) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, progress: unknown): void => cb(progress)
+    ipcRenderer.on('fonts:progress', fn)
+    return () => ipcRenderer.removeListener('fonts:progress', fn)
+  },
+  onFontQueue: (cb: (queue: unknown) => void) => {
+    const fn = (_ev: Electron.IpcRendererEvent, queue: unknown): void => cb(queue)
+    ipcRenderer.on('fonts:queue', fn)
+    return () => ipcRenderer.removeListener('fonts:queue', fn)
+  },
+
   // v1.6.0: Bidirectional Disk Watch Folders
   watchFolders: (entries: Array<{ id: string; name: string; diskPath: string }>) =>
     ipcRenderer.invoke('folders:watch', entries),

@@ -426,7 +426,13 @@ async function launchIsolatedDesktopForCdp(extraEnv = {}) {
   mkdirSync(userDataDir, { recursive: true })
   mkdirSync(isolatedCacheDir, { recursive: true })
 
-  const args = ['.', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`]
+  const args = [
+    '.',
+    '--remote-debugging-port=0',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    `--user-data-dir=${userDataDir}`
+  ]
   const childEnv = {
     ...process.env,
     DIRECTCUT_CACHE_DIR: isolatedCacheDir,
@@ -800,7 +806,7 @@ async function runUiSuite(cdp) {
     'settings modal open'
   )
 
-  const settingsTabs = ['general', 'tela', 'shortcuts', 'ai', 'models', 'updates']
+  const settingsTabs = ['general', 'tela', 'shortcuts', 'ai', 'models', 'fonts', 'updates']
   let tabsAllActive = true
   const visitedTabs = []
   for (const tab of settingsTabs) {
@@ -838,6 +844,25 @@ async function runUiSuite(cdp) {
 
   await saveWindowScreenshot('ui_01_settings_models.png')
 
+  // Verify Fonts tab (SIL OFL 1.1 open-source commercial font download manager)
+  await clickSelector('[data-testid="settings-tab-fonts"]')
+  const fontsInfo = await waitFor(async () => {
+    return evalJson(`(() => {
+      const root = document.querySelector('[data-testid="fonts-settings-tab"]');
+      const dlMgr = document.querySelector('[data-testid="fonts-download-manager"]');
+      const btnPack = document.querySelector('[data-testid="btn-font-pack-core_vf"]');
+      if (!root || !dlMgr || !btnPack) return null;
+      const cards = root.querySelectorAll('.model-card');
+      if (cards.length < 15) return null;
+      const badges = root.querySelectorAll('[data-testid^="font-license-"]');
+      const allOfl = badges.length >= 15 && Array.from(badges).every((b) => (b.textContent || '').includes('SIL OFL 1.1'));
+      const jpWarn = Boolean(document.querySelector('[data-testid="fonts-jp-conflict-warning"]'));
+      return { cardCount: cards.length, allOfl, jpWarn, badgeCount: badges.length };
+    })()`)
+  }, 'fonts tab with >=15 SIL OFL 1.1 cards and download manager controls', 12000)
+
+  await saveWindowScreenshot('ui_01b_settings_fonts.png')
+
   // Verify Tela Storage tab download queue management controls
   await clickSelector('[data-testid="settings-tab-tela"]')
   await waitFor(() => getRect('[data-testid="tela-subtab-storage"]'), 'tela storage subtab visible', 6000)
@@ -863,8 +888,8 @@ async function runUiSuite(cdp) {
 
   assertCheck(
     'UI.02_settings_5_tabs_and_models',
-    tabsAllActive && Boolean(telaQueueControlsOk) && modelsInfo.cardCount >= 9 && modelsInfo.hasSileroVad && modelsInfo.hasModnet && settingsClosed,
-    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} telaQueueBtns=${Boolean(telaQueueControlsOk)} sileroVad=${modelsInfo.hasSileroVad} modnet=${modelsInfo.hasModnet} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
+    tabsAllActive && Boolean(telaQueueControlsOk) && modelsInfo.cardCount >= 9 && modelsInfo.hasSileroVad && modelsInfo.hasModnet && fontsInfo.cardCount >= 15 && fontsInfo.allOfl && settingsClosed,
+    `tabs=${visitedTabs.join('>')} cards=${modelsInfo.cardCount} fonts=${fontsInfo.cardCount}/ofl=${fontsInfo.allOfl}/jpWarn=${fontsInfo.jpWarn} telaQueueBtns=${Boolean(telaQueueControlsOk)} sileroVad=${modelsInfo.hasSileroVad} modnet=${modelsInfo.hasModnet} onnxReady=${modelsInfo.onnxReady} badge="${modelsInfo.badgeText.slice(0, 56)}"`
   )
 
   // =========================================================================
@@ -2430,7 +2455,7 @@ async function runUiSuite(cdp) {
       imEngineOpts.includes('slimsam') &&
       imEngineOpts.includes('geodesic') &&
       imEngineOk &&
-      fxPkgInfo?.count === 8 &&
+      fxPkgInfo?.count === 9 &&
       crtParamsRect &&
       crtParamInputsCount >= 3 &&
       wave6ShotBuf.length > 10000 &&
@@ -3892,7 +3917,7 @@ async function runUiSuite(cdp) {
     await sleep(200)
     const m10NoProduceAfterCtrl4 = await m10Eval(`!document.querySelector('[data-testid="stage-view-produce"]')`)
 
-    // Verify HTTP MCP tools/list returns exactly 103 tools in edit-only mode
+    // Verify HTTP MCP tools/list returns exactly 104 tools in edit-only mode
     const actualPort = m10Spawned.getMcpPort() || m10Port
     const initRes = await waitFor(async () => {
       try {
@@ -3931,7 +3956,7 @@ async function runUiSuite(cdp) {
         !m10Ui.hasByoaChip &&
         m10Ui.initialEditOnly &&
         m10NoProduceAfterCtrl4 &&
-        toolCount === 103 &&
+        toolCount === 104 &&
         noTelaLoadedLog
     )
     m10Detail = `stages=[${(m10Ui.stageIds || []).join(',')}] telaChip=${m10Ui.hasTelaChip} byoaChip=${m10Ui.hasByoaChip} initFlag=${m10Ui.initialEditOnly} ctrl4Blocked=${m10NoProduceAfterCtrl4} mcpTools=${toolCount} noTelaLog=${noTelaLoadedLog}`
@@ -5431,6 +5456,9 @@ async function runUiSuite(cdp) {
       () =>
         evalJson(`Boolean(
           document.querySelector('[data-testid="music-karaoke-cjk-hint"]') &&
+          document.querySelector('[data-testid="music-karaoke-engine-select"]') &&
+          document.querySelector('[data-testid="music-karaoke-vad-toggle"]') &&
+          document.querySelector('[data-testid="music-karaoke-qwen-status"]') &&
           document.querySelector('[data-testid="music-karaoke-align-btn"]')
         )`),
       'M20 karaoke tab and CJK hint visible',
@@ -5618,6 +5646,52 @@ async function runUiSuite(cdp) {
     'M21_v25_voice_studio_qc_and_settings',
     Boolean(m21ViewOk && m21ControlsOk && m21TabsOk && m21NoOverflowOk && m21SettingsCardOk),
     `view=${m21ViewOk} controls=${m21ControlsOk} tabs=${m21TabsOk} noOverflow=${m21NoOverflowOk} settingsCard=${m21SettingsCardOk}${m21Detail}`
+  )
+
+  // =========================================================================
+  // 21b. M22: v2.6.0 MV Beat-Sync Pipeline Tab & Forensic 5D QA Panel
+  // =========================================================================
+  let m22MvTabOk = false
+  let m22MvPlanOk = false
+  let m22ForensicOk = false
+  let m22Detail = ''
+  try {
+    await clickSelector('[data-testid="stage-assets"]')
+    await sleep(180)
+    const musicModeBtn = await waitFor(() => getRect('[data-testid="mode-music"]'), 'M22 music mode button', 6000)
+    if (musicModeBtn) {
+      await clickSelector('[data-testid="mode-music"]')
+      await waitFor(() => getRect('[data-testid="music-tab-mv"]'), 'M22 music-tab-mv button', 6000)
+      await clickSelector('[data-testid="music-tab-mv"]')
+      const mvPane = await waitFor(() => getRect('[data-testid="music-pane-mv"]'), 'M22 music-pane-mv', 5000)
+      m22MvTabOk = Boolean(mvPane)
+      await clickSelector('[data-testid="music-mv-plan-btn"]')
+      const mvList = await waitFor(() => getRect('[data-testid="music-mv-storyboard-list"]'), 'M22 mv storyboard list', 6000)
+      m22MvPlanOk = Boolean(mvList)
+    }
+
+    await clickSelector('[data-testid="stage-deliver"]')
+    await sleep(220)
+    const modeShareBtn = await waitFor(() => getRect('[data-testid="mode-share"]'), 'M22 mode-share button', 6000)
+    if (modeShareBtn) {
+      await clickSelector('[data-testid="mode-share"]')
+      await waitFor(() => getRect('[data-testid="stage-view-share"]'), 'M22 stage-view-share visible', 6000)
+    }
+    const fqPanel = await waitFor(() => getRect('[data-testid="forensic-qa-panel"]'), 'M22 forensic-qa-panel', 6000)
+    const fqBtns = await evalJson(`Boolean(
+      document.querySelector('[data-testid="forensic-audit-btn"]') &&
+      document.querySelector('[data-testid="forensic-dryrun-btn"]') &&
+      document.querySelector('[data-testid="forensic-repair-btn"]')
+    )`)
+    m22ForensicOk = Boolean(fqPanel && fqBtns)
+  } catch (err) {
+    m22Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M22 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M22_v26_mv_pipeline_and_forensic_qa_panel',
+    Boolean(m22MvTabOk && m22MvPlanOk && m22ForensicOk),
+    `mvTab=${m22MvTabOk} mvPlan=${m22MvPlanOk} forensicPanel=${m22ForensicOk}${m22Detail}`
   )
 
   // =========================================================================

@@ -139,7 +139,17 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     {"outline_width", sp.outline_width},
                     {"pill_bg", sp.pill_bg},
                     {"pill_radius", sp.pill_radius},
-                    {"default_motion", sp.default_motion}
+                    {"default_motion", sp.default_motion},
+                    {"font_weight", sp.font_weight},
+                    {"portrait_font_weight", sp.portrait_font_weight},
+                    {"letter_spacing", sp.letter_spacing},
+                    {"portrait_letter_spacing", sp.portrait_letter_spacing},
+                    {"bilingual_scale", sp.bilingual_scale},
+                    {"default_h_size", sp.default_h_size},
+                    {"default_v_size", sp.default_v_size},
+                    {"default_h_max_chars", sp.default_h_max_chars},
+                    {"default_v_max_chars", sp.default_v_max_chars},
+                    {"license", sp.license}
                 });
             }
             return json_content({{"action", "list_presets"}, {"count", arr.size()}, {"presets", arr}});
@@ -281,9 +291,55 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                         if (pv.empty() || pv == "none") {
                             q.captions->style.preset.reset();
                         } else if (!CaptionStyle::is_known_preset(pv)) {
-                            throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 19 presets.");
+                            throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 23 presets.");
                         } else {
                             q.captions->style.preset = pv;
+                            const CaptionPresetSpec spec = resolve_caption_preset(pv);
+                            // Auto-apply OFL Source Han SC preset defaults for properties not explicitly overridden
+                            if (pv.rfind("source_han_", 0) == 0) {
+                                const bool is_vert = (q.width < q.height);
+                                if (!args.contains("font_name") && !args.contains("fontName") && !args.contains("font")) {
+                                    q.captions->style.font_name = spec.font_name;
+                                }
+                                if (!args.contains("font_weight") && !args.contains("fontWeight")) {
+                                    const int fw = is_vert && spec.portrait_font_weight > 0 ? spec.portrait_font_weight : spec.font_weight;
+                                    if (fw > 0) q.captions->style.font_weight = fw;
+                                }
+                                if (!args.contains("letter_spacing") && !args.contains("letterSpacing")) {
+                                    const double ls = is_vert && std::abs(spec.portrait_letter_spacing) > 0.01 ? spec.portrait_letter_spacing : spec.letter_spacing;
+                                    q.captions->style.letter_spacing = ls;
+                                }
+                                if (!args.contains("outline") && !args.contains("outline_width") && !args.contains("outlineWidth")) {
+                                    q.captions->style.outline = spec.outline;
+                                    q.captions->style.outline_width = spec.outline ? spec.outline_width : 0.0;
+                                }
+                                if (!args.contains("outline_color") && !args.contains("outlineColor") && spec.outline) {
+                                    q.captions->style.outline_color = spec.outline_color;
+                                }
+                                if (!args.contains("shadow")) {
+                                    q.captions->style.shadow = TextShadow{spec.shadow_opacity > 0.01, RGBA::black(), spec.shadow_opacity, spec.shadow_blur, spec.shadow_distance};
+                                }
+                                if (!args.contains("pill_bg") && !args.contains("pillBg")) {
+                                    q.captions->style.pill_bg = spec.pill_bg;
+                                }
+                                if (!args.contains("pill_color") && !args.contains("pillColor") && spec.pill_bg) {
+                                    q.captions->style.pill_color = spec.pill_color;
+                                }
+                                if (!args.contains("pill_radius") && !args.contains("pillRadius") && spec.pill_bg) {
+                                    q.captions->style.pill_radius = spec.pill_radius;
+                                }
+                                if (!args.contains("bilingual_scale") && !args.contains("bilingualScale")) {
+                                    q.captions->style.bilingual_scale = spec.bilingual_scale;
+                                }
+                                if (!args.contains("size")) {
+                                    const double ds = is_vert ? spec.default_v_size : spec.default_h_size;
+                                    if (ds > 0.0) q.captions->style.size = ds;
+                                }
+                                if (!args.contains("position") && !args.contains("y")) {
+                                    const double dy = is_vert ? spec.default_v_y : spec.default_h_y;
+                                    if (dy > 0.0) q.captions->style.y = dy;
+                                }
+                            }
                         }
                     }
                 }
@@ -365,6 +421,47 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                         else q.captions->style.translation_fingerprint = s;
                     }
                 }
+                if (args.contains("font_name") || args.contains("fontName") || args.contains("font")) {
+                    const auto& fv = args.contains("font_name") ? args["font_name"] : (args.contains("fontName") ? args["fontName"] : args["font"]);
+                    if (fv.is_null()) q.captions->style.font_name.reset();
+                    else if (fv.is_string()) {
+                        const std::string fn = trim_str(fv.get<std::string>());
+                        if (fn.empty()) q.captions->style.font_name.reset();
+                        else q.captions->style.font_name = fn;
+                    }
+                }
+                if (auto fw = opt_num(args, "font_weight")) {
+                    q.captions->style.font_weight = std::clamp(static_cast<int>(std::lround(*fw)), 100, 900);
+                } else if (auto fw2 = opt_num(args, "fontWeight")) {
+                    q.captions->style.font_weight = std::clamp(static_cast<int>(std::lround(*fw2)), 100, 900);
+                }
+                if (auto ls = opt_num(args, "letter_spacing")) {
+                    q.captions->style.letter_spacing = std::clamp(*ls, -30.0, 160.0);
+                } else if (auto ls2 = opt_num(args, "letterSpacing")) {
+                    q.captions->style.letter_spacing = std::clamp(*ls2, -30.0, 160.0);
+                }
+                if (auto bs = opt_num(args, "bilingual_scale")) {
+                    q.captions->style.bilingual_scale = std::clamp(*bs, 0.45, 0.90);
+                } else if (auto bs2 = opt_num(args, "bilingualScale")) {
+                    q.captions->style.bilingual_scale = std::clamp(*bs2, 0.45, 0.90);
+                }
+                if (args.contains("shadow")) {
+                    const auto& sv = args["shadow"];
+                    if (sv.is_null()) {
+                        q.captions->style.shadow.reset();
+                    } else if (sv.is_boolean()) {
+                        TextShadow sh = q.captions->style.shadow.value_or(TextShadow{true, RGBA::black(), 0.45, 10.0, 2.0});
+                        sh.on = sv.get<bool>();
+                        q.captions->style.shadow = sh;
+                    } else if (sv.is_object()) {
+                        TextShadow sh = q.captions->style.shadow.value_or(TextShadow{true, RGBA::black(), 0.45, 10.0, 2.0});
+                        sh.on = sv.value("on", true);
+                        if (sv.contains("opacity") && sv["opacity"].is_number()) sh.opacity = std::clamp(sv["opacity"].get<double>(), 0.0, 1.0);
+                        if (sv.contains("blur") && sv["blur"].is_number()) sh.blur = std::clamp(sv["blur"].get<double>(), 0.0, 60.0);
+                        if (sv.contains("distance") && sv["distance"].is_number()) sh.distance = std::clamp(sv["distance"].get<double>(), 0.0, 60.0);
+                        q.captions->style.shadow = sh;
+                    }
+                }
 
                 auto apply_edit_arr = [&](const nlohmann::json& arr) {
                     for (const auto& ej : arr) {
@@ -372,6 +469,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                         double at_sec = -1.0;
                         if (ej.contains("at") && ej["at"].is_number()) at_sec = ej["at"].get<double>();
                         else if (ej.contains("time") && ej["time"].is_number()) at_sec = ej["time"].get<double>();
+                        else if (ej.contains("start") && ej["start"].is_number()) at_sec = ej["start"].get<double>();
                         if (at_sec < 0.0) continue;
                         const std::string txt = ej["text"].get<std::string>();
                         auto& ovs = q.captions->overrides;
@@ -400,6 +498,13 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                 }
                 if (args.contains("edit") && args["edit"].is_array()) apply_edit_arr(args["edit"]);
                 if (args.contains("overrides") && args["overrides"].is_array()) apply_edit_arr(args["overrides"]);
+                if (args.contains("cues") && args["cues"].is_array()) apply_edit_arr(args["cues"]);
+                if (!args.contains("hidden") &&
+                    ((args.contains("edit") && args["edit"].is_array()) ||
+                     (args.contains("overrides") && args["overrides"].is_array()) ||
+                     (args.contains("cues") && args["cues"].is_array()))) {
+                    q.captions->hidden = false;
+                }
 
                 if (args.value("clear_fixes", false)) {
                     q.caption_fixes.reset();
@@ -1882,6 +1987,14 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
                     if (st.empty()) cm->text.secondary_text.reset();
                     else cm->text.secondary_text = st;
                 }
+            }
+            if (args.contains("font_weight")) {
+                if (args["font_weight"].is_null()) cm->text.font_weight.reset();
+                else if (auto fw = opt_num(args, "font_weight")) cm->text.font_weight = std::clamp(static_cast<int>(std::lround(*fw)), 100, 900);
+            }
+            if (args.contains("letter_spacing")) {
+                if (args["letter_spacing"].is_null()) cm->text.letter_spacing.reset();
+                else if (auto ls = opt_num(args, "letter_spacing")) cm->text.letter_spacing = std::clamp(*ls, -30.0, 160.0);
             }
             apply_title_backdrop_and_direction_args(args, cm->text);
         });

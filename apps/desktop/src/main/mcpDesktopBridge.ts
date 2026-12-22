@@ -39,10 +39,14 @@ import type { CrewRole, DirectorNoteAnchorKind, DirectorNoteStatus } from '../sh
 import { loadMagicConfig, saveMagicConfig, type MagicProviderKind } from './magicOrchestrator'
 import type { DesktopMcpAugmentResult, DesktopMcpToolDelegate, DesktopMcpToolResult } from './mcpServer'
 import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
+import type { FontManager } from './fontManager'
+import type { FontMirrorMode, FontPackId } from '../shared/fontCatalogTypes'
 import { resolveModelsDir } from './modelManager'
 import { getEngineStatus, getNativeAddon, markNativeProjectTouched } from './nativeBridge'
 import type { MusicStudioManager } from './musicStudioManager'
 import type { VoiceStudioManager } from './voiceStudioManager'
+import type { MvPipelineManager } from './mvPipelineManager'
+import type { ForensicRepairManager } from './forensicRepairManager'
 import { clampKokoroSpeed } from '../shared/voiceQcEngine'
 import type {
   VoiceBatchShotInput,
@@ -89,11 +93,14 @@ export interface DesktopMcpBridgeDeps {
   getRecoveryDir: () => string
   getExportQueue: () => DesktopExportQueue | null
   getModelManager: () => DesktopModelManager | null
+  getFontManager?: () => FontManager | null
   getFolderWatcher: () => DesktopFolderWatcher | null
   getUpdater: () => DesktopUpdater | null
   getTelaEngineManager?: () => TelaEngineManager | null
   getMusicStudioManager?: () => MusicStudioManager | null
   getVoiceStudioManager?: () => VoiceStudioManager | null
+  getMvPipelineManager?: () => MvPipelineManager | null
+  getForensicRepairManager?: () => ForensicRepairManager | null
   onProjectMutated?: (updatedRoomJson: string) => void
   onUiStatePatched: (patch: Record<string, unknown>) => void
 }
@@ -739,47 +746,112 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
             }
           }
         }
+        const applyKaraokeCuesToTimeline = async (
+          cues: Array<{ start: number; end: number; text: string; taggedText?: string }>
+        ): Promise<{ applied: boolean; updatedRoomJson?: string }> => {
+          if (cues.length === 0) return { applied: false }
+          const hasInlineTags = cues.some((c) => typeof c.taggedText === 'string' && c.taggedText.includes('<'))
+          if (hasInlineTags) {
+            // 直接写入保留 <mm:ss.xx> 逐字标签的 overrides，激活 C++20 karaoke_pulse 字内平滑扫光与自然间奏退场
+            const overrides: Array<{ at: number; text: string }> = []
+            for (let i = 0; i < cues.length; i += 1) {
+              const c = cues[i]
+              overrides.push({ at: c.start, text: c.taggedText || c.text })
+              const nextStart = i + 1 < cues.length ? cues[i + 1].start : undefined
+              if (nextStart === undefined || nextStart - c.end > 0.25) {
+                overrides.push({ at: c.end, text: ' ' })
+              }
+            }
+            const capRes = await dispatchNativeTool('set_captions', {
+              overrides,
+              replace: true,
+              hidden: false,
+              motion: 'karaoke_pulse',
+              highlight: true
+            })
+            if (capRes.ok) {
+              return { applied: true, updatedRoomJson: capRes.updatedRoomJson }
+            }
+          }
+          // 无逐字标签时优先走 SRT 精确起止导入，失败降级 set_captions
+          const srtPath = join(tmpdir(), `directcut-karaoke-${Date.now()}.srt`)
+          const srtBody = cues
+            .map((cue, idx) => `${idx + 1}\n${fmtSrtTime(cue.start)} --> ${fmtSrtTime(cue.end)}\n${cue.text}\n`)
+            .join('\n')
+          try {
+            writeFileSync(srtPath, srtBody, 'utf-8')
+            const impRes = await dispatchNativeTool('import_export_captions', {
+              action: 'import',
+              format: 'srt',
+              path: srtPath,
+              replace: true
+            })
+            if (impRes.ok) {
+              return { applied: true, updatedRoomJson: impRes.updatedRoomJson }
+            }
+          } catch {
+            // fallback below
+          }
+          const capRes = await dispatchNativeTool('set_captions', {
+            overrides: cues.map((c) => ({ at: c.start, text: c.text }))
+          })
+          return { applied: capRes.ok, updatedRoomJson: capRes.updatedRoomJson }
+        }
+
         if (action === 'align_karaoke_to_captions') {
           const target =
             (typeof args.song_id === 'string' && args.song_id.trim()) ||
             (typeof args.input_path === 'string' && args.input_path.trim()) ||
+            (typeof args.vocal_path === 'string' && args.vocal_path.trim()) ||
             ''
           if (!target) {
-            return { ok: false, data: { ok: false, action, error: 'align_karaoke_to_captions requires song_id or input_path.' } }
+            return { ok: false, data: { ok: false, action, error: 'align_karaoke_to_captions requires song_id, input_path, or vocal_path.' } }
           }
           const lyrics = typeof args.lyrics === 'string' ? args.lyrics : ''
-          const res = await musicMgr.alignKaraoke(target, lyrics)
+          const rawEngine = typeof args.align_engine === 'string' ? args.align_engine.trim().toLowerCase() : 'auto'
+          const alignEngine =
+            rawEngine === 'qwen3_forced_aligner' || rawEngine === 'crisperwhisper' ? rawEngine : 'auto'
+          const res = await musicMgr.alignKaraoke(target, lyrics, {
+            alignEngine,
+            language: typeof args.language === 'string' ? args.language : undefined,
+            vocalPath: typeof args.vocal_path === 'string' ? args.vocal_path.trim() : undefined,
+            vadSnap: typeof args.vad_snap === 'boolean' ? args.vad_snap : true,
+            vadThresholdDb: typeof args.vad_threshold_db === 'number' ? args.vad_threshold_db : undefined
+          })
           let updatedRoomJson: string | undefined
           if (res.ok && args.apply_captions !== false && res.cues.length > 0) {
-            // 优先通过 SRT 精确起止时间导入，失败时降级 set_captions overrides
-            const srtPath = join(tmpdir(), `directcut-karaoke-${Date.now()}.srt`)
-            const srtBody = res.cues
-              .map((cue, idx) => `${idx + 1}\n${fmtSrtTime(cue.start)} --> ${fmtSrtTime(cue.end)}\n${cue.text}\n`)
-              .join('\n')
-            try {
-              writeFileSync(srtPath, srtBody, 'utf-8')
-              const impRes = await dispatchNativeTool('import_export_captions', {
-                action: 'import',
-                format: 'srt',
-                path: srtPath,
-                replace: true
-              })
-              if (impRes.ok) {
-                res.appliedToCaptions = true
-                if (impRes.updatedRoomJson) updatedRoomJson = impRes.updatedRoomJson
-              }
-            } catch {
-              // fallback below
+            const applied = await applyKaraokeCuesToTimeline(res.cues)
+            res.appliedToCaptions = applied.applied
+            updatedRoomJson = applied.updatedRoomJson
+          }
+          return {
+            ok: res.ok,
+            data: { action, mode: 'desktop', ...res, ...(updatedRoomJson ? { updatedRoomJson } : {}) }
+          }
+        }
+        if (action === 'refine_lrc_vad') {
+          const audioTarget =
+            (typeof args.vocal_path === 'string' && args.vocal_path.trim()) ||
+            (typeof args.input_path === 'string' && args.input_path.trim()) ||
+            ''
+          let lrcText = typeof args.lrc_text === 'string' ? args.lrc_text : ''
+          if (!lrcText.trim() && typeof args.lrc_path === 'string' && args.lrc_path.trim() && existsSync(args.lrc_path.trim())) {
+            lrcText = readFileSync(args.lrc_path.trim(), 'utf-8')
+          }
+          if (!audioTarget || !lrcText.trim()) {
+            return {
+              ok: false,
+              data: { ok: false, action, error: 'refine_lrc_vad requires vocal_path/input_path and lrc_text.' }
             }
-            if (!res.appliedToCaptions) {
-              const capRes = await dispatchNativeTool('set_captions', {
-                overrides: res.cues.map((c) => ({ at: c.start, text: c.text }))
-              })
-              if (capRes.ok) {
-                res.appliedToCaptions = true
-                if (capRes.updatedRoomJson) updatedRoomJson = capRes.updatedRoomJson
-              }
-            }
+          }
+          const res = await musicMgr.refineLrcWithVocalVad(lrcText, audioTarget, {
+            vadThresholdDb: typeof args.vad_threshold_db === 'number' ? args.vad_threshold_db : undefined
+          })
+          let updatedRoomJson: string | undefined
+          if (res.ok && args.apply_captions === true && res.cues.length > 0) {
+            const applied = await applyKaraokeCuesToTimeline(res.cues)
+            res.appliedToCaptions = applied.applied
+            updatedRoomJson = applied.updatedRoomJson
           }
           return {
             ok: res.ok,
@@ -1031,6 +1103,204 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           return { ok: updated.ok, data: { action, mode: 'desktop', bibleId, matched, ...updated.data } }
         }
         return { ok: false, data: { ok: false, action, error: `Unsupported manage_voice_studio action: ${action}` } }
+      }
+
+      // #144 build_mv_pipeline -> Automated MV beat-sync storyboard, BS-RoFormer vocal slicing & timeline assembly
+      if (toolName === 'build_mv_pipeline') {
+        const mvMgr = deps.getMvPipelineManager?.() ?? null
+        if (!mvMgr) {
+          return {
+            ok: false,
+            data: {
+              ok: false,
+              code: 'EDIT_ONLY_MODE',
+              error: 'MV Pipeline is unavailable in Edit-Only mode.'
+            }
+          }
+        }
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
+        try {
+          if (action === 'status') {
+            return { ok: true, data: mvMgr.getStatus() as unknown as Record<string, unknown> }
+          }
+          if (action === 'list_skills') {
+            const out = mvMgr.listSkills()
+            return { ok: true, data: out }
+          }
+          if (action === 'compile_prompts') {
+            const out = mvMgr.compilePrompts(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'check_storyboard') {
+            const out = mvMgr.checkStoryboard(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'render_mv_shots') {
+            const out = await mvMgr.renderMvShots(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'plan_storyboard') {
+            const out = await mvMgr.planStoryboard(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'slice_vocals') {
+            const out = await mvMgr.sliceVocals(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'assemble_beat_cut') {
+            const out = await mvMgr.assembleBeatCut(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'run_full_mv') {
+            const out = await mvMgr.runFullMv(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          return { ok: false, data: { ok: false, action, error: `Unsupported build_mv_pipeline action: ${action}` } }
+        } catch (err) {
+          return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+        }
+      }
+
+      // #146 manage_fonts -> SIL OFL 1.1 open-source commercial CJK font download manager (available in all modes incl. Edit-Only)
+      if (toolName === 'manage_fonts') {
+        const fm = deps.getFontManager?.() ?? null
+        if (!fm) {
+          return { ok: false, data: { ok: false, error: 'FontManager is not initialized.' } }
+        }
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list'
+        try {
+          if (action === 'list' || action === 'scan_system') {
+            const snap = fm.getSnapshot()
+            return { ok: true, data: { ok: true, action, ...snap } }
+          }
+          if (action === 'status') {
+            const snap = fm.getSnapshot()
+            return {
+              ok: true,
+              data: {
+                ok: true,
+                action,
+                fontsDir: snap.fontsDir,
+                mirror: snap.mirror,
+                customBaseUrl: snap.customBaseUrl,
+                systemOflCount: snap.systemOflCount,
+                managedInstalledCount: snap.managedInstalledCount,
+                catalogCount: snap.items.length,
+                jpConflictCount: snap.jpConflictWarnings.length,
+                jpConflictWarnings: snap.jpConflictWarnings,
+                queue: snap.queue
+              }
+            }
+          }
+          if (action === 'download') {
+            const fontId = typeof args.font_id === 'string' ? args.font_id.trim() : ''
+            if (!fontId) return { ok: false, data: { ok: false, error: 'font_id is required for action=download' } }
+            const r = await fm.downloadFont(fontId)
+            return { ok: r.ok, data: { ...r, action, fontId, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'download_pack') {
+            const packId = (typeof args.pack_id === 'string' ? args.pack_id.trim() : 'core_vf') as FontPackId
+            const r = await fm.downloadPack(packId)
+            return { ok: r.ok, data: { ...r, action, packId, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'pause') {
+            const targetId = typeof args.font_id === 'string' && args.font_id.trim()
+              ? args.font_id.trim()
+              : typeof args.task_id === 'string' && args.task_id.trim()
+                ? args.task_id.trim()
+                : undefined
+            const r = fm.pauseDownload(targetId)
+            return { ok: r.ok, data: { ...r, action, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'resume') {
+            const targetId = typeof args.font_id === 'string' && args.font_id.trim()
+              ? args.font_id.trim()
+              : typeof args.task_id === 'string' && args.task_id.trim()
+                ? args.task_id.trim()
+                : undefined
+            const r = fm.resumeDownload(targetId)
+            return { ok: r.ok, data: { ...r, action, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'cancel') {
+            const targetId = typeof args.font_id === 'string' && args.font_id.trim()
+              ? args.font_id.trim()
+              : typeof args.task_id === 'string' && args.task_id.trim()
+                ? args.task_id.trim()
+                : ''
+            if (!targetId) return { ok: false, data: { ok: false, error: 'font_id or task_id is required for action=cancel' } }
+            const r = fm.cancelDownload(targetId)
+            return { ok: r.ok, data: { ...r, action, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'clear_finished') {
+            const r = fm.clearFinishedDownloads()
+            return { ok: r.ok, data: { ...r, action, queue: fm.getDownloadQueue() } }
+          }
+          if (action === 'remove') {
+            const fontId = typeof args.font_id === 'string' ? args.font_id.trim() : ''
+            if (!fontId) return { ok: false, data: { ok: false, error: 'font_id is required for action=remove' } }
+            const r = fm.removeFont(fontId)
+            return { ok: r.ok, data: { ...r, action, fontId } }
+          }
+          if (action === 'import_local') {
+            const fontId = typeof args.font_id === 'string' ? args.font_id.trim() : ''
+            const filePath = typeof args.path === 'string' ? args.path.trim() : ''
+            if (!fontId || !filePath) {
+              return { ok: false, data: { ok: false, error: 'font_id and path are required for action=import_local' } }
+            }
+            const r = await fm.importLocalFont(fontId, filePath)
+            return { ok: r.ok, data: { ...r, action, fontId, path: filePath } }
+          }
+          if (action === 'set_mirror') {
+            const rawMirror = typeof args.mirror === 'string' ? args.mirror.trim().toLowerCase() : 'official'
+            const mirror: FontMirrorMode = rawMirror === 'gh-proxy' || rawMirror === 'custom' ? rawMirror : 'official'
+            const customBaseUrl = typeof args.custom_base_url === 'string' ? args.custom_base_url : undefined
+            const r = fm.setMirror(mirror, customBaseUrl)
+            return { ok: r.ok, data: { ...r, action } }
+          }
+          if (action === 'open_folder') {
+            const r = await fm.openFontsFolder()
+            return { ok: r.ok, data: { ...r, action } }
+          }
+          return { ok: false, data: { ok: false, action, error: `Unsupported manage_fonts action: ${action}` } }
+        } catch (err) {
+          return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+        }
+      }
+
+      // #145 forensic_qa_repair -> 5-dimension forensic visual/audio QA & bounded auto-repair loop
+      if (toolName === 'forensic_qa_repair') {
+        const fqMgr = deps.getForensicRepairManager?.() ?? null
+        if (!fqMgr) {
+          return {
+            ok: false,
+            data: {
+              ok: false,
+              code: 'EDIT_ONLY_MODE',
+              error: 'Forensic QA Repair is unavailable in Edit-Only mode.'
+            }
+          }
+        }
+        const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'status'
+        try {
+          if (action === 'status') {
+            return { ok: true, data: fqMgr.getStatus() }
+          }
+          if (action === 'audit_media') {
+            const rep = await fqMgr.auditMedia(args)
+            return { ok: true, data: { ...rep } }
+          }
+          if (action === 'audit_project_shots') {
+            const out = await fqMgr.auditProjectShots(args)
+            return { ok: out.ok !== false, data: out }
+          }
+          if (action === 'auto_repair_loop') {
+            const out = await fqMgr.autoRepairLoop(args)
+            return { ok: true, data: { ...out } }
+          }
+          return { ok: false, data: { ok: false, action, error: `Unsupported forensic_qa_repair action: ${action}` } }
+        } catch (err) {
+          return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+        }
       }
 
       // #93 generate_speech: route voxcpm2 / indextts / voxcpm2_indextts via VoiceStudioManager & clamp Kokoro natural speed
@@ -2062,7 +2332,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.5.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.7.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

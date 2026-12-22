@@ -297,6 +297,38 @@ std::optional<nlohmann::json> McpEngine::dispatch_timeline_tools_locked(
             if (auto tx = opt_num(args, "x")) tc.text.x = std::clamp(*tx, 0.0, 1.0);
             if (auto ty = opt_num(args, "y")) tc.text.y = std::clamp(*ty, 0.0, 1.0);
             if (args.contains("bold") && args["bold"].is_boolean()) tc.text.bold = args["bold"].get<bool>();
+            if (args.contains("font_name") && args["font_name"].is_string()) {
+                const std::string fn = trim_str(args["font_name"].get<std::string>());
+                if (!fn.empty()) tc.text.font_name = fn;
+            } else if (args.contains("font") && args["font"].is_string()) {
+                const std::string fn = trim_str(args["font"].get<std::string>());
+                if (!fn.empty()) tc.text.font_name = fn;
+            }
+            if (auto fw = opt_num(args, "font_weight")) tc.text.font_weight = std::clamp(static_cast<int>(std::lround(*fw)), 100, 900);
+            if (auto ls = opt_num(args, "letter_spacing")) tc.text.letter_spacing = std::clamp(*ls, -30.0, 160.0);
+            if (args.contains("outline")) {
+                if (args["outline"].is_boolean()) {
+                    if (!args["outline"].get<bool>()) tc.text.outline.reset();
+                    else {
+                        TextOutline o = tc.text.outline.value_or(TextOutline{true, RGBA::black(), 2.0});
+                        o.on = true;
+                        if (auto ow = opt_num(args, "outline_width")) o.width = std::clamp(*ow, 0.0, 40.0);
+                        tc.text.outline = o;
+                    }
+                }
+            } else if (auto ow = opt_num(args, "outline_width")) {
+                if (*ow > 0.05) tc.text.outline = TextOutline{true, RGBA::black(), std::clamp(*ow, 0.0, 40.0)};
+                else tc.text.outline.reset();
+            }
+            if (args.contains("shadow") && args["shadow"].is_object()) {
+                const auto& sv = args["shadow"];
+                tc.text.shadow = TextShadow{
+                    sv.value("on", true), RGBA::black(),
+                    std::clamp(sv.value("opacity", 0.45), 0.0, 1.0),
+                    std::clamp(sv.value("blur", 10.0), 0.0, 60.0),
+                    std::clamp(sv.value("distance", 2.0), 0.0, 60.0)
+                };
+            }
             if (req_color.has_value()) tc.text.color = *req_color;
             if (req_anim.has_value()) tc.text.animation = *req_anim;
             if (auto ad = opt_num(args, "animation_duration")) tc.text.animation_duration = std::clamp(*ad, 0.15, 5.0);

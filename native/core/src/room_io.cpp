@@ -299,6 +299,12 @@ nlohmann::json text_to_json(const TextStyle& t) {
         (*t.writing_direction == "ltr" || *t.writing_direction == "rtl")) {
         j["writingDirection"] = *t.writing_direction;
     }
+    if (t.font_weight.has_value()) {
+        j["fontWeight"] = std::clamp(*t.font_weight, 100, 900);
+    }
+    if (t.letter_spacing.has_value()) {
+        j["letterSpacing"] = std::clamp(*t.letter_spacing, -30.0, 160.0);
+    }
     merge_extra(j, t.extra_fields);
     return j;
 }
@@ -369,9 +375,22 @@ TextStyle text_from_json(const nlohmann::json& j) {
         for (char& ch : wd) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         if (wd == "ltr" || wd == "rtl") t.writing_direction = wd;
     }
+    if (j.contains("fontWeight") && j["fontWeight"].is_number()) {
+        t.font_weight = std::clamp(static_cast<int>(std::lround(j["fontWeight"].get<double>())), 100, 900);
+    } else if (j.contains("font_weight") && j["font_weight"].is_number()) {
+        t.font_weight = std::clamp(static_cast<int>(std::lround(j["font_weight"].get<double>())), 100, 900);
+    }
+    if (j.contains("letterSpacing") && j["letterSpacing"].is_number()) {
+        const double ls = j["letterSpacing"].get<double>();
+        if (std::isfinite(ls)) t.letter_spacing = std::clamp(ls, -30.0, 160.0);
+    } else if (j.contains("letter_spacing") && j["letter_spacing"].is_number()) {
+        const double ls = j["letter_spacing"].get<double>();
+        if (std::isfinite(ls)) t.letter_spacing = std::clamp(ls, -30.0, 160.0);
+    }
     t.extra_fields = extract_unknown(j, {"string", "fontName", "bold", "size", "color", "x", "y", "outline", "shadow",
                                           "animation", "animationDuration", "animationLoop", "animationAccent", "secondaryText",
-                                          "background", "preset", "writingDirection", "writing_direction"});
+                                          "background", "preset", "writingDirection", "writing_direction",
+                                          "fontWeight", "font_weight", "letterSpacing", "letter_spacing"});
     return t;
 }
 
@@ -1630,6 +1649,27 @@ nlohmann::json captions_to_json(const CaptionTrack& cap) {
     if (cap.style.max_chars_per_line.has_value() && *cap.style.max_chars_per_line > 0) {
         st["maxCharsPerLine"] = *cap.style.max_chars_per_line;
     }
+    if (cap.style.font_name.has_value() && !cap.style.font_name->empty()) {
+        st["fontName"] = *cap.style.font_name;
+    }
+    if (cap.style.font_weight.has_value()) {
+        st["fontWeight"] = std::clamp(*cap.style.font_weight, 100, 900);
+    }
+    if (cap.style.letter_spacing.has_value()) {
+        st["letterSpacing"] = std::clamp(*cap.style.letter_spacing, -30.0, 160.0);
+    }
+    if (cap.style.shadow.has_value()) {
+        st["shadow"] = {
+            {"on", cap.style.shadow->on},
+            {"color", rgba_to_json(cap.style.shadow->color)},
+            {"opacity", cap.style.shadow->opacity},
+            {"blur", cap.style.shadow->blur},
+            {"distance", cap.style.shadow->distance}
+        };
+    }
+    if (cap.style.bilingual_scale.has_value()) {
+        st["bilingualScale"] = std::clamp(*cap.style.bilingual_scale, 0.45, 0.90);
+    }
     merge_extra(st, cap.style.extra_fields);
     nlohmann::json cj = {{"hidden", cap.hidden}, {"style", st}};
     if (!cap.overrides.empty()) {
@@ -1728,13 +1768,49 @@ CaptionTrack captions_from_json(const nlohmann::json& cj) {
             const int mc = st["max_chars_per_line"].get<int>();
             if (mc > 0) cap.style.max_chars_per_line = std::clamp(mc, 12, 80);
         }
+        if (st.contains("fontName") && st["fontName"].is_string() && !st["fontName"].get<std::string>().empty()) {
+            cap.style.font_name = st["fontName"].get<std::string>();
+        } else if (st.contains("font_name") && st["font_name"].is_string() && !st["font_name"].get<std::string>().empty()) {
+            cap.style.font_name = st["font_name"].get<std::string>();
+        }
+        if (st.contains("fontWeight") && st["fontWeight"].is_number()) {
+            cap.style.font_weight = std::clamp(static_cast<int>(std::lround(st["fontWeight"].get<double>())), 100, 900);
+        } else if (st.contains("font_weight") && st["font_weight"].is_number()) {
+            cap.style.font_weight = std::clamp(static_cast<int>(std::lround(st["font_weight"].get<double>())), 100, 900);
+        }
+        if (st.contains("letterSpacing") && st["letterSpacing"].is_number()) {
+            const double ls = st["letterSpacing"].get<double>();
+            if (std::isfinite(ls)) cap.style.letter_spacing = std::clamp(ls, -30.0, 160.0);
+        } else if (st.contains("letter_spacing") && st["letter_spacing"].is_number()) {
+            const double ls = st["letter_spacing"].get<double>();
+            if (std::isfinite(ls)) cap.style.letter_spacing = std::clamp(ls, -30.0, 160.0);
+        }
+        if (st.contains("shadow") && st["shadow"].is_object()) {
+            const auto& sh = st["shadow"];
+            cap.style.shadow = TextShadow{
+                sh.value("on", true),
+                rgba_from_json(sh.value("color", nlohmann::json::object()), RGBA::black()),
+                std::clamp(sh.value("opacity", 0.50), 0.0, 1.0),
+                std::clamp(sh.value("blur", 10.0), 0.0, 60.0),
+                std::clamp(sh.value("distance", 3.0), 0.0, 60.0)
+            };
+        }
+        if (st.contains("bilingualScale") && st["bilingualScale"].is_number()) {
+            const double bs = st["bilingualScale"].get<double>();
+            if (std::isfinite(bs)) cap.style.bilingual_scale = std::clamp(bs, 0.45, 0.90);
+        } else if (st.contains("bilingual_scale") && st["bilingual_scale"].is_number()) {
+            const double bs = st["bilingual_scale"].get<double>();
+            if (std::isfinite(bs)) cap.style.bilingual_scale = std::clamp(bs, 0.45, 0.90);
+        }
         cap.style.extra_fields = extract_unknown(st, {
             "size", "y", "highlight", "textColor", "highlightColor",
             "outline", "outlineWidth", "outline_width", "outlineColor",
             "preset", "motion", "anchor", "pillBg", "pill_bg", "pillColor", "pill_color",
             "pillRadius", "pill_radius", "bilingualEnabled", "bilingual_enabled",
             "bilingualLines", "bilingual_lines", "translationFingerprint", "translation_fingerprint",
-            "maxCharsPerLine", "max_chars_per_line"
+            "maxCharsPerLine", "max_chars_per_line",
+            "fontName", "font_name", "fontWeight", "font_weight",
+            "letterSpacing", "letter_spacing", "shadow", "bilingualScale", "bilingual_scale"
         });
     }
     if (cj.contains("overrides") && cj["overrides"].is_array()) {

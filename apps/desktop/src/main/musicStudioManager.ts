@@ -28,6 +28,8 @@ import { promisify } from 'node:util'
 import type {
   AceFlashBackend,
   AceFlashVariant,
+  KaraokeCaptionCue,
+  MusicAlignEngine,
   MusicCreateSongRequest,
   MusicCreateSongResult,
   MusicEnginePresetId,
@@ -48,6 +50,7 @@ import type {
   Yue2LoraAdapterInfo,
   Yue2StatusSnapshot
 } from '../shared/musicStudioTypes'
+import { formatLrcStamp, refineEnhancedLrcWithVocalEnvelope } from '../shared/vocalVadAlign'
 import {
   compileMusicStyle,
   containsCjkText,
@@ -55,6 +58,8 @@ import {
   instrumentalizeAbc,
   parseEnhancedLrcToCaptions
 } from '../shared/yue2AbcEngine'
+import { QWEN3_FORCED_ALIGNER_SPEC, QwenAlignerClient } from './qwenAlignerClient'
+import { extractAudioRmsEnvelope } from './vocalVadAudio'
 
 const execFileAsync = promisify(execFile)
 
@@ -617,6 +622,8 @@ export class MusicStudioManager {
         bsroformerReady: false,
         htdemucsReady: false,
         apolloReady: false,
+        audiocppServerReady: false,
+        qwenAlignerReady: false,
         loraCount: 0,
         statusText: 'isolated'
       }
@@ -627,6 +634,7 @@ export class MusicStudioManager {
     const bs = resolveBsroformerPaths(config.installDir)
     const ht = resolveHtdemucsModelPath(config.installDir)
     const ap = resolveApolloModelPath(config.installDir)
+    const qwenStatus = this.getQwenAlignerClient().getStatus()
     const loras = this.listLocalLoras()
     const configured = Boolean(
       exeExists ||
@@ -684,6 +692,9 @@ export class MusicStudioManager {
       bsroformerReady: bs.ready,
       htdemucsReady: ht.ready,
       apolloReady: ap.ready,
+      audiocppServerReady: qwenStatus.serverReady,
+      qwenAlignerReady: qwenStatus.modelReady,
+      ...(qwenStatus.modelPath ? { qwenAlignerPath: qwenStatus.modelPath } : {}),
       freeVramGb,
       keepLoadedFreeGb,
       activeJobCount,
@@ -868,13 +879,29 @@ export class MusicStudioManager {
     return { songId, status, error }
   }
 
-  /** 当 YuE2 Studio v6.0.0 song_export 仅返回异步任务 { id } 时，等待导出 WAV 落盘 */
+  /** 当 YuE2 Studio song_export 仅返回异步任务 { id } 时，优先通过 song_export_get(export_id) 精确查询，失败回退目录扫描 */
   private async waitForExportedWav(
     outDir: string,
     beforeSnapshot: Map<string, number>,
     title: string,
-    maxWaitMs = 45_000
+    maxWaitMs = 45_000,
+    exportId?: string
   ): Promise<string | undefined> {
+    if (exportId) {
+      const pollDeadline = Date.now() + Math.min(maxWaitMs, 45_000)
+      while (Date.now() < pollDeadline) {
+        try {
+          const st = await this.callYue2Mcp('song_export_get', { export_id: exportId }, 15_000)
+          const donePath = pickString(st, ['path', 'wav_path', 'output_path', 'file_path', 'file'])
+          if (donePath && isFileSafe(donePath)) return donePath
+          const status = (pickString(st, ['status', 'stage']) ?? '').toLowerCase()
+          if (status === 'failed' || status === 'error' || status === 'cancelled') break
+        } catch {
+          break
+        }
+        await new Promise<void>((r) => setTimeout(r, 400))
+      }
+    }
     const start = Date.now()
     const deadline = start + maxWaitMs
     const titleLower = title.trim().toLowerCase()
@@ -989,6 +1016,22 @@ export class MusicStudioManager {
     if (aceRaw) pushProfiles(aceRaw.profiles, 'acestep', 'acestep-cpp')
     if (mmRaw) pushProfiles(mmRaw.profiles, 'minimax', 'minimaxmusic-cpp')
 
+    const qwenSt = this.getQwenAlignerClient().getStatus()
+    profiles.push({
+      engine: QWEN3_FORCED_ALIGNER_SPEC.engine,
+      model: QWEN3_FORCED_ALIGNER_SPEC.id,
+      family: QWEN3_FORCED_ALIGNER_SPEC.family,
+      title: QWEN3_FORCED_ALIGNER_SPEC.title,
+      variant: 'q8_0',
+      ready: qwenSt.ready,
+      installable: true,
+      missingBytes: qwenSt.missingBytes,
+      supportsAbc: false,
+      supportsLyrics: true,
+      supportsAdapters: false,
+      licenseUrl: QWEN3_FORCED_ALIGNER_SPEC.licenseUrl
+    })
+
     return {
       ok: true,
       online,
@@ -999,7 +1042,7 @@ export class MusicStudioManager {
     }
   }
 
-  /** 按需委托 YuE2 Studio 安装目标音乐配方（强门禁：confirmInstall !== true 绝不启动下载） */
+  /** 按需委托 YuE2 Studio 或 DirectCut 内置下载器安装目标音乐/对齐模型配方（强门禁：confirmInstall !== true 绝不启动下载） */
   async installMusicRecipe(req: MusicInstallRecipeRequest): Promise<MusicInstallRecipeResult> {
     const engine = (req.recipeEngine || 'acemusic-cpp').trim()
     const model = (req.recipeModel || 'acemusic-flash-bf16').trim()
@@ -1011,6 +1054,31 @@ export class MusicStudioManager {
         engine,
         model,
         message: 'Music studio is isolated (DIRECTCUT_YUE2_CONFIG_PATH=none).'
+      }
+    }
+
+    if (engine === QWEN3_FORCED_ALIGNER_SPEC.engine || model === QWEN3_FORCED_ALIGNER_SPEC.id) {
+      const qwenClient = this.getQwenAlignerClient()
+      const dl = await qwenClient.downloadModel({ confirmInstall: req.confirmInstall === true })
+      const missingGb = Number((dl.missingBytes / 1e9).toFixed(2))
+      return {
+        ok: dl.ok,
+        status:
+          dl.status === 'INSTALLED'
+            ? 'INSTALL_STARTED'
+            : dl.status === 'ALREADY_READY'
+              ? 'ALREADY_READY'
+              : dl.status === 'PENDING_USER_CONFIRMATION'
+                ? 'PENDING_USER_CONFIRMATION'
+                : 'ERROR',
+        engine: QWEN3_FORCED_ALIGNER_SPEC.engine,
+        model: QWEN3_FORCED_ALIGNER_SPEC.id,
+        missingBytes: dl.missingBytes,
+        missingGb,
+        licenseUrl: dl.licenseUrl,
+        message: dl.message,
+        raw: { modelPath: dl.modelPath, sha256: dl.sha256, url: dl.url, downloadStatus: dl.status },
+        ...(dl.error ? { error: dl.error } : {})
       }
     }
 
@@ -1100,10 +1168,24 @@ export class MusicStudioManager {
     return { kind: 'native', engine: backend, model }
   }
 
-  private async trySelectPair(musicSource: Record<string, unknown>): Promise<void> {
+  private normalizeMusicSource(raw?: Record<string, unknown>): Record<string, unknown> | undefined {
+    if (!raw) return undefined
+    // v2.7.0: YuE2 Studio 托管的 YuE2 本尊契约恒为 { kind: "local" }，拦截误传 native/yue2-cpp 导致回退
+    if (raw.kind === 'native' && String(raw.engine ?? '').toLowerCase() === 'yue2-cpp') {
+      return { kind: 'local' }
+    }
+    return raw
+  }
+
+  private async trySelectPair(musicSource: Record<string, unknown>, strict = false): Promise<void> {
+    const normalized = this.normalizeMusicSource(musicSource) ?? musicSource
     try {
-      await this.callYue2Mcp('music_pair_select', { music_source: musicSource }, 30_000)
-    } catch {
+      await this.callYue2Mcp('music_pair_select', { music_source: normalized }, 30_000)
+    } catch (err) {
+      if (strict) {
+        const msg = err instanceof Error ? err.message : String(err)
+        throw new Error(`Failed to select music source ${JSON.stringify(normalized)}: ${msg}`)
+      }
       // older YuE2 Studio versions may not implement music_pair_select
     }
   }
@@ -1347,7 +1429,11 @@ export class MusicStudioManager {
       pipelineStages.push('pair_unload')
       autoUnloadedPair = await this.tryUnloadPair(aceSource)
       musicSourceUsed = { kind: 'local' }
-      await this.trySelectPair(musicSourceUsed)
+      const allowFallback = req.allowFallback === true
+      if (!activeAbc && !allowFallback) {
+        throw new Error('ACE Music V1 Flash returned an empty ABC score. Pass allowFallback:true to continue without ABC or supply abc explicitly.')
+      }
+      await this.trySelectPair(musicSourceUsed, !allowFallback)
       pipelineStages.push('yue2_render')
     } else if (preset === 'ace_flash') {
       const aceBackend: AceFlashBackend = req.aceBackend ?? 'hotstep'
@@ -1519,8 +1605,9 @@ export class MusicStudioManager {
     )
 
     let wavPath = pickString(exported, ['path', 'wav_path', 'output_path', 'file_path', 'file'])
-    if (!wavPath && pickString(exported, ['id'])) {
-      wavPath = await this.waitForExportedWav(outDir, beforeExportSnapshot, title, 45_000)
+    const exportId = pickString(exported, ['export_id', 'id'])
+    if (!wavPath && exportId) {
+      wavPath = await this.waitForExportedWav(outDir, beforeExportSnapshot, title, 45_000, exportId)
     }
     let autoPausedVram = false
     if (shouldAutoPause) {
@@ -1817,13 +1904,220 @@ export class MusicStudioManager {
     return out
   }
 
-  /** 卡拉 OK 逐词对齐：含中/日/韩/粤语且当前为 parakeet 时强锁切换 crisperwhisper-turbo */
+  /** 获取绑定当前 YuE2 安装目录与 FFmpeg 的 Qwen3-ForcedAligner 零捆绑客户端 */
+  getQwenAlignerClient(): QwenAlignerClient {
+    const res = this.resolveConfig()
+    return new QwenAlignerClient({
+      env: this.env,
+      yue2InstallDir: res.isolated ? '' : res.config.installDir,
+      ffmpegBin: this.getFfmpegBin(),
+      fetchFn: this.fetchFn
+    })
+  }
+
+  /** 纯本地零 GPU 干声 VAD 能量起音吸附精修（无需 YuE2 在线） */
+  async refineLrcWithVocalVad(
+    lrcText: string,
+    audioPath: string,
+    opts: { vadThresholdDb?: number } = {}
+  ): Promise<MusicKaraokeAlignResult> {
+    const cleanLrc = (lrcText || '').trim()
+    const resolvedAudio = audioPath ? resolve(audioPath) : ''
+    if (!cleanLrc) {
+      return {
+        ok: false,
+        inputPath: resolvedAudio || undefined,
+        providerRequested: 'vad_only',
+        providerSwitched: false,
+        alignEngineUsed: 'vad_only',
+        containsCjk: false,
+        lrcText: '',
+        cues: [],
+        vadApplied: false,
+        appliedToCaptions: false,
+        error: 'refine_lrc_vad requires non-empty lrc_text.'
+      }
+    }
+    if (!resolvedAudio || !isFileSafe(resolvedAudio)) {
+      return {
+        ok: false,
+        inputPath: resolvedAudio || undefined,
+        providerRequested: 'vad_only',
+        providerSwitched: false,
+        alignEngineUsed: 'vad_only',
+        containsCjk: containsCjkText(cleanLrc),
+        lrcText: cleanLrc,
+        cues: parseEnhancedLrcToCaptions(cleanLrc),
+        vadApplied: false,
+        appliedToCaptions: false,
+        error: `Audio/vocal file not found for VAD refinement: ${audioPath}`
+      }
+    }
+    const envRes = await extractAudioRmsEnvelope(resolvedAudio, {
+      stepSec: 0.01,
+      ffmpegBin: this.getFfmpegBin()
+    })
+    const refined = refineEnhancedLrcWithVocalEnvelope(cleanLrc, envRes.rmsDb, {
+      stepSec: envRes.stepSec,
+      thresholdDb: opts.vadThresholdDb ?? -34
+    })
+    return {
+      ok: true,
+      inputPath: resolvedAudio,
+      vocalPathUsed: resolvedAudio,
+      providerRequested: 'vad_only',
+      providerSwitched: false,
+      alignEngineUsed: 'vad_only',
+      qwenReady: this.getQwenAlignerClient().getStatus().ready,
+      containsCjk: containsCjkText(cleanLrc),
+      lrcText: refined.refinedLrc,
+      cues: refined.cues,
+      vadApplied: refined.report.applied,
+      vadReport: refined.report,
+      appliedToCaptions: false
+    }
+  }
+
+  /**
+   * 卡拉 OK 逐词对齐：
+   * - `alignEngine='auto'`（默认）：若本机 Qwen3-ForcedAligner 0.6B + audiocpp_server 就绪且提供了歌词与本地干声/音频，优先原生强制对齐；
+   * - 否则回退至 YuE2 Studio `karaoke_make`（含中/日/韩/粤语且当前为 parakeet 时强锁切换 crisperwhisper-turbo）；
+   * - 无论上游使用何种引擎，只要 `vadSnap !== false` 且可定位本地干声/音频，默认自动执行 10ms RMS 干声 VAD 起音吸附与跨间奏防漂移精修。
+   */
   async alignKaraoke(
     songIdOrPath: string,
-    lyricsText = ''
+    lyricsText = '',
+    opts: {
+      alignEngine?: MusicAlignEngine
+      language?: string
+      vocalPath?: string
+      vadSnap?: boolean
+      vadThresholdDb?: number
+    } = {}
   ): Promise<MusicKaraokeAlignResult> {
-    await this.ensureStudioRunning()
     const hasCjk = containsCjkText(lyricsText)
+    const requestedEngine: MusicAlignEngine = opts.alignEngine || 'auto'
+    const shouldVadSnap = opts.vadSnap !== false
+    const qwenClient = this.getQwenAlignerClient()
+    const qwenStatus = qwenClient.getStatus()
+    const targetRaw = songIdOrPath.trim()
+    const explicitVocal = opts.vocalPath && isFileSafe(opts.vocalPath) ? resolve(opts.vocalPath) : ''
+    const localInputAudio = targetRaw && isFileSafe(targetRaw) ? resolve(targetRaw) : ''
+    const qwenAudioCandidate = explicitVocal || localInputAudio
+
+    const attachTaggedTextToCues = (cues: KaraokeCaptionCue[]): KaraokeCaptionCue[] =>
+      cues.map((c) => {
+        if (c.taggedText) return c
+        if (c.words && c.words.length > 0) {
+          const tagged = c.words.map((w) => `<${formatLrcStamp(w.start)}>${w.text}`).join('')
+          return { ...c, taggedText: tagged }
+        }
+        return c
+      })
+
+    const applyOptionalVadSnap = async (
+      lrcText: string,
+      vocalCandidate: string
+    ): Promise<{ lrcText: string; cues: KaraokeCaptionCue[]; vadApplied: boolean; vadReport?: MusicKaraokeAlignResult['vadReport']; vocalPathUsed?: string }> => {
+      if (shouldVadSnap && lrcText.trim() && vocalCandidate && isFileSafe(vocalCandidate)) {
+        try {
+          const envRes = await extractAudioRmsEnvelope(vocalCandidate, {
+            stepSec: 0.01,
+            ffmpegBin: this.getFfmpegBin()
+          })
+          const refined = refineEnhancedLrcWithVocalEnvelope(lrcText, envRes.rmsDb, {
+            stepSec: envRes.stepSec,
+            thresholdDb: opts.vadThresholdDb ?? -34
+          })
+          return {
+            lrcText: refined.refinedLrc,
+            cues: attachTaggedTextToCues(refined.cues),
+            vadApplied: refined.report.applied,
+            vadReport: refined.report,
+            vocalPathUsed: vocalCandidate
+          }
+        } catch {
+          // fallback cleanly to unrefined LRC if envelope decode fails
+        }
+      }
+      return {
+        lrcText,
+        cues: attachTaggedTextToCues(parseEnhancedLrcToCaptions(lrcText)),
+        vadApplied: false,
+        vocalPathUsed: vocalCandidate || undefined
+      }
+    }
+
+    // 路径 1：原生单模型 Qwen3-ForcedAligner 0.6B（需已知歌词 + 本地音频/干声）
+    const canTryQwen =
+      (requestedEngine === 'qwen3_forced_aligner' || requestedEngine === 'auto') &&
+      qwenStatus.ready &&
+      Boolean(qwenAudioCandidate) &&
+      Boolean(lyricsText.trim())
+
+    if (canTryQwen) {
+      const qwenOut = await qwenClient.alignAudioWithLyrics({
+        audioPath: qwenAudioCandidate,
+        lyrics: lyricsText,
+        language: opts.language
+      })
+      if (qwenOut.ok && qwenOut.lrcText.trim()) {
+        const post = await applyOptionalVadSnap(qwenOut.lrcText, qwenAudioCandidate)
+        return {
+          ok: true,
+          inputPath: localInputAudio || qwenAudioCandidate,
+          vocalPathUsed: post.vocalPathUsed,
+          providerRequested: 'qwen3-align-06b-q8',
+          providerSwitched: false,
+          alignEngineUsed: 'qwen3_forced_aligner',
+          qwenReady: true,
+          containsCjk: hasCjk,
+          lrcText: post.lrcText,
+          cues: post.cues,
+          vadApplied: post.vadApplied,
+          vadReport: post.vadReport,
+          appliedToCaptions: false
+        }
+      }
+      if (requestedEngine === 'qwen3_forced_aligner') {
+        return {
+          ok: false,
+          inputPath: localInputAudio || qwenAudioCandidate,
+          providerRequested: 'qwen3-align-06b-q8',
+          providerSwitched: false,
+          alignEngineUsed: 'qwen3_forced_aligner',
+          qwenReady: qwenStatus.ready,
+          containsCjk: hasCjk,
+          lrcText: '',
+          cues: [],
+          vadApplied: false,
+          appliedToCaptions: false,
+          error: qwenOut.error || 'Qwen3-ForcedAligner failed.'
+        }
+      }
+    } else if (requestedEngine === 'qwen3_forced_aligner') {
+      return {
+        ok: false,
+        inputPath: localInputAudio || undefined,
+        providerRequested: 'qwen3-align-06b-q8',
+        providerSwitched: false,
+        alignEngineUsed: 'qwen3_forced_aligner',
+        qwenReady: qwenStatus.ready,
+        containsCjk: hasCjk,
+        lrcText: '',
+        cues: [],
+        vadApplied: false,
+        appliedToCaptions: false,
+        error: !qwenStatus.ready
+          ? 'Qwen3-ForcedAligner is not ready (download qwen3-align-06b-q8 or ensure audiocpp_server is installed).'
+          : !lyricsText.trim()
+            ? 'Qwen3-ForcedAligner requires non-empty lyrics text.'
+            : 'Qwen3-ForcedAligner requires a readable local audio/vocal file path.'
+      }
+    }
+
+    // 路径 2：YuE2 Studio MCP karaoke_make（CJK 自动锁定 crisperwhisper-turbo）
+    await this.ensureStudioRunning()
 
     const curSettings = await this.callYue2Mcp('karaoke_settings_get', {}, 15_000)
     const curProvider = (pickString(curSettings, ['provider', 'backend', 'model']) || '').toLowerCase()
@@ -1840,7 +2134,7 @@ export class MusicStudioManager {
       providerSwitched = true
     }
 
-    let songId = songIdOrPath.trim()
+    let songId = targetRaw
     let inputPath: string | undefined
     if (songId && isFileSafe(songId)) {
       inputPath = resolve(songId)
@@ -1852,9 +2146,12 @@ export class MusicStudioManager {
         ok: false,
         providerRequested,
         providerSwitched,
+        alignEngineUsed: 'crisperwhisper',
+        qwenReady: qwenStatus.ready,
         containsCjk: hasCjk,
         lrcText: '',
         cues: [],
+        vadApplied: false,
         appliedToCaptions: false,
         error: 'alignKaraoke requires a valid song_id or existing audio file path'
       }
@@ -1862,6 +2159,7 @@ export class MusicStudioManager {
 
     const makeArgs: Record<string, unknown> = { song_id: songId }
     if (lyricsText.trim()) makeArgs.lyrics = lyricsText
+    if (opts.language && opts.language.trim() && opts.language !== 'auto') makeArgs.language = opts.language.trim()
     await this.callYue2Mcp('karaoke_make', makeArgs, 65_000)
     await this.waitForJob({ until: 'covers_and_karaoke' }, 300_000)
 
@@ -1870,17 +2168,35 @@ export class MusicStudioManager {
       { song_id: songId, response_format: 'detailed' },
       30_000
     )
-    const lrcText = extractLrcText(songDetail)
-    const cues = parseEnhancedLrcToCaptions(lrcText)
+    const rawLrcText = extractLrcText(songDetail)
+
+    // 优先使用显式干声 -> YuE2 分离干声 -> 原音频，执行干声 VAD 起音吸附防漂移
+    const resolvedCfg = this.resolveConfig()
+    const yue2VocalStem =
+      !resolvedCfg.isolated && resolvedCfg.config.installDir
+        ? join(resolvedCfg.config.installDir, 'data', 'media', `${songId}-vocals.wav`)
+        : ''
+    const vocalForVad =
+      explicitVocal ||
+      (yue2VocalStem && isFileSafe(yue2VocalStem) ? yue2VocalStem : '') ||
+      inputPath ||
+      ''
+    const post = await applyOptionalVadSnap(rawLrcText, vocalForVad)
+
     return {
       ok: true,
       songId,
       inputPath,
+      vocalPathUsed: post.vocalPathUsed,
       providerRequested,
       providerSwitched,
+      alignEngineUsed: 'crisperwhisper',
+      qwenReady: qwenStatus.ready,
       containsCjk: hasCjk,
-      lrcText,
-      cues,
+      lrcText: post.lrcText,
+      cues: post.cues,
+      vadApplied: post.vadApplied,
+      vadReport: post.vadReport,
       appliedToCaptions: false
     }
   }

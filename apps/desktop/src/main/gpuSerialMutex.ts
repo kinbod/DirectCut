@@ -23,6 +23,8 @@ export const LOCAL_GPU_HEAVY_TOOLS: ReadonlySet<string> = new Set([
   'timeline_generative_edit',
   'manage_music_studio',
   'manage_voice_studio',
+  'build_mv_pipeline',
+  'forensic_qa_repair',
   // DirectML / ONNX heavy operators
   'separate_vocals',
   'interactive_matte',
@@ -57,6 +59,7 @@ export function shouldAcquireLocalGpuLock(
       action === 'abc_instrumentalize' ||
       action === 'engine_pause' ||
       action === 'slice_vocals_for_shots' ||
+      action === 'refine_lrc_vad' ||
       action === 'list_music_engines' ||
       action === 'install_music_recipe' ||
       action === 'music_pair_unload')
@@ -71,6 +74,18 @@ export function shouldAcquireLocalGpuLock(
       action === 'analyze_voice_qc' ||
       action === 'bind_bible_voice' ||
       action === 'apply_scene_reverb')
+  ) {
+    return false
+  }
+  if (
+    toolName === 'build_mv_pipeline' &&
+    (action === 'status' || action === 'plan_storyboard' || action === 'assemble_beat_cut')
+  ) {
+    return false
+  }
+  if (
+    toolName === 'forensic_qa_repair' &&
+    (action === 'status' || action === 'audit_media' || action === 'audit_project_shots')
   ) {
     return false
   }

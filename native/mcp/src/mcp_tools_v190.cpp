@@ -518,6 +518,25 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             }
         }
         qopts.include_cut_contact_sheet = args.value("include_cut_contact_sheet", false);
+        qopts.enable_forensics = args.value("enable_forensics", true);
+        if (auto sc = opt_num(args, "skin_clip_max_pct")) qopts.skin_clip_max_pct = *sc;
+        if (auto og = opt_num(args, "oil_gap_max")) qopts.oil_gap_max = *og;
+        if (auto cd = opt_num(args, "cut_color_drift_threshold")) qopts.cut_color_drift_threshold = *cd;
+        if (qopts.enable_forensics) {
+            const std::string face_onnx_path = resolve_active_model_path("face_onnx");
+            if (!face_onnx_path.empty() && onnx_runtime_available()) {
+                qopts.face_detector = [face_onnx_path](const uint8_t* rgba, uint32_t w, uint32_t h) {
+                    std::vector<std::array<double, 4>> out;
+                    std::vector<FaceBox> boxes;
+                    bool exec_ok = false;
+                    if (detect_faces_onnx_yunet(rgba, w, h, face_onnx_path, boxes, exec_ok) && exec_ok) {
+                        out.reserve(boxes.size());
+                        for (const auto& fb : boxes) out.push_back({fb.x, fb.y, fb.w, fb.h});
+                    }
+                    return out;
+                };
+            }
+        }
 
         const auto rep = verify_export_qa_file(qopts);
         if (!rep.ok) throw ToolError(rep.error);
@@ -560,6 +579,12 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             } else if (iss.code == "OVEREXPOSED_FRAMES") {
                 tool_hint = "set_grade";
                 args_hint = {{"time", round3(std::max(0.0, iss.time_sec))}, {"highlights", -0.25}, {"exposure", -0.20}};
+            } else if (iss.code == "SKIN_CLIP_HIGH" || iss.code == "OIL_GLARE_HIGH") {
+                tool_hint = "set_grade";
+                args_hint = {{"highlights", -0.28}, {"exposure", -0.14}, {"note", "Soften facial highlight clipping / glare"}};
+            } else if (iss.code == "CUT_COLOR_DRIFT") {
+                tool_hint = "set_grade";
+                args_hint = {{"action", "match_color"}, {"time", round3(std::max(0.0, iss.time_sec))}, {"note", "Match cross-cut color balance"}};
             } else if (iss.code == "SUBTITLE_Y_JUMP") {
                 tool_hint = "set_captions";
                 args_hint = {{"position", 0.84}, {"anchor", "bottom_center"}, {"note", "Normalize caption vertical anchor/position"}};
@@ -586,6 +611,31 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
             if (iss.time_sec >= 0.0) pj["time"] = round3(iss.time_sec);
             repair_patches_j.push_back(std::move(pj));
         }
+
+        nlohmann::json cut_drifts_j = nlohmann::json::array();
+        for (const auto& cd : rep.forensics.cut_drifts) {
+            cut_drifts_j.push_back({
+                {"time", round3(cd.time_sec)},
+                {"rgb_drift", round3(cd.rgb_drift)},
+                {"luma_jump", round3(cd.luma_jump)}
+            });
+        }
+        nlohmann::json forensics_j = {
+            {"skin_clip_pct", round3(rep.forensics.skin_clip_pct)},
+            {"skin_coverage_pct", round3(rep.forensics.skin_coverage_pct)},
+            {"oil_gap", round3(rep.forensics.oil_gap)},
+            {"freeze_ratio_pct", round3(rep.forensics.freeze_ratio_pct)},
+            {"max_freeze_sec", round3(rep.forensics.max_freeze_sec)},
+            {"cut_color_drift_max", round3(rep.forensics.cut_color_drift_max)},
+            {"cut_luma_jump_max", round3(rep.forensics.cut_luma_jump_max)},
+            {"luma_p5", round3(rep.forensics.luma_p5)},
+            {"luma_p95", round3(rep.forensics.luma_p95)},
+            {"sat_mean", round3(rep.forensics.sat_mean)},
+            {"lip_motion_audio_corr", round3(rep.forensics.lip_motion_audio_corr)},
+            {"lip_roi_face_frames", rep.forensics.lip_roi_face_frames},
+            {"lip_sync_measured", rep.forensics.lip_sync_measured},
+            {"cut_drifts", cut_drifts_j}
+        };
 
         nlohmann::json out = {
             {"ok", true},
@@ -617,6 +667,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_v190_tools_locked(
                 {"true_peak_dbtp", rep.true_peak_dbtp.has_value() ? nlohmann::json(std::round(*rep.true_peak_dbtp * 100.0) / 100.0) : nlohmann::json(nullptr)},
                 {"clipping_detected", rep.clipping_detected}
             }},
+            {"forensics", forensics_j},
             {"issues", issues_j},
             {"repair_patches", repair_patches_j}
         };

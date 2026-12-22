@@ -1,0 +1,681 @@
+{
+  "project": {
+    "assets": [
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "BF8FA7CD-4F20-4424-91D9-C6285ACB73F3",
+        "kind": "image",
+        "name": "case7_diverse_01_mature38.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_01_mature38.jpg",
+        "relativePath": "../media/case7_diverse_01_mature38.jpg",
+        "width": 768
+      },
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "814DA844-1B89-45F4-83B1-4A8AE1CDA865",
+        "kind": "image",
+        "name": "case7_diverse_02_youngman26.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_02_youngman26.jpg",
+        "relativePath": "../media/case7_diverse_02_youngman26.jpg",
+        "width": 768
+      },
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "B743B5E0-9235-4758-9BD2-51C3141BC202",
+        "kind": "image",
+        "name": "case7_diverse_03_architect48.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_03_architect48.jpg",
+        "relativePath": "../media/case7_diverse_03_architect48.jpg",
+        "width": 768
+      },
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "C8777ECB-7CBF-4874-93F7-9660B3B2CCB2",
+        "kind": "image",
+        "name": "case7_diverse_04_grandma72.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_04_grandma72.jpg",
+        "relativePath": "../media/case7_diverse_04_grandma72.jpg",
+        "width": 768
+      },
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "77EEDB81-FE2B-4B0D-A285-1C5BA7403292",
+        "kind": "image",
+        "name": "case7_diverse_05_blackwoman29.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_05_blackwoman29.jpg",
+        "relativePath": "../media/case7_diverse_05_blackwoman29.jpg",
+        "width": 768
+      },
+      {
+        "duration": 5.0,
+        "fps": 30.0,
+        "hasAudio": false,
+        "height": 1344,
+        "id": "CB251FB7-7D50-47B7-9579-6C3CE47D8C55",
+        "kind": "image",
+        "name": "case7_diverse_06_doctor35.jpg",
+        "path": "{{CASES_MEDIA}}/case7_diverse_06_doctor35.jpg",
+        "relativePath": "../media/case7_diverse_06_doctor35.jpg",
+        "width": 768
+      }
+    ],
+    "audioTracks": [
+      {
+        "duckDB": -12.0,
+        "gainDB": 0.0,
+        "hidden": false,
+        "id": "94E809E4-DCBE-4A4E-9859-BE333000102A",
+        "kind": "audio",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "duckDB": -12.0,
+        "gainDB": 0.0,
+        "hidden": false,
+        "id": "56D5F110-94EB-4A09-9822-FFA9C21862A2",
+        "kind": "audio",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "clips": [
+      {
+        "assetID": "BF8FA7CD-4F20-4424-91D9-C6285ACB73F3",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "C159C339-DA8E-4C92-A4E3-10550C5B2EB5",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "2945D878-4138-4D3E-93EF-7DCF06D13F81",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 0.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "359C9F9F-78F2-4C16-91D1-3797FEEE77B9",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 0.041666666666666664,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "38岁东亚熟女 · 真丝衬衫",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      },
+      {
+        "assetID": "814DA844-1B89-45F4-83B1-4A8AE1CDA865",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "72C8BBBE-D35C-4924-B72D-310A6B6B163B",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "F9E788E7-5F82-48B0-B6E9-6093F1782C0E",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 2.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "CA027A35-5848-4B2C-AE71-2226F020C69C",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 2.0416666666666665,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "26岁东亚青年男 · 雨夜街头",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      },
+      {
+        "assetID": "B743B5E0-9235-4758-9BD2-51C3141BC202",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "FDDF868D-E033-4FBD-8DED-43E25F45A8F7",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "1E69C346-F1D9-4FBB-867E-B47EA29F23FF",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 4.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "28E7BEF6-A0B3-4206-B134-D705F91892AF",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 4.041666666666667,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "48岁中年建筑师 · 金属眼镜",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      },
+      {
+        "assetID": "C8777ECB-7CBF-4874-93F7-9660B3B2CCB2",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "D00A7D36-A7EB-4AD8-AD4D-3FC9A0DFC241",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "DFB2C3AA-0A75-4A2F-864A-C94DF16F5D5D",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 6.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "36394283-B39D-4C31-8668-C6620E1E8DD5",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 6.041666666666667,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "72岁慈祥老奶奶 · 阳台暖光",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      },
+      {
+        "assetID": "77EEDB81-FE2B-4B0D-A285-1C5BA7403292",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "545C4B72-F155-417E-B14A-6231D0B55D7B",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "7FFE0ED5-A49D-4E85-8BC3-C9684ABE6EC8",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 8.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "A5C90CA4-8C17-4654-8756-5230B1EEEF06",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 8.041666666666666,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "29岁非裔女性 · 深肤色高光",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      },
+      {
+        "assetID": "CB251FB7-7D50-47B7-9579-6C3CE47D8C55",
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 2.0,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "fxStack": [
+          {
+            "enabled": true,
+            "id": "6DFBA4E4-DF2E-427D-B08B-8862195CBFC6",
+            "intensity": 1.0,
+            "kind": "directcut.lifelike-optical",
+            "params": {
+              "bloom": 0.025,
+              "desharpen": 0.18,
+              "grain": 0.012,
+              "toe_lift": 0.022
+            }
+          }
+        ],
+        "gainDB": 0.0,
+        "id": "A417222A-45D6-423E-B4DD-F054FB7AA3F9",
+        "kind": "image",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 10.0,
+        "text": {
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 110.0,
+          "string": "Text",
+          "x": 0.5,
+          "y": 0.5
+        },
+        "trackID": "75D46691-0177-4D52-BBA8-01DA5DB3FC55"
+      },
+      {
+        "color": {
+          "a": 1.0,
+          "b": 0.2,
+          "g": 0.16,
+          "r": 0.16
+        },
+        "duration": 1.8333333333333333,
+        "fadeIn": 0.0,
+        "fadeOut": 0.0,
+        "gainDB": 0.0,
+        "id": "46E255C4-DB78-4D0C-B9AD-D0EE1678B3B5",
+        "kind": "text",
+        "sourceStart": 0.0,
+        "speed": 1.0,
+        "start": 10.041666666666666,
+        "text": {
+          "background": {
+            "color": {
+              "a": 1.0,
+              "b": 0.0,
+              "g": 0.0,
+              "r": 0.0
+            },
+            "on": true,
+            "opacity": 0.64,
+            "paddingX": 26.0,
+            "paddingY": 12.0,
+            "radius": 18.0
+          },
+          "bold": true,
+          "color": {
+            "a": 1.0,
+            "b": 1.0,
+            "g": 1.0,
+            "r": 1.0
+          },
+          "fontName": "Helvetica",
+          "size": 40.0,
+          "string": "35岁南亚女医生 · 医院走廊",
+          "x": 0.5,
+          "y": 0.88
+        },
+        "trackID": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0"
+      }
+    ],
+    "fps": 24.0,
+    "height": 1920,
+    "settingsLocked": true,
+    "videoTracks": [
+      {
+        "duckDB": -12.0,
+        "gainDB": 0.0,
+        "hidden": false,
+        "id": "75D46691-0177-4D52-BBA8-01DA5DB3FC55",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      },
+      {
+        "duckDB": -12.0,
+        "gainDB": 0.0,
+        "hidden": false,
+        "id": "CFBCA8F3-440D-443A-87CE-24F5A0ABEED0",
+        "kind": "video",
+        "locked": false,
+        "muted": false,
+        "solo": false
+      }
+    ],
+    "width": 1080
+  },
+  "version": 1
+}

@@ -663,6 +663,44 @@ std::vector<StudioTemplateInfo> list_studio_templates() {
             true,
             {"柔光箱精密轮廓光", "金属拉丝微距滑轨", "极简石材陈列定格"},
             "浅米色石材展台上展示钛金属腕表，光线缓慢扫过表盘与拉丝表耳。"
+        },
+        {
+            "tpl_lifelike_ccd_night_reel_9x16",
+            "9:16 复古 CCD 夜场活人感短视频 (4镜)",
+            "short-drama",
+            "9:16",
+            "768p",
+            4,
+            "居酒屋暖光 -> 凌晨空地铁 -> 电梯镜面直闪 -> 夏夜天台仙女棒；零动态腮红词、零 BGM 污染，直推时间轴叠 directcut.lifelike-optical。",
+            {"活人感", "复古CCD", "夜场直闪", "9:16"},
+            "DirectCut 官方",
+            "爆款实证",
+            "linear-gradient(135deg, #12151c 0%, #6d1f2e 55%, #f59e0b 100%)",
+            "#fb923c",
+            "夜场CCD · 活人感",
+            "约 3 分钟出片",
+            true,
+            {"三层微表情肌肉动作", "零动态腮红与零 BGM 污染", "配套 lifelike-optical WGSL 后期包"},
+            "4 个高情绪都市深夜场景（居酒屋/空地铁/电梯直闪/天台仙女棒），每镜 3 秒自然抬眸与呼吸微动。"
+        },
+        {
+            "tpl_lifelike_microexpr_4pack_9x16",
+            "9:16 活人感 3 秒微表情 4 联模板 (4镜)",
+            "ab-test",
+            "9:16",
+            "768p",
+            4,
+            "锁定静止 85mm 柔和侧窗光特写：叹息 / 害羞(无腮红安全版) / 心动 / 娇嗔，验证眼神先到、嘴角后到与呼吸贯穿尾帧。",
+            {"微表情", "活人感", "三层动作", "9:16"},
+            "DirectCut 官方",
+            "零腮红坑",
+            "linear-gradient(135deg, #1f2937 0%, #4b5563 55%, #9ca3af 100%)",
+            "#60a5fa",
+            "微表情 · 演技验证",
+            "约 2 分钟出片",
+            true,
+            {"眼神->嘴角->呼吸三层结构", "剔除动态 peach flush 贴纸坑", "纯室内环境音 non_diegetic_music: N/A"},
+            "同一张 24 岁侧窗光特写母卡，连续演绎 4 段 3 秒克制微表情。"
         }
     };
 }
@@ -1347,6 +1385,54 @@ std::optional<StudioProject> instantiate_studio_template(
             "SC_SHOWROOM",
             {},
             "旁白", "恒久精密，静待启程。"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_lifelike_ccd_night_reel_9x16") {
+        if (project_name.empty()) p.name = "9:16 复古 CCD 夜场活人感短视频";
+        p.target_width = 1080;
+        p.target_height = 1920;
+        p.shots.push_back(make_video_shot(
+            "S01", "居酒屋暖光 · 抬头微醺浅笑", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static handheld 35mm night portrait close-up with extremely faint organic breathing sway, warm tungsten lantern glow and soft vintage film grain in the cozy izakaya background. Action: The 24-year-old East Asian woman begins looking calmly downward beside the wooden bar counter, matte-velvet skin and soft dark wavy hair clearly visible. At 0.4s she slowly lifts her gaze directly toward the camera lens with bright amber catchlights and blinks gently once. At 1.3s the corners of her relaxed lips lift slightly into a quiet half-smile while stray hair strands shift softly. Through the final frame her shoulders keep a subtle calm breathing motion. Audio: quiet cozy late-night wooden bar ambience, faint distant glass clink, and soft natural breath. non_diegetic_music: N/A",
+            "SC_IZAKAYA"));
+        p.shots.push_back(make_video_shot(
+            "S02", "凌晨空地铁 · 眼神回正轻呼吸", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static locked-off 35mm vertical night snapshot inside a quiet late-night subway car with cool greenish fluorescent reflections and gentle film grain. Action: The 22-year-old East Asian woman leans relaxed against the metal grab pole wearing silver wired headphones around her neck. At 0.4s her eyes drift slightly sideways then slowly refocus straight into the camera lens with an unhurried blink. At 1.2s her head tilts faintly to one side and her relaxed lips part in a tiny soft breathing curve as loose hair strands stir gently from ventilation breeze. Through the final frame her shoulders rise smoothly with quiet breathing. Audio: quiet muffled late-night subway cabin hum and subtle ventilation air sound. non_diegetic_music: N/A",
+            "SC_SUBWAY"));
+        p.shots.push_back(make_video_shot(
+            "S03", "深夜电梯镜面 · 卡片机直闪回眸", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static handheld vertical mirror selfie framing inside a dimly lit brushed-stainless-steel apartment elevator late at night with subtle green-grey overhead LED reflections and fine vintage CCD grain. Action: The 23-year-old East Asian woman leans casually against the steel wall holding a small silver compact digital camera near shoulder level. At 0.4s she shifts her eyes into the mirror reflection and blinks slowly. At 1.3s her shoulders settle with a quiet exhale and her lips relax into a faint unposed half-smile as loose dark hair strands sway slightly. Audio: faint elevator hum, quiet fabric rustle, and subtle breath. non_diegetic_music: N/A",
+            "SC_ELEVATOR"));
+        p.shots.push_back(make_video_shot(
+            "S04", "夏夜天台仙女棒 · 微风轻笑", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static handheld 35mm vertical night portrait on an old urban rooftop terrace overlooking deep-indigo blurred city lights with soft organic film grain. Action: The 23-year-old East Asian woman holds a softly glowing sparkler slightly off to her side illuminating her fingertips and jawline. At 0.4s warm wind brushes fine hair strands across her cheek as her eyes brighten toward the camera. At 1.2s her mouth corners lift gently into an effortless warm smile while golden sparks shimmer naturally through the final frame. Audio: soft rooftop night breeze, delicate sparkler crackle, and calm breath. non_diegetic_music: N/A",
+            "SC_ROOFTOP"));
+        populate_subtitles_and_canvas(p);
+        return p;
+    }
+
+    if (k == "tpl_lifelike_microexpr_4pack_9x16") {
+        if (project_name.empty()) p.name = "9:16 活人感 3 秒微表情 4 联模板";
+        p.target_width = 1080;
+        p.target_height = 1920;
+        p.shots.push_back(make_video_shot(
+            "S01", "叹息 · 低垂眼睑微沉肩", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static locked-off 85mm extreme close-up vertical 9:16 portrait, soft diffused side window light on a muted dark-grey indoor background. Action: The 24-year-old East Asian woman starts looking calmly slightly off-axis with matte velvet skin. At 0.4s her upper eyelids lower slowly and her gaze drifts downward as blinking slows. At 1.1s she releases a gentle quiet exhale: lips press softly together, shoulders settle slightly lower, wispy hair beside her temple stirs faintly. Through the final frame her shoulders keep a tiny calm breathing rise and fall. Audio: soft natural indoor room ambience and very faint natural exhale breath. non_diegetic_music: N/A",
+            "SC_WINDOW"));
+        p.shots.push_back(make_video_shot(
+            "S02", "害羞 · 躲闪偷看(无动态腮红)", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static locked-off 85mm extreme close-up vertical 9:16 portrait, soft diffused side window light on a muted dark-grey indoor background. Action: The 24-year-old East Asian woman starts with calm relaxed features and matte natural skin. At 0.3s her eyes dart gently aside to the lower left before eyelids settle halfway down. At 1.2s her gaze sneaks back toward the camera lens while her mouth corners draw slightly inward holding back a restrained half-formed smile with visible lip lines. Through the final frame her shoulders rise smoothly with quiet breathing and wisps of hair shift slightly. Audio: quiet indoor room tone, faint subtle breath and soft clothing movement. non_diegetic_music: N/A",
+            "SC_WINDOW"));
+        p.shots.push_back(make_video_shot(
+            "S03", "心动 · 抬眼发亮轻扬嘴角", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static locked-off 85mm extreme close-up vertical 9:16 portrait, soft diffused side window light on a muted dark-grey indoor background. Action: The 24-year-old East Asian woman begins with gaze slightly lowered, matte velvet skin and fine lashes clearly visible. At 0.4s she slowly lifts her gaze directly into the camera lens as subtle window catchlights gleam across her irises and blinking slows down. At 1.3s the corners of her closed lips curl gently upward in a restrained tender half-smile. Through the final frame her eyes stay warmly focused with continuous gentle breathing movement. Audio: soft quiet indoor room ambience and calm gentle breathing. non_diegetic_music: N/A",
+            "SC_WINDOW"));
+        p.shots.push_back(make_video_shot(
+            "S04", "娇嗔 · 轻歪头带笑眨眼", ShotMode::I2VA, "768p", "9:16", 3.04,
+            "Camera: static locked-off 85mm extreme close-up vertical 9:16 portrait, soft diffused side window light on a muted dark-grey indoor background. Action: The 24-year-old East Asian woman begins looking softly past the lens with relaxed matte features. At 0.4s she tilts her head slightly to one side and brings her bright amused gaze straight into the lens. At 1.2s her mouth corners lift into a subtle playful smirk with one corner slightly puckered, followed by a light unhurried blink. Through the final frame her head holds the soft tilt with live breathing micro-movements. Audio: quiet indoor room tone, subtle hair and collar rustle, soft natural breath. non_diegetic_music: N/A",
+            "SC_WINDOW"));
         populate_subtitles_and_canvas(p);
         return p;
     }

@@ -69,6 +69,24 @@ export function getDirectorPresetCards(lang?: UILanguage): DirectorPresetCard[] 
         'Lead vocalist in muted slate jacket holding brushed chrome handheld microphone in foreground, subtle hair movement',
       tags: splitTags(tStudio(lang, 'presetCharVocalistTags'))
     },
+    {
+      id: 'char-lifelike-natural',
+      category: 'character',
+      name: tStudio(lang, 'presetCharLifelikeName'),
+      description: tStudio(lang, 'presetCharLifelikeDesc'),
+      promptSnippet:
+        '23-year-old adult East Asian woman with semi-matte natural skin following facial curvature, tiny visible pores on the nose wings, subtle peach fuzz along jawline, restrained pinpoint sheen solely on nose tip and forehead center while cheeks stay matte, delicate lip lines, subtle facial asymmetry, asymmetric rectangular catchlights inside radial irises',
+      tags: splitTags(tStudio(lang, 'presetCharLifelikeTags'))
+    },
+    {
+      id: 'char-lifelike-mature',
+      category: 'character',
+      name: tStudio(lang, 'presetCharMatureName'),
+      description: tStudio(lang, 'presetCharMatureDesc'),
+      promptSnippet:
+        '36-year-old poised East Asian woman with refined bone structure, subtle faint crow-feet laugh lines and very light nasolabial lines, matte velvet natural skin, composed unhurried gaze, silk shirt or draped cashmere coat with warm side light',
+      tags: splitTags(tStudio(lang, 'presetCharMatureTags'))
+    },
 
     // 2. Style
     {
@@ -106,6 +124,33 @@ export function getDirectorPresetCards(lang?: UILanguage): DirectorPresetCard[] 
       promptSnippet:
         'clean commercial studio softbox lighting, subtle architectural shadows on warm oak surface, razor-sharp material finish',
       tags: splitTags(tStudio(lang, 'presetStyleTabletopTags'))
+    },
+    {
+      id: 'style-lifelike-m8-day',
+      category: 'style',
+      name: tStudio(lang, 'presetStyleLifelikeM8Name'),
+      description: tStudio(lang, 'presetStyleLifelikeM8Desc'),
+      promptSnippet:
+        'candid straight-out-of-camera 35mm documentary snapshot, caught mid-moment turning toward a friend calling off-camera, one elbow resting on a table with supporting shoulder relaxed and dropped lower, north-facing overcast window daylight, Kodak Portra 400 tone, fine organic grain, wispy flyaway hairs, unretouched everyday authenticity',
+      tags: splitTags(tStudio(lang, 'presetStyleLifelikeM8Tags'))
+    },
+    {
+      id: 'style-ccd-night-flash',
+      category: 'style',
+      name: tStudio(lang, 'presetStyleCcdNightName'),
+      description: tStudio(lang, 'presetStyleCcdNightDesc'),
+      promptSnippet:
+        '9:16 unposed candid compact-camera portrait in vintage CCD lo-fi aesthetic, slightly low tilted off-center angle (+7 degrees), upper eyelids resting softly over top fifth of irises, soft lips barely parted 2mm, near-axis digicam flash with localized +0.6 EV highlight bloom, dreamy low-res haze, pronounced high-ISO CCD grain and mild handheld slow-shutter blur, zero plastic airbrushing',
+      tags: splitTags(tStudio(lang, 'presetStyleCcdNightTags'))
+    },
+    {
+      id: 'style-iphone-proraw',
+      category: 'style',
+      name: tStudio(lang, 'presetStyleIphoneProRawName'),
+      description: tStudio(lang, 'presetStyleIphoneProRawDesc'),
+      promptSnippet:
+        'RAW unedited iPhone 15 Pro 24mm candid snapshot, Apple ProRAW Smart HDR and Deep Fusion, subtle digital sensor noise, faint compression artifacts, slightly imperfect framing, lived-in everyday background, accidental realism, casual unposed posture',
+      tags: splitTags(tStudio(lang, 'presetStyleIphoneProRawTags'))
     },
 
     // 3. Palette
@@ -148,6 +193,26 @@ export function getDirectorPresetCards(lang?: UILanguage): DirectorPresetCard[] 
         'crisp overcast daylight, sky-blue window reflections, clean off-white plaster, and soft slate shadows',
       tags: splitTags(tStudio(lang, 'presetPaletteNordicTags')),
       swatchColors: ['#eef3f7', '#89a7bd', '#47596b', '#1c232b']
+    },
+    {
+      id: 'palette-ccd-izakaya',
+      category: 'palette',
+      name: tStudio(lang, 'presetPaletteIzakayaName'),
+      description: tStudio(lang, 'presetPaletteIzakayaDesc'),
+      promptSnippet:
+        'warm tungsten paper lantern glow, dark wood bar counter, burgundy velvet accent, soft amber halation and rich vintage shadow grain',
+      tags: splitTags(tStudio(lang, 'presetPaletteIzakayaTags')),
+      swatchColors: ['#1e1612', '#6d1f2e', '#e89b48', '#f2d9c2']
+    },
+    {
+      id: 'palette-ccd-subway',
+      category: 'palette',
+      name: tStudio(lang, 'presetPaletteSubwayName'),
+      description: tStudio(lang, 'presetPaletteSubwayDesc'),
+      promptSnippet:
+        'late-night cool greenish fluorescent subway lighting, brushed stainless steel reflections, grainy cyan-tinted shadows and crisp near-axis flash highlights',
+      tags: splitTags(tStudio(lang, 'presetPaletteSubwayTags')),
+      swatchColors: ['#121d1c', '#4d6b66', '#b8cec9', '#e8ecef']
     },
 
     // 4. Composition

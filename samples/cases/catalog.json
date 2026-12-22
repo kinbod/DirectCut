@@ -192,6 +192,83 @@
       "clipCount": 4,
       "assetCount": 2,
       "recommendedExport": "MOV ProRes 422 HQ / MP4 HEVC 10-bit HLG"
+    },
+    {
+      "id": "case6_lifelike_ccd_night",
+      "template": "templates/case6_lifelike_ccd_night.room.json",
+      "thumb": "thumbs/case6_lifelike_ccd_night.jpg",
+      "aspect": "9:16",
+      "width": 1080,
+      "height": 1920,
+      "fps": 24,
+      "durationSec": 12.17,
+      "author": "@superfang119",
+      "category": "shorts",
+      "title": {
+        "en": "Lifelike CCD Night · 3s Micro-Expressions",
+        "zh-CN": "9:16 复古 CCD 夜场 · 活人感微表情与光学收尾",
+        "ja": "9:16 レトロCCD夜景・リアル微表情＆光学仕上げ",
+        "fr": "Nuit CCD rétro 9:16 · Micro-expressions réalistes",
+        "de": "9:16 Retro-CCD-Nacht · Natürliche Mikroexpressionen",
+        "ko": "9:16 레트로 CCD 야경 · 리얼 미세표정 & 광학 마감"
+      },
+      "subtitle": {
+        "en": "Izakaya, midnight subway & window-light close-ups finished with directcut.lifelike-optical WGSL (h3_safe).",
+        "zh-CN": "居酒屋暖光、凌晨空地铁与侧窗特写，一键叠加 directcut.lifelike-optical WGSL 防蜡像光学包。",
+        "ja": "居酒屋・深夜地下鉄・窓光クローズアップに directcut.lifelike-optical WGSL を適用。",
+        "fr": "Izakaya, métro nocturne et gros plans à la fenêtre traités avec directcut.lifelike-optical WGSL.",
+        "de": "Izakaya, Nacht-U-Bahn & Fenster-Nahaufnahmen mit directcut.lifelike-optical WGSL veredelt.",
+        "ko": "이자카야·심야 지하철·창가 클로즈업에 directcut.lifelike-optical WGSL 광학 마감 적용."
+      },
+      "prompt": "Assemble a 12s 9:16 lifelike CCD night reel (izakaya, midnight subway, eye-first crush & playful pout) finished with directcut.lifelike-optical (h3_safe preset) and crisp caption badges.",
+      "highlights": [
+        "Lifelike WGSL",
+        "Vintage CCD",
+        "3s Micro-Expr",
+        "Zero Blush Trap",
+        "9:16 Shorts"
+      ],
+      "clipCount": 12,
+      "assetCount": 4,
+      "recommendedExport": "MP4 H.264 · 1080×1920 · -14 LUFS"
+    },
+    {
+      "id": "case7_lifelike_diverse_people",
+      "template": "templates/case7_lifelike_diverse_people.room.json",
+      "thumb": "thumbs/case7_lifelike_diverse_people.jpg",
+      "aspect": "9:16",
+      "width": 1080,
+      "height": 1920,
+      "fps": 24,
+      "durationSec": 12.0,
+      "author": "@superfang119",
+      "category": "cinema",
+      "title": {
+        "en": "Lifelike Across All Ages & Skin Tones (6 Shots)",
+        "zh-CN": "9:16 全人群活人感展板 · 男女老幼跨肤色实证",
+        "ja": "9:16 全世代・多肌色リアル人物ショーケース",
+        "fr": "Réalisme humain · Tous âges & carnations (6 plans)",
+        "de": "Natürliche Porträts · Alle Alter & Hauttöne",
+        "ko": "9:16 전 연령·다양한 피부톤 리얼 인물 쇼케이스"
+      },
+      "subtitle": {
+        "en": "38yo woman, 26yo man, 48yo architect, 72yo grandma, 29yo Black woman & 35yo doctor finished with lifelike-optical WGSL.",
+        "zh-CN": "涵盖 38 岁熟女、26 岁青年男、48 岁戴镜建筑师、72 岁奶奶、29 岁非裔女性与 35 岁南亚女医生。",
+        "ja": "38歳女性・26歳男性・48歳建築家・72歳祖母・29歳黒人女性・35歳南アジア医師を収録。",
+        "fr": "Femme 38 ans, jeune homme 26 ans, architecte 48 ans, grand-mère 72 ans, femme noire 29 ans et médecin 35 ans.",
+        "de": "38J Frau, 26J Mann, 48J Architekt, 72J Großmutter, 29J Schwarze Frau & 35J Ärztin.",
+        "ko": "38세 여성, 26세 남성, 48세 건축가, 72세 할머니, 29세 흑인 여성, 35세 여의사 수록."
+      },
+      "prompt": "Build a 12s 9:16 showcase of 6 diverse lifelike portraits across ages, genders, glasses & skin tones with directcut.lifelike-optical WGSL finishing and clean bottom labels.",
+      "highlights": [
+        "All Ages 26–72",
+        "Multi-Ethnicity",
+        "Glasses & Beard",
+        "Lifelike WGSL"
+      ],
+      "clipCount": 12,
+      "assetCount": 6,
+      "recommendedExport": "MP4 H.264 · 1080×1920 · -14 LUFS"
     }
   ]
 }

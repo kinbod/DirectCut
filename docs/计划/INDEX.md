@@ -1,4 +1,4 @@
-# 计划文档索引（`DirectCut v2.5.0`）
+# 计划文档索引（`DirectCut v2.7.0`）
 
 ## 已完成
 - [01-总路线图与里程碑.md](01-总路线图与里程碑.md) — Phase 0 至 Phase 5 及 `v1.1.0` 超越版 Windows 优先全量开发路线与验收门禁（**全部已完成 · `v1.1.0`**）
@@ -26,6 +26,9 @@
 - [18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md](18-DirectCut-v2.4.0-四大片场与破圈收官模块实施计划.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块实施计划（已完成验收）**：2D 走位与 12 套机位覆盖、Overnight Batch Hunt 夜间挂机选片、跨模型色彩匹配/BGM 小节对齐/FCP7-EDL-ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设（验收见 [测试 45](../测试/45-DirectCut-v2.4.0-四大片场与破圈收官模块141工具验收报告.md)）
 - [19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md](19-DirectCut-v2.4.0-YuE2音乐工坊与全链路音频集成实施计划.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与全链路音频集成实施计划（已完成验收）**：四角色并行交付（`native-ssot`/`music-core`/`music-ui`/`qa-docs`）、SSOT `142` 工具、全量 11 大双轨门禁与真机 `BS-RoFormer` 冒烟联调收口（验收见 [测试 49](../测试/49-DirectCut-v2.4.0-YuE2音乐工坊全栈11大门禁与真机联调验收报告.md)）
 - [20-DirectCut-v2.5.0-本地配音与声纹工坊实施计划.md](20-DirectCut-v2.5.0-本地配音与声纹工坊实施计划.md) — **`DirectCut v2.5.0` 本地配音与声纹工坊实施计划（已完成验收）**：Step 0 锁定 `v2.4.0` 基线、`#143 manage_voice_studio`、`VoxCPM2` + `IndexTTS 2.5` 常驻 Worker、Voice QC、`mode-voice` 工作台、`11/11` 双轨门禁与真机实测收口（验收见 [测试 50](../测试/50-DirectCut-v2.5.0-本地配音与声纹工坊全栈11大门禁与真机实测验收报告.md)）
+- [21-DirectCut-v2.6.0-MV卡点与法医级QA自动返修实施计划.md](21-DirectCut-v2.6.0-MV卡点与法医级QA自动返修实施计划.md) — **`DirectCut v2.6.0` MV 卡点流水线与法医级 QA 自动返修实施计划（已完成验收）**：Step 0 锁定 `v2.5.0`（`f83f2bc`）、SSOT `143 → 145`、C++20 5 维法医引擎、TS 编排与 UI 闭环、11/11 双轨门禁与原创 MV《海盐晨光》全链路真机实测（验收见 [测试 51](../测试/51-DirectCut-v2.6.0-全栈11大门禁与完整原创MV真机实测验收报告.md)）
+- [22-DirectCut-v2.7.0-唱片级MV引擎与MV技能内置实施计划.md](22-DirectCut-v2.7.0-唱片级MV引擎与MV技能内置实施计划.md) — **`DirectCut v2.7.0` 唱片级 MV 引擎与 `agy-mv-studio` 技能内置实施计划（已完成验收）**：Phase 0–5 全量落地，含全栈 11 大双轨门禁与《海盐晨光 v2.7》真 ABC→YuE2 本尊→`1344×768` 两步法+`Flex 0.45` 10 步同台 A/B 真机实拍验收（验收见 [测试 52](../测试/52-DirectCut-v2.7.0-唱片级MV引擎与YuE2-H3同台对比验收报告.md)）
+- [23-DirectCut-干声VAD起音吸附与Qwen3强制对齐实施计划.md](23-DirectCut-干声VAD起音吸附与Qwen3强制对齐实施计划.md) — **干声 VAD 能量起音吸附与 `Qwen3-ForcedAligner 0.6B` 接入实施计划（已完成验收）**：Phase 1–4 落地纯本地干声 VAD 吸附引擎、单模型 `Qwen3-ForcedAligner` 零捆绑直驱、`#142 manage_music_studio` 扩展、全栈双轨门禁与 CUDA 真机实测对比收口（验收见 [测试 53](../测试/53-DirectCut-干声VAD起音吸附与Qwen3强制对齐全栈与真机实测验收报告.md)）
 
 ## 未完成
-- `DirectCut v2.5.0` 已完成全栈 11 大双轨门禁与真机实测收口；后续 MV 全自动卡点流水线、法医级视觉 QA 自动返修或正式发版收口将在下一里程碑立项规划。
+- `DirectCut v2.7.0` 已完成全栈双轨门禁与《海盐晨光 v2.7》同台 A/B 实拍收口，工作区改动待用户检视后决定是否提交/推送。

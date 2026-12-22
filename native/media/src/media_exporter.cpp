@@ -1897,13 +1897,32 @@ void build_project_layers(
                 cap_layer.src_width = out_width;
                 cap_layer.src_height = out_height;
                 cap_layer.src_rgba = buf->data();
-                // Frame-deterministic entry motion (fade_up / pop) applied smoothly in GPU compositor
+                // Frame-deterministic entry/exit motion (fade_up / pop / karaoke_pulse) applied smoothly in GPU compositor
                 const double elapsed = std::max(0.0, time_sec - cue.start);
+                const double remaining = std::max(0.0, cue.end - time_sec);
+                const double cue_dur = cue.end - cue.start;
                 if (eff_motion == "fade_up") {
-                    const double u = std::clamp(elapsed / 0.18, 0.0, 1.0);
+                    const double u = std::clamp(elapsed / 0.22, 0.0, 1.0);
                     const double ease = 1.0 - std::pow(1.0 - u, 3.0);
-                    cap_layer.opacity = ease;
+                    double op = ease;
+                    if (cue_dur > 0.5) {
+                        const double fo = std::clamp(remaining / 0.20, 0.0, 1.0);
+                        op *= fo;
+                    }
+                    cap_layer.opacity = op;
                     cap_layer.offset_y = (1.0 - ease) * 0.032;
+                } else if (eff_motion == "karaoke_pulse") {
+                    const double u = std::clamp(elapsed / 0.26, 0.0, 1.0);
+                    const double ease = 1.0 - std::pow(1.0 - u, 3.0);
+                    double op = ease;
+                    double off_y = (1.0 - ease) * 0.022;
+                    if (cue_dur > 0.6 && remaining < 0.24) {
+                        const double fo = std::clamp(remaining / 0.24, 0.0, 1.0);
+                        op *= fo;
+                        off_y += (1.0 - fo) * (-0.008);
+                    }
+                    cap_layer.opacity = op;
+                    cap_layer.offset_y = off_y;
                 } else if (eff_motion == "pop") {
                     const double u = std::clamp(elapsed / 0.16, 0.0, 1.0);
                     const double overshoot = (u < 0.7)

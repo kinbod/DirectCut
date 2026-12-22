@@ -24,6 +24,7 @@ export type MusicStudioAction =
   | 'split_stems'
   | 'slice_vocals_for_shots'
   | 'align_karaoke_to_captions'
+  | 'refine_lrc_vad'
   | 'restore_audio'
   | 'list_music_engines'
   | 'install_music_recipe'
@@ -104,6 +105,8 @@ export interface MusicInstallRecipeResult {
 
 export type MusicStemEngine = 'bsroformer' | 'htdemucs_6stems'
 
+export type MusicAlignEngine = 'auto' | 'qwen3_forced_aligner' | 'crisperwhisper'
+
 export type MusicStemName = 'vocals' | 'instrumental' | 'drums' | 'bass' | 'guitar' | 'piano' | 'other'
 
 export type AbcVoiceName = 'Vocal' | 'Ins'
@@ -147,6 +150,9 @@ export interface Yue2StatusSnapshot {
   bsroformerReady: boolean
   htdemucsReady: boolean
   apolloReady: boolean
+  audiocppServerReady?: boolean
+  qwenAlignerReady?: boolean
+  qwenAlignerPath?: string
   freeVramGb?: number
   keepLoadedFreeGb?: number
   activeJobCount?: number
@@ -320,6 +326,8 @@ export interface MusicCreateSongRequest {
   timelineStartSec?: number
   /** 五档场景预设（默认 yue2 保持向后兼容） */
   enginePreset?: MusicEnginePresetId
+  /** 当 ACE 组合流未产出 ABC 或 YuE2 不可用时，是否允许显式回退至备选引擎（默认 false，严禁静默降级） */
+  allowFallback?: boolean
   /** 可选显式覆盖底层 music_source */
   musicSource?: Record<string, unknown>
   aceBackend?: AceFlashBackend
@@ -410,20 +418,51 @@ export interface KaraokeCaptionWord {
 export interface KaraokeCaptionCue {
   id?: string
   text: string
+  taggedText?: string
   start: number
   end: number
   words?: KaraokeCaptionWord[]
+}
+
+export interface KaraokeVadReportSummary {
+  applied: boolean
+  thresholdDb: number
+  noiseFloorDb: number
+  stepSec: number
+  audioDurationSec: number
+  islandsCount: number
+  totalLines: number
+  repairedLines: number
+  silenceCharsBefore: number
+  silenceCharsAfter: number
+  duplicateTsFixed: number
+  maxShiftSec: number
+  lineDiffs: Array<{
+    lineIndex: number
+    text: string
+    oldStartSec: number
+    newStartSec: number
+    shiftSec: number
+    reason: string
+    silenceCharsBefore: number
+    silenceCharsAfter: number
+  }>
 }
 
 export interface MusicKaraokeAlignResult {
   ok: boolean
   songId?: string
   inputPath?: string
+  vocalPathUsed?: string
   providerRequested: string
   providerSwitched: boolean
+  alignEngineUsed?: 'qwen3_forced_aligner' | 'crisperwhisper' | 'vad_only'
+  qwenReady?: boolean
   containsCjk: boolean
   lrcText: string
   cues: KaraokeCaptionCue[]
+  vadApplied?: boolean
+  vadReport?: KaraokeVadReportSummary
   appliedToCaptions: boolean
   updatedRoomJson?: string
   error?: string

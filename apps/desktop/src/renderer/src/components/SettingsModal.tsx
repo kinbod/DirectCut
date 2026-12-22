@@ -19,6 +19,7 @@ import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
 import type { UiDensity } from '../shell/stages'
 import { ShortcutEditableGroups, useShortcutBindings } from './ShortcutEditorPanel'
 import { TelaEngineSettingsTabs, type TelaSettingsSubTab } from './TelaEngineSettingsTabs'
+import { FontSettingsTab } from './FontSettingsTab'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import {
   getTranslations,
@@ -36,7 +37,7 @@ import { saveShowPerfInfo, useShowPerfInfo } from '../utils/uiPrefs'
 const cmdKLabel = formatComboDisplay('Mod+K')
 
 export type ThemePreference = 'dark' | 'grey' | 'amber' | 'light' | 'system'
-export type SettingsTabId = 'general' | 'tela' | 'shortcuts' | 'ai' | 'models' | 'updates'
+export type SettingsTabId = 'general' | 'tela' | 'shortcuts' | 'ai' | 'models' | 'fonts' | 'updates'
 export type TimeDisplayStyle = 'timecode' | 'seconds'
 
 function formatBytesHuman(bytes: number): string {
@@ -603,6 +604,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'shortcuts', label: zh ? '快捷键' : ja ? 'ショートカット' : ko ? '단축키' : 'Shortcuts' },
     { id: 'ai', label: zh ? 'AI 与代理' : ja ? 'AI とエージェント' : ko ? 'AI 및 에이전트' : 'AI & Agents' },
     { id: 'models', label: zh ? '模型管理' : ja ? 'モデル管理' : ko ? '모델 관리' : 'Models' },
+    { id: 'fonts', label: zh ? '字体管理' : ja ? 'フォント管理' : ko ? '글꼴 관리' : 'Fonts' },
     { id: 'updates', label: zh ? '更新与关于' : ja ? 'アップデートと情報' : ko ? '업데이트 및 정보' : 'Updates' }
   ]
 
@@ -1719,6 +1721,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             </>
+          )}
+
+          {activeTab === 'fonts' && (
+            <FontSettingsTab language={language} onToast={onToast} />
           )}
 
           {activeTab === 'updates' && (

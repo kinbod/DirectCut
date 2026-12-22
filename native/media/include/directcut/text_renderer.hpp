@@ -118,11 +118,11 @@ std::string resolve_caption_text_at(const Project& project, double time_sec);
 /// Resolves full caption cue including word-level timestamps & active karaoke word index at `time_sec`.
 ResolvedCaptionCue resolve_caption_cue_at(const Project& project, double time_sec);
 
-/// Resolved caption preset parameters for the 18 Wave 2 viral subtitle templates.
+/// Resolved caption preset parameters (19 existing + 4 OFL Source Han SC presets = 23).
 struct CaptionPresetSpec {
     std::string id;
     std::string label;
-    std::string font_name = "Microsoft YaHei UI";
+    std::string font_name = "Noto Sans SC";
     bool bold = true;
     RGBA text_color = RGBA::white();
     RGBA highlight_color = {1.0, 0.86, 0.18, 1.0};
@@ -133,6 +133,22 @@ struct CaptionPresetSpec {
     RGBA pill_color = {0.0, 0.0, 0.0, 0.72};
     double pill_radius = 16.0;
     std::string default_motion = "none";
+    // Open-source OFL Source Han SC extensions (default-initialized for backward compatibility)
+    int font_weight = 0;                // 0 = derive from bold (700/400)
+    int portrait_font_weight = 0;       // 0 = same as font_weight
+    double letter_spacing = 0.0;        // px @ 1080p short edge
+    double portrait_letter_spacing = 0.0;
+    double shadow_opacity = 0.72;
+    double shadow_blur = 10.0;
+    double shadow_distance = 4.0;
+    double bilingual_scale = 0.68;      // 65%-70% standard per OFL typography spec
+    int default_h_max_chars = 22;
+    int default_v_max_chars = 15;
+    double default_h_size = 0.0;        // 0 = keep caller style.size
+    double default_v_size = 0.0;
+    double default_h_y = 0.0;           // 0 = keep caller style.y
+    double default_v_y = 0.0;
+    std::string license = "SIL OFL 1.1";
 };
 
 /// Looks up one of the 18 built-in viral caption presets (falls back to "default").

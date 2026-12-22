@@ -16,9 +16,12 @@ import type {
   Yue2StatusSnapshot
 } from '../../../../shared/musicStudioTypes'
 import type { StudioAsset, StudioShot } from '../studioTypes'
+import type { MvStoryboardPlan } from '../../../../shared/mvPipelineTypes'
+import { MV_GENRE_MAPPINGS, MV_STYLE_MOTHER_PRESETS } from '../../../../shared/mvSkillsCatalog'
+import type { MvStoryboardAuditResult, MvCompiledShotPrompt } from '../../../../shared/mvH3PromptCompiler'
 
 type MusicCreationMode = 'song' | 'instrumental' | 'cover'
-type MusicRightTab = 'abc' | 'stems' | 'karaoke'
+type MusicRightTab = 'abc' | 'stems' | 'karaoke' | 'mv'
 type MusicEngineState = 'online' | 'paused' | 'unconfigured' | 'isolated' | 'offline'
 
 interface PendingInstallConfirm {
@@ -310,6 +313,7 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
   onApplyRoomJson
 }) => {
   const { t } = useStudioI18n(lang)
+  const isZh = lang === 'zh-CN'
 
   const [engineState, setEngineState] = useState<MusicEngineState>('unconfigured')
   const [endpointLabel, setEndpointLabel] = useState('http://127.0.0.1:8791/mcp')
@@ -355,7 +359,29 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
 
   // Tab 3: Karaoke Captions
   const [karaokeLang, setKaraokeLang] = useState<'zh' | 'ja' | 'ko' | 'en'>('zh')
+  const [karaokeEngine, setKaraokeEngine] = useState<'auto' | 'qwen3_forced_aligner' | 'crisperwhisper'>('auto')
+  const [karaokeVadSnap, setKaraokeVadSnap] = useState(true)
+  const [qwenAlignerReady, setQwenAlignerReady] = useState(false)
+  const [karaokeVadSummary, setKaraokeVadSummary] = useState<{
+    engine: string
+    repaired: number
+    silCleared: number
+    maxShift: number
+  } | null>(null)
   const [karaokeCues, setKaraokeCues] = useState<MusicCueItem[]>([])
+
+  // Tab 4: MV Beat-Sync Pipeline (v2.7.0 #144 build_mv_pipeline + agy-mv-studio skills)
+  const [mvPlan, setMvPlan] = useState<MvStoryboardPlan | null>(null)
+  const [mvBusy, setMvBusy] = useState(false)
+  const [mvSkillKey, setMvSkillKey] = useState<string>('lofi_vlog')
+  const [mvGenreKey, setMvGenreKey] = useState<string>('coastal_pop')
+  const [mvRenderTier, setMvRenderTier] = useState<'fast' | 'balanced' | 'cinema_1344' | 'hero_1088'>('cinema_1344')
+  const [mvTwoStep, setMvTwoStep] = useState(true)
+  const [mvRealBeats, setMvRealBeats] = useState(true)
+  const [mvFilmLook, setMvFilmLook] = useState(true)
+  const [mvKaraoke, setMvKaraoke] = useState(true)
+  const [mvAudit, setMvAudit] = useState<MvStoryboardAuditResult | null>(null)
+  const [mvCompiled, setMvCompiled] = useState<MvCompiledShotPrompt[]>([])
 
   const audioAssets = useMemo(
     () => assets.filter((a) => a.kind === 'audio' || a.hasAudio || /\.(wav|mp3|flac|m4a|ogg|aac)$/i.test(a.filePath || '')),
@@ -404,7 +430,11 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
         setEngineState('isolated')
         setLoras([])
         setEnginePresetsMeta([])
+        setQwenAlignerReady(false)
         return
+      }
+      if (typeof d.qwenAlignerReady === 'boolean') {
+        setQwenAlignerReady(d.qwenAlignerReady)
       }
       const isConfigured =
         d.configured !== false &&
@@ -431,6 +461,14 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
       }
       if (eng.ok && Array.isArray(eng.data?.presets)) {
         setEnginePresetsMeta(eng.data.presets as MusicEnginePresetMeta[])
+      }
+      if (eng.ok && Array.isArray(eng.data?.profiles)) {
+        const qwenProf = (eng.data.profiles as Array<Record<string, unknown>>).find(
+          (p) => p.engine === 'qwen3_forced_aligner' || p.model === 'qwen3-align-06b-q8'
+        )
+        if (qwenProf && typeof qwenProf.ready === 'boolean') {
+          setQwenAlignerReady(qwenProf.ready)
+        }
       }
     } finally {
       if (manual) setProbing(false)
@@ -576,6 +614,9 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
         const msg = t('musicInstallStartedToast')
         setFeedback({ text: msg, isError: false })
         onNotify(msg, false)
+        if (engine === 'qwen3_forced_aligner') {
+          void probeStatusAndLoras(false)
+        }
       }
     )
   }
@@ -819,6 +860,32 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
     )
   }
 
+  const handleRequestInstallQwen = () => {
+    void runMusicAction(
+      'install_qwen_check',
+      {
+        action: 'install_music_recipe',
+        recipe_engine: 'qwen3_forced_aligner',
+        recipe_model: 'qwen3-align-06b-q8',
+        confirm_install: false
+      },
+      (data) => {
+        const res = (data ?? {}) as Partial<MusicInstallRecipeResult>
+        if (res.status === 'ALREADY_READY') {
+          setQwenAlignerReady(true)
+          setFeedback({ text: t('musicKaraokeQwenReady'), isError: false })
+          return
+        }
+        setPendingInstall({
+          engine: 'qwen3_forced_aligner',
+          model: 'qwen3-align-06b-q8',
+          missingGb: res.missingGb ?? 1.14,
+          licenseUrl: res.licenseUrl
+        })
+      }
+    )
+  }
+
   const handleAlignKaraoke = () => {
     const vocalStem = stemResults.find((x) => x.kind.toLowerCase().includes('vocal'))
     const targetAudio = vocalStem?.path || inputAudioPath.trim()
@@ -834,11 +901,29 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
         input_path: targetAudio,
         lyrics,
         language: karaokeLang,
+        align_engine: karaokeEngine,
+        vad_snap: karaokeVadSnap,
         apply_captions: true,
         import_to_timeline: true
       },
       (data, roomJson) => {
         setKaraokeCues(parseCueList(data))
+        if (data && typeof data.qwenReady === 'boolean') {
+          setQwenAlignerReady(data.qwenReady)
+        }
+        const vr = data?.vadReport && typeof data.vadReport === 'object' ? (data.vadReport as Record<string, unknown>) : null
+        if (vr && vr.applied === true) {
+          const silBefore = typeof vr.silenceCharsBefore === 'number' ? vr.silenceCharsBefore : 0
+          const silAfter = typeof vr.silenceCharsAfter === 'number' ? vr.silenceCharsAfter : 0
+          setKaraokeVadSummary({
+            engine: typeof data?.alignEngineUsed === 'string' ? data.alignEngineUsed : karaokeEngine,
+            repaired: typeof vr.repairedLines === 'number' ? vr.repairedLines : 0,
+            silCleared: Math.max(0, silBefore - silAfter),
+            maxShift: typeof vr.maxShiftSec === 'number' ? vr.maxShiftSec : 0
+          })
+        } else {
+          setKaraokeVadSummary(null)
+        }
         const msg = t('musicActionOk')
         setFeedback({ text: msg, isError: false })
         if (roomJson && onApplyRoomJson) onApplyRoomJson(roomJson, msg)
@@ -1382,6 +1467,17 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
                 <StudioIcon name="message" size={12} />
                 <span>{t('musicTabKaraoke')}</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={rightTab === 'mv'}
+                data-testid="music-tab-mv"
+                className={`music-tab-btn ${rightTab === 'mv' ? 'active' : ''}`}
+                onClick={() => setRightTab('mv')}
+              >
+                <StudioIcon name="film" size={12} />
+                <span>{t('musicTabMv')}</span>
+              </button>
             </div>
           </div>
 
@@ -1642,6 +1738,56 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
                         <option value="en">en</option>
                       </select>
                     </label>
+                    <label className="music-field">
+                      <span className="music-field-label">{t('musicKaraokeEngineLabel')}</span>
+                      <select
+                        className="music-select"
+                        data-testid="music-karaoke-engine-select"
+                        value={karaokeEngine}
+                        onChange={(e) => setKaraokeEngine(e.target.value as 'auto' | 'qwen3_forced_aligner' | 'crisperwhisper')}
+                      >
+                        <option value="auto">{t('musicKaraokeEngineAuto')}</option>
+                        <option value="qwen3_forced_aligner">{t('musicKaraokeEngineQwen')}</option>
+                        <option value="crisperwhisper">{t('musicKaraokeEngineCrisper')}</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="music-inline-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        data-testid="music-karaoke-vad-toggle"
+                        checked={karaokeVadSnap}
+                        onChange={(e) => setKaraokeVadSnap(e.target.checked)}
+                      />
+                      <span>{t('musicKaraokeVadSnapLabel')}</span>
+                    </label>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span
+                        data-testid="music-karaoke-qwen-status"
+                        style={{
+                          fontSize: 11,
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          background: qwenAlignerReady ? 'rgba(34,197,94,0.14)' : 'rgba(148,163,184,0.14)',
+                          color: qwenAlignerReady ? 'var(--accent-ok, #22c55e)' : 'var(--text-dim)'
+                        }}
+                      >
+                        {qwenAlignerReady ? t('musicKaraokeQwenReady') : t('musicKaraokeQwenMissing')}
+                      </span>
+                      {!qwenAlignerReady && (
+                        <button
+                          type="button"
+                          className="tool-btn"
+                          data-testid="music-karaoke-qwen-install-btn"
+                          disabled={isBusy}
+                          onClick={handleRequestInstallQwen}
+                        >
+                          <span>{t('musicKaraokeInstallQwenBtn')}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="music-inline-row">
@@ -1661,6 +1807,18 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
                 <div className="music-studio-box">
                   <div className="music-studio-box-head">
                     <span>{t('musicKaraokeResultTitle')}</span>
+                    {karaokeVadSummary && (
+                      <span
+                        data-testid="music-karaoke-vad-badge"
+                        className="mono"
+                        style={{ fontSize: 10.5, color: 'var(--accent-ok, #22c55e)' }}
+                      >
+                        {t('musicKaraokeVadBadge')
+                          .replace('{repaired}', String(karaokeVadSummary.repaired))
+                          .replace('{sil}', String(karaokeVadSummary.silCleared))
+                          .replace('{shift}', karaokeVadSummary.maxShift.toFixed(2))}
+                      </span>
+                    )}
                   </div>
                   {karaokeCues.length === 0 ? (
                     <span className="music-hint">{t('musicKaraokeResultEmpty')}</span>
@@ -1678,6 +1836,379 @@ export const MusicStudioView: React.FC<MusicStudioViewProps> = ({
                   )}
                 </div>
               </>
+            )}
+
+            {rightTab === 'mv' && (
+              <div data-testid="music-pane-mv" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <span className="music-hint">{t('musicMvDesc')}</span>
+
+                <div className="music-studio-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div className="music-inline-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, flex: 1, minWidth: 160 }}>
+                      <span style={{ color: 'var(--text-dim)', flexShrink: 0 }}>{t('musicMvGenreLabel')}</span>
+                      <select
+                        className="music-input"
+                        data-testid="music-mv-genre-select"
+                        value={mvGenreKey}
+                        onChange={(e) => {
+                          const gk = e.target.value
+                          setMvGenreKey(gk)
+                          const g = MV_GENRE_MAPPINGS.find((x) => x.genreKey === gk)
+                          if (g) {
+                            setMvSkillKey(g.skillKey)
+                            setMvKaraoke(g.recommendedCaptionStyle === 'karaoke')
+                          }
+                        }}
+                      >
+                        {MV_GENRE_MAPPINGS.map((g) => (
+                          <option key={g.genreKey} value={g.genreKey}>
+                            {isZh ? g.nameZh : g.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, flex: 1, minWidth: 160 }}>
+                      <span style={{ color: 'var(--text-dim)', flexShrink: 0 }}>{t('musicMvSkillLabel')}</span>
+                      <select
+                        className="music-input"
+                        data-testid="music-mv-skill-select"
+                        value={mvSkillKey}
+                        onChange={(e) => setMvSkillKey(e.target.value)}
+                      >
+                        {MV_STYLE_MOTHER_PRESETS.map((p) => (
+                          <option key={p.skillKey} value={p.skillKey}>
+                            {isZh ? p.nameZh : p.nameEn}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, minWidth: 150 }}>
+                      <span style={{ color: 'var(--text-dim)', flexShrink: 0 }}>{t('musicMvTierLabel')}</span>
+                      <select
+                        className="music-input"
+                        data-testid="music-mv-tier-select"
+                        value={mvRenderTier}
+                        onChange={(e) => setMvRenderTier(e.target.value as 'fast' | 'balanced' | 'cinema_1344' | 'hero_1088')}
+                      >
+                        <option value="fast">960×544 (Fast)</option>
+                        <option value="balanced">1280×720</option>
+                        <option value="cinema_1344">1344×768 (Cinema)</option>
+                        <option value="hero_1088">1920×1088 (Hero)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {(() => {
+                    const activeMother = MV_STYLE_MOTHER_PRESETS.find((p) => p.skillKey === mvSkillKey) ?? MV_STYLE_MOTHER_PRESETS[5]
+                    return (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        {activeMother.paletteHex.map((hx) => (
+                          <span
+                            key={hx}
+                            title={hx}
+                            style={{
+                              width: 16,
+                              height: 16,
+                              borderRadius: 4,
+                              background: hx,
+                              border: '1px solid rgba(255,255,255,0.2)'
+                            }}
+                          />
+                        ))}
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                          Look: {activeMother.recommendedLookId} · {activeMother.defaultRoute}
+                        </span>
+                      </div>
+                    )
+                  })()}
+
+                  <div className="music-inline-row" style={{ gap: 10, flexWrap: 'wrap', fontSize: 11 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={mvTwoStep} onChange={(e) => setMvTwoStep(e.target.checked)} />
+                      <span>{t('musicMvTwoStepLabel')}</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={mvRealBeats} onChange={(e) => setMvRealBeats(e.target.checked)} />
+                      <span>{t('musicMvRealBeatsLabel')}</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={mvFilmLook} onChange={(e) => setMvFilmLook(e.target.checked)} />
+                      <span>{t('musicMvFilmLookLabel')}</span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <input type="checkbox" checked={mvKaraoke} onChange={(e) => setMvKaraoke(e.target.checked)} />
+                      <span>{t('musicMvUseKaraokeLabel')}</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="music-inline-row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="music-primary-btn"
+                    data-testid="music-mv-plan-btn"
+                    disabled={mvBusy}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) {
+                        onNotify(t('musicErrNoBridge'), true)
+                        return
+                      }
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'plan_storyboard',
+                          title: trackTitle.trim() || undefined,
+                          abc_score: abcText.trim() || undefined,
+                          lyrics: lyrics.trim() || undefined,
+                          bpm: Number(styleBpm) || 108,
+                          duration_sec: durationSec || 48,
+                          aspect_ratio: '16:9',
+                          skill_key: mvSkillKey,
+                          genre_key: mvGenreKey,
+                          render_tier: mvRenderTier,
+                          use_real_beats: mvRealBeats,
+                          song_path: inputAudioPath.trim() || undefined,
+                          caption_style: mvKaraoke ? 'karaoke' : 'cinema'
+                        })
+                        const plan = (res?.data as { plan?: MvStoryboardPlan } | undefined)?.plan
+                        if (res?.ok && plan) {
+                          setMvPlan(plan)
+                          setMvAudit(null)
+                          setMvCompiled([])
+                          onNotify(t('musicMvSummary', { shots: plan.shotCount, lip: plan.lipSyncShotCount, bpm: plan.bpm }), false)
+                        } else {
+                          onNotify(res?.error || t('commonFailed'), true)
+                        }
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="film" size={12} />
+                    <span>{t('musicMvPlanBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    data-testid="music-mv-check-btn"
+                    disabled={mvBusy || !mvPlan}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) return
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'check_storyboard',
+                          skill_key: mvSkillKey,
+                          storyboard: mvPlan?.shots ?? []
+                        })
+                        const aud = res?.data as unknown as MvStoryboardAuditResult | undefined
+                        if (aud && typeof aud.score === 'number') {
+                          setMvAudit(aud)
+                          onNotify(
+                            t('musicMvGateSummary', {
+                              score: aud.score,
+                              errors: aud.errorCount,
+                              warnings: aud.warningCount
+                            }),
+                            !aud.ok
+                          )
+                        } else {
+                          onNotify(res?.error || t('commonFailed'), true)
+                        }
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="check" size={11} />
+                    <span>{t('musicMvCheckBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    data-testid="music-mv-compile-btn"
+                    disabled={mvBusy || !mvPlan}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) return
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'compile_prompts',
+                          skill_key: mvSkillKey,
+                          render_tier: mvRenderTier,
+                          storyboard: mvPlan?.shots ?? []
+                        })
+                        const prompts = (res?.data as { prompts?: MvCompiledShotPrompt[] } | undefined)?.prompts
+                        if (res?.ok && Array.isArray(prompts)) {
+                          setMvCompiled(prompts)
+                          onNotify(t('musicMvPromptsTitle', { count: prompts.length }), false)
+                        } else {
+                          onNotify(res?.error || t('commonFailed'), true)
+                        }
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="spark" size={11} />
+                    <span>{t('musicMvCompileBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    data-testid="music-mv-render-plan-btn"
+                    disabled={mvBusy || !mvPlan}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) return
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'render_mv_shots',
+                          skill_key: mvSkillKey,
+                          render_tier: mvRenderTier,
+                          two_step_keyframes: mvTwoStep,
+                          storyboard: mvPlan?.shots ?? [],
+                          dry_run: true
+                        })
+                        if (res?.ok) onNotify(t('musicActionOk'), false)
+                        else onNotify(res?.error || t('commonFailed'), true)
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="video" size={11} />
+                    <span>{t('musicMvRenderPlanBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    data-testid="music-mv-slice-btn"
+                    disabled={mvBusy || !mvPlan}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) return
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'slice_vocals',
+                          song_path: inputAudioPath.trim() || undefined,
+                          storyboard: mvPlan?.shots ?? [],
+                          dry_run: !inputAudioPath.trim()
+                        })
+                        if (res?.ok) onNotify(t('musicActionOk'), false)
+                        else onNotify(res?.error || t('commonFailed'), true)
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="scissors" size={11} />
+                    <span>{t('musicMvSliceBtn')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    data-testid="music-mv-assemble-btn"
+                    disabled={mvBusy || !mvPlan}
+                    onClick={async () => {
+                      const fn = window.directCut?.callMcpTool
+                      if (!fn) return
+                      setMvBusy(true)
+                      try {
+                        const res = await fn('build_mv_pipeline', {
+                          action: 'assemble_beat_cut',
+                          song_path: inputAudioPath.trim() || undefined,
+                          skill_key: mvSkillKey,
+                          apply_film_look: mvFilmLook,
+                          caption_style: mvKaraoke ? 'karaoke' : 'cinema',
+                          storyboard: mvPlan?.shots ?? [],
+                          dry_run: true
+                        })
+                        if (res?.ok) onNotify(t('musicActionOk'), false)
+                        else onNotify(res?.error || t('commonFailed'), true)
+                      } finally {
+                        setMvBusy(false)
+                      }
+                    }}
+                  >
+                    <StudioIcon name="layers" size={11} />
+                    <span>{t('musicMvAssembleBtn')}</span>
+                  </button>
+                </div>
+
+                {mvAudit && (
+                  <div className="music-studio-box" data-testid="music-mv-audit-box" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div className="music-studio-box-head">
+                      <span>{t('musicMvGateSummary', { score: mvAudit.score, errors: mvAudit.errorCount, warnings: mvAudit.warningCount })}</span>
+                    </div>
+                    {mvAudit.gates.map((g) => (
+                      <div key={g.gate} style={{ fontSize: 10.5, display: 'flex', gap: 6 }}>
+                        <span className="mono" style={{ fontWeight: 700, color: g.passed ? 'var(--accent-ok, #34d399)' : g.severity === 'error' ? '#f87171' : '#fbbf24' }}>
+                          {g.passed ? 'PASS' : g.severity.toUpperCase()}
+                        </span>
+                        <span className="mono" style={{ color: 'var(--text-dim)' }}>{g.gate}</span>
+                        <span style={{ color: 'var(--text-faint)' }}>{g.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {mvCompiled.length > 0 && (
+                  <div className="music-studio-box" data-testid="music-mv-prompts-box" style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
+                    <div className="music-studio-box-head">
+                      <span>{t('musicMvPromptsTitle', { count: mvCompiled.length })}</span>
+                    </div>
+                    {mvCompiled.slice(0, 4).map((cp) => (
+                      <div key={cp.shotId} style={{ fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span className="mono" style={{ fontWeight: 700 }}>{cp.shotId} · {cp.mode} · {cp.route} · {cp.wordCount}w</span>
+                        <span style={{ color: 'var(--text-faint)', whiteSpace: 'pre-wrap' }}>{cp.prompt.slice(0, 220)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!mvPlan ? (
+                  <div className="music-studio-box">
+                    <span className="music-hint">{t('musicMvEmptyHint')}</span>
+                  </div>
+                ) : (
+                  <div className="music-studio-box" data-testid="music-mv-storyboard-list" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="music-studio-box-head">
+                      <span>{t('musicMvSummary', { shots: mvPlan.shotCount, lip: mvPlan.lipSyncShotCount, bpm: mvPlan.bpm })}</span>
+                    </div>
+                    {mvPlan.shots.map((shot) => (
+                      <div key={shot.shotId} className="music-cue-row" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span className="mono" style={{ fontSize: 10.5, fontWeight: 700 }}>{shot.shotId}</span>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-dim)', minWidth: 60 }}>{shot.section}</span>
+                        <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>
+                          {shot.startSec.toFixed(1)}s-{shot.endSec.toFixed(1)}s
+                        </span>
+                        <span className="mono" style={{ fontSize: 10 }}>{shot.shotScale}</span>
+                        {shot.recommendedRoute && (
+                          <span className="mono" style={{ fontSize: 9.5, color: 'var(--text-faint)' }}>{shot.recommendedRoute}</span>
+                        )}
+                        {shot.lipSync && (
+                          <span style={{ fontSize: 10, padding: '1px 6px', borderRadius: 999, border: '1px solid var(--border)', color: 'var(--accent)' }}>
+                            {t('musicMvLipSyncBadge')}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </section>

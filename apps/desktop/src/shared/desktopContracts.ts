@@ -156,6 +156,8 @@ export type CaseLibraryId =
   | 'case3_birthday_montage'
   | 'case4_podcast_greenscreen'
   | 'case5_alpine_hdr_headless'
+  | 'case6_lifelike_ccd_night'
+  | 'case7_lifelike_diverse_people'
 
 export interface CaseLibraryItem {
   id: CaseLibraryId

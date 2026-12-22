@@ -1,4 +1,4 @@
-# 模块设计索引（`DirectCut v2.5.0`）
+# 模块设计索引（`DirectCut v2.7.0`）
 
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
@@ -25,6 +25,10 @@
 - [21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md](21-DirectCut-v2.4.0-2D走位场记覆盖夜间挂机色彩匹配与Sizzle宣传片架构设计.md) — **`DirectCut v2.4.0` 2D 走位场记覆盖、夜间挂机选片、色彩匹配与 Website Sizzle 宣传片架构设计（已完成验收）**：`#19`/`#27`/`#29`/`#117`/`#127`/`#136` 扩展与 `#141 build_website_sizzle` 全栈契约
 - [22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md](22-DirectCut-v2.4.0-YuE2音乐工坊与原生ABC分轨集成架构设计.md) — **`DirectCut v2.4.0` YuE2 音乐工坊与原生 ABC 分轨集成架构设计（已完成验收）**：SSOT 升版 `142`、`#142 manage_music_studio` 22 actions、`#92 separate_vocals` 扩展、五档预设与「ACE 写谱 + YuE2 渲染」组合流、纯 TS BigInt 有理数原生双声部 ABC 引擎、外挂 `MusicStudioManager` 与 `mode-music` 桌面工作台
 - [23-DirectCut-v2.5.0-本地配音与声纹工坊架构设计.md](23-DirectCut-v2.5.0-本地配音与声纹工坊架构设计.md) — **`DirectCut v2.5.0` 本地配音与声纹工坊架构设计（已完成验收）**：SSOT 升版 `143`、`#143 manage_voice_studio` 10 actions、增强 `#93 generate_speech`、常驻 NDJSON 双 Worker（`VoxCPM2` 48kHz + `IndexTTS 2.5`）、纯 TS `voiceQcEngine`、黄金母带与立体声场景混响、`SeriesVoiceProfile` 扩展与 `mode-voice` 工作台
+- [24-DirectCut-v2.6.0-MV全自动卡点流水线与法医级视觉QA返修架构设计.md](24-DirectCut-v2.6.0-MV全自动卡点流水线与法医级视觉QA返修架构设计.md) — **`DirectCut v2.6.0` MV 全自动卡点流水线与法医级 5 维视觉 QA 自动返修架构设计（已完成验收）**：SSOT 升版 `145`、`#144 build_mv_pipeline`、`#145 forensic_qa_repair`、增强 `#75 verify_export_qa` 单通 C++20 法医扫描、`mvBeatPlanner` / `ForensicRepairManager`、`MV 卡点` Tab 与 `ForensicQaPanel`
+- [25-DirectCut-v2.7.0-唱片级MV引擎与agy-mv-studio技能原生融合架构设计.md](25-DirectCut-v2.7.0-唱片级MV引擎与agy-mv-studio技能原生融合架构设计.md) — **`DirectCut v2.7.0` 唱片级 MV 引擎与 `agy-mv-studio` 技能原生融合架构设计（已完成验收）**：SSOT 零膨胀维持 `145`、YuE2 本尊路由修复、内置 14 套风格母版/17 曲风映射/6 检门禁/H3 五模式编译器、`Tela` 两步法 `1344×768`、真实鼓点快切、DirectWrite 字内平滑扫光、静态标题副标缓存键修复与 `YuNet` 唇部 ROI 精测（验收见 [测试 52](../测试/52-DirectCut-v2.7.0-唱片级MV引擎与YuE2-H3同台对比验收报告.md)）
+- [26-DirectCut-OFL开源思源SC排版引擎与四大题材预设设计.md](26-DirectCut-OFL开源思源SC排版引擎与四大题材预设设计.md) — **`DirectCut` 100% `SIL OFL 1.1` 开源思源 SC 排版引擎与字体下载管理设计**：严格锁定 `Noto Sans SC / Noto Serif SC`（防混入 `JP` 日文版）、可变字重 `100–900`、静态字距 `letter_spacing`、双语英文比例 `0.68`、4 套思源题材预设（预设总数 `19 → 23`）、15 枚 OFL 字体断点续传下载管理器（设置页 `字体管理` Tab）与 `#146 manage_fonts`（SSOT `145 → 146`）
+- [27-DirectCut-干声VAD起音吸附与Qwen3强制对齐管线设计.md](27-DirectCut-干声VAD起音吸附与Qwen3强制对齐管线设计.md) — **干声 VAD 能量起音吸附与 `Qwen3-ForcedAligner 0.6B` 强制对齐正式管线设计（已完成验收）**：纯 TS 10ms RMS 干声活跃岛吸附引擎、`audiocpp_server` 单模型 `/v1/audio/alignments` 零捆绑接入与长曲静音谷自动分块、`align_karaoke_to_captions` 逐字扫光保留及 `mvPipelineManager` / `MusicStudioView` 全链路闭环（验收见 [测试 53](../测试/53-DirectCut-干声VAD起音吸附与Qwen3强制对齐全栈与真机实测验收报告.md)）
 
 ## 未完成
 - 后续若推进制片监看器直连 WebGPU 管线、多卡 GPU 并行调度或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

@@ -4,18 +4,18 @@
 
 # DirectCut
 
-**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 & 4K60 전문 NLE 단일 데스크톱 앱 —— 6단계 워크벤치, 2D 탑다운 블로킹 & 12종 클래식 커버리지, Overnight Batch Hunt 야간 배치 & 모닝 데일리즈, 크로스 모델 컬러 자동 매칭 / BGM 마디 정렬 루프 / FCP7·EDL·ZIP 교환 내보내기, 원클릭 Website Sizzle(`#141`), 타임라인 제자리 생성 편집(`#140`)·6차원 Take 랭커·자동 수정 Lint, Spend Desk 예산 차단·로컬 ETA 예측, 멀티 Agent 크루 & 단일 GPU 직렬 락, 차세대 스트리밍 캔버스 `v2.5`, 141개 통합 MCP(`:47920` · `?compact=1` ~54% 토큰 절감), 듀얼 트랙 게이트웨이(`manage_providers`, 5 프리셋), 시리즈 성경(`manage_series_bible`), 24 템플릿 + Agent-Remix, 외부 Tela `v0.5.25` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너 및 `.room` / `.dstudio` 100% 무손실 호환.**
+**오픈소스 · 로컬 퍼스트 통합 AI 영상 제작 & 4K60 전문 NLE 단일 데스크톱 앱 —— 6단계 워크벤치, 음반급 AI MV 엔진(`#142–145`) · 보컬 VAD 어택 흡착 / `Qwen3-ForcedAligner 0.6B` 음절별 가라오케 정렬 및 간주 자동 소거, OFL 본고딕/본명조 SC 4대 장르 타이포그래피 & 내장 폰트 관리자(`#146`), 5D 포렌식 시각 QA & YuNet 립싱크 검증, 로컬 보이스·성문 스튜디오(VoxCPM2 48kHz / IndexTTS 2.5), 리얼 인물 광학 WGSL 팩 & 7종 큐레이션 케이스, 2D 탑다운 블로킹, Overnight Batch Hunt, Website Sizzle(`#141`), 타임라인 제자리 생성 편집(`#140`), 멀티 Agent 크루 & 단일 GPU 직렬 락, 차세대 캔버스 `v2.5`, 146개 통합 MCP(`:47920` · `?compact=1` ~54% 토큰 절감), 26 템플릿 + Agent-Remix, 외부 Tela `v0.5.25` 전체 모델 지원, C++20 & WebGPU 4K 145+ FPS(캐시 338+ FPS), 통합 단일 `.dcut` v2 컨테이너.**
 
-[![Version v2.4.0](https://img.shields.io/badge/Version-v2.4.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0)
-[![MCP Tools 141/141](https://img.shields.io/badge/MCP%20Tools-141%2F141%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
+[![Version v2.7.0](https://img.shields.io/badge/Version-v2.7.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![MCP Tools 146/146](https://img.shields.io/badge/MCP%20Tools-146%2F146%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ko)
 [![6-Stage Unified App](https://img.shields.io/badge/Workflow-6--Stage%20AI%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-ko)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-ko)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v2.0.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) ·
+[v2.7.0 다운로드](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0) ·
 [로컬 AI 제작 활성화 (Tela)](#tela-ai-production-ko) ·
 [AI 편집 데모](#demo-ko) ·
 [30초 빠른 시작 (135 MCP)](#quickstart-ko) ·

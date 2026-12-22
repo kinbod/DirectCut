@@ -955,6 +955,29 @@ export interface DirectCutBridge {
   onModelProgress?: (cb: (ev: ModelDownloadProgress) => void) => () => void
   onModelQueue?: (cb: (queue: import('../shared/telaEngineTypes').DownloadQueueState) => void) => () => void
 
+  listFonts?: () => Promise<import('../shared/fontCatalogTypes').FontManagerSnapshot>
+  getFontDownloadQueue?: () => Promise<import('../shared/telaEngineTypes').DownloadQueueState>
+  downloadFont?: (id: string) => Promise<{ ok: boolean; taskId?: string; alreadyInstalled?: boolean; error?: string }>
+  downloadFontPack?: (
+    packId: import('../shared/fontCatalogTypes').FontPackId
+  ) => Promise<{ ok: boolean; queuedCount: number; skippedCount: number; error?: string }>
+  pauseFontDownload?: (id?: string) => Promise<{ ok: boolean; pausedCount: number }>
+  resumeFontDownload?: (id?: string) => Promise<{ ok: boolean; resumedCount: number }>
+  cancelFontDownload?: (id: string) => Promise<{ ok: boolean }>
+  clearFinishedFontDownloads?: () => Promise<{ ok: boolean; removed: number }>
+  removeFont?: (id: string) => Promise<{ ok: boolean; error?: string }>
+  setFontMirror?: (
+    mirror: import('../shared/fontCatalogTypes').FontMirrorMode,
+    customBaseUrl?: string
+  ) => Promise<{ ok: boolean; mirror: import('../shared/fontCatalogTypes').FontMirrorMode; customBaseUrl?: string; error?: string }>
+  openFontsFolder?: () => Promise<{ ok: boolean; path: string }>
+  importLocalFont?: (
+    id: string,
+    explicitPath?: string
+  ) => Promise<{ ok: boolean; canceled?: boolean; error?: string; snapshot: import('../shared/fontCatalogTypes').FontManagerSnapshot }>
+  onFontProgress?: (cb: (ev: import('../shared/fontCatalogTypes').FontDownloadProgress) => void) => () => void
+  onFontQueue?: (cb: (queue: import('../shared/telaEngineTypes').DownloadQueueState) => void) => () => void
+
   watchFolders?: (entries: WatchedFolderDescriptor[]) => Promise<{ watched: number; activeIds: string[] }>
   unwatchFolders?: (folderId?: string) => Promise<boolean>
   syncDiskFolders?: (entries: WatchedFolderDescriptor[]) => Promise<DiskFolderScanResult[]>

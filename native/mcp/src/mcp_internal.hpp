@@ -361,10 +361,16 @@ inline void apply_caption_preset_style_defaults(CaptionStyle& style, const std::
     const std::string pv = to_lower(trim_str(preset_id));
     if (pv.empty() || pv == "none") return;
     if (!CaptionStyle::is_known_preset(pv)) {
-        throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 19 presets.");
+        throw ToolError("Unknown caption preset '" + pv + "'. Call set_captions(action:\"list_presets\") for all 23 presets.");
     }
     const CaptionPresetSpec spec = resolve_caption_preset(pv);
     style.preset = spec.id;
+    style.font_name = spec.font_name;
+    if (spec.font_weight > 0) style.font_weight = spec.font_weight;
+    else style.font_weight.reset();
+    style.letter_spacing = (std::abs(spec.letter_spacing) > 0.01) ? std::optional<double>(spec.letter_spacing) : std::nullopt;
+    style.shadow = TextShadow{spec.shadow_opacity > 0.01, RGBA::black(), spec.shadow_opacity, spec.shadow_blur, spec.shadow_distance};
+    style.bilingual_scale = spec.bilingual_scale;
     style.text_color = spec.text_color;
     style.highlight_color = spec.highlight_color;
     style.outline = spec.outline;

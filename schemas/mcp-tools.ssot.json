@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.5.0",
-  "total": 143,
+  "version": "2.7.0",
+  "total": 146,
   "groups": [
     "edit",
     "studio",
@@ -543,6 +543,30 @@
           "y": {
             "type": "number",
             "description": "Optional vertical center position (0..1, default 0.5)."
+          },
+          "font_weight": {
+            "type": "integer",
+            "description": "Exact variable font weight (100..900, e.g. 200 ExtraLight, 500 Medium, 700 Bold, 900 Heavy)."
+          },
+          "letter_spacing": {
+            "type": "number",
+            "description": "Static character tracking in px at 1080p short edge (-30..160)."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Open-source font family (e.g. Noto Serif SC / Noto Sans SC, SIL OFL 1.1)."
+          },
+          "outline": {
+            "type": "boolean",
+            "description": "Enable or disable stroke outline (false for clean MV titles)."
+          },
+          "outline_width": {
+            "type": "number",
+            "description": "Outline width in px."
+          },
+          "shadow": {
+            "type": "object",
+            "description": "Diffused shadow {on,opacity,blur,distance}."
           }
         },
         "required": []
@@ -728,7 +752,7 @@
       "name": "set_captions",
       "title": "Set captions",
       "category": "titles_captions",
-      "description": "Adds, styles (19 viral presets including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles, one_click_styled auto-captions & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.",
+      "description": "Adds, styles (23 OFL-safe presets (incl. 4 Source Han SC) including cinema_clean, 5 motions, 3x3 anchors, pill background, customizable max_chars_per_line anti-pileup pagination, bilingual subtitles, one_click_styled auto-captions & staleness fingerprint), edits, word-fixes or removes speech captions synced to captioned clips.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -917,6 +941,25 @@
           "update_fingerprint": {
             "type": "boolean",
             "description": "Set translation_fingerprint to the current source caption fingerprint automatically."
+          },
+          "font_name": {
+            "type": "string",
+            "description": "Open-source font family (default Noto Sans SC / Noto Serif SC, SIL OFL 1.1; strictly avoids JP fallback)."
+          },
+          "font_weight": {
+            "type": "integer",
+            "description": "Exact variable font weight (100..900, e.g. 400 Regular, 500 Medium, 600 SemiBold, 700 Bold, 900 Heavy)."
+          },
+          "letter_spacing": {
+            "type": "number",
+            "description": "Static character tracking in px at 1080p short edge (-30..160)."
+          },
+          "bilingual_scale": {
+            "type": "number",
+            "description": "Secondary bilingual line font scale ratio (0.45..0.90, default 0.68)."
+          },
+          "shadow": {
+            "description": "Boolean or {on,opacity,blur,distance} diffused shadow spec."
           }
         },
         "required": []
@@ -2241,6 +2284,14 @@
           "y": {
             "type": "number",
             "description": "Vertical centre 0..1."
+          },
+          "font_weight": {
+            "type": "integer",
+            "description": "Exact variable font weight (100..900, e.g. 200 ExtraLight, 500 Medium, 700 Bold, 900 Heavy)."
+          },
+          "letter_spacing": {
+            "type": "number",
+            "description": "Static character tracking in px at 1080p short edge (-30..160)."
           }
         },
         "required": []
@@ -4150,7 +4201,7 @@
       "name": "verify_export_qa",
       "title": "Single-pass exported video/audio QA verification & dual-review repair patches",
       "category": "export",
-      "description": "Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror).",
+      "description": "Runs automated QA on an exported video/audio file or Studio shot take (black/freeze/overexposure/loudness/AV-drift/FFmpeg decode -xerror, plus 5-dimension forensics: skin_clip_pct, oil_gap, freeze_ratio_pct, cut_color_drift_max, luma_p5/p95/sat_mean, lip_motion_audio_corr).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4208,6 +4259,22 @@
           "check_decode_xerror": {
             "type": "boolean",
             "description": "Run FFmpeg decode integrity check (-v error -xerror) when auditing media (default false; true for shot_id)."
+          },
+          "enable_forensics": {
+            "type": "boolean",
+            "description": "Compute 5-dimension forensic visual metrics (skin clip/oil gap, freeze ratio, cut color drift, P5/P95/sat, lip-audio correlation; default true)."
+          },
+          "skin_clip_max_pct": {
+            "type": "number",
+            "description": "Skin highlight clipping Y>=242 threshold % (default 1.0)."
+          },
+          "oil_gap_max": {
+            "type": "number",
+            "description": "Skin glare oil gap (P95-P50)/255 threshold (default 0.23)."
+          },
+          "cut_color_drift_threshold": {
+            "type": "number",
+            "description": "Max cross-cut RGB Euclidean color drift threshold (default 28.0)."
           }
         },
         "required": [
@@ -9402,6 +9469,7 @@
               "split_stems",
               "slice_vocals_for_shots",
               "align_karaoke_to_captions",
+              "refine_lrc_vad",
               "restore_audio",
               "list_music_engines",
               "install_music_recipe",
@@ -9677,6 +9745,31 @@
           "confirm_install": {
             "type": "boolean",
             "description": "Explicit user confirmation gate for install_music_recipe."
+          },
+          "align_engine": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "qwen3_forced_aligner",
+              "crisperwhisper"
+            ],
+            "description": "Karaoke alignment engine for align_karaoke_to_captions (auto prefers local Qwen3-ForcedAligner 0.6B when ready, falling back to CrisperWhisper 2.0 turbo)."
+          },
+          "language": {
+            "type": "string",
+            "description": "Optional vocal language hint (zh/yue/en/ja/ko/etc.) for karaoke alignment."
+          },
+          "lrc_text": {
+            "type": "string",
+            "description": "Enhanced or plain LRC text input for refine_lrc_vad."
+          },
+          "vad_snap": {
+            "type": "boolean",
+            "description": "Run local vocal RMS VAD onset snapping and interlude drift guard after alignment (default true)."
+          },
+          "vad_threshold_db": {
+            "type": "number",
+            "description": "Base vocal energy threshold in dBFS for VAD onset snapping (default -34)."
           }
         },
         "required": [
@@ -9895,6 +9988,341 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "openWorldHint": false
+      }
+    },
+    {
+      "index": 144,
+      "name": "build_mv_pipeline",
+      "title": "Automated MV beat-sync storyboard, vocal slicing & timeline assembly pipeline",
+      "category": "studio",
+      "group": "studio",
+      "description": "Built-in agy-mv-studio MV skills (14 style mothers, 17 genres, 4 track mixes, GATE-01 routing, H3 5-mode prompt compiler & 6-gate QC), beat-locked storyboards from real detected beats/ABC/lyrics, clean BS-RoFormer vocal slicing, two-step 1344x768 rendering plans, 35mm Look auto-grading and intra-glyph karaoke bilingual captions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "plan_storyboard",
+              "slice_vocals",
+              "assemble_beat_cut",
+              "run_full_mv",
+              "list_skills",
+              "compile_prompts",
+              "check_storyboard",
+              "render_mv_shots",
+              "status"
+            ],
+            "description": "MV pipeline step to run."
+          },
+          "abc_score": {
+            "type": "string",
+            "description": "Optional dual-voice ABC notation score for exact BPM, meter, and section boundaries."
+          },
+          "lyrics": {
+            "type": "string",
+            "description": "Song lyrics with optional [Intro]/[Verse]/[Chorus]/[Bridge]/[Outro] tags."
+          },
+          "bpm": {
+            "type": "number",
+            "description": "Tempo BPM fallback when ABC score is absent (default 108)."
+          },
+          "duration_sec": {
+            "type": "number",
+            "description": "Target MV duration in seconds when ABC score is absent (default 48)."
+          },
+          "song_path": {
+            "type": "string",
+            "description": "Master song WAV/FLAC/MP3 file path."
+          },
+          "vocal_stem_path": {
+            "type": "string",
+            "description": "Optional pre-separated dry vocal stem WAV path."
+          },
+          "lrc_text": {
+            "type": "string",
+            "description": "Optional enhanced or standard LRC caption text aligned to the master song."
+          },
+          "storyboard": {
+            "type": "array",
+            "description": "Optional pre-planned MV storyboard shots array for slicing or assembly.",
+            "items": {
+              "type": "object"
+            }
+          },
+          "clip_paths": {
+            "type": "array",
+            "description": "Ordered video clip file paths matching storyboard shots (or objects with shotIndex/path).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "target_shot_count": {
+            "type": "integer",
+            "description": "Optional hint for desired total shot count."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16"
+            ],
+            "description": "Output aspect ratio (default 16:9)."
+          },
+          "style_preset": {
+            "type": "string",
+            "description": "Visual mood/style preset (defaults to sunlit clear cinematic)."
+          },
+          "caption_style": {
+            "type": "string",
+            "enum": [
+              "cinema",
+              "karaoke",
+              "handwritten"
+            ],
+            "description": "Caption visual style preset (default cinema)."
+          },
+          "transition_type": {
+            "type": "string",
+            "description": "Optional cut transition preset (e.g. cut, dissolve, flash)."
+          },
+          "out_dir": {
+            "type": "string",
+            "description": "Output directory for sliced vocal stems and pipeline manifests."
+          },
+          "sync_shots": {
+            "type": "boolean",
+            "description": "Optionally push planned shots into the active Studio storyboard."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Plan without invoking GPU separation or mutating the timeline."
+          },
+          "skill_key": {
+            "type": "string",
+            "description": "Built-in visual style mother skill key (14 presets, e.g. lofi_vlog, jp_anime, guofeng, bw_high_contrast)."
+          },
+          "genre_key": {
+            "type": "string",
+            "description": "Optional genre mapping key (17 genres, e.g. coastal_pop, citypop, guofeng_ost)."
+          },
+          "track_mix": {
+            "type": "string",
+            "enum": [
+              "narrative_perf",
+              "cinema_story",
+              "live_band",
+              "vertical_viral"
+            ],
+            "description": "Story/concert/b-roll track ratio preset."
+          },
+          "render_tier": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "balanced",
+              "cinema_1344",
+              "hero_1088"
+            ],
+            "description": "Resolution and quality routing tier (default cinema_1344)."
+          },
+          "two_step_keyframes": {
+            "type": "boolean",
+            "description": "Generate per-shot HD keyframes before minimax_h3_fl2va video rendering (default true)."
+          },
+          "use_real_beats": {
+            "type": "boolean",
+            "description": "Snap storyboard cuts to real analyze_media beats/energy when song_path is given."
+          },
+          "apply_film_look": {
+            "type": "boolean",
+            "description": "Automatically apply curated 35mm film Look matching skill_key on timeline assembly."
+          },
+          "subject_desc": {
+            "type": "string",
+            "description": "Optional recurring lead character description for H3 prompt compilation."
+          },
+          "allow_music_fallback": {
+            "type": "boolean",
+            "description": "Explicitly allow fallback when ACE returns empty ABC or local YuE2 is unavailable (default false)."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 145,
+      "name": "forensic_qa_repair",
+      "title": "5-dimension forensic visual/audio QA audit & automated repair loop",
+      "category": "studio",
+      "group": "studio",
+      "description": "Audits media files or project shots across 5 forensic dimensions (skin clip/oil gap, freeze ratio, cross-cut color drift, optical P5/P95/sat, lip-audio correlation + optional Voice QC) and runs bounded auto-repair loops with ReviewMemory safeguards.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "audit_media",
+              "audit_project_shots",
+              "auto_repair_loop",
+              "status"
+            ],
+            "description": "Forensic QA action to execute."
+          },
+          "path": {
+            "type": "string",
+            "description": "Target media file path for audit_media or auto_repair_loop."
+          },
+          "cut_times": {
+            "type": "array",
+            "description": "Optional cut timestamps (seconds) to measure cross-cut color/luma drift.",
+            "items": {
+              "type": "number"
+            }
+          },
+          "expected_width": {
+            "type": "integer"
+          },
+          "expected_height": {
+            "type": "integer"
+          },
+          "expected_fps": {
+            "type": "number"
+          },
+          "target_lufs": {
+            "type": "number",
+            "description": "Target integrated loudness in LUFS (default -14.0)."
+          },
+          "skin_clip_max_pct": {
+            "type": "number",
+            "description": "Max allowed skin highlight clipping % (Y>=242, default 1.0)."
+          },
+          "oil_gap_max": {
+            "type": "number",
+            "description": "Max allowed skin oil gap (P95-P50)/255 (default 0.23)."
+          },
+          "freeze_ratio_max_pct": {
+            "type": "number",
+            "description": "Max allowed frozen frame ratio % (default 8.0)."
+          },
+          "cut_color_drift_max": {
+            "type": "number",
+            "description": "Max allowed cross-cut RGB Euclidean drift (default 28.0)."
+          },
+          "target_score": {
+            "type": "number",
+            "description": "Convergence score target for auto_repair_loop (default 95)."
+          },
+          "max_rounds": {
+            "type": "integer",
+            "description": "Maximum auto-repair iterations before escalating to Director notes (default 3)."
+          },
+          "voice_qc_lang": {
+            "type": "string",
+            "enum": [
+              "zh",
+              "en"
+            ]
+          },
+          "voice_qc_text": {
+            "type": "string",
+            "description": "Optional transcript for integrated Voice QC speech-rate and F0 checks."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Simulate repair plan without modifying timeline/shots or spending GPU."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "index": 146,
+      "name": "manage_fonts",
+      "title": "Manage SIL OFL 1.1 open-source commercial CJK fonts & resumable downloads",
+      "category": "workspace",
+      "group": "system",
+      "description": "Lists 15 verified SIL OFL 1.1 open-source commercial CJK fonts and 3 one-click font packs, scans system fonts for JP Source Han conflicts, downloads fonts via HTTP Range resume with mirror switching (official/gh-proxy/custom), manages download queues, imports local TTF/OTF/TTC files, and safely uninstalls managed fonts (available in Edit-Only mode).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "status",
+              "scan_system",
+              "download",
+              "download_pack",
+              "pause",
+              "resume",
+              "cancel",
+              "clear_finished",
+              "remove",
+              "import_local",
+              "set_mirror",
+              "open_folder"
+            ],
+            "description": "Font manager action to perform."
+          },
+          "font_id": {
+            "type": "string",
+            "description": "Catalog font ID (e.g. 'noto-sans-sc-vf', 'noto-serif-sc-vf', 'lxgw-wenkai-regular')."
+          },
+          "pack_id": {
+            "type": "string",
+            "enum": [
+              "core_vf",
+              "static_8_otf",
+              "display_pack"
+            ],
+            "description": "Font pack ID for action=download_pack."
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Optional download queue task ID for pause/resume/cancel."
+          },
+          "path": {
+            "type": "string",
+            "description": "Local .ttf/.otf/.ttc font file path for action=import_local."
+          },
+          "mirror": {
+            "type": "string",
+            "enum": [
+              "official",
+              "gh-proxy",
+              "custom"
+            ],
+            "description": "Download mirror source for action=set_mirror."
+          },
+          "custom_base_url": {
+            "type": "string",
+            "description": "Custom HTTPS base URL (supports {filename}) when mirror=custom."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
       }
     }
   ]

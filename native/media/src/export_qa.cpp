@@ -6,6 +6,7 @@
 #include "directcut/room_io.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <iomanip>
@@ -26,6 +27,41 @@ namespace {
 
 double compute_luma_u8(uint8_t r, uint8_t g, uint8_t b) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// Lightweight fallback skin-cluster primary face box estimator ({x, y, w, h} normalized) when ONNX YuNet is absent.
+std::optional<std::array<double, 4>> estimate_primary_face_box_rgba(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (!rgba || w < 32 || h < 32) return std::nullopt;
+    uint32_t min_x = w, max_x = 0, min_y = h, max_y = 0;
+    uint64_t skin_hits = 0;
+    const uint32_t y_cap = (h * 82u) / 100u; // exclude bottom subtitle zone
+    for (uint32_t y = 0; y < y_cap; ++y) {
+        const uint8_t* row = rgba + static_cast<size_t>(y) * w * 4u;
+        for (uint32_t x = 0; x < w; ++x) {
+            const uint8_t r = row[x * 4u], g = row[x * 4u + 1u], b = row[x * 4u + 2u];
+            const double y_l = 0.299 * r + 0.587 * g + 0.114 * b;
+            const double cb = 128.0 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+            const double cr = 128.0 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+            if (y_l >= 48.0 && y_l <= 248.0 && cb >= 78.0 && cb <= 126.0 && cr >= 134.0 && cr <= 174.0) {
+                ++skin_hits;
+                if (x < min_x) min_x = x;
+                if (x > max_x) max_x = x;
+                if (y < min_y) min_y = y;
+                if (y > max_y) max_y = y;
+            }
+        }
+    }
+    const double area_frac = static_cast<double>(skin_hits) / static_cast<double>(std::max<uint32_t>(1, w * h));
+    if (area_frac < 0.025 || max_x <= min_x || max_y <= min_y) return std::nullopt;
+    const double bw = static_cast<double>(max_x - min_x + 1u) / static_cast<double>(w);
+    const double bh = static_cast<double>(max_y - min_y + 1u) / static_cast<double>(h);
+    if (bw < 0.08 || bh < 0.14 || bw > 0.72) return std::nullopt;
+    return std::array<double, 4>{
+        static_cast<double>(min_x) / static_cast<double>(w),
+        static_cast<double>(min_y) / static_cast<double>(h),
+        bw,
+        bh
+    };
 }
 
 bool detect_edge_safe_violation_rgba(const uint8_t* rgba, uint32_t w, uint32_t h) {
@@ -166,6 +202,7 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
     }
 
     // 2. Single-pass FFmpeg video decode scan (black frames, freeze segments, 5% safe-area text edges).
+    std::vector<std::pair<double, double>> lip_motion_series;
     if (rep.has_video && probed.asset.kind == MediaKind::Video && rep.duration_sec > 0.05) {
         struct FmtGuard { AVFormatContext* p = nullptr; ~FmtGuard() { if (p) avformat_close_input(&p); } } fmt_g;
         struct CtxGuard { AVCodecContext* p = nullptr; ~CtxGuard() { if (p) avcodec_free_context(&p); } } ctx_g;
@@ -221,9 +258,26 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                             double last_overexp_t = 0.0;
 
                             double prev_mean_l = -1.0;
+                            double prev_mean_r = -1.0;
+                            double prev_mean_g = -1.0;
+                            double prev_mean_b = -1.0;
                             double prev_sub_y = -1.0;
                             double prev_sub_t = -1.0;
                             double last_jump_t = -10.0;
+
+                            // v2.6.0 forensic accumulators (single-pass, zero extra decode)
+                            uint64_t f_skin_px_total = 0;
+                            uint64_t f_skin_clip_px = 0;
+                            std::array<uint64_t, 256> f_skin_hist{};
+                            std::array<uint64_t, 256> f_all_luma_hist{};
+                            uint64_t f_all_px_total = 0;
+                            double f_sat_sum = 0.0;
+                            int f_frozen_samples = 0;
+                            int f_motion_samples = 0;
+                            double f_raw_freeze_start = -1.0;
+                            double f_last_raw_freeze_t = -1.0;
+                            std::vector<uint8_t> prev_lip_roi;
+                            std::vector<bool> cut_time_consumed(opts.cut_times.size(), false);
 
                             auto process_frame = [&](AVFrame* f) {
                                 if (!f || f->width <= 0 || f->height <= 0) return;
@@ -251,15 +305,45 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
 
                                 ++rep.sampled_frames;
                                 double luma_sum = 0.0;
+                                double r_sum = 0.0, g_sum = 0.0, b_sum = 0.0;
                                 std::array<uint32_t, 256> hist{};
                                 for (size_t i = 0; i < static_cast<size_t>(kAnaW) * kAnaH; ++i) {
-                                    const double l = compute_luma_u8(rgba[i * 4u], rgba[i * 4u + 1u], rgba[i * 4u + 2u]);
+                                    const uint8_t rr = rgba[i * 4u];
+                                    const uint8_t gg = rgba[i * 4u + 1u];
+                                    const uint8_t bb = rgba[i * 4u + 2u];
+                                    const double l = compute_luma_u8(rr, gg, bb);
                                     const uint8_t lu = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(l)), 0, 255));
                                     cur_luma[i] = lu;
                                     luma_sum += l;
+                                    r_sum += static_cast<double>(rr);
+                                    g_sum += static_cast<double>(gg);
+                                    b_sum += static_cast<double>(bb);
                                     ++hist[lu];
+
+                                    if (opts.enable_forensics) {
+                                        ++f_all_luma_hist[lu];
+                                        ++f_all_px_total;
+                                        const uint8_t cmax = std::max({rr, gg, bb});
+                                        const uint8_t cmin = std::min({rr, gg, bb});
+                                        const int cdiff = static_cast<int>(cmax) - static_cast<int>(cmin);
+                                        f_sat_sum += (cmax > 0) ? (static_cast<double>(cdiff) / static_cast<double>(cmax)) : 0.0;
+
+                                        // Standard YCbCr skin-tone mask
+                                        const double cb = 128.0 - 0.168736 * rr - 0.331264 * gg + 0.5 * bb;
+                                        const double cr = 128.0 + 0.5 * rr - 0.418688 * gg - 0.081312 * bb;
+                                        if (rr > 95 && gg > 40 && bb > 20 && cdiff > 15 && rr > gg && rr > bb &&
+                                            cb >= 77.0 && cb <= 127.0 && cr >= 133.0 && cr <= 173.0) {
+                                            ++f_skin_px_total;
+                                            ++f_skin_hist[lu];
+                                            if (lu >= 242) ++f_skin_clip_px;
+                                        }
+                                    }
                                 }
-                                const double mean_l = luma_sum / static_cast<double>(kAnaW * kAnaH);
+                                const double px_cnt = static_cast<double>(kAnaW * kAnaH);
+                                const double mean_l = luma_sum / px_cnt;
+                                const double mean_r = r_sum / px_cnt;
+                                const double mean_g = g_sum / px_cnt;
+                                const double mean_b = b_sum / px_cnt;
                                 uint64_t acc = 0;
                                 const uint64_t p95_target = (static_cast<uint64_t>(kAnaW) * kAnaH * 95u) / 100u;
                                 int p95_l = 0;
@@ -311,11 +395,45 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                     if (mad < 1.0) {
                                         if (!in_freeze) { in_freeze = true; freeze_start = prev_sample_t; }
                                         last_freeze_t = t;
-                                    } else if (in_freeze) {
-                                        if (last_freeze_t - freeze_start >= 1.5) {
-                                            rep.freeze_segments.push_back({freeze_start, last_freeze_t, last_freeze_t - freeze_start});
+                                        if (opts.enable_forensics) {
+                                            ++f_frozen_samples;
+                                            if (f_raw_freeze_start < 0.0) f_raw_freeze_start = prev_sample_t;
+                                            f_last_raw_freeze_t = t;
                                         }
-                                        in_freeze = false;
+                                    } else {
+                                        if (opts.enable_forensics && f_raw_freeze_start >= 0.0) {
+                                            rep.forensics.max_freeze_sec = std::max(rep.forensics.max_freeze_sec, f_last_raw_freeze_t - f_raw_freeze_start);
+                                            f_raw_freeze_start = -1.0;
+                                        }
+                                        if (in_freeze) {
+                                            if (last_freeze_t - freeze_start >= 1.5) {
+                                                rep.freeze_segments.push_back({freeze_start, last_freeze_t, last_freeze_t - freeze_start});
+                                            }
+                                            in_freeze = false;
+                                        }
+                                    }
+                                    if (opts.enable_forensics) {
+                                        ++f_motion_samples;
+                                        bool crossed_cut = false;
+                                        for (size_t ci = 0; ci < opts.cut_times.size(); ++ci) {
+                                            if (!cut_time_consumed[ci] && prev_sample_t < opts.cut_times[ci] && t >= opts.cut_times[ci]) {
+                                                cut_time_consumed[ci] = true;
+                                                crossed_cut = true;
+                                                break;
+                                            }
+                                        }
+                                        if ((crossed_cut || mad >= 24.0) && prev_mean_r >= 0.0) {
+                                            const double dr = mean_r - prev_mean_r;
+                                            const double dg = mean_g - prev_mean_g;
+                                            const double db = mean_b - prev_mean_b;
+                                            const double rgb_drift = std::sqrt(dr * dr + dg * dg + db * db);
+                                            const double luma_jump = std::abs(mean_l - prev_mean_l);
+                                            if (rep.forensics.cut_drifts.size() < 64u) {
+                                                rep.forensics.cut_drifts.push_back({t, rgb_drift, luma_jump});
+                                            }
+                                            if (rgb_drift > rep.forensics.cut_color_drift_max) rep.forensics.cut_color_drift_max = rgb_drift;
+                                            if (luma_jump > rep.forensics.cut_luma_jump_max) rep.forensics.cut_luma_jump_max = luma_jump;
+                                        }
                                     }
 
                                     if (opts.max_static_shot_sec > 0.0) {
@@ -363,9 +481,60 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                     ++rep.edge_safe_violations;
                                 }
 
+                                if (opts.enable_forensics) {
+                                    // v2.7.0: Lock lower-1/3 mouth ROI strictly on valid frontal/near-frontal face detections
+                                    // (prefers injected YuNet ONNX callback; falls back to skin-cluster primary face box).
+                                    std::optional<std::array<double, 4>> fbox;
+                                    if (opts.face_detector) {
+                                        const auto boxes = opts.face_detector(rgba.data(), kAnaW, kAnaH);
+                                        double best_area = 0.0;
+                                        for (const auto& b : boxes) {
+                                            if (b[2] >= 0.08 && b[3] >= 0.14 && b[2] * b[3] > best_area) {
+                                                best_area = b[2] * b[3];
+                                                fbox = b;
+                                            }
+                                        }
+                                    } else {
+                                        fbox = estimate_primary_face_box_rgba(rgba.data(), kAnaW, kAnaH);
+                                    }
+                                    if (fbox.has_value()) {
+                                        ++rep.forensics.lip_roi_face_frames;
+                                        const auto& b = *fbox;
+                                        const uint32_t rx0 = std::min(kAnaW - 2u, static_cast<uint32_t>(std::max(0.0, (b[0] + b[2] * 0.18) * kAnaW)));
+                                        const uint32_t rx1 = std::min(kAnaW, std::max(rx0 + 2u, static_cast<uint32_t>((b[0] + b[2] * 0.82) * kAnaW)));
+                                        const uint32_t ry0 = std::min(kAnaH - 2u, static_cast<uint32_t>(std::max(0.0, (b[1] + b[3] * 0.62) * kAnaH)));
+                                        const uint32_t ry1 = std::min(kAnaH, std::max(ry0 + 2u, static_cast<uint32_t>((b[1] + b[3] * 0.96) * kAnaH)));
+                                        // Sample fixed 16x10 normalized grid inside mouth ROI so slight head sway stays comparable
+                                        constexpr uint32_t kGw = 16u, kGh = 10u;
+                                        std::vector<uint8_t> cur_lip_roi;
+                                        cur_lip_roi.reserve(kGw * kGh);
+                                        for (uint32_t gy = 0; gy < kGh; ++gy) {
+                                            const uint32_t sy = ry0 + (gy * (ry1 - ry0)) / kGh;
+                                            for (uint32_t gx = 0; gx < kGw; ++gx) {
+                                                const uint32_t sx = rx0 + (gx * (rx1 - rx0)) / kGw;
+                                                cur_lip_roi.push_back(cur_luma[static_cast<size_t>(sy) * kAnaW + sx]);
+                                            }
+                                        }
+                                        if (!is_black && !prev_lip_roi.empty() && prev_lip_roi.size() == cur_lip_roi.size() &&
+                                            (!has_mad || mad < 28.0)) {
+                                            double ldiff = 0.0;
+                                            for (size_t i = 0; i < cur_lip_roi.size(); ++i) {
+                                                ldiff += std::abs(static_cast<int>(cur_lip_roi[i]) - static_cast<int>(prev_lip_roi[i]));
+                                            }
+                                            lip_motion_series.emplace_back(t, ldiff / static_cast<double>(cur_lip_roi.size()));
+                                        }
+                                        prev_lip_roi = std::move(cur_lip_roi);
+                                    } else {
+                                        prev_lip_roi.clear();
+                                    }
+                                }
+
                                 prev_luma = cur_luma;
                                 prev_sample_t = t;
                                 prev_mean_l = mean_l;
+                                prev_mean_r = mean_r;
+                                prev_mean_g = mean_g;
+                                prev_mean_b = mean_b;
                             };
 
                             while (av_read_frame(fmt_g.p, pkt_g.p) >= 0) {
@@ -409,6 +578,36 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
                                         [&](const ExportQaSegment& s) { return segment_heavily_covered_by_freezes(s, rep.freeze_segments); }),
                                     rep.static_shot_segments.end());
                             }
+                            if (opts.enable_forensics) {
+                                if (f_raw_freeze_start >= 0.0) {
+                                    rep.forensics.max_freeze_sec = std::max(rep.forensics.max_freeze_sec, f_last_raw_freeze_t - f_raw_freeze_start);
+                                }
+                                if (f_motion_samples > 0) {
+                                    rep.forensics.freeze_ratio_pct = 100.0 * static_cast<double>(f_frozen_samples) / static_cast<double>(f_motion_samples);
+                                }
+                                if (f_all_px_total > 0) {
+                                    rep.forensics.skin_coverage_pct = 100.0 * static_cast<double>(f_skin_px_total) / static_cast<double>(f_all_px_total);
+                                    rep.forensics.sat_mean = f_sat_sum / static_cast<double>(f_all_px_total);
+                                    auto hist_pct = [](const std::array<uint64_t, 256>& h, uint64_t tot, int pct) -> int {
+                                        if (tot == 0) return 0;
+                                        const uint64_t target = (tot * static_cast<uint64_t>(pct)) / 100u;
+                                        uint64_t run = 0;
+                                        for (int b = 0; b < 256; ++b) {
+                                            run += h[static_cast<size_t>(b)];
+                                            if (run >= target) return b;
+                                        }
+                                        return 255;
+                                    };
+                                    rep.forensics.luma_p5 = static_cast<double>(hist_pct(f_all_luma_hist, f_all_px_total, 5)) / 255.0;
+                                    rep.forensics.luma_p95 = static_cast<double>(hist_pct(f_all_luma_hist, f_all_px_total, 95)) / 255.0;
+                                    if (f_skin_px_total > 0) {
+                                        rep.forensics.skin_clip_pct = 100.0 * static_cast<double>(f_skin_clip_px) / static_cast<double>(f_skin_px_total);
+                                        const int sp50 = hist_pct(f_skin_hist, f_skin_px_total, 50);
+                                        const int sp95 = hist_pct(f_skin_hist, f_skin_px_total, 95);
+                                        rep.forensics.oil_gap = static_cast<double>(std::max(0, sp95 - sp50)) / 255.0;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -417,10 +616,15 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
     }
 
     // 3. Single-pass audio loudness (BS.1770-4), true-peak clipping (> -0.3 dBTP) & silent segment scan.
+    // Re-decode/retain lightweight RMS map for forensic lip-motion-audio Pearson correlation.
+    std::vector<float> audio_pcm_for_lip;
     if (rep.has_audio) {
         const auto pcm = decode_audio_48k_stereo(opts.path, 900.0);
         const size_t frames = pcm.size() / 2u;
         if (frames > 0) {
+            if (opts.enable_forensics) {
+                audio_pcm_for_lip = pcm;
+            }
             const auto lu = measure_loudness_bs1770(pcm.data(), frames);
             if (lu.valid) {
                 rep.integrated_lufs = lu.lufs;
@@ -469,6 +673,79 @@ ExportQaReport verify_export_qa_file(const ExportQaOptions& opts) {
     }
 
     // 4. Populate video/silence diagnostic issues & compute final QA score (0..100).
+    // v2.6.0: Compute lip-motion vs audio RMS Pearson r if both series are available.
+    if (opts.enable_forensics && !audio_pcm_for_lip.empty() && lip_motion_series.size() >= 6u) {
+        const size_t total_af = audio_pcm_for_lip.size() / 2u;
+        constexpr size_t kHalfWin = 2400; // +-50ms @ 48kHz
+        std::vector<double> xs;
+        std::vector<double> ys;
+        xs.reserve(lip_motion_series.size());
+        ys.reserve(lip_motion_series.size());
+        for (const auto& [ts, mot] : lip_motion_series) {
+            const size_t center = static_cast<size_t>(std::max(0.0, ts) * 48000.0);
+            if (center >= total_af) continue;
+            const size_t s0 = (center > kHalfWin) ? (center - kHalfWin) : 0;
+            const size_t s1 = std::min(total_af, center + kHalfWin);
+            if (s1 <= s0) continue;
+            double sq = 0.0;
+            for (size_t i = s0; i < s1; ++i) {
+                const double l = audio_pcm_for_lip[i * 2u];
+                const double r = audio_pcm_for_lip[i * 2u + 1u];
+                sq += 0.5 * (l * l + r * r);
+            }
+            xs.push_back(mot);
+            ys.push_back(std::sqrt(sq / static_cast<double>(s1 - s0)));
+        }
+        if (xs.size() >= 6u) {
+            double mx = 0.0, my = 0.0;
+            for (size_t i = 0; i < xs.size(); ++i) { mx += xs[i]; my += ys[i]; }
+            mx /= static_cast<double>(xs.size());
+            my /= static_cast<double>(ys.size());
+            double num = 0.0, vx = 0.0, vy = 0.0;
+            for (size_t i = 0; i < xs.size(); ++i) {
+                const double dx = xs[i] - mx;
+                const double dy = ys[i] - my;
+                num += dx * dy;
+                vx += dx * dx;
+                vy += dy * dy;
+            }
+            const double denom = std::sqrt(vx * vy);
+            if (denom > 1e-9) {
+                rep.forensics.lip_motion_audio_corr = std::clamp(num / denom, -1.0, 1.0);
+                rep.forensics.lip_sync_measured = true;
+            }
+        }
+    }
+
+    if (opts.enable_forensics) {
+        if (rep.forensics.skin_coverage_pct >= 1.5 && rep.forensics.skin_clip_pct > opts.skin_clip_max_pct) {
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(2)
+                << "Skin highlight clipping detected (" << rep.forensics.skin_clip_pct
+                << "% > " << opts.skin_clip_max_pct << "%, coverage " << rep.forensics.skin_coverage_pct << "%).";
+            rep.issues.push_back({"warning", "SKIN_CLIP_HIGH", oss.str(), -1.0});
+        }
+        if (rep.forensics.skin_coverage_pct >= 1.5 && rep.forensics.oil_gap > opts.oil_gap_max) {
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(3)
+                << "Excessive skin oil/specular glare gap (" << rep.forensics.oil_gap
+                << " > " << opts.oil_gap_max << ").";
+            rep.issues.push_back({"warning", "OIL_GLARE_HIGH", oss.str(), -1.0});
+        }
+        if (rep.forensics.cut_color_drift_max >= opts.cut_color_drift_threshold && !rep.forensics.cut_drifts.empty()) {
+            double worst_t = -1.0;
+            double worst_v = -1.0;
+            for (const auto& cd : rep.forensics.cut_drifts) {
+                if (cd.rgb_drift > worst_v) { worst_v = cd.rgb_drift; worst_t = cd.time_sec; }
+            }
+            std::ostringstream oss;
+            oss << std::fixed << std::setprecision(2)
+                << "Cross-cut color drift detected (RGB delta " << rep.forensics.cut_color_drift_max
+                << " >= " << opts.cut_color_drift_threshold << ").";
+            rep.issues.push_back({"warning", "CUT_COLOR_DRIFT", oss.str(), worst_t});
+        }
+    }
+
     for (const auto& bs : rep.black_segments) {
         std::ostringstream oss;
         oss << std::fixed << std::setprecision(2) << "Black frames detected from " << bs.start << "s to " << bs.end << "s (" << bs.duration << "s).";

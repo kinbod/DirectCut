@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -523,6 +524,36 @@ struct ExportQaOptions {
     double max_static_shot_sec = 4.2;
     double overexposure_luma_pct = 12.0;
     double subtitle_jump_ratio = 0.06;
+    // v2.6.0 5-dimension forensic visual QA options
+    bool enable_forensics = true;
+    double skin_clip_max_pct = 1.0;
+    double oil_gap_max = 0.23;
+    double cut_color_drift_threshold = 28.0;
+    // v2.7.0 optional face-box detector callback returning normalized {x, y, w, h} boxes (avoids media->ai cycle)
+    std::function<std::vector<std::array<double, 4>>(const uint8_t*, uint32_t, uint32_t)> face_detector;
+};
+
+struct ExportQaCutDrift {
+    double time_sec = 0.0;
+    double rgb_drift = 0.0;
+    double luma_jump = 0.0;
+};
+
+struct ForensicVisualMetrics {
+    double skin_clip_pct = 0.0;         // Skin pixels with Y >= 242 (%)
+    double skin_coverage_pct = 0.0;     // Skin pixel coverage (%)
+    double oil_gap = 0.0;               // Skin (P95 - P50) / 255.0
+    double freeze_ratio_pct = 0.0;      // Consecutive frozen sample ratio (%)
+    double max_freeze_sec = 0.0;        // Longest consecutive frozen span (s)
+    double cut_color_drift_max = 0.0;   // Max cross-cut RGB Euclidean color drift (0..441)
+    double cut_luma_jump_max = 0.0;     // Max cross-cut mean luma jump (0..255)
+    double luma_p5 = 0.0;               // Overall P5 normalized black toe (0..1)
+    double luma_p95 = 0.0;              // Overall P95 normalized highlight (0..1)
+    double sat_mean = 0.0;              // Overall mean HSV saturation (0..1)
+    double lip_motion_audio_corr = 0.0; // Lower-face lip ROI motion vs audio RMS Pearson r (-1..1)
+    int lip_roi_face_frames = 0;        // Sampled frames where a valid face mouth ROI was tracked
+    bool lip_sync_measured = false;
+    std::vector<ExportQaCutDrift> cut_drifts;
 };
 
 struct ExportQaSegment {
@@ -585,6 +616,7 @@ struct ExportQaReport {
     bool clipping_detected = false;
     std::vector<ExportQaIssue> issues;
     std::vector<ExportQaCutPairFrame> cut_pairs;
+    ForensicVisualMetrics forensics;
 };
 
 /// Single-pass native FFmpeg + BS.1770-4 export QA scanner (black frames, freeze frames,

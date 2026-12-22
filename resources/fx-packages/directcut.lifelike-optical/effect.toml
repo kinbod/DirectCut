@@ -1,0 +1,62 @@
+format = 2
+
+[effect]
+id = "directcut.lifelike-optical"
+name = "Lifelike Optical Finish"
+name_zh = "活人感轻光学收尾"
+kind = "video"
+category = "film"
+version = "1.0.0"
+description = "10-second anti-AI optical finish: micro de-sharpen, restrained highlight bloom, soft black toe lift, and luminance-modulated monochrome film grain."
+description_zh = "实证去 AI 蜡像感轻光学后期：微降锐去数码硬边、克制高光柔晕、软黑脚抬升与亮度调制单色银盐颗粒。"
+author = "DirectCut"
+license = "GPL-3.0-or-later"
+
+[wgsl]
+entry = "fs_main"
+vertex_entry = "vs_main"
+file = "effect.wgsl"
+
+[[param]]
+key = "desharpen"
+label = "Micro De-sharpen"
+label_zh = "微降锐强度"
+slot = 0
+min = 0.0
+max = 0.65
+default = 0.28
+step = 0.02
+unit = ""
+
+[[param]]
+key = "bloom"
+label = "Highlight Bloom"
+label_zh = "高光柔晕"
+slot = 1
+min = 0.0
+max = 0.25
+default = 0.075
+step = 0.005
+unit = ""
+
+[[param]]
+key = "toe_lift"
+label = "Soft Black Toe"
+label_zh = "软黑脚抬升"
+slot = 2
+min = 0.0
+max = 0.08
+default = 0.025
+step = 0.002
+unit = ""
+
+[[param]]
+key = "grain"
+label = "Mono Film Grain"
+label_zh = "单色银盐颗粒"
+slot = 3
+min = 0.0
+max = 0.05
+default = 0.014
+step = 0.002
+unit = ""

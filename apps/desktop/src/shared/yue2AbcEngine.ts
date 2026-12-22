@@ -1478,10 +1478,18 @@ export function parseEnhancedLrcToCaptions(lrcText: string, defaultLineDurSec = 
     const nextLineStart = i + 1 < parsed.length ? parsed[i + 1].start : undefined
     const lastWordEnd = cur.words.length > 0 ? cur.words[cur.words.length - 1].end : undefined
     let end: number
-    if (nextLineStart !== undefined && nextLineStart > cur.start) {
+    if (lastWordEnd !== undefined && lastWordEnd > cur.start && cur.words.length > 0) {
+      const firstWordStart = cur.words[0].start
+      const avgStep = cur.words.length > 1
+        ? Math.min(0.65, Math.max(0.15, (lastWordEnd - firstWordStart) / cur.words.length))
+        : 0.4
+      const tail = cur.words.length > 1 ? Math.min(1.8, Math.max(0.65, avgStep * 2.2)) : 0.9
+      const naturalEnd = lastWordEnd + tail
+      end = nextLineStart !== undefined && nextLineStart > cur.start
+        ? Math.min(nextLineStart, naturalEnd)
+        : naturalEnd
+    } else if (nextLineStart !== undefined && nextLineStart > cur.start) {
       end = nextLineStart
-    } else if (lastWordEnd !== undefined && lastWordEnd > cur.start) {
-      end = lastWordEnd
     } else {
       end = cur.start + defaultLineDurSec
     }

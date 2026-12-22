@@ -1200,6 +1200,44 @@ export function getStudioTemplates(lang?: UILanguage): StudioTemplateInfo[] {
       builtin: true,
       workflowHighlights: splitPipe(tStudio(lang, 'tplLuxuryProductHighlights')),
       samplePremise: tStudio(lang, 'tplLuxuryProductPremise')
+    },
+    {
+      id: 'tpl_lifelike_ccd_night_reel_9x16',
+      name: tStudio(lang, 'tplLifelikeCcdName'),
+      category: 'short-drama',
+      aspectRatio: '9:16',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplLifelikeCcdDesc'),
+      tags: splitPipe(tStudio(lang, 'tplLifelikeCcdTags')),
+      author: original,
+      badge: tStudio(lang, 'tplLifelikeCcdBadge'),
+      posterGradient: 'linear-gradient(135deg, #12151c 0%, #6d1f2e 55%, #f59e0b 100%)',
+      posterAccent: '#fb923c',
+      posterTag: tStudio(lang, 'tplLifelikeCcdPosterTag'),
+      estTimeHint: tStudio(lang, 'tplLifelikeCcdTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplLifelikeCcdHighlights')),
+      samplePremise: tStudio(lang, 'tplLifelikeCcdPremise')
+    },
+    {
+      id: 'tpl_lifelike_microexpr_4pack_9x16',
+      name: tStudio(lang, 'tplLifelikeMicroexprName'),
+      category: 'ab-test',
+      aspectRatio: '9:16',
+      resolution: '768p',
+      shotCount: 4,
+      description: tStudio(lang, 'tplLifelikeMicroexprDesc'),
+      tags: splitPipe(tStudio(lang, 'tplLifelikeMicroexprTags')),
+      author: original,
+      badge: tStudio(lang, 'tplLifelikeMicroexprBadge'),
+      posterGradient: 'linear-gradient(135deg, #1f2937 0%, #4b5563 55%, #9ca3af 100%)',
+      posterAccent: '#60a5fa',
+      posterTag: tStudio(lang, 'tplLifelikeMicroexprPosterTag'),
+      estTimeHint: tStudio(lang, 'tplLifelikeMicroexprTime'),
+      builtin: true,
+      workflowHighlights: splitPipe(tStudio(lang, 'tplLifelikeMicroexprHighlights')),
+      samplePremise: tStudio(lang, 'tplLifelikeMicroexprPremise')
     }
   ]
 }

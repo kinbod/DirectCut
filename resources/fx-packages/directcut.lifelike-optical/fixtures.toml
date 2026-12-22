@@ -1,0 +1,27 @@
+[[fixture]]
+name = "standard"
+description = "Standard 10s lifelike optical finish for Ideogram 4.6, Z-Image Turbo, and Qwen 2.1"
+intensity = 1.0
+time = 0.5
+expect_nonzero_diff = true
+min_luma_diff = 0.008
+
+[fixture.params]
+desharpen = 0.28
+bloom = 0.075
+toe_lift = 0.025
+grain = 0.014
+
+[[fixture]]
+name = "h3_safe"
+description = "H3-safe subtle finish (minimizes bloom to prevent highlight clipping)"
+intensity = 1.0
+time = 1.0
+expect_nonzero_diff = true
+min_luma_diff = 0.006
+
+[fixture.params]
+desharpen = 0.14
+bloom = 0.02
+toe_lift = 0.022
+grain = 0.011
