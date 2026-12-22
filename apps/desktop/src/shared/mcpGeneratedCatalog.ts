@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.7.0' as const
+export const MCP_SSOT_VERSION = '2.8.0' as const
 export const MCP_SSOT_TOOL_COUNT = 146 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = '9399cb2421862656e75a05b60aa968c5c018ad97bf6b98ca4b2a9ba2c4bc223d' as const
+export const MCP_SSOT_SHA256 = 'a22da4ba9d7a3eaf14ff85aa70406a52c9d5a323fd09d6e9083ed483ad4dda27' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -1771,7 +1771,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Zero-bundle local YuE2 Studio bridge for 6-part style compilation, ABC score inspection/comparison/compile/instrumentalize, AI song & score creation, BS-RoFormer/HT-Demucs 6-stem separation, per-shot vocal slicing, CJK-safe karaoke caption alignment, audio restoration, VRAM pause/resume, and raw MCP passthrough.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install', 'align_engine', 'language', 'lrc_text', 'vad_snap', 'vad_threshold_db']
+    paramNames: ['action', 'install_dir', 'mcp_url', 'auto_pause_vram', 'title', 'style', 'style_spec', 'lyrics', 'abc', 'abc_after', 'events', 'keep_voice', 'overlap', 'keep_chords', 'voices', 'allow_tempo_change', 'instrumental', 'harmony', 'lora', 'input_path', 'out_dir', 'stem_engine', 'export_6stems', 'shot_ids', 'vocal_path', 'song_id', 'import_to_timeline', 'add_to_timeline', 'bind_to_shots', 'apply_captions', 'target_lufs', 'ceiling_dbtp', 'sample_rate', 'bit_depth', 'duration_sec', 'seed', 'mcp_tool', 'mcp_args', 'engine_preset', 'music_source', 'ace_backend', 'ace_variant', 'loop_depth', 'sampler_mode', 'steps', 'redo', 'keyscale', 'timesignature', 'synth_batch_size', 'acestep_mode', 'recipe_engine', 'recipe_model', 'confirm_install', 'align_engine', 'language', 'lrc_text', 'vad_snap', 'vad_threshold_db', 'write_mode', 'inspiration', 'target_line', 'item_kind', 'item_id', 'item_payload', 'delete_file']
   },
   {
     index: 143,

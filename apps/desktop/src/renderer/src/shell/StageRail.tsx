@@ -43,21 +43,23 @@ export const StageRail: React.FC<StageRailProps> = React.memo(({
           const active = st.id === activeStage
           const label = getStageLabel(st, language)
           return (
-            <button
-              key={st.id}
-              type="button"
-              data-testid={st.testId}
-              className={`dc-stage-btn ${active ? 'active' : ''}`}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => onSelectStage(st.id)}
-              title={`${label} (${kbd(st.shortcutLabel)})`}
-            >
-              <span className="dc-stage-btn-bar" aria-hidden="true" />
-              <span className="dc-stage-btn-icon" aria-hidden="true">
-                <StudioIcon name={st.icon} size={17} />
-              </span>
-              <span className="dc-stage-btn-label">{label}</span>
-            </button>
+            <React.Fragment key={st.id}>
+              {st.id === 'music' && <div className="dc-stage-rail-sep" aria-hidden="true" />}
+              <button
+                type="button"
+                data-testid={st.testId}
+                className={`dc-stage-btn ${active ? 'active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => onSelectStage(st.id)}
+                title={`${label} (${kbd(st.shortcutLabel)})`}
+              >
+                <span className="dc-stage-btn-bar" aria-hidden="true" />
+                <span className="dc-stage-btn-icon" aria-hidden="true">
+                  <StudioIcon name={st.icon} size={17} />
+                </span>
+                <span className="dc-stage-btn-label">{label}</span>
+              </button>
+            </React.Fragment>
           )
         })}
       </div>

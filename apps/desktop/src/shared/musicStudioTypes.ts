@@ -29,6 +29,10 @@ export type MusicStudioAction =
   | 'list_music_engines'
   | 'install_music_recipe'
   | 'music_pair_unload'
+  | 'write_song'
+  | 'list_library'
+  | 'save_library_item'
+  | 'delete_library_item'
   | 'raw_mcp'
 
 export type MusicEnginePresetId =

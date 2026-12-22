@@ -1,4 +1,4 @@
-# 测试文档索引（`DirectCut v2.7.0`）
+# 测试文档索引（`DirectCut v2.8.0`）
 
 ## 已完成
 - [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 已扩展至 **334/334** + Studio 底层 **52/52**）
@@ -54,6 +54,7 @@
 - [51-DirectCut-v2.6.0-全栈11大门禁与完整原创MV真机实测验收报告.md](51-DirectCut-v2.6.0-全栈11大门禁与完整原创MV真机实测验收报告.md) — **`DirectCut v2.6.0` 全栈 11 大门禁与完整原创 MV 真机实测验收报告**：`codegen 145/145`、`i18n 0/0`、`testid 875/0`、`selftest 342/342`、`studio:selftest 58/58`、`test:unit 162/162`、`typecheck+build 1.67s`、`mcp:check 145/5/9/14`、`test:mcp 120/120 [called=145/145 missing=none]`、`release:dry-run v2.6.0 [scanned=287, forbidden=0]`、`test:ui 45/45 [M22 PASS, exceptions=0 consoleErrors=0]` 及原创 MV《海盐晨光 / Sea-Salt Morning》全链路制作与法医 5 维自动返修验收全绿
 - [52-DirectCut-v2.7.0-唱片级MV引擎与YuE2-H3同台对比验收报告.md](52-DirectCut-v2.7.0-唱片级MV引擎与YuE2-H3同台对比验收报告.md) — **`DirectCut v2.7.0` 唱片级 MV 引擎与 YuE2+H3 同台对比验收报告**：SSOT 零膨胀 `145/145`、`i18n 0/0`、`testid 883/0`、`test:unit 168/168`、`typecheck+build 1.66s`、`studio:selftest 58/58`、`mcp:check 145/5/9/14`、`release:dry-run v2.7.0 [forbidden=0]`、`selftest 342/343`（`V270` PASS：`gold_early=21 -> gold_late=274, extra_sec_px=1562`）、`test:mcp 117/120 [called=145/145]`、`test:ui 43/45 [M22 PASS, exceptions=0]` 及《海盐晨光 v2.7》真 ABC→YuE2 本尊→`1344×768` 两步法+`Flex 0.45` 10 步同台 A/B 验收
 - [53-DirectCut-干声VAD起音吸附与Qwen3强制对齐全栈与真机实测验收报告.md](53-DirectCut-干声VAD起音吸附与Qwen3强制对齐全栈与真机实测验收报告.md) — **干声 VAD 能量起音吸附与 `Qwen3-ForcedAligner 0.6B` 全栈与 CUDA 真机实测验收报告**：SSOT 零膨胀 `146/146`、`i18n 0/0`、`testid 897/0`、`test:unit 176/176`、`mcp:check 146/5/9/14`、`release:dry-run v2.7.0 [forbidden=0]`、`test:mcp 118/121 [called=146/146]`、`test:ui 42/45 [M20 PASS, UI.11 exceptions=0]`，真机 `TelaDownloadEngine` 97.4s 实下校验 `1.06 GB` 权重并在《栀子风来时》22 句干声上实测 `2.36s` 将 MAE 从 `0.521s` 降至 **`0.165s`**、最大误差从 `4.61s` 降至 **`0.53s`**
+- [54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md](54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md) — **独立音乐制作工作台页面（方案 B · 极简中心歌本舞台）全栈 11 大门禁与真机三态目视验收报告**：一级 `stage-music`（`Ctrl+7`、零 Tela 强拦截）、纯 TS 词曲/押韵/和弦引擎、歌本与作品库持久化、LLM/离线双轨写歌与 Web Audio 柱状波形/6 轨同步混音/ABC 软合成；全栈 11/11 门禁 0 失败（`codegen 146/146`、`i18n 0/0`、`testid 937/0`、`test:unit 181/181`、`selftest 345/345`、`studio:selftest 58/58`、`mcp:check 146/5/9/14`、`test:mcp 121/121 [called=146/146]`、`test:ui 46/46 [M08/M09/M12/M20/M22/M23/UI.11 全绿, exceptions=0]`、`release:dry-run forbidden=0`）与 1440×900 三态高清实机审片通过
 
 ## 未完成
 - `DirectCut v2.7.0` 唱片级 MV 引擎与 `YuE2+H3` 同台 A/B 验收报告详见 `52` 号报告（工作区保留既有并行特效包/活人感模板引发的计数差异说明，后续回归测试按序登记）。

@@ -1,4 +1,4 @@
-# 模块设计索引（`DirectCut v2.7.0`）
+# 模块设计索引（`DirectCut v2.8.0`）
 
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
@@ -29,6 +29,7 @@
 - [25-DirectCut-v2.7.0-唱片级MV引擎与agy-mv-studio技能原生融合架构设计.md](25-DirectCut-v2.7.0-唱片级MV引擎与agy-mv-studio技能原生融合架构设计.md) — **`DirectCut v2.7.0` 唱片级 MV 引擎与 `agy-mv-studio` 技能原生融合架构设计（已完成验收）**：SSOT 零膨胀维持 `145`、YuE2 本尊路由修复、内置 14 套风格母版/17 曲风映射/6 检门禁/H3 五模式编译器、`Tela` 两步法 `1344×768`、真实鼓点快切、DirectWrite 字内平滑扫光、静态标题副标缓存键修复与 `YuNet` 唇部 ROI 精测（验收见 [测试 52](../测试/52-DirectCut-v2.7.0-唱片级MV引擎与YuE2-H3同台对比验收报告.md)）
 - [26-DirectCut-OFL开源思源SC排版引擎与四大题材预设设计.md](26-DirectCut-OFL开源思源SC排版引擎与四大题材预设设计.md) — **`DirectCut` 100% `SIL OFL 1.1` 开源思源 SC 排版引擎与字体下载管理设计**：严格锁定 `Noto Sans SC / Noto Serif SC`（防混入 `JP` 日文版）、可变字重 `100–900`、静态字距 `letter_spacing`、双语英文比例 `0.68`、4 套思源题材预设（预设总数 `19 → 23`）、15 枚 OFL 字体断点续传下载管理器（设置页 `字体管理` Tab）与 `#146 manage_fonts`（SSOT `145 → 146`）
 - [27-DirectCut-干声VAD起音吸附与Qwen3强制对齐管线设计.md](27-DirectCut-干声VAD起音吸附与Qwen3强制对齐管线设计.md) — **干声 VAD 能量起音吸附与 `Qwen3-ForcedAligner 0.6B` 强制对齐正式管线设计（已完成验收）**：纯 TS 10ms RMS 干声活跃岛吸附引擎、`audiocpp_server` 单模型 `/v1/audio/alignments` 零捆绑接入与长曲静音谷自动分块、`align_karaoke_to_captions` 逐字扫光保留及 `mvPipelineManager` / `MusicStudioView` 全链路闭环（验收见 [测试 53](../测试/53-DirectCut-干声VAD起音吸附与Qwen3强制对齐全栈与真机实测验收报告.md)）
+- [28-DirectCut-独立音乐制作工作台页面架构设计.md](28-DirectCut-独立音乐制作工作台页面架构设计.md) — **独立音乐制作工作台页面（方案 B · 极简中心歌本舞台）架构设计（已完成验收）**：一级 `stage-music`（`Ctrl+7`，解除 Tela 拦截）、左可折叠歌本栏 + 中央大留白思源宋体写词画布（韵脚微线 + 选句悬浮 AI 润色）+ 底部毛玻璃生成条与编曲浮层（AI 灵感写全曲/曲风词片/8 套和弦试听/五档引擎）+ 右悬浮旋转黑胶唱片多版本试听 + 顶栏右侧滑出轻抽屉（6 轨同步混音 / 乐谱软合成试听 / Qwen3+VAD 对词与 MV）、持久化歌本/作品库与 SSOT 零膨胀扩展（验收见 [测试 54](../测试/54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md)）
 
 ## 未完成
 - 后续若推进制片监看器直连 WebGPU 管线、多卡 GPU 并行调度或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

@@ -4,18 +4,18 @@
 
 # DirectCut
 
-**Open-source, local-first AI video production & 4K60 NLE unified desktop studio — 6-stage workflow, record-grade MV engine (`#142–145`) with Vocal VAD Onset Snap + `Qwen3-ForcedAligner 0.6B` word-level karaoke alignment & auto interlude clear, OFL Source Han SC 4-genre typography & built-in font manager (`#146`), 5D Forensic Visual QA & YuNet lip-sync audit, local Voice & Voiceprint Studio (VoxCPM2 48kHz / IndexTTS 2.5), Lifelike Optical WGSL pack & 7 curated cases, 2D top-down blocking & 12 classic coverage plans, Overnight Batch Hunt, Website Sizzle (`#141`), in-place timeline generative editing (`#140`), Multi-Agent Crew with single-GPU serial mutex, next-gen Canvas `v2.5`, 146-tool unified MCP (`:47920` · `?compact=1` -54% tokens), dual-track providers (`manage_providers`), Series Bible, 26 templates + Agent-Remix, external Tela `v0.5.25` full suite, native C++20 & WebGPU at 4K 145+ FPS (338+ FPS cached), and single-file `.dcut` v2 container.**
+**Open-source, local-first AI video production, dedicated songwriting & music studio, and 4K60 NLE unified desktop app — 7-stage workflow (`Ctrl+1–7`) with a new Dedicated Music Production Studio (Option B centered serif songbook canvas, AI songwriting/rhyme polish, 8 classic chord progressions with Web Audio audition, spinning vinyl waveform player & 560px slide-over 6-stem M/S mixer / ABC soft-synth / Qwen3+VAD karaoke & MV drawer), record-grade MV engine (`#142–145`) with Vocal VAD Onset Snap + `Qwen3-ForcedAligner 0.6B`, OFL Source Han SC 4-genre typography & built-in font manager (`#146`), 5D Forensic Visual QA & YuNet lip-sync audit, local Voice & Voiceprint Studio (VoxCPM2 48kHz / IndexTTS 2.5), Lifelike Optical WGSL pack & 7 curated cases, 2D top-down blocking, Overnight Batch Hunt, Website Sizzle (`#141`), in-place timeline generative editing (`#140`), Multi-Agent Crew with single-GPU serial mutex, next-gen Canvas `v2.5`, 146-tool unified MCP (`:47920` · `?compact=1` -55% tokens), dual-track providers, Series Bible, 26 templates + Agent-Remix, external Tela `v0.5.26` full suite, native C++20 & WebGPU at 4K 145+ FPS (338+ FPS cached), and single-file `.dcut` v2 container.**
 
-[![Release v2.7.0](https://img.shields.io/badge/Version-v2.7.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0)
+[![Release v2.8.0](https://img.shields.io/badge/Version-v2.8.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
 [![MCP Tools 146/146](https://img.shields.io/badge/MCP%20Tools-146%2F146%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-en)
-[![6-Stage Unified App](https://img.shields.io/badge/Workflow-6--Stage%20AI%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-en)
+[![7-Stage Unified App](https://img.shields.io/badge/Workflow-7--Stage%20Video%20%2B%20Music%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-en)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-en)
 [![License GPLv3 OR Commercial](https://img.shields.io/badge/License-GPLv3%20%2F%20Commercial-3b82f6?style=for-the-badge)](LICENSE)
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[Download v2.7.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.7.0) ·
+[Download v2.8.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) ·
 [Enable Local AI Production (Tela)](#tela-ai-production-en) ·
 [Live Demo](#demo-en) ·
 [30s Agent Setup (135 MCP)](#quickstart-en) ·
@@ -109,15 +109,15 @@ Watch an external AI agent connect to DirectCut over **Streamable HTTP MCP (`:47
 
 ## 🚀 Quick Start: Download & Connect Your AI (135 MCP Tools)
 
-### 1. Download DirectCut `v2.0.0` (Windows x64)
+### 1. Download DirectCut `v2.8.0` (Windows x64)
 
 No Python environment, manual FFmpeg install, or compiler needed—FFmpeg 9.1 (GNU LGPL v3.0 shared libraries), `wgpu_native.dll`, declarative WGSL FX/transition packages, `tela-catalog.json`, 30 offline CC0 audio assets, and `directcut-cli.exe` are bundled out of the box (**zero Tela binary or model weights bundled**).
 
 | Package | Best For | Download |
 |---|---|---|
-| **Windows x64 Installer (NSIS Setup)** | Everyday desktop use, Start Menu shortcut & `.room`/`.dcut`/`.dstudio` associations | [**`DirectCut-2.0.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) (`165.69 MiB`) |
-| **Windows x64 Portable** | Zero-install single executable for USB drives or workstations | [**`DirectCut-2.0.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) (`149.31 MiB`) |
-| **Checksums & Update Metadata** | Verifying download integrity (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**View Release Assets**](https://github.com/superfang-119/DirectCut/releases/tag/v2.0.0) |
+| **Windows x64 Installer (NSIS Setup)** | Everyday desktop use, Start Menu shortcut & `.room`/`.dcut`/`.dstudio` associations | [**`DirectCut-2.8.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) (`169.61 MiB`) |
+| **Windows x64 Portable** | Zero-install single executable for USB drives or workstations | [**`DirectCut-2.8.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) (`152.98 MiB`) |
+| **Checksums & Update Metadata** | Verifying download integrity (`SHA256SUMS.txt`, `latest.yml`, `appcast.xml`) | [**View Release Assets**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) |
 
 > **Note on unsigned Windows builds:** DirectCut `v2.0.0` Windows installers are built in `--unsigned` mode. Verify the SHA-256 hash against `SHA256SUMS.txt`, then click **More info → Run anyway** if SmartScreen prompts. macOS and Linux CI workflows live in [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml).
 
@@ -159,6 +159,12 @@ DirectCut `v2.0.0` consolidates both editing and AI production onto **one loopba
 ## 🎨 Capabilities & Visual Showcase
 
 <div align="center">
+
+<img src="docs/assets/music-studio-v28-showcase.jpg" alt="DirectCut v2.8.0 Dedicated Music Production Studio — Centered serif songbook canvas, floating composer & chord popover, spinning vinyl player, and 560px slide-over 6-stem mixer / ABC synth / MV drawer" width="100%" />
+
+<sub><em><strong>NEW in <code>v2.8.0</code> · Dedicated Music Production Studio (<code>Ctrl+7</code> · Zero Tela Gate):</strong> Top: Centered Source Han Serif songbook canvas with inline AI lyric polish, rhyme cues, collapsible songbook drafts, floating glass generate dock &amp; sculptural spinning vinyl waveform player · Bottom-left: Upward composer popover (AI one-line full song, 8 style presets, 8 classic chord progressions with Web Audio audition, 5-tier local engines) · Bottom-right: 560px frosted slide-over post drawer (6-stem M/S mixer, ABC soft-synth preview, Qwen3+VAD karaoke alignment &amp; 6-step MV pipeline).</em></sub>
+
+<br /><br />
 
 <img src="docs/assets/canvas-v25-showcase.jpg" alt="DirectCut v2.0.0 Streaming Canvas v2.5 — Multi-page tabs, aspect-adaptive video cards, Take carousel, A/B branches, semantic glowing edges, and floating NodeParamDock" width="100%" />
 

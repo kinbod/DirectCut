@@ -62,7 +62,11 @@ export function shouldAcquireLocalGpuLock(
       action === 'refine_lrc_vad' ||
       action === 'list_music_engines' ||
       action === 'install_music_recipe' ||
-      action === 'music_pair_unload')
+      action === 'music_pair_unload' ||
+      action === 'write_song' ||
+      action === 'list_library' ||
+      action === 'save_library_item' ||
+      action === 'delete_library_item')
   ) {
     return false
   }

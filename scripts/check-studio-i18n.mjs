@@ -17,7 +17,10 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
-const studioRoot = path.join(repoRoot, 'apps', 'desktop', 'src', 'renderer', 'src', 'studio')
+const studioRoots = [
+  path.join(repoRoot, 'apps', 'desktop', 'src', 'renderer', 'src', 'studio'),
+  path.join(repoRoot, 'apps', 'desktop', 'src', 'renderer', 'src', 'stages', 'music')
+]
 
 const HAN_RE = /[\u4e00-\u9fff]/
 // Match Unicode Extended_Pictographic emojis and legacy symbol icons used as UI buttons in DirectStudio.
@@ -173,9 +176,9 @@ function stripCommentsAndRegex(source) {
   return out.join('')
 }
 
-const files = walkFiles(studioRoot)
+const files = studioRoots.flatMap((dir) => walkFiles(dir))
 if (files.length === 0) {
-  console.error(`[check-studio-i18n] ERROR: No source files found under ${studioRoot}`)
+  console.error(`[check-studio-i18n] ERROR: No source files found under ${studioRoots.join(', ')}`)
   process.exit(1)
 }
 

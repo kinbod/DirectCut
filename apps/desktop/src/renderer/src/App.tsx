@@ -234,6 +234,7 @@ const loadAssetsStage = () => import('./stages/AssetsStage')
 const loadComposeStage = () => import('./stages/ComposeStage')
 const loadProduceStage = () => import('./stages/ProduceStage')
 const loadDeliverStage = () => import('./stages/DeliverStage')
+const loadMusicStage = () => import('./stages/music/MusicStage')
 let editStagePromise: Promise<typeof import('./stages/EditStage')> | null = null
 const loadEditStage = () =>
   (editStagePromise ??= Promise.all([
@@ -314,6 +315,7 @@ const ProduceStage = React.lazy(() => loadProduceStage().then((m) => ({ default:
 const editStageLazy = createEagerLazy(() => loadEditStage().then((m) => ({ default: m.EditStage })))
 const EditStage = editStageLazy.Component
 const DeliverStage = React.lazy(() => loadDeliverStage().then((m) => ({ default: m.DeliverStage })))
+const MusicStage = React.lazy(() => loadMusicStage().then((m) => ({ default: m.MusicStage })))
 const CommandPalette = React.lazy(() => loadCommandPalette().then((m) => ({ default: m.CommandPalette })))
 const AgentDownloadConfirmModal = React.lazy(() =>
   loadAgentDownloadConfirmModal().then((m) => ({ default: m.AgentDownloadConfirmModal }))
@@ -3797,6 +3799,9 @@ export function App(): React.ReactElement {
           const btn = document.querySelector<HTMLButtonElement>('[data-testid="btn-export-start"]')
           if (btn && !btn.disabled) btn.click()
         }
+      } else if (stage === 'music') {
+        const btn = document.querySelector<HTMLButtonElement>('[data-testid="music-foot-timeline-btn"]')
+        if (btn && !btn.disabled) btn.click()
       }
     },
     [activeSubMode, createNewTab, editOnlyMode, importFiles, selectSubMode, studio]
@@ -5229,7 +5234,6 @@ export function App(): React.ReactElement {
               studio={studio}
               onNavigateSubMode={selectSubMode}
               onOpenMusicStudio={() => {
-                selectStage('assets')
                 selectSubMode('mode-music')
               }}
               onOpenTelaSettings={openTelaSettings}
@@ -5286,6 +5290,40 @@ export function App(): React.ReactElement {
               }}
               onNavigateSubMode={selectSubMode}
               onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+            />
+          </Suspense>
+        )}
+
+        {/* Stage 7: Dedicated Music Production Studio (zero Tela probe on entry) */}
+        {activeStage === 'music' && !editOnlyMode && (
+          <Suspense fallback={STAGE_LOADING_FALLBACK}>
+            <MusicStage
+              language={language}
+              assets={studio.assets}
+              shots={studio.shots}
+              editOnlyMode={editOnlyMode}
+              onOpenSettings={openTelaSettings}
+              onRefreshState={studio.refreshState}
+              onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
+              onApplyRoomJson={(roomJson, label) => {
+                try {
+                  const parsed = JSON.parse(roomJson) as { project?: Project }
+                  const raw = (parsed.project ?? parsed) as Project
+                  if (raw && Array.isArray(raw.clips)) {
+                    mutateProject(() => normalizeLoadedProject(raw))
+                    if (label) showToast(label, 3000)
+                  }
+                } catch {
+                  // ignore malformed room json
+                }
+              }}
+              onImportAudioToTimeline={async (filePath) => {
+                const imported = await importFiles([filePath])
+                if (imported.length > 0) {
+                  appendAssetToTimeline(imported[0])
+                  selectSubMode('mode-edit-timeline')
+                }
+              }}
             />
           </Suspense>
         )}

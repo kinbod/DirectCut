@@ -3646,9 +3646,9 @@ async function runUiSuite(cdp) {
   await clickSelector('[data-testid="statusbar-language"]')
   await sleep(120)
 
-  // Switch to English and inspect all 6 stages for 0 leaked Chinese UI text
+  // Switch to English and inspect all 7 stages (including dedicated Music Studio) for 0 leaked Chinese UI text
   await selectStatusBarLanguage('English')
-  const m08Stages = ['stage-start', 'stage-assets', 'stage-compose', 'stage-produce', 'stage-edit', 'stage-deliver']
+  const m08Stages = ['stage-start', 'stage-assets', 'stage-compose', 'stage-produce', 'stage-edit', 'stage-deliver', 'stage-music']
   const m08EnLeaks = []
   for (const stId of m08Stages) {
     await clickSelector(`[data-testid="${stId}"]`)
@@ -3669,8 +3669,8 @@ async function runUiSuite(cdp) {
         if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) continue;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
-        // Exclude user/project dynamic data: repo workspace folder name, project tab title, clip/asset filenames, toast echoes, language autonyms
-        if (el.closest('.dc-tab-title, .media-item-name, .clip-name, .case-card-title, .case-card-desc, [data-testid="statusbar-language-menu"]')) continue;
+        // Exclude user/project dynamic data: repo workspace folder name, project tab title, clip/asset filenames, user songbook lyrics/titles, toast echoes, language autonyms
+        if (el.closest('.dc-tab-title, .media-item-name, .clip-name, .case-card-title, .case-card-desc, .ms-draft-name, .ms-breadcrumb-title, .ms-vinyl-title, .ms-vinyl-karaoke, [data-testid="statusbar-language-menu"]')) continue;
         const stripped = raw
           .replace(/自动剪辑/g, '')
           .replace(/简体中文|中文|日本語|한국어/g, '')
@@ -5345,15 +5345,13 @@ async function runUiSuite(cdp) {
     })
     await dismissAnyTelaWizard()
 
-    // (1) Assets -> mode-music -> view-music-studio visible
-    await clickSelector('[data-testid="stage-assets"]')
-    await waitFor(() => getRect('[data-testid="mode-music"]'), 'M20 mode-music visible', 8000)
-    await clickSelector('[data-testid="mode-music"]')
+    // (1) Dedicated Music stage (Ctrl+7 / stage-music) -> view-music-studio visible (zero Tela gate)
+    await clickSelector('[data-testid="stage-music"]')
     await waitFor(() => getRect('[data-testid="view-music-studio"]'), 'M20 view-music-studio visible', 8000)
-    await dismissAnyTelaWizard()
     await sleep(250)
 
-    // (1.5) Assert five-tier engine preset bar, ace_flash loop_depth default=3, and isolated badge not stuck on Checking...
+    // (1.5) Expand Composer Popover & assert five-tier engine preset bar, ace_flash loop_depth default=3, and isolated badge settled
+    await clickSelector('[data-testid="music-popover-toggle-btn"]')
     const presetBarVis = await waitFor(
       () =>
         evalJson(`Boolean(
@@ -5377,6 +5375,7 @@ async function runUiSuite(cdp) {
       6000
     )
     await clickSelector('[data-testid="music-preset-ace-flash"]')
+    await clickSelector('[data-testid="music-advanced-toggle-btn"]')
     const depthVal = await waitFor(
       () => evalJson(`document.querySelector('[data-testid="music-loop-depth-select"]')?.value || null`),
       'M20 ace_flash loop depth select visible',
@@ -5386,24 +5385,23 @@ async function runUiSuite(cdp) {
     m20PresetsOk = Boolean(presetBarVis && badgeStable && depthVal === '3')
     if (!m20PresetsOk) m20Detail += ` presets(bar=${Boolean(presetBarVis)},badge=${badgeStable},depth=${depthVal})`
 
-    // (2) Instrumental style compile double guard
+    // (2) Instrumental mode toggle + style inspiration preset chips in Popover
     await clickSelector('[data-testid="music-mode-instrumental"]')
-    await clickSelector('[data-testid="music-style-compile-btn"]')
-    const stylePreview = await waitFor(
+    await clickSelector('[data-testid="music-insp-campus-pop"]')
+    const styleApplied = await waitFor(
       () =>
         evalJson(`(() => {
-          const el = document.querySelector('[data-testid="music-style-preview"]');
-          if (!el) return null;
-          const t = (el.textContent || '').trim();
-          return /instrumental/i.test(t) && /no vocals/i.test(t) ? t : null;
+          const inp = document.querySelector('[data-testid="music-style-prompt-input"]');
+          return inp && String(inp.value || '').trim().length > 8 ? inp.value : null;
         })()`),
-      'M20 instrumental style preview',
-      8000
+      'M20 style inspiration applied to dock input',
+      6000
     )
-    m20StyleOk = Boolean(stylePreview)
+    m20StyleOk = Boolean(styleApplied)
+    await clickSelector('[data-testid="music-popover-close-btn"]')
 
-    // (3) ABC tab: native two-voice ABC -> inspect -> instrumentalize
-    await clickSelector('[data-testid="music-tab-abc"]')
+    // (3) Slide-over Post Drawer -> Score & ABC tab: native two-voice ABC -> inspect -> instrumentalize
+    await clickSelector('[data-testid="music-top-score-btn"]')
     await waitFor(() => getRect('[data-testid="music-abc-editor"]'), 'M20 abc editor visible', 6000)
     const sampleNativeAbc =
       'X:1\nT:\nM:4/4\nL:1/32\nQ:1/4=96\n' +
@@ -5440,7 +5438,7 @@ async function runUiSuite(cdp) {
     )
     m20AbcOk = Boolean(metricsOk && instMoved)
 
-    // (4) Switch Stems & Karaoke tabs (including CJK hint) + 1280x800 zero horizontal overflow
+    // (4) Switch Stems & Karaoke/MV drawer tabs (including CJK hint) + 1280x800 zero horizontal overflow
     await clickSelector('[data-testid="music-tab-stems"]')
     const stemsVis = await waitFor(
       () =>
@@ -5464,6 +5462,8 @@ async function runUiSuite(cdp) {
       'M20 karaoke tab and CJK hint visible',
       6000
     )
+    await clickSelector('[data-testid="music-drawer-close-btn"]')
+    await sleep(160)
     const overflowMetrics = await evalJson(`(() => {
       const root = document.querySelector('[data-testid="view-music-studio"]');
       if (!root) return { ok: false, docOv: -1, rootOv: -1 };
@@ -5656,19 +5656,16 @@ async function runUiSuite(cdp) {
   let m22ForensicOk = false
   let m22Detail = ''
   try {
-    await clickSelector('[data-testid="stage-assets"]')
-    await sleep(180)
-    const musicModeBtn = await waitFor(() => getRect('[data-testid="mode-music"]'), 'M22 music mode button', 6000)
-    if (musicModeBtn) {
-      await clickSelector('[data-testid="mode-music"]')
-      await waitFor(() => getRect('[data-testid="music-tab-mv"]'), 'M22 music-tab-mv button', 6000)
-      await clickSelector('[data-testid="music-tab-mv"]')
-      const mvPane = await waitFor(() => getRect('[data-testid="music-pane-mv"]'), 'M22 music-pane-mv', 5000)
-      m22MvTabOk = Boolean(mvPane)
-      await clickSelector('[data-testid="music-mv-plan-btn"]')
-      const mvList = await waitFor(() => getRect('[data-testid="music-mv-storyboard-list"]'), 'M22 mv storyboard list', 6000)
-      m22MvPlanOk = Boolean(mvList)
-    }
+    await clickSelector('[data-testid="stage-music"]')
+    await waitFor(() => getRect('[data-testid="music-top-mv-btn"]'), 'M22 music top mv button', 6000)
+    await clickSelector('[data-testid="music-top-mv-btn"]')
+    const mvPane = await waitFor(() => getRect('[data-testid="music-pane-mv"]'), 'M22 music-pane-mv', 5000)
+    m22MvTabOk = Boolean(mvPane)
+    await clickSelector('[data-testid="music-mv-plan-btn"]')
+    const mvList = await waitFor(() => getRect('[data-testid="music-mv-storyboard-list"]'), 'M22 mv storyboard list', 6000)
+    m22MvPlanOk = Boolean(mvList)
+    await clickSelector('[data-testid="music-drawer-close-btn"]')
+    await sleep(140)
 
     await clickSelector('[data-testid="stage-deliver"]')
     await sleep(220)
@@ -5692,6 +5689,117 @@ async function runUiSuite(cdp) {
     'M22_v26_mv_pipeline_and_forensic_qa_panel',
     Boolean(m22MvTabOk && m22MvPlanOk && m22ForensicOk),
     `mvTab=${m22MvTabOk} mvPlan=${m22MvPlanOk} forensicPanel=${m22ForensicOk}${m22Detail}`
+  )
+
+  // =========================================================================
+  // 21c. M23: v2.8 Dedicated Music Studio (Option B Centered Songbook + Popover + Slide-Over Drawer)
+  // =========================================================================
+  let m23NavOk = false
+  let m23SongbookOk = false
+  let m23PopoverOk = false
+  let m23DrawerOk = false
+  let m23VinylOk = false
+  let m23Detail = ''
+  try {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false
+    })
+    await sleep(200)
+
+    // (1) Start launcher quick button & Ctrl+7 direct entry without Tela First-Run Wizard
+    await clickSelector('[data-testid="stage-start"]')
+    await waitFor(() => getRect('[data-testid="start-btn-open-music"]'), 'M23 start music shortcut visible', 6000)
+    await clickSelector('[data-testid="start-btn-open-music"]')
+    await waitFor(() => getRect('[data-testid="view-music-studio"]'), 'M23 stage-music mounted via Start', 6000)
+    await clickSelector('[data-testid="stage-edit"]')
+    await sleep(160)
+    await pressKey({ key: '7', code: 'Digit7', keyCode: 55, modifiers: 2 })
+    const ctrl7Landed = await waitFor(() => getRect('[data-testid="stage-view-music"]'), 'M23 Ctrl+7 jumped to stage-music', 6000)
+    const noTelaOverlay = await evalJson(`!document.querySelector('.dc-tela-wizard-overlay')`)
+    m23NavOk = Boolean(ctrl7Landed && noTelaOverlay)
+
+    // Screenshot 1: Option B Main Stage default state on seed songbook (1440x900)
+    await sleep(220)
+    await saveWindowScreenshot('music_option_b_main.png')
+
+    // (2) Composer Popover upward expansion + chord audition (capture clean Option B popover state)
+    await clickSelector('[data-testid="music-popover-toggle-btn"]')
+    await waitFor(() => getRect('[data-testid="music-composer-popover"]'), 'M23 composer popover open', 5000)
+    await clickSelector('[data-testid="music-chord-audition-btn"]')
+    await sleep(180)
+    await saveWindowScreenshot('music_option_b_popover.png')
+    await clickSelector('[data-testid="music-ai-draft-song-btn"]')
+    await sleep(360)
+    const draftFilled = await evalJson(`(document.querySelector('[data-testid="music-title-input"]')?.value || '').trim().length > 0`)
+    m23PopoverOk = Boolean(draftFilled)
+    await clickSelector('[data-testid="music-popover-close-btn"]')
+    await sleep(160)
+
+    // (3) Right 560px Slide-Over Post Drawer (6-track M/S mixer + ABC soft-synth preview)
+    await clickSelector('[data-testid="music-top-stems-btn"]')
+    await waitFor(() => getRect('[data-testid="music-post-drawer"]'), 'M23 post drawer open', 5000)
+    await clickSelector('[data-testid="music-stem-mute-drums"]')
+    await clickSelector('[data-testid="music-stem-solo-vocals"]')
+    const msActive = await evalJson(`Boolean(
+      document.querySelector('[data-testid="music-stem-mute-drums"]')?.classList.contains('is-mute') &&
+      document.querySelector('[data-testid="music-stem-solo-vocals"]')?.classList.contains('is-solo')
+    )`)
+    await sleep(180)
+    await saveWindowScreenshot('music_option_b_drawer.png')
+    await clickSelector('[data-testid="music-tab-abc"]')
+    const synthBtnVis = await waitFor(() => getRect('[data-testid="music-abc-synth-btn"]'), 'M23 ABC soft-synth button', 5000)
+    m23DrawerOk = Boolean(msActive && synthBtnVis)
+    await clickSelector('[data-testid="music-drawer-close-btn"]')
+    await sleep(160)
+
+    // (4) Songbook collapse/expand + new draft + poetic canvas AI inline rewrite + raw toggle
+    await clickSelector('[data-testid="music-songbook-toggle-btn"]')
+    const collapsed = await evalJson(`Boolean(document.querySelector('[data-testid="music-songbook-rail"]')?.classList.contains('is-collapsed'))`)
+    await clickSelector('[data-testid="music-songbook-toggle-btn"]')
+    const beforeDrafts = await evalJson(`document.querySelectorAll('[data-testid="music-draft-list"] [data-testid^="music-draft-item-"]').length`)
+    await clickSelector('[data-testid="music-new-draft-btn"]')
+    const afterDrafts = await waitFor(
+      () =>
+        evalJson(`(() => {
+          const n = document.querySelectorAll('[data-testid="music-draft-list"] [data-testid^="music-draft-item-"]').length;
+          return n > ${Number(beforeDrafts || 0)} ? n : null;
+        })()`),
+      'M23 new draft added',
+      5000
+    )
+    await waitFor(() => getRect('[data-testid="music-lyric-line-0-0"]'), 'M23 first lyric line visible', 6000)
+    await clickSelector('[data-testid="music-lyric-line-0-0"]')
+    const pillVis = await waitFor(() => getRect('[data-testid="music-ai-polish-pill"]'), 'M23 AI polish pill', 5000)
+    await clickSelector('[data-testid="music-ai-rewrite-line-btn"]')
+    await sleep(320)
+    await clickSelector('[data-testid="music-raw-lyrics-toggle"]')
+    const rawBoxVis = await waitFor(() => getRect('[data-testid="music-lyrics-input"]'), 'M23 raw lyrics textarea', 5000)
+    await clickSelector('[data-testid="music-raw-lyrics-toggle"]')
+    await waitFor(() => getRect('[data-testid="music-poetic-stanzas"]'), 'M23 poetic stanzas restored', 5000)
+    m23SongbookOk = Boolean(collapsed && afterDrafts && pillVis && rawBoxVis)
+
+    // (5) Vinyl player card + waveform scrubber + A-B loop control
+    const vinylVis = await waitFor(() => getRect('[data-testid="music-vinyl-player-card"]'), 'M23 vinyl card visible', 5000)
+    const waveVis = await waitFor(() => getRect('[data-testid="music-waveform-scrubber"]'), 'M23 waveform scrubber visible', 5000)
+    await clickSelector('[data-testid="music-btn-ab-loop"]')
+    await clickSelector('[data-testid="music-btn-seek-fwd"]')
+    await clickSelector('[data-testid="music-btn-ab-loop"]')
+    await clickSelector('[data-testid="music-btn-ab-loop"]')
+    m23VinylOk = Boolean(vinylVis && waveVis)
+
+    await restoreBaseViewport()
+    await sleep(160)
+  } catch (err) {
+    m23Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M23 warning]', err instanceof Error ? err.message : String(err))
+  }
+  assertCheck(
+    'M23_v28_dedicated_music_studio_option_b',
+    Boolean(m23NavOk && m23SongbookOk && m23PopoverOk && m23DrawerOk && m23VinylOk),
+    `nav=${m23NavOk} songbook=${m23SongbookOk} popover=${m23PopoverOk} drawer=${m23DrawerOk} vinyl=${m23VinylOk}${m23Detail}`
   )
 
   // =========================================================================

@@ -175,8 +175,8 @@ function verifyPayloads({
   if (init?.result?.serverInfo?.name !== 'DirectCut') {
     throw new Error(`Unexpected serverInfo: ${JSON.stringify(init)}`)
   }
-  if (init?.result?.serverInfo?.version !== '2.7.0') {
-    throw new Error(`Expected DirectCut version 2.7.0, got ${init?.result?.serverInfo?.version}`)
+  if (init?.result?.serverInfo?.version !== '2.8.0') {
+    throw new Error(`Expected DirectCut version 2.8.0, got ${init?.result?.serverInfo?.version}`)
   }
   if (!init?.result?.capabilities?.resources) {
     throw new Error('Server initialize missing capabilities.resources')

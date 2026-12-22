@@ -490,6 +490,14 @@
   gap: 5px;
 }
 
+.dc-stage-rail-sep {
+  width: 28px;
+  height: 1px;
+  background: var(--stroke);
+  margin: 4px 0;
+  opacity: 0.75;
+}
+
 .dc-stage-btn {
   position: relative;
   width: 56px;

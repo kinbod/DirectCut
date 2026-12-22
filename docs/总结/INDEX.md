@@ -1,4 +1,4 @@
-# 总结文档索引（`DirectCut v2.4.0`）
+# 总结文档索引（`DirectCut v2.8.0`）
 
 ## 已完成
 - [01-Phase0骨架搭建与WGSL首测复盘.md](01-Phase0骨架搭建与WGSL首测复盘.md) — Phase 0 真机编译、WGSL 像素真值测试与 Electron 构建复盘
@@ -36,6 +36,7 @@
 - [33-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁升级总结.md](33-DirectCut-v2.2.0-多Agent剧组指挥舱与单卡GPU串行锁升级总结.md) — **`DirectCut v2.2.0` 多 Agent 剧组指挥舱与单卡 GPU 串行锁升级总结**：多工位并发 BYOA 编排、单卡 GPU 串行锁（含异步渲染真锁与远程豁免）、C++ `DraftSession` `pin/unpin` 扩容与赛马合并、`Shift+C` 导演批注闭环，SSOT `139/139`（`system[23]`）
 - [34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md](34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md) — **`DirectCut v2.3.0` 片场智能闭环三件套升级总结**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断 / 本地 ETA 预测 / 白话报错解释器，SSOT `140/140`（`studio[37]`）
 - [35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md](35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块升级总结**：2D 俯视走位与 12 套经典场记机位覆盖、Overnight Batch Hunt 夜间挂机选片与晨报、色彩中值拉齐/BGM 小节对齐/FCP7·EDL·ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设，SSOT `141/141`（`studio[38]`）
+- [36-DirectCut-v2.8.0-独立音乐制作工作台页面升级总结.md](36-DirectCut-v2.8.0-独立音乐制作工作台页面升级总结.md) — **`DirectCut v2.8.0` 独立音乐制作工作台页面升级总结**：升级 7 阶段一级 `stage-music`（`Ctrl+7`、零 Tela 拦截）、方案 B 极简中心思源宋体歌本画布 + 底部编曲和弦浮层 + 右侧黑胶声波与 560px 分轨/乐谱/MV 侧滑抽屉、纯 TS 词曲/押韵/和弦引擎与歌本作品库持久化，SSOT 零膨胀维持 `146/146`（验收见 [测试 54](../测试/54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md)）
 
 ## 未完成
-- `DirectCut v2.4.0` 核心升级已全部完成并通过 11 大双轨门禁验证；后续多卡并行调度与下一里程碑演进将按序沉淀。
+- `DirectCut v2.8.0` 独立音乐制作工作台页面与全栈 11 大双轨门禁已全部收口；后续多卡并行调度与下一里程碑演进将按序沉淀。

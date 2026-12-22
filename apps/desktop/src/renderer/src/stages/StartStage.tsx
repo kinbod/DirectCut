@@ -259,6 +259,17 @@ export const StartStage: React.FC<StartStageProps> = ({
                 </button>
               </>
             )}
+            {!editOnlyMode && (
+              <button
+                type="button"
+                data-testid="start-btn-open-music"
+                className="tool-btn"
+                onClick={() => onNavigateSubMode('mode-music')}
+              >
+                <StudioIcon name="music" size={12} />
+                <span>{zh ? '音乐制作台' : 'Music Studio'}</span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="start-btn-new-edit"

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "total": 146,
   "groups": [
     "edit",
@@ -9474,6 +9474,10 @@
               "list_music_engines",
               "install_music_recipe",
               "music_pair_unload",
+              "write_song",
+              "list_library",
+              "save_library_item",
+              "delete_library_item",
               "raw_mcp"
             ],
             "description": "Music studio action to execute."
@@ -9770,6 +9774,45 @@
           "vad_threshold_db": {
             "type": "number",
             "description": "Base vocal energy threshold in dBFS for VAD onset snapping (default -34)."
+          },
+          "write_mode": {
+            "type": "string",
+            "enum": [
+              "draft_song",
+              "rewrite_section",
+              "continue_section",
+              "polish_rhyme",
+              "analyze_lyrics"
+            ],
+            "description": "Songwriting mode for write_song action."
+          },
+          "inspiration": {
+            "type": "string",
+            "description": "Theme, story, or mood inspiration prompt for write_song."
+          },
+          "target_line": {
+            "type": "string",
+            "description": "Selected lyric line for rewrite_section or polish_rhyme."
+          },
+          "item_kind": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "track"
+            ],
+            "description": "Library item type for save_library_item / delete_library_item."
+          },
+          "item_id": {
+            "type": "string",
+            "description": "Library item ID for save_library_item / delete_library_item."
+          },
+          "item_payload": {
+            "type": "object",
+            "description": "Draft or track payload fields for save_library_item."
+          },
+          "delete_file": {
+            "type": "boolean",
+            "description": "Whether delete_library_item also removes the backing audio file (default false)."
           }
         },
         "required": [

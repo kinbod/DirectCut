@@ -71,3 +71,8 @@ description: DirectCut v2.4.0 统一单应用 Headless BYOA 总控导演技能 �
 - **导演预设抽屉**：`char-lifelike-natural`、`char-lifelike-mature`、`style-lifelike-m8-day`、`style-ccd-night-flash`、`style-iphone-proraw`、`palette-ccd-izakaya`、`palette-ccd-subway`
 - **提示词防呆告警**（`lint_h3_prompt`）：自动告警 `lifelike_wax_slop_term`（8K/flawless/airbrushed 蜡像毒词）、`lifelike_dynamic_blush_trap`（视频动态腮红贴纸坑）与 `lifelike_bgm_bleed_risk`（钢琴/无人声缺 `non_diegetic_music: N/A` 污染风险）。
 - **推轨后收尾**：配合 `set_fx_stack` 挂载 `directcut.lifelike-optical`（通用档 `desharpen=0.28, bloom=0.075, toe_lift=0.025, grain=0.014`；H3 档 `desharpen=0.14, bloom=0.02, toe_lift=0.022, grain=0.011`）。
+
+## 独立音乐制作工作台（`v2.8.0` · `stage-music` / `Ctrl+7`）
+
+- 升级为独立一级阶段 `stage-music`（解除 Tela 强拦截，仅剪辑模式零探测），支持思源宋体中心歌本写词、AI 润色与韵脚分析、8 套经典和弦试听、旋转黑胶真声波播控、右侧 560px 分轨混音 / ABC 软合成 / Qwen3+VAD 对词与 6 步唱片级 MV 流水线。
+- `#142 manage_music_studio` 零膨胀扩展 `write_song` / `list_library` / `save_library_item` / `delete_library_item` 4 项轻量动作（豁免单卡 GPU 串行锁），保持 SSOT `146/146` 稳定。

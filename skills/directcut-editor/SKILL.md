@@ -4,12 +4,12 @@ description: Control the local-first unified AI production & 4K60 video editor D
 license: GPL-3.0-or-later OR Commercial
 metadata:
   author: Fang Zhiwei (@superfang119)
-  version: "2.4.0"
-  mcp_tools: "141"
+  version: "2.8.0"
+  mcp_tools: "146"
   platforms: "Windows, macOS, Linux"
 ---
 
-# DirectCut Editor (`directcut-editor` · `v2.4.0`)
+# DirectCut Editor (`directcut-editor` · `v2.8.0`)
 
 Drive **DirectCut `v2.4.0`**—a local-first C++20 + WebGPU + FFmpeg 9.1 (LGPL) + DirectML ONNX unified single app combining **AI pre-production**, **2D blocking / 12 coverage plans / Overnight Batch Hunt / Website Sizzle (`#141`) / FCP7·EDL·ZIP interchange**, **in-place timeline generative editing (`#140`), 6D take ranking & Spend Desk / ETA guardrails**, **Multi-Agent Crew orchestration with single-GPU serial mutex**, and **4K60 professional NLE** across a **6-stage workbench** (`Ctrl+1–6`: Start / Assets / Compose / Produce / Edit / Deliver), where **100% of software capabilities (141 SSOT MCP tools, 5 groups, 9 resources, 14 v2.x compatibility aliases)** are exposed on a single unified MCP endpoint (`:47920`)—safely, deterministically, and without blind cuts.
 
@@ -170,3 +170,4 @@ Verify connectivity, protocol version (`2.0.0`), and exact tool catalog (`135 to
 | [scripts/dual_review_runner.mjs](scripts/dual_review_runner.mjs) | One-command automated Dual-Review QA (`verify_export_qa` + `view_contact_sheet`) outputting `qa_report.json` + `review_sheet_*.jpg`. |
 | [evals/evals.json](evals/evals.json) | Triggering & functional test suite covering positive and out-of-scope boundaries. |
 | `resources/fx-packages/directcut.lifelike-optical` | Built-in WGSL anti-AI optical finish (`desharpen`, `bloom`, `toe_lift`, mono `grain`); use `standard` (`0.28/0.075/0.025/0.014`) for Ideogram/Z-Image/Qwen or `h3_safe` (`0.14/0.02/0.022/0.011`) for MiniMax H3. |
+| `stage-music` (`Ctrl+7`) & `#142 manage_music_studio` | Dedicated `v2.8.0` Music Production Studio (Option B centered serif songbook, `write_song` / `list_library` / `save_library_item` / `delete_library_item`, 8 chord progressions audition, 6-stem M/S mixer, ABC soft-synth, Qwen3+VAD karaoke & 6-step MV pipeline). |

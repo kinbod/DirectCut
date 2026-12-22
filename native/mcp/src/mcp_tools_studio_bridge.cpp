@@ -2977,6 +2977,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_studio_bridge_tools_locked(
             "create_song", "split_stems", "slice_vocals_for_shots",
             "align_karaoke_to_captions", "refine_lrc_vad", "restore_audio",
             "list_music_engines", "install_music_recipe", "music_pair_unload",
+            "write_song", "list_library", "save_library_item", "delete_library_item",
             "raw_mcp"
         };
         if (kValidMusicActions.count(action) == 0) {

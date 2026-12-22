@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.7.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.8.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -660,7 +660,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.7.0' &&
+        serverVer === '2.8.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -1106,7 +1106,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.7.0' &&
+        wsSys?.version === '2.8.0' &&
         wsSys?.tool_count === 146 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
@@ -2096,7 +2096,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.7.0',
+            ok: !r.isError && r.parsed?.version === '2.8.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3731,8 +3731,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.7.0' ||
-        upSt.parsed?.version === '2.7.0') &&
+        upSt.parsed?.current_version === '2.8.0' ||
+        upSt.parsed?.version === '2.8.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -8401,10 +8401,62 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         msStatus.parsed?.isolated === true &&
         msStatus.parsed?.bsroformerReady === false
 
+      // v2.8 Dedicated Music Studio actions: write_song + save/list/delete_library_item
+      const msWriteDraft = await callTool('manage_music_studio', {
+        action: 'write_song',
+        write_mode: 'draft_song',
+        inspiration: '夏夜栀子花与木吉他慢歌',
+        language: 'zh-CN',
+        bpm: 92
+      })
+      const msWriteRewrite = await callTool('manage_music_studio', {
+        action: 'write_song',
+        write_mode: 'rewrite_section',
+        lyrics: String(msWriteDraft.parsed?.lyrics || '[副歌]\n晚风吹过旧单车'),
+        target_line: '晚风吹过旧单车',
+        language: 'zh-CN'
+      })
+      const msSaveDraft = await callTool('manage_music_studio', {
+        action: 'save_library_item',
+        item_kind: 'draft',
+        item_id: 'e2e_draft_music_v28',
+        item_payload: {
+          id: 'e2e_draft_music_v28',
+          title: 'E2E Test Song',
+          stylePrompt: 'acoustic folk',
+          bpm: 92,
+          keySignature: 'G Major',
+          chordPresetId: '1645',
+          mode: 'song',
+          durationSec: 120,
+          lyrics: String(msWriteDraft.parsed?.lyrics || '[Verse 1]\nHello world')
+        }
+      })
+      const msListLib = await callTool('manage_music_studio', { action: 'list_library' })
+      const msDelDraft = await callTool('manage_music_studio', {
+        action: 'delete_library_item',
+        item_kind: 'draft',
+        item_id: 'e2e_draft_music_v28'
+      })
+      const msV28SongbookOk =
+        !msWriteDraft.isError &&
+        msWriteDraft.parsed?.ok === true &&
+        typeof msWriteDraft.parsed?.lyrics === 'string' &&
+        msWriteDraft.parsed.lyrics.length > 20 &&
+        !msWriteRewrite.isError &&
+        msWriteRewrite.parsed?.ok === true &&
+        !msSaveDraft.isError &&
+        msSaveDraft.parsed?.ok === true &&
+        !msListLib.isError &&
+        Array.isArray(msListLib.parsed?.drafts) &&
+        msListLib.parsed.drafts.some((d) => d && d.id === 'e2e_draft_music_v28') &&
+        !msDelDraft.isError &&
+        msDelDraft.parsed?.deleted === true
+
       assertCheck(
         'V240_MUSIC_STUDIO_YUE2.all_core_actions_and_fallback',
-        msStatusOk && msMultiOk && msStyleOk && msInspectOk && msCompareOk && msStripOk && msCompileOk && msInstOk && msSliceOk && sepBsFallbackOk,
-        `status=${msStatusOk} multi=${msMultiOk}(presets=${msEng.parsed?.presets?.length ?? 0},gate=${msInstGate.parsed?.status}) style=${msStyleOk}(txt=${msStyleText.slice(0, 48)}) inspect=${msInspectOk} compare=${msCompareOk} strip=${msStripOk} compile=${msCompileOk} inst=${msInstOk} slice=${msSliceOk}(sr=${firstSliceWav.sampleRate},dur=${firstSliceWav.durationSec.toFixed(2)},n=${msSlices.length}) sepBsFb=${sepBsFallbackOk}(err=${sepBsFb.isError},fb=${Boolean(sepBsFb.parsed?.headless_fallback)})`
+        msStatusOk && msMultiOk && msStyleOk && msInspectOk && msCompareOk && msStripOk && msCompileOk && msInstOk && msSliceOk && sepBsFallbackOk && msV28SongbookOk,
+        `status=${msStatusOk} multi=${msMultiOk}(presets=${msEng.parsed?.presets?.length ?? 0},gate=${msInstGate.parsed?.status}) style=${msStyleOk}(txt=${msStyleText.slice(0, 48)}) inspect=${msInspectOk} compare=${msCompareOk} strip=${msStripOk} compile=${msCompileOk} inst=${msInstOk} slice=${msSliceOk}(sr=${firstSliceWav.sampleRate},dur=${firstSliceWav.durationSec.toFixed(2)},n=${msSlices.length}) sepBsFb=${sepBsFallbackOk}(err=${sepBsFb.isError},fb=${Boolean(sepBsFb.parsed?.headless_fallback)}) v28Songbook=${msV28SongbookOk}`
       )
     }
 

@@ -98,7 +98,7 @@ nlohmann::json build_groups_resource_payload() {
 
 const std::string& McpEngine::instructions() {
     static const std::string kInstructions =
-        "DirectCut v2.7.0 is an all-in-one AI-native video editor & AI video production studio where 100% of software capabilities (146 MCP tools across 5 groups: edit[61], studio[42], media[12], export[7], system[24] + 9 MCP Resources + 14 v2.x compatibility aliases) are agent-controllable. Times are in seconds. "
+        "DirectCut v2.8.0 is an all-in-one AI-native video editor & AI video production studio where 100% of software capabilities (146 MCP tools across 5 groups: edit[61], studio[42], media[12], export[7], system[24] + 9 MCP Resources + 14 v2.x compatibility aliases) are agent-controllable. Times are in seconds. "
         "Tool groups filter `tools/list` via `?groups=all` or `?groups=edit,media,export,system` (or `DIRECTCUT_MCP_GROUPS`), while `tools/call` always accepts all 146 primary tools and 14 legacy aliases. "
         "Video tracks are V1, V2, ... (V1 is the bottom; higher tracks cover lower ones) and audio tracks are A1, A2, .... "
         "A video with sound is placed as a linked pair: moving, trimming or deleting either moves both. "

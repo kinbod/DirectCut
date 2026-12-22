@@ -75,8 +75,8 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
       // Strict input focus guard (D6): no other shortcuts fire while typing
       if (inInput) return
 
-      // Ctrl+1..6: switch 6 stages globally
-      if (mod && !e.altKey && !e.shiftKey && key >= '1' && key <= '6') {
+      // Ctrl+1..7: switch stages globally (including Ctrl+7 dedicated Music Studio)
+      if (mod && !e.altKey && !e.shiftKey && key >= '1' && key <= '7') {
         const num = Number(key)
         const targetStage = SHELL_STAGES.find((s) => s.shortcutNum === num)
         if (targetStage) {

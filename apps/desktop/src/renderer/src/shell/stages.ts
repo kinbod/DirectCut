@@ -5,7 +5,7 @@ import type { StudioIconName } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { readBrandStorage, writeBrandStorage } from '../../../shared/brand'
 
-export type ShellStageId = 'start' | 'assets' | 'compose' | 'produce' | 'edit' | 'deliver'
+export type ShellStageId = 'start' | 'assets' | 'compose' | 'produce' | 'edit' | 'deliver' | 'music'
 
 export type ShellSubModeId =
   | 'mode-home'
@@ -44,7 +44,7 @@ export interface SubModeDef {
 export interface StageDef {
   id: ShellStageId
   testId: `stage-${ShellStageId}`
-  shortcutNum: 1 | 2 | 3 | 4 | 5 | 6
+  shortcutNum: 1 | 2 | 3 | 4 | 5 | 6 | 7
   shortcutLabel: string
   icon: StudioIconName
   labelZh: string
@@ -135,16 +135,6 @@ export const SHELL_STAGES: StageDef[] = [
         labelEn: 'Upscale',
         titleZh: 'RelayVSR / SeedVR2 高清视频与图像超分',
         titleEn: 'RelayVSR / SeedVR2 video & image super-resolution',
-        requiresAi: true
-      },
-      {
-        id: 'mode-music',
-        stage: 'assets',
-        icon: 'music',
-        labelZh: '配乐工坊',
-        labelEn: 'Music Studio',
-        titleZh: 'YuE2 AI 词曲创作、ABC 乐谱、纯净干声与卡拉 OK 歌词字幕',
-        titleEn: 'YuE2 AI songwriting, ABC score, clean stems & karaoke captions',
         requiresAi: true
       },
       {
@@ -336,6 +326,32 @@ export const SHELL_STAGES: StageDef[] = [
         titleEn: 'Named snapshots, automatic milestones & atomic restore'
       }
     ]
+  },
+  {
+    id: 'music',
+    testId: 'stage-music',
+    shortcutNum: 7,
+    shortcutLabel: 'Ctrl+7',
+    icon: 'music',
+    labelZh: '音乐',
+    labelEn: 'Music',
+    aiStage: true,
+    defaultMode: 'mode-music',
+    primaryActionZh: '送入时间线',
+    primaryActionEn: 'To Timeline',
+    primaryActionIcon: 'music',
+    subModes: [
+      {
+        id: 'mode-music',
+        stage: 'music',
+        icon: 'music',
+        labelZh: '音乐工坊',
+        labelEn: 'Music Studio',
+        titleZh: '独立音乐制作台：词曲创作、编曲和弦试听、分轨混音、ABC 乐谱与 MV 联创',
+        titleEn: 'Dedicated Music Studio: songwriting, chords, stems mixer, ABC score & MV pipeline',
+        requiresAi: true
+      }
+    ]
   }
 ]
 
@@ -400,7 +416,8 @@ export function createDefaultStageMemory(): Record<ShellStageId, ShellSubModeId>
     compose: 'mode-canvas',
     produce: 'mode-video',
     edit: 'mode-edit-timeline',
-    deliver: 'mode-export'
+    deliver: 'mode-export',
+    music: 'mode-music'
   }
 }
 

@@ -44,6 +44,9 @@ import type { FontMirrorMode, FontPackId } from '../shared/fontCatalogTypes'
 import { resolveModelsDir } from './modelManager'
 import { getEngineStatus, getNativeAddon, markNativeProjectTouched } from './nativeBridge'
 import type { MusicStudioManager } from './musicStudioManager'
+import { getMusicLibraryStore } from './musicLibraryStore'
+import { writeSongWithAiOrOffline } from './musicSongwriter'
+import type { SongWriteMode } from '../shared/songwritingEngine'
 import type { VoiceStudioManager } from './voiceStudioManager'
 import type { MvPipelineManager } from './mvPipelineManager'
 import type { ForensicRepairManager } from './forensicRepairManager'
@@ -609,6 +612,22 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
             durationSec: typeof args.duration_sec === 'number' ? args.duration_sec : undefined,
             songId: typeof args.song_id === 'string' ? args.song_id : undefined
           })
+          if (res.ok && res.wavPath) {
+            try {
+              getMusicLibraryStore().upsertTrack({
+                title: typeof args.title === 'string' && args.title.trim() ? args.title.trim() : '原创歌曲',
+                filePath: res.wavPath,
+                engineLabel: enginePreset === 'ace_compose_yue2_render' ? 'ACE + YuE2' : enginePreset || 'YuE2',
+                styleSummary: typeof args.style === 'string' ? args.style : '',
+                bpm: typeof rawSpec?.bpm === 'number' ? rawSpec.bpm : 96,
+                keySignature: typeof args.keyscale === 'string' && args.keyscale.trim() ? args.keyscale.trim() : 'G Major',
+                durationSec: typeof args.duration_sec === 'number' ? args.duration_sec : 120,
+                sampleRate: typeof args.sample_rate === 'number' ? args.sample_rate : 48000
+              })
+            } catch {
+              // non-fatal song library sync
+            }
+          }
           let updatedRoomJson: string | undefined
           if (res.ok && res.wavPath && (args.import_to_timeline !== false || args.add_to_timeline === true)) {
             const imp = await dispatchNativeTool('import_media', { paths: [res.wavPath] })
@@ -857,6 +876,119 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
             ok: res.ok,
             data: { action, mode: 'desktop', ...res, ...(updatedRoomJson ? { updatedRoomJson } : {}) }
           }
+        }
+        if (action === 'write_song') {
+          const rawMode = typeof args.write_mode === 'string' ? args.write_mode.trim().toLowerCase() : 'draft_song'
+          const writeMode: SongWriteMode =
+            rawMode === 'rewrite_section' ||
+            rawMode === 'continue_section' ||
+            rawMode === 'polish_rhyme' ||
+            rawMode === 'analyze_lyrics'
+              ? rawMode
+              : rawMode === 'expand_chorus'
+                ? 'continue_section'
+                : 'draft_song'
+          const res = await writeSongWithAiOrOffline(
+            {
+              mode: writeMode,
+              inspiration:
+                typeof args.inspiration === 'string'
+                  ? args.inspiration
+                  : typeof args.prompt === 'string'
+                    ? args.prompt
+                    : undefined,
+              title: typeof args.title === 'string' ? args.title : undefined,
+              stylePrompt:
+                typeof args.style === 'string'
+                  ? args.style
+                  : typeof args.style_hint === 'string'
+                    ? args.style_hint
+                    : undefined,
+              language: typeof args.language === 'string' ? args.language : 'zh-CN',
+              bpm:
+                typeof args.bpm === 'number'
+                  ? args.bpm
+                  : typeof (args.style_spec as Record<string, unknown> | undefined)?.bpm === 'number'
+                    ? Number((args.style_spec as Record<string, unknown>).bpm)
+                    : undefined,
+              keySignature:
+                typeof args.keyscale === 'string'
+                  ? args.keyscale
+                  : typeof args.key_signature === 'string'
+                    ? args.key_signature
+                    : undefined,
+              chordPresetId: typeof args.chord_preset_id === 'string' ? args.chord_preset_id : undefined,
+              lyrics:
+                typeof args.lyrics === 'string'
+                  ? args.lyrics
+                  : typeof args.existing_lyrics === 'string'
+                    ? args.existing_lyrics
+                    : undefined,
+              targetLine: typeof args.target_line === 'string' ? args.target_line : undefined,
+              instrumental: args.instrumental === true
+            },
+            { loadConfig: loadMagicConfig }
+          )
+          return { ok: res.ok, data: { ...res, action, bridgeMode: 'desktop' } }
+        }
+        if (action === 'list_library') {
+          const store = getMusicLibraryStore()
+          const snapshot = store.load()
+          return {
+            ok: true,
+            data: {
+              ok: true,
+              action,
+              mode: 'desktop',
+              libraryPath: store.getPath(),
+              drafts: snapshot.drafts,
+              tracks: snapshot.tracks
+            }
+          }
+        }
+        if (action === 'save_library_item') {
+          const store = getMusicLibraryStore()
+          const rawKind =
+            typeof args.item_kind === 'string'
+              ? args.item_kind
+              : typeof args.kind === 'string'
+                ? args.kind
+                : 'draft'
+          const itemKind = rawKind.trim().toLowerCase()
+          const rawPayload = args.item_payload ?? args.item
+          const payload =
+            rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)
+              ? (rawPayload as Record<string, unknown>)
+              : {}
+          const itemId =
+            (typeof args.item_id === 'string' && args.item_id.trim()) ||
+            (typeof payload.id === 'string' && payload.id.trim()) ||
+            undefined
+          if (itemKind === 'track') {
+            const saved = store.upsertTrack({ ...payload, ...(itemId ? { id: itemId } : {}) })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', itemKind: 'track', item: saved } }
+          }
+          const saved = store.upsertDraft({ ...payload, ...(itemId ? { id: itemId } : {}) })
+          return { ok: true, data: { ok: true, action, mode: 'desktop', itemKind: 'draft', item: saved } }
+        }
+        if (action === 'delete_library_item') {
+          const store = getMusicLibraryStore()
+          const rawKind =
+            typeof args.item_kind === 'string'
+              ? args.item_kind
+              : typeof args.kind === 'string'
+                ? args.kind
+                : 'draft'
+          const itemKind = rawKind.trim().toLowerCase()
+          const itemId = typeof args.item_id === 'string' ? args.item_id.trim() : ''
+          if (!itemId) {
+            return { ok: false, data: { ok: false, action, error: 'delete_library_item requires item_id.' } }
+          }
+          const deleted =
+            itemKind === 'track'
+              ? store.deleteTrack(itemId, args.delete_file === true)
+              : store.deleteDraft(itemId)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', itemKind, itemId, deleted } }
         }
         return { ok: false, data: { ok: false, action, error: `Unsupported manage_music_studio action: ${action}` } }
       }
@@ -2332,7 +2464,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.7.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.8.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {
