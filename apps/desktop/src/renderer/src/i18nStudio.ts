@@ -2557,7 +2557,8 @@ export const STUDIO_ZH_CN = {
   musicSecChorus: "副歌",
   musicSecBridge: "桥段",
   musicSecInterlude: "间奏",
-  musicSecOutro: "尾声"
+  musicSecOutro: "尾声",
+  musicErrEngineBusy: "本地音乐引擎正忙（切换模型或后台加载中），请稍候几秒后重试。"
 } as const
 
 export type StudioTranslationKey = keyof typeof STUDIO_ZH_CN
@@ -5114,7 +5115,8 @@ export const STUDIO_EN: StudioTranslations = {
   musicSecChorus: "CHORUS",
   musicSecBridge: "BRIDGE",
   musicSecInterlude: "INTERLUDE",
-  musicSecOutro: "OUTRO"
+  musicSecOutro: "OUTRO",
+  musicErrEngineBusy: "Local music engine is busy (switching or loading). Please retry in a few seconds."
 }
 
 /**

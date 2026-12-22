@@ -6,8 +6,8 @@
 
 **开源、本地优先的一体化 AI 制片、独立音乐创作与 4K60 专业非编剪辑单应用 —— 7 阶段全流程工作台（`Ctrl+1–7`），新增独立一级音乐制作工作台（方案 B 极简中心思源宋体歌本画布、AI 写歌/单句润色/押韵分析、8 套经典和弦走向 Web Audio 钢琴试听、雕塑感旋转黑胶真声波播控、底部毛玻璃编曲浮层与右侧 560px 6 轨 M/S 分轨混音 / ABC 软合成 / 对词与 MV 侧滑抽屉）、唱片级 AI MV 引擎（`#142–145`）与干声 VAD 起音吸附 / `Qwen3-ForcedAligner 0.6B` 逐字卡拉 OK 对齐、OFL 开源思源 SC 四大题材排版与内置字体管理器（`#146`）、5D 法医级视觉 QA 与 YuNet 嘴角唇动核验、本地配音与声纹工作室（VoxCPM2 48kHz / IndexTTS 2.5）、活人感光学 WGSL 包与 7 套精选案例、2D 俯视走位与 12 套覆盖、Overnight Batch Hunt、Website Sizzle（`#141`）、时间轴原地生成（`#140`）、多 Agent 剧组指挥舱与单卡 GPU 串行锁、新一代流式创作画布 `v2.5`、146 工具统一 MCP（`:47920` · `?compact=1` 瘦身 55%）、双轨算力网关、跨集剧集资产圣经、26 套内置模板与 Agent-Remix、外挂 Tela `v0.5.26` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS），以及统一单文件 `.dcut` v2 容器。**
 
-[![当前版本 v2.8.0](https://img.shields.io/badge/版本-v2.8.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
-[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
+[![当前版本 v2.8.1](https://img.shields.io/badge/版本-v2.8.1-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
+[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
 [![MCP 工具 146/146](https://img.shields.io/badge/MCP%20工具-146%2F146%20(5%20分组)-10b981?style=for-the-badge)](#mcp-135-zh)
 [![7 阶段单应用](https://img.shields.io/badge/工作流-7%20阶段%20视频%20%2B%20音乐%20%2B%20非编-f59e0b?style=for-the-badge)](#why-zh)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20缓存%20338.4-8b5cf6?style=for-the-badge)](#benchmarks-zh)
@@ -15,7 +15,7 @@
 
 [![三端 CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[下载 v2.8.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) ·
+[下载 v2.8.1](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) ·
 [启用本地 AI 制片（Tela）](#tela-ai-production-zh) ·
 [AI 实时剪辑演示](#demo-zh) ·
 [30 秒接入智能体（135 MCP）](#quickstart-zh) ·
@@ -109,15 +109,15 @@ DirectCut `v2.0.0` 在架构上严格将**专业剪辑**与**重型生成式 AI 
 
 ## 🚀 快速上手：下载安装包与 30 秒接入 AI（135 MCP）
 
-### 1. 下载 DirectCut `v2.8.0`（Windows x64）
+### 1. 下载 DirectCut `v2.8.1`（Windows x64）
 
 开箱即用，无需另装 Python、无需手动配环境变量——安装包内已随附动态链接的 **FFmpeg 9.1（GNU LGPL v3.0）**、`wgpu_native.dll`、开放声明式 WGSL 特效/转场包、`tela-catalog.json` 元数据清单、30 项离线 CC0 音频资产与 `directcut-cli.exe`（**不含任何 Tela 程序或模型权重**）。
 
 | 分发包 | 适用场景 | 下载入口 |
 |---|---|---|
-| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单快捷方式及 `.room`/`.dcut`/`.dstudio` 关联 | [**`DirectCut-2.8.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)（`169.61 MiB`） |
-| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘或隔离工作站 | [**`DirectCut-2.8.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)（`152.98 MiB`） |
-| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) |
+| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单快捷方式及 `.room`/`.dcut`/`.dstudio` 关联 | [**`DirectCut-2.8.1-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)（`169.61 MiB`） |
+| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘或隔离工作站 | [**`DirectCut-2.8.1-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)（`152.97 MiB`） |
+| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) |
 
 > **关于未签名提示：** 当前 `v2.0.0` Windows 安装包采用开源 `--unsigned` 构建。首次打开如遇 SmartScreen 提示，可核对 `SHA256SUMS.txt` 一致后点击 **更多信息 → 仍要运行**。macOS 与 Linux CI 见 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)。
 

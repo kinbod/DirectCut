@@ -738,6 +738,35 @@ const MusicStageInner: React.FC<MusicStageProps> = ({
     }
   }, [abLoop, currentTime, onNotify, t])
 
+  const formatFriendlyMusicError = useCallback(
+    (rawMsg?: string): string => {
+      const raw = (rawMsg || '').trim()
+      if (!raw) return tRef.current('commonFailed')
+      if (/local music engine is busy/i.test(raw)) {
+        return tRef.current('musicErrEngineBusy')
+      }
+      const jsonIdx = raw.indexOf('{')
+      if (jsonIdx >= 0) {
+        try {
+          const parsed = JSON.parse(raw.slice(jsonIdx)) as Record<string, unknown>
+          const inner =
+            (typeof parsed.message === 'string' && parsed.message.trim()) ||
+            (typeof parsed.error === 'string' && parsed.error.trim()) ||
+            ''
+          if (inner) {
+            if (/local music engine is busy/i.test(inner)) return tRef.current('musicErrEngineBusy')
+            const prefix = raw.slice(0, jsonIdx).replace(/:\s*$/, '').trim()
+            return prefix ? `${prefix}: ${inner}` : inner
+          }
+        } catch {
+          // fall through to clean truncation
+        }
+      }
+      return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw
+    },
+    []
+  )
+
   // ---- Generic busy-guarded MCP action runner ----
   const runMusicAction = useCallback(
     async (
@@ -751,9 +780,8 @@ const MusicStageInner: React.FC<MusicStageProps> = ({
       try {
         const res = await callMusicTool(args)
         if (!res.ok) {
-          const msg = res.error || t('commonFailed')
+          const msg = formatFriendlyMusicError(res.error)
           setFeedback({ text: msg, isError: true })
-          onNotify(msg, true)
           return
         }
         onSuccess?.(res.data, res.updatedRoomJson)
@@ -761,7 +789,7 @@ const MusicStageInner: React.FC<MusicStageProps> = ({
         setBusyAction(null)
       }
     },
-    [busyAction, callMusicTool, onNotify, t]
+    [busyAction, callMusicTool, formatFriendlyMusicError]
   )
 
   // ---- Songbook draft CRUD ----

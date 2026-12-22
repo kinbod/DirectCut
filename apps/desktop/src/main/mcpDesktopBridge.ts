@@ -2464,7 +2464,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.8.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.8.1'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

@@ -6,8 +6,8 @@
 
 **オープンソース・ローカルファーストの一体型 AI 映像制作・専用音楽スタジオ ＆ 4K60 ノンリニア編集単一アプリ —— 7 ステージ統合ワークベンチ（`Ctrl+1–7`）、新搭載・専用音楽制作ページ（明朝歌本キャンバス・AI 作詞＆韻律推敲・定番 8 コード進行 Web Audio 試聴・回転レコード波形プレイヤー・560px スライドオーバー 6 ステム M/S ミキサー / ABC ソフトシンセ / 歌詞同期＆MV ドロワー）、レコード品質 AI MV エンジン（`#142–145`）＆ボーカル VAD アタック吸着 / `Qwen3-ForcedAligner 0.6B`、OFL 思源 SC 4 ジャンルタイポグラフィ＆内蔵フォント管理（`#146`）、5D フォレンジック視覚 QA、ローカル音声・声紋スタジオ、リアル人物光学 WGSL パック、2D 俯瞰ブロッキング、Overnight Batch Hunt、Website Sizzle（`#141`）、インプレイス生成編集（`#140`）、マルチ Agent クルー＆単一 GPU 直列ロック、次世代キャンバス `v2.5`、146 ツール統一 MCP（`:47920` · `?compact=1` 約 55% 削減）、26 テンプレート＋Agent-Remix、外部 Tela `v0.5.26` 全モデル対応、C++20 & WebGPU 4K 145+ FPS（キャッシュ 338+ FPS）、統合単一 `.dcut` v2 コンテナ。**
 
-[![Version v2.8.0](https://img.shields.io/badge/Version-v2.8.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
-[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)
+[![Version v2.8.1](https://img.shields.io/badge/Version-v2.8.1-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
+[![Windows x64](https://img.shields.io/badge/Download-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)
 [![MCP Tools 146/146](https://img.shields.io/badge/MCP%20Tools-146%2F146%20(5%20Groups)-10b981?style=for-the-badge)](#mcp-135-ja)
 [![7-Stage Unified App](https://img.shields.io/badge/Workflow-7--Stage%20Video%20%2B%20Music%20%2B%20NLE-f59e0b?style=for-the-badge)](#why-ja)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20338.4%20Cached-8b5cf6?style=for-the-badge)](#benchmarks-ja)
@@ -15,7 +15,7 @@
 
 [![Cross-Platform CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[v2.8.0 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) ·
+[v2.8.1 をダウンロード](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) ·
 [ローカル AI 制作を有効化（Tela）](#tela-ai-production-ja) ·
 [AI 編集デモ](#demo-ja) ·
 [30 秒セットアップ（135 MCP）](#quickstart-ja) ·
@@ -109,15 +109,15 @@ DirectCut `v2.0.0` は**動画編集**と**大規模生成 AI 推論**を明確�
 
 ## 🚀 クイックスタート：ダウンロード＆30 秒で AI 連携（135 MCP）
 
-### 1. DirectCut `v2.8.0` をダウンロード（Windows x64）
+### 1. DirectCut `v2.8.1` をダウンロード（Windows x64）
 
 Python 環境、手動の FFmpeg 導入、コンパイラは不要です。動的リンクされた **FFmpeg 9.1（GNU LGPL v3.0）**、`wgpu_native.dll`、宣言的 WGSL パッケージ、`tela-catalog.json`、30 種の CC0 音源、`directcut-cli.exe` が同梱されています（**Tela 本体とモデルウェイトは非同梱**）。
 
 | パッケージ | おすすめ用途 | ダウンロード |
 |---|---|---|
-| **Windows x64 インストーラー（NSIS Setup）** | 通常のデスクトップ利用、スタートメニュー登録、`.room`/`.dcut`/`.dstudio` 関連付け | [**`DirectCut-2.8.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)（`169.61 MiB`） |
-| **Windows x64 ポータブル版（Portable）** | インストール不要の単一実行ファイル | [**`DirectCut-2.8.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0)（`152.98 MiB`） |
-| **チェックサム＆更新メタデータ** | バイナリ整合性検証用（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**リリースアセット一覧を見る**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.0) |
+| **Windows x64 インストーラー（NSIS Setup）** | 通常のデスクトップ利用、スタートメニュー登録、`.room`/`.dcut`/`.dstudio` 関連付け | [**`DirectCut-2.8.1-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)（`169.61 MiB`） |
+| **Windows x64 ポータブル版（Portable）** | インストール不要の単一実行ファイル | [**`DirectCut-2.8.1-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1)（`152.97 MiB`） |
+| **チェックサム＆更新メタデータ** | バイナリ整合性検証用（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**リリースアセット一覧を見る**](https://github.com/superfang-119/DirectCut/releases/tag/v2.8.1) |
 
 > **未署名ビルドに関するご注意：** `v2.0.0` Windows インストーラーは現在 `--unsigned` でビルドされています。`SHA256SUMS.txt` でハッシュ照合のうえ、SmartScreen 表示時は **詳細情報 → 実行** を選択してください。macOS / Linux CI は [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml) にあります。
 

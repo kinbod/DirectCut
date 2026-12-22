@@ -48,7 +48,7 @@ const {
   stripAbcChords
 } = await import('../../shared/yue2AbcEngine')
 
-const { MusicStudioManager, DEFAULT_YUE2_HARMONY } = await import('../musicStudioManager')
+const { MusicStudioManager, DEFAULT_YUE2_HARMONY, formatYue2ToolError } = await import('../musicStudioManager')
 const { LOCAL_GPU_HEAVY_TOOLS, shouldAcquireLocalGpuLock } = await import('../gpuSerialMutex')
 
 function makeNative(
@@ -890,5 +890,152 @@ describe('MusicStudioManager & gpuSerialMutex', () => {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
       sb.cleanup()
     }
+  })
+
+  it('resumes paused engine, waits through checking_files/switching stages, and retries transient busy errors cleanly', async () => {
+    const sb = makeSandbox('busy-race-retry')
+    const calls: Array<{ name: string; args: Record<string, unknown> }> = []
+    let resumed = false
+    let pairStatusPolls = 0
+    let aceCreateAttempts = 0
+    const exportedWav = join(sb.dir, 'Busy Retry Song.wav')
+    const validAbc = [
+      'X:1',
+      'T:',
+      'M:4/4',
+      'L:1/16',
+      'Q:1/4=96',
+      'V: Vocal clef=treble name="Vocal Melody" snm="Vocal"',
+      'V: Ins clef=treble name="Ins Melody" snm="Inst."',
+      'K:G',
+      '% verse',
+      'V: Vocal',
+      '"G"g4b4"D"a4g4|',
+      'V: Ins',
+      'Z|',
+      ''
+    ].join('\n')
+
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = []
+      req.on('data', (c) => chunks.push(c as Buffer))
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as {
+          id: number
+          params: { name: string; arguments: Record<string, unknown> }
+        }
+        const { name, arguments: args } = body.params
+        calls.push({ name, args })
+        let isError = false
+        let payload: Record<string, unknown> = { ok: true }
+        if (name === 'studio_status') {
+          payload = { engine: resumed ? { max_seq: 24576 } : null }
+        } else if (name === 'engine_resume') {
+          resumed = true
+          payload = { engine_paused: false }
+        } else if (name === 'music_pair_status') {
+          pairStatusPolls += 1
+          const stages = ['checking_files', 'switching', 'loading', 'ready']
+          payload = { stage: stages[Math.min(pairStatusPolls - 1, stages.length - 1)] }
+        } else if (name === 'song_create') {
+          if (!resumed) {
+            isError = true
+            payload = {
+              id: 'rejected-paused',
+              engine_id: 'acemusic-cpp',
+              status: 'failed',
+              message: 'The local YuE2 engine is paused. Resume it before starting a new task.'
+            }
+          } else {
+            const isAce = (args.music_source as Record<string, unknown>)?.engine === 'acemusic-cpp'
+            if (isAce) {
+              aceCreateAttempts += 1
+              if (aceCreateAttempts <= 2) {
+                isError = true
+                payload = {
+                  id: `rejected-${aceCreateAttempts}`,
+                  engine_id: 'acemusic-cpp',
+                  status: 'failed',
+                  dispatch: 'not_configured',
+                  lyrics: 'SECRET_LYRICS_SHOULD_NOT_LEAK',
+                  message: 'The local music engine is busy.'
+                }
+              } else {
+                payload = { id: 'ace_job_ok', status: 'running', songs: [] }
+              }
+            } else {
+              payload = { id: 'yue_job_ok', status: 'running', songs: [] }
+            }
+          }
+        } else if (name === 'studio_wait') {
+          payload = { done: true, state: { song_jobs: [] } }
+        } else if (name === 'song_job_get') {
+          payload =
+            args.job_id === 'ace_job_ok'
+              ? { status: 'completed', songs: [{ id: 'ace_song_ok' }] }
+              : { status: 'completed', songs: [{ id: 'yue_song_ok' }] }
+        } else if (name === 'library_song_get') {
+          payload = { id: args.song_id, generation_settings: { abc: validAbc } }
+        } else if (name === 'score_check') {
+          payload = { problem: null }
+        } else if (name === 'song_export') {
+          writeFileSync(exportedWav, Buffer.alloc(128))
+          payload = { id: 'export_job_ok' }
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: { isError, content: [{ type: 'text', text: JSON.stringify(payload) }] }
+          })
+        )
+      })
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const addr = server.address() as { port: number }
+    try {
+      const mgr = new MusicStudioManager({
+        env: { DIRECTCUT_TELA_CONFIG_PATH: join(sb.dir, 'tela.json') },
+        retryBackoffMs: [15, 25, 35, 45],
+        pollIntervalMs: 15
+      })
+      mgr.configure({ mcpUrl: `http://127.0.0.1:${addr.port}/mcp`, autoPauseVram: true })
+
+      const res = await mgr.createSong({
+        title: 'Busy Retry Song',
+        enginePreset: 'ace_compose_yue2_render',
+        styleSpec: { genre: 'indie pop', instruments: 'acoustic guitar', mood: 'warm', bpm: 96 },
+        lyrics: '[Verse]\nGardenia breeze',
+        outputDir: sb.dir
+      })
+      assert.equal(res.ok, true)
+      assert.equal(res.wavPath, exportedWav)
+      assert.equal(aceCreateAttempts, 3)
+      assert.ok(pairStatusPolls >= 4, `expected polling through checking_files -> switching -> loading -> ready, got ${pairStatusPolls}`)
+
+      const firstResumeIdx = calls.findIndex((c) => c.name === 'engine_resume')
+      const firstSongCreateIdx = calls.findIndex((c) => c.name === 'song_create')
+      assert.ok(firstResumeIdx >= 0, 'must resume paused engine')
+      assert.ok(firstSongCreateIdx > firstResumeIdx, 'song_create must run after engine_resume settles')
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      sb.cleanup()
+    }
+  })
+
+  it('formats YuE2 tool errors cleanly without leaking lyrics payload', async () => {
+    const clean = formatYue2ToolError('song_create', {
+      id: 'rejected-123',
+      engine_id: 'acemusic-cpp',
+      lyrics: '超长歌词不应该出现在错误弹窗里...',
+      message: 'The local music engine is busy.'
+    })
+    assert.equal(clean, 'YuE2 tool song_create failed (acemusic-cpp): The local music engine is busy.')
+    assert.equal(clean.includes('超长歌词'), false)
+
+    const fallback = formatYue2ToolError('song_create', { blob: 'x'.repeat(500) })
+    assert.ok(fallback.length <= 280)
+    assert.ok(fallback.endsWith('...'))
   })
 })

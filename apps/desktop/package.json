@@ -1,6 +1,6 @@
 {
   "name": "@directcut/desktop",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "private": true,
   "description": "DirectCut Electron Desktop Application",
   "author": "方知微 (@superfang119)",

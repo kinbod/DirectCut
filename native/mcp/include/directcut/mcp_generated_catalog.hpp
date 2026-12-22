@@ -13,11 +13,11 @@
 
 namespace directcut::mcp_ssot {
 
-inline constexpr const char* kSsotVersion = "2.8.0";
+inline constexpr const char* kSsotVersion = "2.8.1";
 inline constexpr std::size_t kSsotMcpToolCount = 146u;
 inline constexpr std::size_t kSsotGroupCount = 5u;
 inline constexpr std::size_t kSsotAliasCount = 14u;
-inline constexpr const char* kSsotSchemaSha256 = "a22da4ba9d7a3eaf14ff85aa70406a52c9d5a323fd09d6e9083ed483ad4dda27";
+inline constexpr const char* kSsotSchemaSha256 = "f09ce86919218fd4e689f39d7dc9c01d470c8d47786c49dfca96d161454fcc3a";
 
 inline constexpr std::array<std::string_view, kSsotGroupCount> kSsotGroups = {
     "edit",

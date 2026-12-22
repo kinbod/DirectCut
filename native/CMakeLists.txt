@@ -2,7 +2,7 @@
 # Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 cmake_minimum_required(VERSION 3.24)
-project(DirectCutNative VERSION 2.8.0 LANGUAGES C CXX)
+project(DirectCutNative VERSION 2.8.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

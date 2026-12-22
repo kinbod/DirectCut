@@ -222,6 +222,10 @@ export interface MusicStudioManagerOptions {
   fetchFn?: typeof fetch
   /** 静默启动后轮询超时毫秒数，默认 30000 */
   startupTimeoutMs?: number
+  /** song_create 瞬态 busy 退避毫秒序列（默认 [800, 1500, 2500, 4000]） */
+  retryBackoffMs?: number[]
+  /** 引擎唤醒/切模轮询间隔毫秒数（默认 350） */
+  pollIntervalMs?: number
 }
 
 function isDisabledSentinel(val: string | undefined): boolean {
@@ -365,6 +369,27 @@ function pickNumber(obj: Record<string, unknown> | undefined | null, keys: strin
   return undefined
 }
 
+const TRANSIENT_BUSY_RE = /local music engine is busy|engine is busy|currently switching|still loading/i
+const ENGINE_PAUSED_RE = /engine is paused/i
+const TERMINAL_PAIR_STAGES = new Set(['ready', 'idle', 'unloaded', 'error', 'failed'])
+
+export function formatYue2ToolError(toolName: string, errPayload: Record<string, unknown>): string {
+  const msg = pickString(errPayload, ['message', 'error', 'detail', 'text'])
+  const engine = pickString(errPayload, ['engine_id', 'engine'])
+  if (msg) {
+    const clean = msg.length > 240 ? `${msg.slice(0, 237)}...` : msg
+    return `YuE2 tool ${toolName} failed${engine ? ` (${engine})` : ''}: ${clean}`
+  }
+  let compact = ''
+  try {
+    compact = JSON.stringify(errPayload)
+  } catch {
+    compact = String(errPayload)
+  }
+  if (compact.length > 240) compact = `${compact.slice(0, 237)}...`
+  return `YuE2 tool ${toolName} failed: ${compact}`
+}
+
 function extractLrcText(payload: Record<string, unknown>): string {
   const direct = pickString(payload, ['enhanced_lrc', 'enhancedLrc', 'lrc', 'karaoke_lrc', 'karaokeLrc', 'lyrics_lrc'])
   if (direct) return direct
@@ -422,6 +447,8 @@ export class MusicStudioManager {
   private readonly resolveFfmpegPathFn?: () => string | undefined
   private readonly fetchFn: typeof fetch
   private readonly startupTimeoutMs: number
+  private readonly retryBackoffMs: number[]
+  private readonly pollIntervalMs: number
   private memoryConfigOverride: Yue2ConfigPatch | null = null
   private rpcSeq = 0
 
@@ -430,6 +457,8 @@ export class MusicStudioManager {
     this.resolveFfmpegPathFn = opts?.resolveFfmpegPath
     this.fetchFn = opts?.fetchFn ?? globalThis.fetch
     this.startupTimeoutMs = opts?.startupTimeoutMs ?? 30_000
+    this.retryBackoffMs = opts?.retryBackoffMs ?? [800, 1500, 2500, 4000]
+    this.pollIntervalMs = Math.max(10, opts?.pollIntervalMs ?? 350)
   }
 
   /** 按严格优先级解析 YuE2 配置与隔离状态 */
@@ -749,7 +778,7 @@ export class MusicStudioManager {
       const result = (rpc.result ?? {}) as Record<string, unknown>
       if (result.isError === true) {
         const errPayload = extractMcpContentObject(result)
-        throw new Error(`YuE2 tool ${toolName} failed: ${JSON.stringify(errPayload)}`)
+        throw new Error(formatYue2ToolError(toolName, errPayload))
       }
       return extractMcpContentObject(result)
     } finally {
@@ -758,7 +787,8 @@ export class MusicStudioManager {
   }
 
   /** 探测 MCP 在线状态；未在线且存在 YuE2-Studio.exe 时静默 --headless 拉起并等待就绪 */
-  async ensureStudioRunning(): Promise<Record<string, unknown>> {
+  async ensureStudioRunning(opts?: { resumeLocalEngine?: boolean }): Promise<Record<string, unknown>> {
+    const resumeLocalEngine = opts?.resumeLocalEngine !== false
     const res = this.resolveConfig()
     if (res.isolated) {
       throw new Error('YuE2 Studio bridge is isolated (DIRECTCUT_YUE2_CONFIG_PATH=none).')
@@ -776,9 +806,23 @@ export class MusicStudioManager {
     }
 
     const resumeIfNeeded = async (st: Record<string, unknown>): Promise<Record<string, unknown>> => {
-      if (!shouldResume(st)) return st
+      if (!resumeLocalEngine || !shouldResume(st)) return st
       try {
         await this.callYue2Mcp('engine_resume', {}, 30_000)
+        // Wait until YuE2 finishes reloading weights so an immediate song_create won't hit "engine is busy"
+        const deadline = Date.now() + 30_000
+        while (Date.now() < deadline) {
+          await new Promise<void>((r) => setTimeout(r, this.pollIntervalMs))
+          try {
+            const cur = await this.callYue2Mcp('studio_status', {}, 3000)
+            if (!shouldResume(cur)) {
+              await this.waitForMusicPairReady(30_000)
+              return cur
+            }
+          } catch {
+            // keep polling briefly
+          }
+        }
       } catch {
         // non-fatal best-effort resume for older Studio builds
       }
@@ -945,8 +989,10 @@ export class MusicStudioManager {
   }
 
   async engineResume(): Promise<Record<string, unknown>> {
-    await this.ensureStudioRunning()
-    return this.callYue2Mcp('engine_resume', {}, 30_000)
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
+    const res = await this.callYue2Mcp('engine_resume', {}, 30_000)
+    await this.waitForMusicPairReady(15_000)
+    return res
   }
 
   /** 卸载空闲 ACE/MiniMax/AudioCpp 切模显存（自动回查活跃 pair 以满足 music_source 必填契约） */
@@ -1119,7 +1165,7 @@ export class MusicStudioManager {
       }
     }
 
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
     try {
       const raw = await this.callYue2Mcp('music_recipe_install', { engine, model }, 65_000)
       return {
@@ -1177,17 +1223,88 @@ export class MusicStudioManager {
     return raw
   }
 
+  private async waitForMusicPairReady(maxWaitMs = 45_000): Promise<void> {
+    const deadline = Date.now() + maxWaitMs
+    while (Date.now() < deadline) {
+      let st: Record<string, unknown>
+      try {
+        st = await this.callYue2Mcp('music_pair_status', {}, 5_000)
+      } catch {
+        return
+      }
+      const stage = (pickString(st, ['stage', 'state', 'status']) || '').toLowerCase()
+      // Only terminal stages are safe; any transitional stage (e.g. checking_files, switching,
+      // loading, starting, unloading, preparing, busy) must finish before song_create.
+      if (!stage || TERMINAL_PAIR_STAGES.has(stage)) {
+        return
+      }
+      await new Promise<void>((r) => setTimeout(r, this.pollIntervalMs))
+    }
+  }
+
   private async trySelectPair(musicSource: Record<string, unknown>, strict = false): Promise<void> {
     const normalized = this.normalizeMusicSource(musicSource) ?? musicSource
-    try {
-      await this.callYue2Mcp('music_pair_select', { music_source: normalized }, 30_000)
-    } catch (err) {
-      if (strict) {
+    const selectBackoff = this.retryBackoffMs.slice(0, 2)
+    for (let attempt = 0; attempt <= selectBackoff.length; attempt += 1) {
+      try {
+        await this.callYue2Mcp('music_pair_select', { music_source: normalized }, 30_000)
+        await this.waitForMusicPairReady(45_000)
+        return
+      } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
-        throw new Error(`Failed to select music source ${JSON.stringify(normalized)}: ${msg}`)
+        if (TRANSIENT_BUSY_RE.test(msg) && attempt < selectBackoff.length) {
+          await this.waitForMusicPairReady(30_000)
+          await new Promise<void>((r) => setTimeout(r, selectBackoff[attempt]))
+          continue
+        }
+        if (strict) {
+          throw new Error(`Failed to select music source ${JSON.stringify(normalized)}: ${msg}`)
+        }
+        // older YuE2 Studio versions may not implement music_pair_select
+        return
       }
-      // older YuE2 Studio versions may not implement music_pair_select
     }
+  }
+
+  private async callSongCreateWithRetry(
+    args: Record<string, unknown>,
+    timeoutMs = 65_000
+  ): Promise<Record<string, unknown>> {
+    const backoffMs = this.retryBackoffMs
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= backoffMs.length; attempt += 1) {
+      try {
+        const res = await this.callYue2Mcp('song_create', args, timeoutMs)
+        const status = (pickString(res, ['status', 'phase']) || '').toLowerCase()
+        const errMsg = pickString(res, ['message', 'error', 'detail']) || ''
+        if (status === 'failed' && (TRANSIENT_BUSY_RE.test(errMsg) || ENGINE_PAUSED_RE.test(errMsg))) {
+          if (attempt < backoffMs.length) {
+            if (ENGINE_PAUSED_RE.test(errMsg)) {
+              await this.ensureStudioRunning({ resumeLocalEngine: true })
+            }
+            await this.waitForMusicPairReady(30_000)
+            await new Promise<void>((r) => setTimeout(r, backoffMs[attempt]))
+            continue
+          }
+          throw new Error(formatYue2ToolError('song_create', res))
+        }
+        return res
+      } catch (err) {
+        lastErr = err
+        const msg = err instanceof Error ? err.message : String(err)
+        const isPaused = ENGINE_PAUSED_RE.test(msg)
+        const isBusy = TRANSIENT_BUSY_RE.test(msg)
+        if ((!isBusy && !isPaused) || attempt >= backoffMs.length) {
+          throw err
+        }
+        if (isPaused) {
+          await this.ensureStudioRunning({ resumeLocalEngine: true })
+        }
+        await this.waitForMusicPairReady(30_000)
+        await new Promise<void>((r) => setTimeout(r, backoffMs[attempt]))
+      }
+    }
+    throw lastErr
   }
 
   private async resolveUnloadTarget(musicSource?: Record<string, unknown>): Promise<Record<string, unknown> | null> {
@@ -1213,6 +1330,7 @@ export class MusicStudioManager {
       const target = await this.resolveUnloadTarget(musicSource)
       if (!target) return false
       await this.callYue2Mcp('music_pair_unload', { music_source: target }, 15_000)
+      await this.waitForMusicPairReady(15_000)
       return true
     } catch {
       return false
@@ -1255,7 +1373,7 @@ export class MusicStudioManager {
 
   /** 独立写谱（不渲染音频） */
   async composeScore(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: true })
     const started = await this.callYue2Mcp('score_compose', args, 65_000)
     const jobId = pickString(started, ['job_id', 'jobId'])
     if (jobId) {
@@ -1267,7 +1385,7 @@ export class MusicStudioManager {
 
   /** SheetSage2 录音扒谱转 ABC */
   async transcribeScore(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
     const started = await this.callYue2Mcp('score_transcribe', args, 65_000)
     const jobId = pickString(started, ['job_id', 'jobId'])
     if (jobId) {
@@ -1279,7 +1397,7 @@ export class MusicStudioManager {
 
   /** Apollo 高频修复 */
   async restoreAudio(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
     const started = await this.callYue2Mcp('restore_start', args, 65_000)
     const jobId = pickString(started, ['job_id', 'jobId'])
     if (jobId) {
@@ -1328,7 +1446,9 @@ export class MusicStudioManager {
           ? compiledEmptyLyrics || '[Intro]\n\n[Verse]\n\n[Bridge]\n\n[Outro]\n'
           : ''
 
-    await this.ensureStudioRunning()
+    // YuE2 Studio v6 requires the local engine not to be paused before ANY song_create
+    // (including acemusic-cpp / hotstep), so resume and wait for pair readiness up front.
+    await this.ensureStudioRunning({ resumeLocalEngine: true })
 
     const title = req.title?.trim() || (instrumental ? 'DirectCut Instrumental' : 'DirectCut Song')
 
@@ -1381,8 +1501,7 @@ export class MusicStudioManager {
           if (req.keyscale) composeParams.keyscale = req.keyscale
           if (req.timesignature) composeParams.timesignature = req.timesignature
         }
-        const aceCreated = await this.callYue2Mcp(
-          'song_create',
+        const aceCreated = await this.callSongCreateWithRetry(
           {
             title: `${title} (ACE Draft Score)`,
             style: finalStyle,
@@ -1433,6 +1552,7 @@ export class MusicStudioManager {
       if (!activeAbc && !allowFallback) {
         throw new Error('ACE Music V1 Flash returned an empty ABC score. Pass allowFallback:true to continue without ABC or supply abc explicitly.')
       }
+      await this.ensureStudioRunning({ resumeLocalEngine: true })
       await this.trySelectPair(musicSourceUsed, !allowFallback)
       pipelineStages.push('yue2_render')
     } else if (preset === 'ace_flash') {
@@ -1458,6 +1578,7 @@ export class MusicStudioManager {
       pipelineStages.push('acestep_render')
     } else {
       musicSourceUsed = req.musicSource ?? { kind: 'local' }
+      await this.trySelectPair(musicSourceUsed, false)
       pipelineStages.push('yue2_render')
     }
 
@@ -1517,7 +1638,7 @@ export class MusicStudioManager {
     }
     if (typeof req.seed === 'number' && Number.isFinite(req.seed)) createArgs.seed = req.seed
 
-    const created = await this.callYue2Mcp('song_create', createArgs, 65_000)
+    const created = await this.callSongCreateWithRetry(createArgs, 65_000)
     const jobId = pickString(created, ['job_id', 'jobId', 'id'])
     let songId = pickString(created, ['song_id', 'songId'])
 
@@ -1774,7 +1895,7 @@ export class MusicStudioManager {
     }
 
     // engine === 'htdemucs_6stems'
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
     const imported = await this.callYue2Mcp('library_import_audio', { path: resolvedInput }, 60_000)
     const songId = pickString(imported, ['song_id', 'songId', 'id'])
     if (!songId) {
@@ -2117,7 +2238,7 @@ export class MusicStudioManager {
     }
 
     // 路径 2：YuE2 Studio MCP karaoke_make（CJK 自动锁定 crisperwhisper-turbo）
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
 
     const curSettings = await this.callYue2Mcp('karaoke_settings_get', {}, 15_000)
     const curProvider = (pickString(curSettings, ['provider', 'backend', 'model']) || '').toLowerCase()
@@ -2203,7 +2324,7 @@ export class MusicStudioManager {
 
   /** 原始 YuE2 MCP 透传 */
   async rawMcp(toolName: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    await this.ensureStudioRunning()
+    await this.ensureStudioRunning({ resumeLocalEngine: false })
     return this.callYue2Mcp(toolName, args, 65_000)
   }
 }

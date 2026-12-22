@@ -1,4 +1,4 @@
-# 总结文档索引（`DirectCut v2.8.0`）
+# 总结文档索引（`DirectCut v2.8.1`）
 
 ## 已完成
 - [01-Phase0骨架搭建与WGSL首测复盘.md](01-Phase0骨架搭建与WGSL首测复盘.md) — Phase 0 真机编译、WGSL 像素真值测试与 Electron 构建复盘
@@ -37,6 +37,7 @@
 - [34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md](34-DirectCut-v2.3.0-片场智能闭环三件套升级总结.md) — **`DirectCut v2.3.0` 片场智能闭环三件套升级总结**：`#140 timeline_generative_edit` 时间轴原地生成、静默镜头清洗与 6 维 Take 排分器、Spend Desk 预算熔断 / 本地 ETA 预测 / 白话报错解释器，SSOT `140/140`（`studio[37]`）
 - [35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md](35-DirectCut-v2.4.0-四大片场与破圈收官模块升级总结.md) — **`DirectCut v2.4.0` 四大片场与破圈收官模块升级总结**：2D 俯视走位与 12 套经典场记机位覆盖、Overnight Batch Hunt 夜间挂机选片与晨报、色彩中值拉齐/BGM 小节对齐/FCP7·EDL·ZIP 交换导出、`#141 build_website_sizzle` 与 5 套算力预设，SSOT `141/141`（`studio[38]`）
 - [36-DirectCut-v2.8.0-独立音乐制作工作台页面升级总结.md](36-DirectCut-v2.8.0-独立音乐制作工作台页面升级总结.md) — **`DirectCut v2.8.0` 独立音乐制作工作台页面升级总结**：升级 7 阶段一级 `stage-music`（`Ctrl+7`、零 Tela 拦截）、方案 B 极简中心思源宋体歌本画布 + 底部编曲和弦浮层 + 右侧黑胶声波与 560px 分轨/乐谱/MV 侧滑抽屉、纯 TS 词曲/押韵/和弦引擎与歌本作品库持久化，SSOT 零膨胀维持 `146/146`（验收见 [测试 54](../测试/54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md)）
+- [37-DirectCut-v2.8.1-音乐引擎切换竞态热修总结.md](37-DirectCut-v2.8.1-音乐引擎切换竞态热修总结.md) — **`DirectCut v2.8.1` 音乐引擎切换竞态热修总结**：根治 `YuE2 Studio` `engine_pause` 唤醒与跨引擎 `music_pair_select`（`checking_files` 等中间态）并发抢跑触发 `The local music engine is busy.` 竞态，新增终态白名单等待与指数退避自愈、剥离歌词大 JSON 并消除前端双红框叠加
 
 ## 未完成
-- `DirectCut v2.8.0` 独立音乐制作工作台页面与全栈 11 大双轨门禁已全部收口；后续多卡并行调度与下一里程碑演进将按序沉淀。
+- `DirectCut v2.8.1` 热修与全栈双轨门禁已收口；后续多卡并行调度与下一里程碑演进将按序沉淀。
