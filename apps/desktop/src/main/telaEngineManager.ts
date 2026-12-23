@@ -35,7 +35,9 @@ import { inflateRawSync } from 'node:zlib'
 import {
   ALL_CAPABILITIES_DISABLED,
   CAPABILITY_IDS,
+  VRAM_TIER_PRESETS,
   createDefaultNetworkSettings,
+  createDefaultTelaRuntimePrefs,
   makeModelFileKey,
   type AdoptScanEntry,
   type AdoptScanResult,
@@ -67,8 +69,10 @@ import {
   type TelaModelSubdir,
   type TelaReleaseAsset,
   type TelaReleaseEntry,
+  type TelaRuntimePrefs,
   type TelaVersionEntry,
-  type TelaVersionListItem
+  type TelaVersionListItem,
+  type VramTierPresetId
 } from '../shared/telaEngineTypes'
 import {
   computeFileSha256,
@@ -609,6 +613,48 @@ export class TelaEngineManager {
     this.downloadEngine.updateNetworkSettings(this.config.network)
     this.saveConfigToDisk()
     return { ...this.config.network }
+  }
+
+  /** 更新低显存四档、--spill-dir、老版量化 VAE 保护与参考图 1024px 预缩偏好（落盘 tela.json 供 C++ 侧秒读） */
+  updateRuntimePrefs(patch: Partial<TelaRuntimePrefs>): TelaRuntimePrefs {
+    const cur = this.config.runtime ?? createDefaultTelaRuntimePrefs()
+    const next: TelaRuntimePrefs = {
+      ...cur,
+      ...(patch.vramTierPreset !== undefined ? { vramTierPreset: patch.vramTierPreset } : {}),
+      ...(patch.vramBudget !== undefined ? { vramBudget: String(patch.vramBudget).trim() || 'auto' } : {}),
+      ...(patch.spillDir !== undefined ? { spillDir: String(patch.spillDir).trim() ? resolve(String(patch.spillDir).trim()) : '' } : {}),
+      ...(patch.videoVaeQuant !== undefined ? { videoVaeQuant: String(patch.videoVaeQuant).trim() } : {}),
+      ...(typeof patch.autoDownscaleRefs1024 === 'boolean' ? { autoDownscaleRefs1024: patch.autoDownscaleRefs1024 } : {}),
+      ...(typeof patch.allowLowVramSpectral === 'boolean' ? { allowLowVramSpectral: patch.allowLowVramSpectral } : {})
+    }
+    this.config.runtime = next
+    this.saveConfigToDisk()
+    return { ...next }
+  }
+
+  /** 一键应用消费级显卡分档抄作业预设（6-8G / 12-16G / 24G / 32G+） */
+  applyVramTierPreset(presetId: VramTierPresetId, spillDirOverride?: string): TelaRuntimePrefs {
+    if (presetId === 'auto') {
+      return this.updateRuntimePrefs({
+        vramTierPreset: 'auto',
+        vramBudget: 'auto',
+        videoVaeQuant: '',
+        allowLowVramSpectral: false,
+        ...(spillDirOverride !== undefined ? { spillDir: spillDirOverride } : {})
+      })
+    }
+    const spec = VRAM_TIER_PRESETS.find((p) => p.id === presetId)
+    if (!spec) {
+      throw new Error(`Unknown VRAM tier preset: ${presetId}`)
+    }
+    return this.updateRuntimePrefs({
+      vramTierPreset: spec.id,
+      vramBudget: spec.vramBudget,
+      videoVaeQuant: spec.videoVaeQuant,
+      allowLowVramSpectral: spec.allowLowVramSpectral,
+      autoDownscaleRefs1024: spec.autoDownscaleRefs1024,
+      ...(spillDirOverride !== undefined ? { spillDir: spillDirOverride } : {})
+    })
   }
 
   /** 更新 Agent 发起下载需弹窗确认的体积阈值（GB） */
@@ -2051,6 +2097,10 @@ export class TelaEngineManager {
         ...safeNetwork,
         hasHfToken: Boolean(hfToken && hfToken.trim())
       },
+      runtime: {
+        ...createDefaultTelaRuntimePrefs(),
+        ...(this.config.runtime || {})
+      },
       acceptedLicenses: { ...this.config.acceptedLicenses },
       agentConfirmThresholdGb: this.config.agentConfirmThresholdGb
     }
@@ -2114,6 +2164,10 @@ export class TelaEngineManager {
         network: {
           ...createDefaultNetworkSettings(),
           ...(raw.network && typeof raw.network === 'object' ? raw.network : {})
+        },
+        runtime: {
+          ...createDefaultTelaRuntimePrefs(),
+          ...(raw.runtime && typeof raw.runtime === 'object' ? raw.runtime : {})
         },
         acceptedLicenses:
           raw.acceptedLicenses && typeof raw.acceptedLicenses === 'object' ? { ...raw.acceptedLicenses } : {},

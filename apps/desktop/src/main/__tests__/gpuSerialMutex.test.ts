@@ -2,9 +2,10 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
-import { dirname, extname, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -103,5 +104,47 @@ describe('GpuSerialMutex (v2.2.0 single-GPU serial gate)', () => {
       { pollIntervalMs: 20, maxWaitMs: 500 }
     )
     assert.equal(polls, 3)
+  })
+
+  it('coordinates cross-process OS lock file and automatically recovers stale dead PIDs', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'dc-gpu-lock-'))
+    const lockFile = join(tmpDir, 'gpu_serial.lock')
+    try {
+      // Pre-seed a stale lock file referencing a non-existent PID
+      writeFileSync(lockFile, JSON.stringify({ pid: 99999999, holder: 'crashed-proc', acquiredAt: 1 }), 'utf-8')
+      const m1 = new GpuSerialMutex({ concurrency: 1, lockFilePath: lockFile, fileLockPollMs: 15 })
+      const m2 = new GpuSerialMutex({ concurrency: 1, lockFilePath: lockFile, fileLockPollMs: 15 })
+      let active = 0
+      let maxActive = 0
+      const trace: string[] = []
+      await Promise.all([
+        m1.runExclusive({ holder: 'proc-1', tool: 'render_shot_draft' }, async () => {
+          active += 1
+          maxActive = Math.max(maxActive, active)
+          trace.push('p1:start')
+          assert.equal(existsSync(lockFile), true)
+          await new Promise((r) => setTimeout(r, 40))
+          trace.push('p1:end')
+          active -= 1
+        }),
+        (async () => {
+          await new Promise((r) => setTimeout(r, 10))
+          await m2.runExclusive({ holder: 'proc-2', tool: 'export' }, async () => {
+            active += 1
+            maxActive = Math.max(maxActive, active)
+            trace.push('p2:start')
+            await new Promise((r) => setTimeout(r, 20))
+            trace.push('p2:end')
+            active -= 1
+          })
+        })()
+      ])
+      assert.equal(maxActive, 1)
+      assert.deepEqual(trace, ['p1:start', 'p1:end', 'p2:start', 'p2:end'])
+      assert.equal(existsSync(lockFile), false)
+      assert.equal(m1.getSnapshot().lockFilePath, lockFile)
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 })

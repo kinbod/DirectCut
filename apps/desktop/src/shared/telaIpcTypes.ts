@@ -24,8 +24,10 @@ import type {
   TelaCudaVariant,
   TelaLocalConfig,
   TelaModelSubdir,
+  TelaRuntimePrefs,
   TelaVersionEntry,
-  TelaVersionListItem
+  TelaVersionListItem,
+  VramTierPresetId
 } from './telaEngineTypes'
 
 /** Agent 通过 `manage_engine` 触发的 >阈值或未确认许可弹窗请求 */
@@ -103,6 +105,8 @@ export interface TelaConfigPatch {
   extraModelDirs?: string[]
   network?: Partial<NetworkSettings>
   agentConfirmThresholdGb?: number
+  runtime?: Partial<TelaRuntimePrefs>
+  vramTierPreset?: VramTierPresetId
 }
 
 /** 接管已有 `tela.exe` 结果 */

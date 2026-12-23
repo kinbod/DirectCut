@@ -3,7 +3,12 @@
 
 import http from 'http'
 import { randomUUID } from 'crypto'
-import { MCP_SSOT_TOOLS, MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
+import {
+  MCP_SSOT_TOOLS,
+  MCP_SSOT_TOOL_COUNT,
+  MCP_SSOT_TOOL_MAP,
+  resolveMcpToolAlias
+} from '../shared/mcpGeneratedCatalog'
 import type {
   MagicDagTask,
   MagicGhostClip,
@@ -43,6 +48,31 @@ export type {
 
 const MCP_EDIT_ONLY_GROUPS = 'edit,media,export,system'
 const MCP_EDIT_ONLY_TOOL_COUNT = MCP_SSOT_TOOLS.filter((t) => t.group !== 'studio').length
+
+/**
+ * Checks whether `toolName` (including legacy aliases) is permitted under an explicit `?groups=...` query scope.
+ * Returns null if allowed, or the resolved tool group name if denied.
+ */
+function checkGroupScopeDenied(toolName: string, groupsQuery: string): { denied: boolean; toolGroup: string } {
+  const raw = groupsQuery.trim().toLowerCase()
+  if (!raw || raw === 'all' || raw === '*') return { denied: false, toolGroup: '' }
+  const allowed = new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  )
+  if (allowed.size === 0 || allowed.has('all') || allowed.has('*')) {
+    return { denied: false, toolGroup: '' }
+  }
+  const canonical = resolveMcpToolAlias(toolName)?.targetName || toolName
+  const meta = (MCP_SSOT_TOOL_MAP as Record<string, { group?: string } | undefined>)[canonical]
+  if (!meta?.group) {
+    // Unknown tool names are left to standard JSON-RPC validation downstream
+    return { denied: false, toolGroup: '' }
+  }
+  return { denied: !allowed.has(meta.group.toLowerCase()), toolGroup: meta.group }
+}
 
 export interface McpClientInfo {
   id: string
@@ -526,6 +556,7 @@ export class DesktopMcpServer {
     const parsedUrl = new URL(rawUrl, 'http://127.0.0.1')
     const draftToken = parsedUrl.searchParams.get('draft') || ''
     const groupsQuery = parsedUrl.searchParams.get('groups') || ''
+    const clientQuery = (parsedUrl.searchParams.get('client') || '').trim().slice(0, 64)
     const incAliasesRaw = (parsedUrl.searchParams.get('include_aliases') || '').trim().toLowerCase()
     const includeAliasesQuery = incAliasesRaw === '1' || incAliasesRaw === 'true' || incAliasesRaw === 'yes'
     const compactRaw = (parsedUrl.searchParams.get('compact') || '').trim().toLowerCase()
@@ -561,18 +592,22 @@ export class DesktopMcpServer {
       sessionId = randomUUID().toUpperCase()
       const params = (parsed?.params as Record<string, unknown>) || {}
       const info = (params.clientInfo as Record<string, unknown>) || {}
-      clientName = normalizeClientName(typeof info.name === 'string' ? info.name : 'Agent')
+      clientName = clientQuery || normalizeClientName(typeof info.name === 'string' ? info.name : 'Agent')
       this.clients.set(sessionId, { id: sessionId, name: clientName, lastSeen: Date.now(), calls: 0 })
       this.pruneClientsIfNeeded()
     } else if (sessionId) {
       const existing = this.clients.get(sessionId)
       if (existing) {
         existing.lastSeen = Date.now()
-        clientName = existing.name
+        clientName = clientQuery || existing.name
+        if (clientQuery && existing.name !== clientQuery) existing.name = clientQuery
       } else if (!draftToken) {
-        this.clients.set(sessionId, { id: sessionId, name: 'Agent', lastSeen: Date.now(), calls: 0 })
+        clientName = clientQuery || 'Agent'
+        this.clients.set(sessionId, { id: sessionId, name: clientName, lastSeen: Date.now(), calls: 0 })
         this.pruneClientsIfNeeded()
       }
+    } else if (clientQuery) {
+      clientName = clientQuery
     }
     if (draftToken && clientName === 'Agent') {
       const owner = this.draftOwners.get(draftToken)
@@ -585,6 +620,39 @@ export class DesktopMcpServer {
       const params = (parsed?.params as Record<string, unknown>) || {}
       toolName = typeof params.name === 'string' ? params.name : ''
       toolArgs = (params.arguments as Record<string, unknown>) || {}
+    }
+
+    // Hard server-side ?groups= enforcement on tools/call so scoped crew desks cannot bypass tool restrictions
+    if (method === 'tools/call' && toolName && groupsQuery) {
+      const scopeCheck = checkGroupScopeDenied(toolName, groupsQuery)
+      if (scopeCheck.denied) {
+        this.logs.unshift({
+          time: Date.now(),
+          client: clientName,
+          method,
+          tool: toolName,
+          ok: false
+        })
+        if (this.logs.length > 30) this.logs.length = 30
+        this.emitStatus()
+        const deniedResp = JSON.stringify({
+          jsonrpc: '2.0',
+          id: parsed?.id ?? null,
+          error: {
+            code: -32003,
+            message: `GROUP_SCOPE_DENIED: Tool "${toolName}" (group "${scopeCheck.toolGroup}") is not permitted for scoped endpoint groups="${groupsQuery}".`
+          }
+        })
+        const deniedHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          'Content-Length': String(Buffer.byteLength(deniedResp, 'utf8')),
+          Connection: 'close'
+        }
+        if (sessionId) deniedHeaders['Mcp-Session-Id'] = sessionId
+        res.writeHead(200, deniedHeaders)
+        res.end(deniedResp)
+        return
+      }
     }
 
     // Desktop-exclusive / bidirectional Electron tool interception (tabs, shortcuts, updater, magic config, crew/notes, spend/eta)

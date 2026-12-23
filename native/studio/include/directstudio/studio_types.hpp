@@ -209,6 +209,7 @@ struct TelaConfig {
     std::string models_dir;
     std::string comfyui_models_dir;
     std::string output_dir;
+    std::string spill_dir; // 低显存 6G-8G 卡 NVMe 流式卸载目录（--spill-dir），仅存本机 tela.json
     std::vector<std::string> extra_model_dirs;
     std::map<std::string, std::string> registered_files;
     // 打开旧版 .dstudio 时检测到的绝对路径（供界面提示导入本机配置，保存时自动剥离）
@@ -256,6 +257,10 @@ struct TelaConfig {
 
     // 工程级偏好（唯一持久化进 .dstudio 的字段）
     std::string vram_budget = "auto";
+    std::string vram_tier_preset = "auto"; // auto | vram_6_8g | vram_12_16g | vram_24g | vram_32g_plus
+    std::string video_vae_quant;           // 空=自动检测老版量化 VAE，或显式 "int8:bf16" / "fp16"
+    bool auto_downscale_refs_1024 = true;  // 投喂 tela 前自动将参考图预缩至长边 <= 1024px（16px 对齐）
+    bool allow_low_vram_spectral = false;  // 低显存抽卡期（Draft）受控开启 --spectral on
     bool preload_codecs = true;
     int default_serve_port = 18781;
     std::string preview_mode = "on";     // off | auto | on

@@ -1,6 +1,9 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import type { GpuLockEntry, GpuLockSnapshot } from '../shared/agentCrewTypes'
 
 /**
@@ -172,28 +175,102 @@ interface InternalWaiter {
 }
 
 const DEFAULT_TIMEOUT_MS = 1_800_000
+const DEFAULT_FILE_LOCK_POLL_MS = 220
+
+function resolveDefaultGpuLockFilePath(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env.DIRECTCUT_GPU_LOCK_FILE?.trim()
+  if (raw) {
+    const low = raw.toLowerCase()
+    if (low === 'none' || low === 'off' || low === 'disabled') return ''
+    return resolve(raw)
+  }
+  const telaIso = (env.DIRECTCUT_TELA_CONFIG_PATH || '').trim().toLowerCase()
+  if (telaIso === 'none' || telaIso === 'off' || telaIso === 'disabled') {
+    return ''
+  }
+  return join(homedir(), '.directcut', 'gpu_serial.lock')
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    return code === 'EPERM'
+  }
+}
+
+function parseLockFileOwnerPid(lockPath: string): { holder: string; pid: number; timestampMs: number } | null {
+  try {
+    const raw = readFileSync(lockPath, 'utf-8').trim()
+    if (!raw) return null
+    if (raw.startsWith('{')) {
+      const obj = JSON.parse(raw) as Record<string, unknown>
+      const pid = typeof obj.pid === 'number' ? obj.pid : Number.parseInt(String(obj.pid ?? ''), 10)
+      const ts = typeof obj.acquiredAt === 'number' ? obj.acquiredAt : Number.parseFloat(String(obj.timestampMs ?? '0'))
+      return {
+        holder: typeof obj.holder === 'string' ? obj.holder : '',
+        pid: Number.isFinite(pid) ? pid : -1,
+        timestampMs: Number.isFinite(ts) ? (ts < 1e12 ? ts * 1000 : ts) : 0
+      }
+    }
+    const parts = raw.split('|')
+    if (parts.length < 2) return null
+    const pid = Number.parseInt(parts[1], 10)
+    const ts = parts.length >= 4 ? Number.parseFloat(parts[3]) : Number.parseFloat(parts[2] || '0')
+    return {
+      holder: parts[0] || '',
+      pid: Number.isFinite(pid) ? pid : -1,
+      timestampMs: Number.isFinite(ts) ? (ts < 1e12 ? ts * 1000 : ts) : 0
+    }
+  } catch {
+    return null
+  }
+}
+
+export interface GpuSerialMutexOptions {
+  concurrency?: number
+  lockFilePath?: string | null
+  fileLockPollMs?: number
+}
 
 export class GpuSerialMutex {
   readonly concurrency: number
+  readonly lockFilePath: string
+  private readonly fileLockPollMs: number
   private activeMap = new Map<string, GpuLockEntry>()
   private waiters: InternalWaiter[] = []
   private seq = 0
   private listeners = new Set<(snap: GpuLockSnapshot) => void>()
 
-  constructor(concurrency?: number) {
+  constructor(concurrencyOrOpts?: number | GpuSerialMutexOptions, extraOpts?: Omit<GpuSerialMutexOptions, 'concurrency'>) {
+    const opts: GpuSerialMutexOptions =
+      typeof concurrencyOrOpts === 'number'
+        ? { concurrency: concurrencyOrOpts, ...(extraOpts || {}) }
+        : concurrencyOrOpts || {}
     const envRaw = Number.parseInt(process.env.DIRECTCUT_GPU_CONCURRENCY || '1', 10)
     const fallback = Number.isFinite(envRaw) && envRaw >= 1 ? envRaw : 1
     this.concurrency =
-      typeof concurrency === 'number' && Number.isFinite(concurrency) && concurrency >= 1
-        ? Math.floor(concurrency)
+      typeof opts.concurrency === 'number' && Number.isFinite(opts.concurrency) && opts.concurrency >= 1
+        ? Math.floor(opts.concurrency)
         : fallback
+    this.lockFilePath =
+      opts.lockFilePath === null || opts.lockFilePath === ''
+        ? ''
+        : typeof opts.lockFilePath === 'string'
+          ? resolve(opts.lockFilePath)
+          : resolveDefaultGpuLockFilePath()
+    this.fileLockPollMs = Math.max(25, opts.fileLockPollMs ?? DEFAULT_FILE_LOCK_POLL_MS)
   }
 
   getSnapshot(): GpuLockSnapshot {
     return {
       concurrency: this.concurrency,
       active: Array.from(this.activeMap.values()).map((e) => ({ ...e })),
-      queued: this.waiters.map((w) => ({ ...w.entry }))
+      queued: this.waiters.map((w) => ({ ...w.entry })),
+      ...(this.lockFilePath ? { lockFilePath: this.lockFilePath } : {})
     }
   }
 
@@ -259,6 +336,72 @@ export class GpuSerialMutex {
     }
   }
 
+  private async acquireCrossProcessLockFile(
+    entry: GpuLockEntry,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<() => void> {
+    if (!this.lockFilePath || this.concurrency > 1) return () => {}
+    const lockPath = this.lockFilePath
+    const deadline = Date.now() + timeoutMs
+    mkdirSync(dirname(lockPath), { recursive: true })
+
+    while (true) {
+      if (signal?.aborted) throw new Error('GPU_LOCK_CANCELLED')
+      try {
+        const fd = openSync(lockPath, 'wx')
+        try {
+          const payload = `${entry.holder}|${process.pid}|${entry.tool}|${Date.now()}\n`
+          writeSync(fd, payload)
+        } finally {
+          closeSync(fd)
+        }
+        let cleaned = false
+        return () => {
+          if (cleaned) return
+          cleaned = true
+          try {
+            const owner = parseLockFileOwnerPid(lockPath)
+            if (!owner || owner.pid === process.pid) {
+              unlinkSync(lockPath)
+            }
+          } catch {
+            // ignore already removed
+          }
+        }
+      } catch (err: unknown) {
+        const code = (err as NodeJS.ErrnoException)?.code
+        if (code !== 'EEXIST') {
+          return () => {}
+        }
+        // Check for stale PID lock left behind by a crashed external process
+        const owner = parseLockFileOwnerPid(lockPath)
+        if (owner && owner.pid > 0 && owner.pid !== process.pid && !isProcessAlive(owner.pid)) {
+          try {
+            if (existsSync(lockPath)) unlinkSync(lockPath)
+            continue
+          } catch {
+            // race with another contender; retry on next tick
+          }
+        }
+        if (Date.now() >= deadline) {
+          throw new Error(`GPU_FILE_LOCK_TIMEOUT: cross-process lock held at ${lockPath}`)
+        }
+        await new Promise<void>((resolveTick, rejectTick) => {
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort)
+            resolveTick()
+          }, this.fileLockPollMs)
+          const onAbort = (): void => {
+            clearTimeout(timer)
+            rejectTick(new Error('GPU_LOCK_CANCELLED'))
+          }
+          signal?.addEventListener('abort', onAbort, { once: true })
+        })
+      }
+    }
+  }
+
   acquire(opts: AcquireGpuLockOptions): Promise<() => void> {
     if (opts.signal?.aborted) {
       return Promise.reject(new Error('GPU_LOCK_CANCELLED'))
@@ -273,15 +416,38 @@ export class GpuSerialMutex {
       enqueuedAt: Date.now()
     }
 
+    const wrapWithFileLock = async (memRelease: () => void): Promise<() => void> => {
+      if (!this.lockFilePath || this.concurrency > 1) return memRelease
+      try {
+        const fileRelease = await this.acquireCrossProcessLockFile(entry, timeoutMs, opts.signal)
+        let done = false
+        return () => {
+          if (done) return
+          done = true
+          fileRelease()
+          memRelease()
+        }
+      } catch (err) {
+        memRelease()
+        throw err
+      }
+    }
+
     if (this.activeMap.size < this.concurrency && this.waiters.length === 0) {
       const activeEntry: GpuLockEntry = { ...entry, acquiredAt: Date.now() }
       this.activeMap.set(ticketId, activeEntry)
       this.emit()
-      return Promise.resolve(this.createRelease(ticketId, timeoutMs))
+      return wrapWithFileLock(this.createRelease(ticketId, timeoutMs))
     }
 
     return new Promise<() => void>((resolve, reject) => {
-      const waiter: InternalWaiter = { entry, resolve, reject }
+      const waiter: InternalWaiter = {
+        entry,
+        resolve: (memRelease) => {
+          void wrapWithFileLock(memRelease).then(resolve, reject)
+        },
+        reject
+      }
       if (opts.signal) {
         const onAbort = (): void => {
           this.cancelQueued(ticketId)

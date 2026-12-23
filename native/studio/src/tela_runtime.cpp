@@ -100,8 +100,11 @@ std::wstring build_env_block(const std::map<std::string, std::string>& overrides
         FreeEnvironmentStringsW(raw);
     }
     for (const auto& [k, v] : overrides) {
-        if (!v.empty()) {
-            merged[utf8_to_wide(k)] = utf8_to_wide(v);
+        const std::wstring wk = utf8_to_wide(k);
+        if (v == kEnvUnsetSentinel) {
+            merged.erase(wk);
+        } else if (!v.empty()) {
+            merged[wk] = utf8_to_wide(v);
         }
     }
     std::wstring block;
@@ -749,8 +752,38 @@ LocalTelaConfig load_local_tela_config() {
             const std::string tok = net.value("hfToken", "");
             if (!tok.empty()) out.hf_token = tok;
         }
+        out.spill_dir = pick_first_string(j, {"spillDir", "spill_dir"});
+        out.vram_budget = pick_first_string(j, {"vramBudget", "vram_budget"});
+        out.vram_tier_preset = pick_first_string(j, {"vramTierPreset", "vram_tier_preset"});
+        out.video_vae_quant = pick_first_string(j, {"videoVaeQuant", "video_vae_quant"});
+        if (j.contains("autoDownscaleRefs1024") && j.at("autoDownscaleRefs1024").is_boolean()) {
+            out.auto_downscale_refs_1024 = j.at("autoDownscaleRefs1024").get<bool>();
+        }
+        if (j.contains("allowLowVramSpectral") && j.at("allowLowVramSpectral").is_boolean()) {
+            out.allow_low_vram_spectral = j.at("allowLowVramSpectral").get<bool>();
+        }
+        if (j.contains("runtime") && j.at("runtime").is_object()) {
+            const auto& rt = j.at("runtime");
+            if (out.spill_dir.empty()) out.spill_dir = pick_first_string(rt, {"spillDir", "spill_dir"});
+            if (out.vram_budget.empty()) out.vram_budget = pick_first_string(rt, {"vramBudget", "vram_budget"});
+            if (out.vram_tier_preset.empty()) out.vram_tier_preset = pick_first_string(rt, {"vramTierPreset", "vram_tier_preset"});
+            if (out.video_vae_quant.empty()) out.video_vae_quant = pick_first_string(rt, {"videoVaeQuant", "video_vae_quant"});
+            if (rt.contains("autoDownscaleRefs1024") && rt.at("autoDownscaleRefs1024").is_boolean()) {
+                out.auto_downscale_refs_1024 = rt.at("autoDownscaleRefs1024").get<bool>();
+            }
+            if (rt.contains("allowLowVramSpectral") && rt.at("allowLowVramSpectral").is_boolean()) {
+                out.allow_low_vram_spectral = rt.at("allowLowVramSpectral").get<bool>();
+            }
+        }
     } catch (...) {
         return LocalTelaConfig{};
+    }
+
+    if (const std::string env_spill = read_env_str("DIRECTCUT_TELA_SPILL_DIR"); !env_spill.empty()) {
+        out.spill_dir = env_spill;
+    }
+    if (const std::string env_vram = read_env_str("DIRECTCUT_TELA_VRAM_BUDGET"); !env_vram.empty()) {
+        out.vram_budget = env_vram;
     }
 
     if (size_ok && mtime_ticks >= 0) {
@@ -1175,6 +1208,9 @@ std::map<std::string, std::string> TelaRuntime::build_child_env() const {
         env["TELA_PREVIEW_PROTO"] = config_.preview_proto;
     }
     env["TELA_OVERWRITE"] = "1";
+    // Strip Windows PROGRAMFILES/PROGRAMW6432 to prevent Chinese Windows localized path crashes in tela.exe
+    env["PROGRAMFILES"] = kEnvUnsetSentinel;
+    env["PROGRAMW6432"] = kEnvUnsetSentinel;
     return env;
 }
 

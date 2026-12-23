@@ -156,6 +156,13 @@ PromptLintResult lint_h3_prompt(
     const std::string& dialogue,
     bool has_identity_lora = false);
 
+/// Downscales an image reference to max_side (default 1024px) with 16px-aligned dimensions into cache_dir
+/// to prevent VRAM blowups on 6-16GB consumer GPUs. Returns original path untouched if already compliant or on fallback.
+std::string prepare_ref_image_1024_aligned(
+    const std::string& image_path,
+    const std::string& cache_dir = {},
+    int max_side = 1024);
+
 /// Builds CLI arguments for `tela render` with empirical guardrails applied:
 /// - Never emits `--preset ideogram4.6`
 /// - Emits explicit LoRA `:fold` paths for Ideogram

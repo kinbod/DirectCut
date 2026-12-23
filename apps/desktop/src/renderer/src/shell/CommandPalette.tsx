@@ -40,6 +40,7 @@ export interface CommandPaletteAction {
 export interface CommandPaletteProps {
   open: boolean
   initialMagicMode?: boolean
+  initialQuery?: string
   language: AppLanguage
   actions: CommandPaletteAction[]
   // Magic AI integration (D5)
@@ -140,6 +141,7 @@ function fuzzyScore(text: string, query: string): number {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
   initialMagicMode = false,
+  initialQuery = '',
   language,
   actions,
   project,
@@ -187,7 +189,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (!open) return
     setMode(initialMagicMode ? 'magic' : 'commands')
-    setQuery('')
+    setQuery(initialMagicMode ? '' : initialQuery)
     setSelectedIdx(0)
     setRecentIds(loadRecentCmdIds())
     setMagicResult(null)
@@ -195,7 +197,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       if (initialMagicMode) magicInputRef.current?.focus()
       else cmdInputRef.current?.focus()
     }, 20)
-  }, [open, initialMagicMode])
+  }, [open, initialMagicMode, initialQuery])
 
   // Lazily load Magic config only when Magic mode is entered
   useEffect(() => {

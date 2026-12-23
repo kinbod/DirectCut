@@ -146,7 +146,17 @@ struct LocalTelaConfig {
     bool yue2_auto_pause_vram = true;
     std::string hf_endpoint;
     std::string hf_token;
+    // v2.10.0 低显存四档与卸载偏好（来自 tela.json）
+    std::string spill_dir;
+    std::string vram_budget;
+    std::string vram_tier_preset;
+    std::string video_vae_quant;
+    bool auto_downscale_refs_1024 = true;
+    bool allow_low_vram_spectral = false;
 };
+
+/// Sentinel value in `env_overrides` to explicitly remove an inherited variable from child process environment.
+inline constexpr const char* kEnvUnsetSentinel = "\x01UNSET";
 
 /// Returns the local machine Tela config path (`%APPDATA%\DirectCut\engines\tela.json`,
 /// overridable via `DIRECTCUT_TELA_CONFIG_PATH` for isolated tests).
@@ -212,6 +222,9 @@ public:
     void set_config(TelaConfig cfg);
     const TelaConfig& config() const { return config_; }
 
+    /// Builds sanitized child environment overrides for spawning `tela.exe` (strips PROGRAMFILES/PROGRAMW6432 on Chinese Windows).
+    std::map<std::string, std::string> build_child_env() const;
+
     /// Runs `tela doctor --json` and parses GPU/VRAM telemetry (with 30s TTL cache unless force_refresh).
     TelaHardwareInfo run_doctor(bool force_refresh = false) const;
 
@@ -266,8 +279,6 @@ public:
 
 private:
     struct WorkerEntry;
-
-    std::map<std::string, std::string> build_child_env() const;
 
     TelaConfig config_;
     mutable std::mutex mu_;

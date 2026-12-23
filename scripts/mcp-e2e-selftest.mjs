@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.9.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.10.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -660,7 +660,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.9.0' &&
+        serverVer === '2.10.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -1108,7 +1108,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.9.0' &&
+        wsSys?.version === '2.10.0' &&
         wsSys?.tool_count === 148 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
@@ -2098,7 +2098,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.9.0',
+            ok: !r.isError && r.parsed?.version === '2.10.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3733,8 +3733,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.9.0' ||
-        upSt.parsed?.version === '2.9.0') &&
+        upSt.parsed?.current_version === '2.10.0' ||
+        upSt.parsed?.version === '2.10.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -7641,6 +7641,140 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         'V220_AGENT_CREW.desks_draft_race_gpu_lock_and_director_notes',
         v220Ok,
         `agents=${agentsR.parsed?.agents?.length} toks=${Boolean(tokA)}/${Boolean(tokB)} isolated=${liveUntouched} merged=${liveMerged} gpuConc=${gpuSt.parsed?.concurrency} notes=${nClr.parsed?.removed}`
+      )
+
+      // 12m-9b: v2.9.0 Orca Parity (Visual ROI Notes, Storage Dir, Queue/Flush, Inline Inbox, Dual-Layer Memory)
+      const spQ = await callTool('manage_agent_crew', {
+        action: 'spawn_desk',
+        desk_id: 'e2e-v29-desk',
+        role: 'director',
+        agent_id: 'e2e-dryrun-agent',
+        title: 'V29 Director'
+      })
+      const q1 = await callTool('manage_agent_crew', {
+        action: 'queue_prompt',
+        desk_id: 'e2e-v29-desk',
+        prompt: 'Tighten beat cut at 00:05'
+      })
+      const q2 = await callTool('manage_agent_crew', {
+        action: 'queue_prompt',
+        desk_id: 'e2e-v29-desk',
+        prompt: 'Lift vocals by +1.5dB'
+      })
+      const fl = await callTool('manage_agent_crew', { action: 'flush_queue', desk_id: 'e2e-v29-desk' })
+
+      const memProp = await callTool('manage_agent_crew', {
+        action: 'propose_memory',
+        scope: 'global',
+        entry: 'Prefer 24fps warm natural skin tones',
+        reason: 'E2E verification'
+      })
+      const propId = memProp.parsed?.proposal?.proposalId || ''
+      const storageGet = await callTool('manage_director_notes', { action: 'get_storage_dir' })
+      const vNote = await callTool('manage_director_notes', {
+        action: 'add',
+        anchor_kind: 'timeline_frame',
+        stage: 'edit',
+        timecode_sec: 3.25,
+        comment: 'Fix highlight clipping inside red box',
+        annotations: [
+          { kind: 'rect', x1: 0.15, y1: 0.2, x2: 0.55, y2: 0.6, color: '#ff4a1c' },
+          { kind: 'arrow', x1: 0.7, y1: 0.3, x2: 0.5, y2: 0.4, color: '#38bdf8' }
+        ]
+      })
+      const vNoteId = vNote.parsed?.note?.noteId || ''
+      const inboxR = await callTool('manage_agent_crew', { action: 'list_inbox' })
+      const memAcc = await callTool('manage_agent_crew', { action: 'accept_memory', proposal_id: propId })
+      const memGet = await callTool('manage_agent_crew', { action: 'get_memory' })
+      const vDisp = await callTool('manage_director_notes', { action: 'dispatch', note_ids: [vNoteId] })
+      await callTool('manage_director_notes', { action: 'resolve', note_id: vNoteId })
+      await callTool('manage_director_notes', { action: 'clear_resolved' })
+      await callTool('manage_agent_crew', { action: 'close_desk', desk_id: 'e2e-v29-desk' })
+
+      const v29Ok =
+        !spQ.isError &&
+        q1.parsed?.queueLength === 1 &&
+        q2.parsed?.queueLength === 2 &&
+        fl.parsed?.mergedCount === 2 &&
+        Boolean(propId) &&
+        !storageGet.isError &&
+        Boolean(vNoteId) &&
+        vNote.parsed?.note?.roi?.x === 0.15 &&
+        vNote.parsed?.note?.roi?.w === 0.55 &&
+        (inboxR.parsed?.count || 0) >= 2 &&
+        memAcc.parsed?.ok === true &&
+        String(memGet.parsed?.memory?.globalContent || '').includes('warm natural skin tones') &&
+        String(vDisp.parsed?.prompt || '').includes('roi=[0.150,0.200,0.550,0.400]')
+
+      assertCheck(
+        'V290_ORCA_PARITY.visual_roi_notes_queue_inbox_and_memory',
+        v29Ok,
+        `qMerged=${fl.parsed?.mergedCount} roi=${JSON.stringify(vNote.parsed?.note?.roi)} inbox=${inboxR.parsed?.count} memSaved=${String(memGet.parsed?.memory?.globalContent || '').includes('warm natural skin tones')}`
+      )
+
+      // 12m-9c: v2.10.0 Article Hardening (?groups= hard enforcement, ?client=, spawn_preset, 4-tier VRAM config, oil/backlight lint)
+      const scopedDeny = await rpcQuery('groups=studio&client=h3-script-desk', 'tools/call', {
+        name: 'get_project',
+        arguments: {}
+      })
+      const scopedDenyOk = scopedDeny.data?.error?.code === -32003
+      const scopedAllow = await rpcQuery('groups=studio&client=h3-script-desk', 'tools/call', {
+        name: 'lint_h3_prompt',
+        arguments: {
+          prompt: 'Outdoor cafe backlit window behind subject, dewy glossy skin, handheld candid portrait.',
+          mode: 't2va',
+          cfg: 1.0
+        }
+      })
+      const scopedAllowTxt = scopedAllow.data?.result?.content?.[0]?.text || '{}'
+      let scopedAllowJson = {}
+      try {
+        scopedAllowJson = JSON.parse(scopedAllowTxt)
+      } catch {}
+      const lintCodes = Array.isArray(scopedAllowJson.issues) ? scopedAllowJson.issues.map((i) => i.rule || i.code) : []
+      const lintCaughtBoth =
+        lintCodes.includes('lifelike_oil_glare_term') && lintCodes.includes('lifelike_backlight_trap')
+
+      const presetSp = await callTool('manage_agent_crew', {
+        action: 'spawn_preset',
+        preset_id: 'h3_3desk_studio',
+        agent_id: 'e2e-dryrun-agent'
+      })
+      const presetDesks = Array.isArray(presetSp.parsed?.desks) ? presetSp.parsed.desks : []
+      const presetOk =
+        !presetSp.isError &&
+        presetDesks.length === 3 &&
+        presetDesks.some((d) => d.deskId === 'h3-script-desk' && String(d.mcpEndpointUrl || '').includes('groups=studio')) &&
+        presetDesks.some((d) => d.deskId === 'h3-edit-desk' && String(d.mcpEndpointUrl || '').includes('client=h3-edit-desk'))
+
+      await callTool('manage_agent_crew', { action: 'queue_prompt', desk_id: 'h3-script-desk', prompt: 'Dry-run flush item' })
+      const flDry = await callTool('manage_agent_crew', { action: 'flush_queue', desk_id: 'h3-script-desk', dry_run: true })
+      const flushDryOk = !flDry.isError && flDry.parsed?.mergedCount === 1
+      for (const id of ['h3-script-desk', 'h3-render-desk', 'h3-edit-desk']) {
+        await callTool('manage_agent_crew', { action: 'close_desk', desk_id: id })
+      }
+
+      const vramSet = await callTool('manage_engine', {
+        action: 'set_config',
+        vram_tier_preset: 'vram_6_8g',
+        spill_dir: 'D:/nvme_spill_test',
+        auto_downscale_refs_1024: true
+      })
+      const vramSt = await callTool('manage_engine', { action: 'status' })
+      const vramOk =
+        !vramSet.isError &&
+        vramSet.parsed?.applied?.vram_tier_preset === 'vram_6_8g' &&
+        vramSt.parsed?.runtime?.vramTierPreset === 'vram_6_8g' &&
+        vramSt.parsed?.runtime?.videoVaeQuant === 'int8:bf16' &&
+        Array.isArray(vramSt.parsed?.vram_tier_presets) &&
+        vramSt.parsed.vram_tier_presets.length === 4
+      // Restore clean auto preset
+      await callTool('manage_engine', { action: 'set_config', vram_tier_preset: 'auto', spill_dir: '' })
+
+      assertCheck(
+        'V210_ARTICLE_HARDENING.groups_enforcement_preset_vram_and_lint',
+        Boolean(scopedDenyOk && lintCaughtBoth && presetOk && flushDryOk && vramOk),
+        `deny=${scopedDeny.data?.error?.code} lint=${lintCodes.join(',')} preset=${presetDesks.length} flushDry=${flushDryOk} vram=${vramOk}`
       )
     }
 

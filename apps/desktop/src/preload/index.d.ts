@@ -1089,11 +1089,19 @@ export interface DirectCutBridge {
 import type {
   CrewDeskSession,
   CrewDraftComparisonResult,
+  CrewPresetId,
   CrewSpawnDeskOptions,
   CrewStateSnapshot,
   DirectorNote,
+  CrewInboxItem,
+  CrewMemoryProposal,
+  CrewMemoryScope,
+  CrewMemorySnapshot,
+  CrewSendPromptOptions,
+  CrewSendPromptResult,
   DirectorNoteInput,
   DirectorNoteStatus,
+  DirectorNoteStorageInfo,
   GpuLockSnapshot
 } from '../shared/agentCrewTypes'
 import type {
@@ -1111,15 +1119,58 @@ import type { FailureExplainLang } from '../shared/renderFailureExplainer'
 export interface DirectCutCrewBridgeApi {
   getState: () => Promise<CrewStateSnapshot>
   spawnDesk: (opts?: CrewSpawnDeskOptions) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  spawnPreset: (
+    presetId: CrewPresetId,
+    opts?: { agentId?: string; model?: string }
+  ) => Promise<{
+    ok: boolean
+    presetId: CrewPresetId
+    desks: CrewDeskSession[]
+    errors: string[]
+  }>
   sendPrompt: (
     deskId: string,
     prompt: string,
     projectSummary?: string,
-    opts?: { agentId?: string; model?: string; dryRun?: boolean }
-  ) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+    opts?: CrewSendPromptOptions
+  ) => Promise<CrewSendPromptResult>
+  queuePrompt: (
+    deskId: string,
+    prompt: string,
+    noteIds?: string[]
+  ) => Promise<{ ok: boolean; queueId?: string; queueLength?: number; desk?: CrewDeskSession; error?: string }>
+  removeQueued: (deskId: string, queueId: string) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  clearQueue: (deskId: string) => Promise<{ ok: boolean; removed: number; desk?: CrewDeskSession; error?: string }>
+  flushQueue: (
+    deskId: string,
+    opts?: { projectSummary?: string; dryRun?: boolean }
+  ) => Promise<{
+    ok: boolean
+    mergedCount: number
+    combinedPrompt: string
+    dispatched: boolean
+    desk?: CrewDeskSession
+    error?: string
+  }>
   cancelDesk: (deskId: string) => Promise<boolean>
   closeDesk: (deskId: string) => Promise<{ ok: boolean; closed?: string; error?: string }>
-  resolveNeedsYou: (deskId: string, approved: boolean) => Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>
+  resolveNeedsYou: (
+    deskId: string,
+    approved: boolean,
+    replyText?: string,
+    projectSummary?: string,
+    opts?: { autoContinue?: boolean; dryRun?: boolean }
+  ) => Promise<{ ok: boolean; continued?: boolean; desk?: CrewDeskSession; error?: string }>
+  getInbox: () => Promise<CrewInboxItem[]>
+  getMemory: () => Promise<CrewMemorySnapshot>
+  saveMemory: (scope: CrewMemoryScope, content: string) => Promise<CrewMemorySnapshot>
+  proposeMemory: (
+    scope: CrewMemoryScope,
+    entry: string,
+    meta?: { reason?: string; deskId?: string }
+  ) => Promise<CrewMemoryProposal>
+  acceptMemory: (proposalId: string) => Promise<{ ok: boolean; snapshot: CrewMemorySnapshot; error?: string }>
+  rejectMemory: (proposalId: string) => Promise<{ ok: boolean; snapshot: CrewMemorySnapshot; error?: string }>
   compareDrafts: (deskIdA?: string, deskIdB?: string) => Promise<CrewDraftComparisonResult>
   mergeDraft: (deskId: string, opts?: { saveSnapshot?: boolean; discardLoserDeskId?: string }) => Promise<{
     ok: boolean
@@ -1139,10 +1190,14 @@ export interface DirectCutCrewBridgeApi {
     count: number
     notes: DirectorNote[]
     prompt: string
-    sendResult?: { ok: boolean; error?: string } | null
+    sendResult?: { ok: boolean; queued?: boolean; error?: string } | null
   }>
   resolveNotes: (noteIds?: string[], singleNoteId?: string) => Promise<DirectorNote[]>
   clearResolvedNotes: () => Promise<number>
+  getNotesStorage: () => Promise<DirectorNoteStorageInfo>
+  setNotesStorage: (customDir: string) => Promise<DirectorNoteStorageInfo>
+  pickNotesStorageDir: () => Promise<{ canceled: boolean; storage: DirectorNoteStorageInfo }>
+  captureFrame: (timecodeSec?: number) => Promise<{ ok: boolean; dataUrl?: string; error?: string }>
   onStateUpdated: (cb: (snap: CrewStateSnapshot) => void) => () => void
   onGpuLockUpdated: (cb: (snap: GpuLockSnapshot) => void) => () => void
 }

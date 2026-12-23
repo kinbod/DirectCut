@@ -11,11 +11,11 @@
  * Vite, and TypeScript (`strict: true`) all load cleanly.
  */
 
-export const MCP_SSOT_VERSION = '2.9.0' as const
+export const MCP_SSOT_VERSION = '2.10.0' as const
 export const MCP_SSOT_TOOL_COUNT = 148 as const
 export const MCP_SSOT_GROUP_COUNT = 5 as const
 export const MCP_SSOT_ALIAS_COUNT = 14 as const
-export const MCP_SSOT_SHA256 = 'cf2d1b63c19d2ae3a356a3ec235bffb7b399381ece486ddf34fdee5c4857fcf7' as const
+export const MCP_SSOT_SHA256 = 'b4a8f58ba306d32cf82c7ab25b7df5e7051139c7f0dbb1040e0efbe16b14d44d' as const
 
 export const MCP_TOOL_CATEGORIES = [
   'project',
@@ -1696,7 +1696,7 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
     description: 'Inspects and manages external Tela AI engine & model packs (status/versions/install/activate/models/download/cancel/adopt/set_config) with mandatory user-confirmation gates for downloads > threshold or unaccepted third-party licenses.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'version', 'cuda_variant', 'include_w4a4', 'recipe', 'pack_ids', 'preset', 'tela_exe_path', 'model_dir', 'model_dirs', 'hf_mirror', 'hf_mirror_custom_url', 'hf_token', 'proxy_url', 'agent_confirm_threshold_gb', 'task_id', 'run_doctor', 'mode', 'kind', 'megapixels', 'frames', 'takes', 'steps', 'wall_sec', 'raw_error', 'lang']
+    paramNames: ['action', 'version', 'cuda_variant', 'include_w4a4', 'recipe', 'pack_ids', 'preset', 'tela_exe_path', 'model_dir', 'model_dirs', 'hf_mirror', 'hf_mirror_custom_url', 'hf_token', 'proxy_url', 'agent_confirm_threshold_gb', 'vram_tier_preset', 'spill_dir', 'vram_budget', 'video_vae_quant', 'auto_downscale_refs_1024', 'allow_low_vram_spectral', 'task_id', 'run_doctor', 'mode', 'kind', 'megapixels', 'frames', 'takes', 'steps', 'wall_sec', 'raw_error', 'lang']
   },
   {
     index: 136,
@@ -1723,24 +1723,24 @@ export const MCP_SSOT_TOOLS: readonly McpSsotToolMeta[] = [
   {
     index: 138,
     name: 'manage_agent_crew',
-    title: 'Manage multi-agent crew desks, draft race & GPU mutex',
+    title: 'Manage multi-agent crew desks, queue, inbox, memory & GPU mutex',
     category: 'workspace',
     group: 'system',
-    description: 'Manages parallel local coding-agent crew desks (storyboard, producer, editor, race, qa) with isolated ?draft= sandboxes, draft A/B comparison, pre-snapshot merge, and single-GPU serial mutex queue inspection.',
+    description: 'Manages parallel local coding-agent crew desks with isolated ?draft= sandboxes, follow-up prompt queueing & merge-flush, CLI session resume, turn summary cards, unified Needs You inbox with inline reply continuation, dual-layer CREW_MEMORY.md (proposal/confirm), draft A/B comparison, pre-snapshot merge, and single-GPU serial mutex inspection.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'desk_id', 'desk_id_b', 'title', 'role', 'agent_id', 'model', 'isolation_mode', 'mcp_groups', 'prompt', 'approved', 'save_snapshot', 'discard_loser_desk_id']
+    paramNames: ['action', 'desk_id', 'desk_id_b', 'title', 'role', 'agent_id', 'model', 'isolation_mode', 'mcp_groups', 'prompt', 'queue_id', 'queue_if_busy', 'preset_id', 'dry_run', 'approved', 'reply_text', 'auto_continue', 'scope', 'entry', 'content', 'reason', 'proposal_id', 'save_snapshot', 'discard_loser_desk_id']
   },
   {
     index: 139,
     name: 'manage_director_notes',
-    title: 'Manage frame/shot/diff director annotations & dispatch',
+    title: 'Manage visual frame-markup, shot & diff director annotations',
     category: 'workspace',
     group: 'system',
-    description: 'Creates, lists, updates, dispatches, and resolves timestamped timeline, shot-card, or draft-diff director review annotations for targeted crew desk revisions.',
+    description: 'Creates, lists, updates, dispatches, and resolves timestamped visual frame-markup (rect/ellipse/arrow + normalized ROI + persisted PNG), shot-card, or draft-diff director annotations with customizable PNG storage folder.',
     readOnlyHint: false,
     requiredParams: ['action'],
-    paramNames: ['action', 'note_id', 'note_ids', 'desk_id', 'status', 'anchor_kind', 'stage', 'timecode_sec', 'clip_id', 'track', 'shot_id', 'take_id', 'node_id', 'draft_token', 'comment', 'frame_data_url']
+    paramNames: ['action', 'note_id', 'note_ids', 'desk_id', 'status', 'anchor_kind', 'stage', 'timecode_sec', 'clip_id', 'track', 'shot_id', 'take_id', 'node_id', 'draft_token', 'comment', 'frame_data_url', 'annotations', 'roi', 'storage_dir']
   },
   {
     index: 140,

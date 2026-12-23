@@ -592,8 +592,8 @@ bool is_absolute_machine_path(const std::string& path) {
 }
 
 nlohmann::json to_json(const TelaConfig& c) {
-    // 阶段 1.6 拆分规则：.dstudio 仅持久化工程级偏好，严禁写入任何本机绝对路径
-    return {
+    // 阶段 1.6 拆分规则：.dstudio 仅持久化工程级偏好，严禁写入任何本机绝对路径（含 spillDir）
+    nlohmann::json j = {
         {"vramBudget", c.vram_budget},
         {"preloadCodecs", c.preload_codecs},
         {"defaultServePort", c.default_serve_port},
@@ -601,6 +601,19 @@ nlohmann::json to_json(const TelaConfig& c) {
         {"previewProto", c.preview_proto},
         {"previewScale", c.preview_scale}
     };
+    if (!c.vram_tier_preset.empty() && c.vram_tier_preset != "auto") {
+        j["vramTierPreset"] = c.vram_tier_preset;
+    }
+    if (!c.video_vae_quant.empty()) {
+        j["videoVaeQuant"] = c.video_vae_quant;
+    }
+    if (!c.auto_downscale_refs_1024) {
+        j["autoDownscaleRefs1024"] = false;
+    }
+    if (c.allow_low_vram_spectral) {
+        j["allowLowVramSpectral"] = true;
+    }
+    return j;
 }
 
 TelaConfig tela_config_from_json(const nlohmann::json& j) {
@@ -621,6 +634,7 @@ TelaConfig tela_config_from_json(const nlohmann::json& j) {
     inspect_legacy_path("modelsDir", nullptr);
     inspect_legacy_path("comfyuiModelsDir", nullptr);
     inspect_legacy_path("outputDir", nullptr);
+    inspect_legacy_path("spillDir", nullptr);
     inspect_legacy_path("ideogramCheckpoint", &c.ideogram_checkpoint);
     inspect_legacy_path("ideogramTextEncoder", &c.ideogram_text_encoder);
     inspect_legacy_path("ideogramVae", &c.ideogram_vae);
@@ -659,6 +673,10 @@ TelaConfig tela_config_from_json(const nlohmann::json& j) {
     inspect_legacy_path("vigglePresetTxt", nullptr);
 
     read_opt(j, "vramBudget", c.vram_budget);
+    read_opt(j, "vramTierPreset", c.vram_tier_preset);
+    read_opt(j, "videoVaeQuant", c.video_vae_quant);
+    read_opt(j, "autoDownscaleRefs1024", c.auto_downscale_refs_1024);
+    read_opt(j, "allowLowVramSpectral", c.allow_low_vram_spectral);
     read_opt(j, "preloadCodecs", c.preload_codecs);
     read_opt(j, "defaultServePort", c.default_serve_port);
     read_opt(j, "previewMode", c.preview_mode);

@@ -2,15 +2,17 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useCallback, useEffect, useState } from 'react'
-import type {
-  AdoptScanResult,
-  DownloadQueueState,
-  DownloadSourceMode,
-  DownloadTask,
-  EngineStatusSnapshot,
-  ModelCatalog,
-  NetworkSettings,
-  ProxyMode
+import {
+  VRAM_TIER_PRESETS,
+  type AdoptScanResult,
+  type DownloadQueueState,
+  type DownloadSourceMode,
+  type DownloadTask,
+  type EngineStatusSnapshot,
+  type ModelCatalog,
+  type NetworkSettings,
+  type ProxyMode,
+  type VramTierPresetId
 } from '../../../../shared/telaEngineTypes'
 import { StudioIcon } from '../Icons'
 import {
@@ -109,6 +111,75 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
       }
     },
     [isZh, onReload, onToast]
+  )
+
+  const handleApplyVramPreset = useCallback(
+    async (presetId: VramTierPresetId) => {
+      const telaApi = window.directCut?.tela
+      if (!telaApi?.setConfig) return
+      setStorageBusy(true)
+      try {
+        const res = await telaApi.setConfig({ vramTierPreset: presetId })
+        if (!res.ok) {
+          onToast?.(res.error || (isZh ? '切换显存预设失败' : 'Failed to apply VRAM preset'), 3200)
+          return
+        }
+        if (res.status) onApplyStatusSnapshot(res.status)
+        else await onReload()
+        onToast?.(isZh ? `已切换显存档位：${presetId}` : `Applied VRAM tier preset: ${presetId}`, 2400)
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : String(err), 3200)
+      } finally {
+        setStorageBusy(false)
+      }
+    },
+    [isZh, onApplyStatusSnapshot, onReload, onToast]
+  )
+
+  const handlePickSpillDir = useCallback(async () => {
+    const telaApi = window.directCut?.tela
+    if (!telaApi?.pickDirectory || !telaApi?.setConfig) return
+    setStorageBusy(true)
+    try {
+      const dir = await telaApi.pickDirectory(
+        isZh ? '选择高速 NVMe SSD 显存卸载目录 (--spill-dir)' : 'Select Fast NVMe SSD Spill Directory (--spill-dir)'
+      )
+      if (!dir) return
+      const res = await telaApi.setConfig({ runtime: { spillDir: dir } })
+      if (!res.ok) {
+        onToast?.(res.error || (isZh ? '设置卸载目录失败' : 'Failed to set spill directory'), 3200)
+        return
+      }
+      if (res.status) onApplyStatusSnapshot(res.status)
+      else await onReload()
+      onToast?.(isZh ? '已更新 NVMe 显存卸载目录 (--spill-dir)' : 'Updated NVMe spill directory (--spill-dir)', 2400)
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : String(err), 3200)
+    } finally {
+      setStorageBusy(false)
+    }
+  }, [isZh, onApplyStatusSnapshot, onReload, onToast])
+
+  const handleUpdateRuntimePref = useCallback(
+    async (patch: Partial<NonNullable<EngineStatusSnapshot['runtime']>>) => {
+      const telaApi = window.directCut?.tela
+      if (!telaApi?.setConfig) return
+      setStorageBusy(true)
+      try {
+        const res = await telaApi.setConfig({ runtime: patch })
+        if (!res.ok) {
+          onToast?.(res.error || (isZh ? '更新显存运行参数失败' : 'Failed to update runtime preference'), 3200)
+          return
+        }
+        if (res.status) onApplyStatusSnapshot(res.status)
+        else await onReload()
+      } catch (err) {
+        onToast?.(err instanceof Error ? err.message : String(err), 3200)
+      } finally {
+        setStorageBusy(false)
+      }
+    },
+    [isZh, onApplyStatusSnapshot, onReload, onToast]
   )
 
   const handleAddExtraModelDir = useCallback(async () => {
@@ -330,6 +401,151 @@ export const TelaStorageSubTab: React.FC<TelaStorageSubTabProps> = React.memo(({
                 : `Last adopt scan (${lastAdoptScan.scannedDir}): ${lastAdoptScan.scannedFilesCount} files, ${lastAdoptScan.recognizedCount} recognized (${lastAdoptScan.newlyRegisteredCount} new), ${lastAdoptScan.capabilitiesReady.length} capabilities ready.`}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* 消费级显卡四档显存预设与低显存卸载优化 */}
+      <div className="settings-section" data-testid="tela-vram-tier-section" style={{ gap: 9 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <div className="section-label" style={{ margin: 0 }}>
+            {isZh ? '消费级显卡显存档位一键预设（6G–32G+）' : 'Consumer GPU VRAM Tier Presets (6G–32G+)'}
+          </div>
+          <button
+            type="button"
+            className={`tool-btn${(status?.runtime?.vramTierPreset ?? 'auto') === 'auto' ? ' active' : ''}`}
+            data-testid="btn-vram-preset-auto"
+            disabled={storageBusy}
+            onClick={() => void handleApplyVramPreset('auto')}
+            style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+          >
+            {isZh ? '自动探测 (auto)' : 'Auto Detect'}
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 7 }}>
+          {VRAM_TIER_PRESETS.map((preset) => {
+            const active = status?.runtime?.vramTierPreset === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`btn-vram-preset-${preset.id}`}
+                disabled={storageBusy}
+                onClick={() => void handleApplyVramPreset(preset.id)}
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  border: `1px solid ${active ? 'var(--accent)' : 'var(--stroke)'}`,
+                  background: active ? 'var(--raised)' : 'var(--field)',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <strong style={{ fontSize: 11.5 }}>{isZh ? preset.labelZh : preset.labelEn}</strong>
+                  <span className="mono" style={{ fontSize: 10, color: active ? 'var(--accent)' : 'var(--text-dim)' }}>
+                    {preset.vramBudget}
+                  </span>
+                </div>
+                <div style={{ fontSize: 10.5, color: 'var(--text-dim)', lineHeight: 1.35 }}>
+                  {isZh ? preset.hintZh : preset.hintEn}
+                </div>
+                <div className="mono" style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+                  {preset.recommendedRes}
+                  {preset.videoVaeQuant ? ' · int8 VAE' : ''}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: 7,
+            background: 'var(--field)',
+            border: '1px solid var(--stroke)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-dim)' }}>
+                {isZh ? '高速 NVMe SSD 显存卸载目录 (--spill-dir)' : 'Fast NVMe SSD Spill Directory (--spill-dir)'}
+              </div>
+              <div className="mono" style={{ fontSize: 11, color: 'var(--text)', wordBreak: 'break-all' }}>
+                {status?.runtime?.spillDir || (isZh ? '未设置（默认由 Tela 自动管理，6G–12G 卡强烈建议指向高速 NVMe）' : 'Not set (recommended on NVMe SSD for 6G–12G GPUs)')}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="tool-btn"
+                data-testid="btn-tela-pick-spill-dir"
+                disabled={storageBusy}
+                onClick={() => void handlePickSpillDir()}
+                style={{ height: 24, padding: '0 9px', gap: 4 }}
+              >
+                <StudioIcon name="folder" size={11} />
+                <span>{isZh ? '选择卸载目录' : 'Select Spill Dir'}</span>
+              </button>
+              {status?.runtime?.spillDir && (
+                <button
+                  type="button"
+                  className="tool-btn"
+                  data-testid="btn-tela-clear-spill-dir"
+                  disabled={storageBusy}
+                  onClick={() => void handleUpdateRuntimePref({ spillDir: '' })}
+                  style={{ height: 24, padding: '0 8px' }}
+                >
+                  {isZh ? '清除' : 'Clear'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, color: 'var(--text-dim)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="toggle-tela-auto-downscale-1024"
+                checked={status?.runtime?.autoDownscaleRefs1024 !== false}
+                disabled={storageBusy}
+                onChange={(e) => void handleUpdateRuntimePref({ autoDownscaleRefs1024: e.target.checked })}
+              />
+              <span>{isZh ? '自动预缩参考图至 ≤1024px（16px 对齐，防低显存 OOM）' : 'Auto-downscale refs ≤1024px (16px aligned)'}</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="toggle-tela-vae-quant"
+                checked={Boolean(status?.runtime?.videoVaeQuant)}
+                disabled={storageBusy}
+                onChange={(e) =>
+                  void handleUpdateRuntimePref({
+                    videoVaeQuant: e.target.checked ? 'int8:bf16' : ''
+                  })
+                }
+              />
+              <span>{isZh ? '量化视频 VAE（int8:bf16，省约 3GB 解码显存）' : 'Quantized video VAE (int8:bf16, saves ~3GB)'}</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="toggle-tela-low-vram-spectral"
+                checked={Boolean(status?.runtime?.allowLowVramSpectral)}
+                disabled={storageBusy}
+                onChange={(e) => void handleUpdateRuntimePref({ allowLowVramSpectral: e.target.checked })}
+              />
+              <span>{isZh ? '草稿期受控启用 --spectral on（仅低显存预演）' : 'Allow --spectral on in draft previews'}</span>
+            </label>
+          </div>
         </div>
       </div>
 

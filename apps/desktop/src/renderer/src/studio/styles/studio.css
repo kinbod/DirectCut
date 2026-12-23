@@ -1200,7 +1200,7 @@
   position: fixed;
   top: 48px;
   right: 0;
-  bottom: 0;
+  bottom: 26px;
   width: 410px;
   max-width: 92vw;
   background: color-mix(in srgb, var(--panel) 94%, transparent);

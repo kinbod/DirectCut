@@ -155,7 +155,9 @@ export function stepTimeByFrames(currentTime: number, deltaFrames: number, fps =
   const safeFps = normalizeFps(fps)
   if (!Number.isFinite(duration) || duration <= 0) return 0
   const maxIdx = Math.max(0, Math.floor(duration * safeFps - 1e-4))
-  const curIdx = Math.max(0, Math.min(maxIdx, Math.floor(Math.max(0, currentTime) * safeFps + 1e-4)))
+  // Align frame-index rounding tolerance (+0.15) with computeFrameNumbers/formatSmpteTimecode
+  // so media timebase micro-jitter (e.g. 0.12499s at 24fps) never steps backward by 2 frames.
+  const curIdx = Math.max(0, Math.min(maxIdx, Math.floor(Math.max(0, currentTime) * safeFps + 0.15)))
   const targetIdx = Math.max(0, Math.min(maxIdx, curIdx + deltaFrames))
   return Math.min(Math.max(0, duration - 0.001), targetIdx / safeFps)
 }
@@ -434,7 +436,7 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
       }
       syncSecondaryTime(clamped, true)
       currentTimeRef.current = clamped
-      lastFrameIdxRef.current = Math.floor(clamped * safeFps + 1e-4)
+      lastFrameIdxRef.current = Math.floor(Math.max(0, clamped) * safeFps + 0.15)
       setCurrentTime(clamped)
     },
     [safeFps, syncSecondaryTime]
@@ -445,7 +447,7 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
     const sec = secondaryRef.current
     if (prim && !prim.paused) prim.pause()
     if (sec && isDualVideo && !sec.paused) sec.pause()
-    if (prim) {
+    if (prim && !prim.seeking) {
       const tNow = Number.isFinite(prim.currentTime) ? prim.currentTime : currentTimeRef.current
       currentTimeRef.current = tNow
       setCurrentTime(tNow)
@@ -510,7 +512,10 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
       const prim = primaryRef.current
       const dur = durationRef.current || (prim && Number.isFinite(prim.duration) ? prim.duration : 0)
       if (dur <= 0) return
-      const base = prim && Number.isFinite(prim.currentTime) ? prim.currentTime : currentTimeRef.current
+      const refT = currentTimeRef.current
+      const domT = prim && Number.isFinite(prim.currentTime) ? prim.currentTime : refT
+      // While a previous frame-step seek is still settling in Chromium, trust the synchronous ref time
+      const base = prim?.seeking ? refT : domT
       const next = stepTimeByFrames(base, delta, safeFps, dur)
       seekBoth(next)
     },
@@ -628,7 +633,7 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
 
     const publishMediaTime = (mediaTime: number) => {
       if (scrubbingRef.current) return
-      const frameIdx = Math.floor(Math.max(0, mediaTime) * safeFps + 1e-4)
+      const frameIdx = Math.floor(Math.max(0, mediaTime) * safeFps + 0.15)
       if (frameIdx !== lastFrameIdxRef.current || Math.abs(mediaTime - currentTimeRef.current) >= 0.012) {
         lastFrameIdxRef.current = frameIdx
         currentTimeRef.current = mediaTime
@@ -647,21 +652,30 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
       }
     }
 
-    if (typeof prim.requestVideoFrameCallback === 'function') {
-      const onVfc = (_now: DOMHighResTimeStamp, meta: VideoFrameCallbackMetadata) => {
-        if (cancelled) return
-        const tVal = Number.isFinite(meta?.mediaTime) ? meta.mediaTime : prim.currentTime
-        publishMediaTime(tVal)
-        vfcHandle = prim.requestVideoFrameCallback?.(onVfc) ?? null
-      }
-      vfcHandle = prim.requestVideoFrameCallback(onVfc)
-    } else if (isPlaying) {
-      const onRaf = () => {
-        if (cancelled) return
-        publishMediaTime(prim.currentTime)
+    // Only run continuous rVFC/rAF progress callbacks while actively playing.
+    // While paused (frame stepping / scrubbing), decoded container PTS (e.g. 30fps 0.0667s)
+    // must never overwrite the director's exact stepped timeline position (e.g. 24fps 0.0833s / F003).
+    if (isPlaying) {
+      if (typeof prim.requestVideoFrameCallback === 'function') {
+        const onVfc = (_now: DOMHighResTimeStamp, meta: VideoFrameCallbackMetadata) => {
+          if (cancelled) return
+          if (!prim.paused && !prim.seeking) {
+            const tVal = Number.isFinite(meta?.mediaTime) ? meta.mediaTime : prim.currentTime
+            publishMediaTime(tVal)
+          }
+          vfcHandle = prim.requestVideoFrameCallback?.(onVfc) ?? null
+        }
+        vfcHandle = prim.requestVideoFrameCallback(onVfc)
+      } else {
+        const onRaf = () => {
+          if (cancelled) return
+          if (!prim.paused && !prim.seeking) {
+            publishMediaTime(prim.currentTime)
+          }
+          rafHandle = window.requestAnimationFrame(onRaf)
+        }
         rafHandle = window.requestAnimationFrame(onRaf)
       }
-      rafHandle = window.requestAnimationFrame(onRaf)
     }
 
     return () => {
@@ -847,19 +861,19 @@ export const StudioPrecisionPlayer: React.FC<StudioPrecisionPlayerProps> = ({
 
   const handlePrimaryTimeUpdate = () => {
     const prim = primaryRef.current
-    if (!prim || scrubbingRef.current) return
+    if (!prim || scrubbingRef.current || prim.seeking) return
     const tVal = Number.isFinite(prim.currentTime) ? prim.currentTime : 0
     currentTimeRef.current = tVal
-    lastFrameIdxRef.current = Math.floor(Math.max(0, tVal) * safeFps + 1e-4)
+    lastFrameIdxRef.current = Math.floor(Math.max(0, tVal) * safeFps + 0.15)
     setCurrentTime(tVal)
   }
 
   const handlePrimarySeeked = () => {
     const prim = primaryRef.current
-    if (!prim) return
+    if (!prim || prim.seeking) return
     const tVal = Number.isFinite(prim.currentTime) ? prim.currentTime : 0
     currentTimeRef.current = tVal
-    lastFrameIdxRef.current = Math.floor(Math.max(0, tVal) * safeFps + 1e-4)
+    lastFrameIdxRef.current = Math.floor(Math.max(0, tVal) * safeFps + 0.15)
     setCurrentTime(tVal)
     if (isDualVideo) {
       syncSecondaryTime(tVal, true)

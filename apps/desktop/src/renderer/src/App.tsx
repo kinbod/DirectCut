@@ -337,11 +337,29 @@ const loadDirectorAnnotateOverlay = async () => {
   return { default: Wrapped }
 }
 
+const loadCrewInboxPopover = async () => {
+  const [, i18nMod, mod] = await Promise.all([
+    // @ts-expect-error Vite bundles dynamic CSS imports as on-demand stylesheet chunks
+    import('./studio/styles/index.css'),
+    import('./i18nStudio'),
+    import('./studio/components/CrewInboxPopover')
+  ])
+  const { StudioI18nProvider } = i18nMod
+  const { CrewInboxPopover: Popover } = mod
+  const Wrapped: React.FC<React.ComponentProps<typeof Popover>> = (props) => (
+    <StudioI18nProvider lang={props.lang ?? 'zh-CN'}>
+      <Popover {...props} />
+    </StudioI18nProvider>
+  )
+  return { default: Wrapped }
+}
+
 const ByoaDirectorDrawer = React.lazy(loadByoaDirectorDrawer)
 const TimelineGenerativeModal = React.lazy(() =>
   import('./studio/components/TimelineGenerativeModal').then((m) => ({ default: m.TimelineGenerativeModal }))
 )
 const DirectorAnnotateOverlay = React.lazy(loadDirectorAnnotateOverlay)
+const CrewInboxPopover = React.lazy(loadCrewInboxPopover)
 const UpscaleDrawer = React.lazy(loadUpscaleDrawer)
 
 // Pre-warm ONLY the initial landing stage at module evaluation time so the landing stage chunk loads
@@ -638,6 +656,7 @@ export function App(): React.ReactElement {
   const [showMcpModal, setShowMcpModal] = useState(false)
   const [showMagicBar, setShowMagicBar] = useState(false)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [commandPaletteInitialQuery, setCommandPaletteInitialQuery] = useState('')
   const [commandPaletteInitialMagic, setCommandPaletteInitialMagic] = useState(false)
   const [byoaDrawerOpen, setByoaDrawerOpen] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -680,6 +699,9 @@ export function App(): React.ReactElement {
   const [byoaEverOpened, setByoaEverOpened] = useState<boolean>(false)
   const [gpuLockState, setGpuLockState] = useState<GpuLockSnapshot | null>(null)
   const [crewDesks, setCrewDesks] = useState<CrewDeskSession[]>([])
+  const [crewInboxCount, setCrewInboxCount] = useState(0)
+  const [crewInboxOpen, setCrewInboxOpen] = useState(false)
+  const [byoaFocusDeskId, setByoaFocusDeskId] = useState<string | undefined>(undefined)
   const [annotateOpen, setAnnotateOpen] = useState(false)
   const [annotateDeskId, setAnnotateDeskId] = useState<string | undefined>(undefined)
   const [timelineGenInit, setTimelineGenInit] = useState<TimelineGenerativeInit | null>(null)
@@ -720,7 +742,17 @@ export function App(): React.ReactElement {
     const offState = window.directCutCrew.onStateUpdated?.((snap) => {
       setGpuLockState(snap.gpuLock || null)
       setCrewDesks(snap.desks || [])
+      if (typeof snap.inboxCount === 'number') setCrewInboxCount(snap.inboxCount)
     })
+    void window.directCutCrew
+      .getState?.()
+      .then((snap) => {
+        if (!snap) return
+        setGpuLockState(snap.gpuLock || null)
+        setCrewDesks(snap.desks || [])
+        if (typeof snap.inboxCount === 'number') setCrewInboxCount(snap.inboxCount)
+      })
+      .catch(() => {})
     return () => {
       offGpu?.()
       offState?.()
@@ -1251,9 +1283,10 @@ export function App(): React.ReactElement {
     saveStoredDefaultStartInEdit(next)
   }, [])
 
-  const openCommandPalette = useCallback((magicMode = false) => {
+  const openCommandPalette = useCallback((magicMode = false, initialQuery = '') => {
     setMagicNote(null)
     setCommandPaletteInitialMagic(magicMode)
+    setCommandPaletteInitialQuery(initialQuery)
     setCommandPaletteOpen(true)
     setShowMagicBar(false)
   }, [])
@@ -3841,8 +3874,11 @@ export function App(): React.ReactElement {
       if (commandPaletteOpen) {
         setCommandPaletteOpen(false)
       } else {
-        openCommandPalette(false)
+        openCommandPalette(false, '')
       }
+    },
+    onOpenCrewSwitcher: () => {
+      openCommandPalette(false, 'crew ')
     },
     onOpenSettings: () => {
       setSettingsInitialTab('general')
@@ -4942,6 +4978,25 @@ export function App(): React.ReactElement {
       [handlePushStudioShotsToTimeline]
     ),
     onOpenByoaDrawer: useCallback(() => setByoaDrawerOpen(true), []),
+    crewDesks,
+    onSelectCrewDesk: useCallback((deskId: string) => {
+      setByoaFocusDeskId(deskId)
+      setByoaDrawerOpen(true)
+    }, []),
+    onSpawnCrewPreset3Desk: useCallback(() => {
+      if (!window.directCutCrew?.spawnPreset) return
+      void window.directCutCrew.spawnPreset('h3_3desk_studio').then((res) => {
+        if (res.desks?.[0]) setByoaFocusDeskId(res.desks[0].deskId)
+        setByoaDrawerOpen(true)
+        showToast(
+          language === 'zh-CN'
+            ? `已一键拉起 ${res.desks?.length || 0} 个小剧组工位`
+            : `Spawned ${res.desks?.length || 0} mini-crew desks`,
+          2600
+        )
+      })
+    }, [language, showToast]),
+    onOpenCrewInbox: useCallback(() => setCrewInboxOpen(true), []),
     onOpenTelaSettings: openTelaSettings,
     onCreateNewTab: createNewTab,
     onOpenRoom: useCallback(() => void handleOpenRoom(), [handleOpenRoom]),
@@ -5078,6 +5133,8 @@ export function App(): React.ReactElement {
           gpuLock: gpuLockState,
           byoaReadyCount: studio.byoaAgents.filter((a) => a.installed).length,
           byoaDrawerOpen,
+          crewInboxCount,
+          crewInboxOpen,
           notifBadgeCount: unreadAlertCount,
           notificationPanelOpen,
           onOpenTelaSettings: openTelaSettings,
@@ -5086,6 +5143,7 @@ export function App(): React.ReactElement {
             setByoaDrawerOpen((v) => !v)
             if (!studio.studioLoaded) void studio.ensureStudioLoaded()
           },
+          onToggleCrewInbox: () => setCrewInboxOpen((v) => !v),
           onChangeLanguage: (lang) => handleChangeLanguage(lang, false),
           onChangeTheme: handleChangeTheme,
           onToggleNotifications: () => {
@@ -5778,6 +5836,7 @@ export function App(): React.ReactElement {
           <CommandPalette
             open={commandPaletteOpen}
             initialMagicMode={commandPaletteInitialMagic}
+            initialQuery={commandPaletteInitialQuery}
             language={language}
             actions={commandActions}
             project={project}
@@ -5808,6 +5867,7 @@ export function App(): React.ReactElement {
             lang={language}
             open={byoaDrawerOpen}
             projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
+            initialDeskId={byoaFocusDeskId}
             onClose={() => setByoaDrawerOpen(false)}
             onRefreshWorkspace={async () => {
               await studio.refreshState()
@@ -5818,6 +5878,12 @@ export function App(): React.ReactElement {
               setAnnotateDeskId(deskId)
               setAnnotateOpen(true)
             }}
+            onOpenInbox={() => setCrewInboxOpen((v) => !v)}
+            onJumpToTimecode={(sec) => {
+              playheadRef.current = Math.max(0, sec)
+              setUiPlayhead(Math.max(0, sec))
+              if (activeStage !== 'edit') setActiveSubMode('mode-edit-timeline')
+            }}
             onPreviewGhostClips={(worker, color, ghostClips) => {
               handleMagicStageEvent({
                 state: 'thinking',
@@ -5827,6 +5893,29 @@ export function App(): React.ReactElement {
                 ghostClips: ghostClips as any
               })
             }}
+          />
+        </Suspense>
+      )}
+
+      {!editOnlyMode && crewInboxOpen && (
+        <Suspense fallback={null}>
+          <CrewInboxPopover
+            lang={language}
+            open={crewInboxOpen}
+            desks={crewDesks}
+            projectSummary={`${projectTitle} · ${project.assets.length} media · ${studio.shots.length} shots`}
+            onClose={() => setCrewInboxOpen(false)}
+            onOpenDesk={(deskId) => {
+              setByoaFocusDeskId(deskId)
+              setByoaDrawerOpen(true)
+              if (!studio.studioLoaded) void studio.ensureStudioLoaded()
+            }}
+            onJumpToTimecode={(sec) => {
+              playheadRef.current = Math.max(0, sec)
+              setUiPlayhead(Math.max(0, sec))
+              if (activeStage !== 'edit') setActiveSubMode('mode-edit-timeline')
+            }}
+            onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
           />
         </Suspense>
       )}
@@ -5847,6 +5936,21 @@ export function App(): React.ReactElement {
               ...(annotateDeskId ? { deskId: annotateDeskId } : {})
             }}
             desks={crewDesks}
+            captureFrame={async () => {
+              try {
+                const canvas = document.querySelector<HTMLCanvasElement>('.preview-canvas, [data-testid="program-canvas"] canvas')
+                if (canvas && canvas.width > 0 && canvas.height > 0) {
+                  return canvas.toDataURL('image/png')
+                }
+              } catch {
+                // fallback to main process get_frame
+              }
+              if (window.directCutCrew?.captureFrame) {
+                const res = await window.directCutCrew.captureFrame(playheadRef.current)
+                if (res?.ok && res.dataUrl) return res.dataUrl
+              }
+              return null
+            }}
             onClose={() => setAnnotateOpen(false)}
             onSaved={() => {
               if (!byoaDrawerOpen) setByoaDrawerOpen(true)

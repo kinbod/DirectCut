@@ -28,11 +28,14 @@ export interface StatusBarProps {
   gpuLock?: GpuLockSnapshot | null
   byoaReadyCount: number
   byoaDrawerOpen: boolean
+  crewInboxCount?: number
+  crewInboxOpen?: boolean
   notifBadgeCount: number
   notificationPanelOpen: boolean
   onOpenTelaSettings: () => void
   onOpenMcpModal: () => void
   onToggleByoaDrawer: () => void
+  onToggleCrewInbox?: () => void
   onChangeLanguage: (lang: AppLanguage) => void
   onChangeTheme: (theme: ThemeMode) => void
   onToggleNotifications: () => void
@@ -71,11 +74,14 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   gpuLock,
   byoaReadyCount,
   byoaDrawerOpen,
+  crewInboxCount = 0,
+  crewInboxOpen = false,
   notifBadgeCount,
   notificationPanelOpen,
   onOpenTelaSettings,
   onOpenMcpModal,
   onToggleByoaDrawer,
+  onToggleCrewInbox,
   onChangeLanguage,
   onChangeTheme,
   onToggleNotifications,
@@ -334,16 +340,32 @@ export const StatusBar: React.FC<StatusBarProps> = ({
         </button>
 
         {!editOnlyMode && (
-          <button
-            type="button"
-            data-testid="statusbar-byoa"
-            className={`dc-sb-chip ${byoaDrawerOpen ? 'active' : ''}`}
-            onClick={onToggleByoaDrawer}
-            title={zh ? '打开 BYOA 编程 Agent 导演抽屉' : 'Toggle BYOA Coding Agent Director Drawer'}
-          >
-            <StudioIcon name="bot" size={12} />
-            <span>BYOA{byoaReadyCount > 0 ? ` (${byoaReadyCount})` : ''}</span>
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            <button
+              type="button"
+              data-testid="statusbar-byoa"
+              className={`dc-sb-chip ${byoaDrawerOpen ? 'active' : ''}`}
+              onClick={onToggleByoaDrawer}
+              title={zh ? '打开 BYOA 编程 Agent 导演抽屉' : 'Toggle BYOA Coding Agent Director Drawer'}
+            >
+              <StudioIcon name="bot" size={12} />
+              <span>BYOA{byoaReadyCount > 0 ? ` (${byoaReadyCount})` : ''}</span>
+            </button>
+            {onToggleCrewInbox && (crewInboxCount > 0 || crewInboxOpen) && (
+              <button
+                type="button"
+                data-testid="statusbar-crew-inbox-btn"
+                className={`dc-sb-chip mono ${crewInboxOpen ? 'active' : ''}`}
+                onClick={onToggleCrewInbox}
+                title={zh ? '打开剧组待办收件箱（Needs You / 批注 / 记忆提议）' : 'Open Crew Inbox (Needs You / Notes / Memory)'}
+                style={{ padding: '0 6px', gap: 4 }}
+              >
+                <span className="dc-sb-err-badge mono" data-testid="statusbar-crew-inbox-badge">
+                  {crewInboxCount > 99 ? '99+' : crewInboxCount}
+                </span>
+              </button>
+            )}
+          </div>
         )}
 
         {/* Language selector (6 languages with Decision A1 badge for ja/fr/de/ko) */}

@@ -2,9 +2,9 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { execFileSync, spawn, type ChildProcess } from 'child_process'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import os from 'os'
-import { join } from 'path'
+import { dirname, join, resolve } from 'path'
 import type { StudioByoaAgentInfo, StudioByoaStreamEvent } from '../../shared/telaIpcTypes'
 import { detectAllAgentHosts } from './mcpHosts'
 
@@ -126,6 +126,114 @@ function resolveBinaryPath(def: ByoaAgentDef): string {
     }
   }
   return ''
+}
+
+export interface ResolvedCliSpawnSpec {
+  command: string
+  args: string[]
+  shell: boolean
+  windowsVerbatimArguments?: boolean
+  resolvedVia: 'direct' | 'node_shim' | 'exe_shim' | 'cmd_comspec'
+}
+
+function findNodeExecutableForShim(shimDir: string): string {
+  const localNode = join(shimDir, 'node.exe')
+  if (existsSync(localNode)) return localNode
+  try {
+    const out = execFileSync('where.exe', ['node.exe'], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+    const hit = out
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find((s) => s && existsSync(s))
+    if (hit) return hit
+  } catch {
+    // ignore
+  }
+  return ''
+}
+
+function quoteCmdArgForWindows(arg: string): string {
+  if (!arg) return '""'
+  const clean = arg.replace(/\r?\n/g, ' ')
+  if (!/[\s"&|<>^()!%]/.test(clean)) return clean
+  return `"${clean.replace(/"/g, '""')}"`
+}
+
+/**
+ * Resolves a local CLI executable + arguments so Windows `.cmd`/`.bat` shims
+ * (claude.cmd, gemini.cmd, opencode.cmd, dsh.cmd, cursor.cmd) never fail with
+ * Node 20+ `spawn EINVAL` under `shell: false`.
+ *
+ * Strategy:
+ * 1. Parse npm `.cmd` wrappers to extract the underlying Node.js entrypoint (`*.js|mjs|cjs`)
+ *    and launch `node.exe <script> ...args` directly (`shell: false`, zero escaping/length hazards).
+ * 2. Parse `.cmd` wrappers referencing a direct sibling `.exe` binary when possible.
+ * 3. Safe fallback via `ComSpec` (`cmd.exe /d /s /c ...`, `shell: false`).
+ */
+export function resolveWindowsCliSpawn(
+  exePath: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform
+): ResolvedCliSpawnSpec {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(exePath)) {
+    return { command: exePath, args, shell: false, resolvedVia: 'direct' }
+  }
+
+  const shimDir = dirname(exePath)
+  try {
+    if (existsSync(exePath)) {
+      const content = readFileSync(exePath, 'utf8')
+      // Match npm standard shim: "%dp0%\node_modules\...\cli.js" or "%~dp0\...\index.mjs"
+      const jsMatches = Array.from(
+        content.matchAll(/(?:%~?dp0%?[\\/]+|\.[\\/]+)([^"\r\n]+?\.(?:mjs|cjs|js))/gi)
+      )
+      for (const m of jsMatches) {
+        const rel = m[1].replace(/\\/g, '/').replace(/^\/+/, '')
+        const candidate = resolve(shimDir, rel)
+        if (existsSync(candidate)) {
+          const nodeExe = findNodeExecutableForShim(shimDir)
+          if (nodeExe) {
+            return {
+              command: nodeExe,
+              args: [candidate, ...args],
+              shell: false,
+              resolvedVia: 'node_shim'
+            }
+          }
+        }
+      }
+      // Match direct relative .exe launch inside wrapper when no extra wrapper flags are required
+      const exeMatch = /(?:%~?dp0%?[\\/]+)([^"\r\n]+?\.exe)/i.exec(content)
+      if (exeMatch && !/ELECTRON_RUN_AS_NODE/i.test(content)) {
+        const relExe = exeMatch[1].replace(/\\/g, '/').replace(/^\/+/, '')
+        const candExe = resolve(shimDir, relExe)
+        if (existsSync(candExe) && !/node\.exe$/i.test(candExe)) {
+          return {
+            command: candExe,
+            args,
+            shell: false,
+            resolvedVia: 'exe_shim'
+          }
+        }
+      }
+    }
+  } catch {
+    // fall through to ComSpec fallback
+  }
+
+  const comspec = process.env.ComSpec || 'cmd.exe'
+  const cmdLine = `"${quoteCmdArgForWindows(exePath)}${args.length ? ' ' + args.map(quoteCmdArgForWindows).join(' ') : ''}"`
+  return {
+    command: comspec,
+    args: ['/d', '/s', '/c', cmdLine],
+    shell: false,
+    windowsVerbatimArguments: true,
+    resolvedVia: 'cmd_comspec'
+  }
 }
 
 export function discoverLocalByoaAgents(): StudioByoaAgentInfo[] {
@@ -264,18 +372,18 @@ export function runByoaDirectorTurn(
     args = [fullPrompt]
   }
 
-  // On Windows, .cmd/.ps1 files require shell or powershell wrapper
+  // On Windows, resolve .cmd/.bat/.ps1 shims safely without triggering Node 20+ spawn EINVAL
   let spawnCmd = cmd
   let spawnArgs = args
-  if (process.platform === 'win32') {
-    const low = cmd.toLowerCase()
-    if (low.endsWith('.ps1')) {
-      spawnCmd = 'powershell.exe'
-      spawnArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cmd, ...args]
-    } else if (low.endsWith('.cmd') || low.endsWith('.bat')) {
-      spawnCmd = 'cmd.exe'
-      spawnArgs = ['/c', cmd, ...args]
-    }
+  let spawnVerbatim = false
+  if (process.platform === 'win32' && cmd.toLowerCase().endsWith('.ps1')) {
+    spawnCmd = 'powershell.exe'
+    spawnArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', cmd, ...args]
+  } else {
+    const resolved = resolveWindowsCliSpawn(cmd, args)
+    spawnCmd = resolved.command
+    spawnArgs = resolved.args
+    spawnVerbatim = Boolean(resolved.windowsVerbatimArguments)
   }
 
   activeAgentId = target.id
@@ -289,6 +397,9 @@ export function runByoaDirectorTurn(
 
   const child = spawn(spawnCmd, spawnArgs, {
     cwd: opts.workspaceDir || process.cwd(),
+    shell: false,
+    windowsHide: true,
+    ...(spawnVerbatim ? { windowsVerbatimArguments: true } : {}),
     env: {
       ...process.env,
       DIRECTCUT_MCP_URL: mcpUrl,

@@ -3956,7 +3956,7 @@ async function runUiSuite(cdp) {
         !m10Ui.hasByoaChip &&
         m10Ui.initialEditOnly &&
         m10NoProduceAfterCtrl4 &&
-        toolCount === 104 &&
+        toolCount === 105 &&
         noTelaLoadedLog
     )
     m10Detail = `stages=[${(m10Ui.stageIds || []).join(',')}] telaChip=${m10Ui.hasTelaChip} byoaChip=${m10Ui.hasByoaChip} initFlag=${m10Ui.initialEditOnly} ctrl4Blocked=${m10NoProduceAfterCtrl4} mcpTools=${toolCount} noTelaLog=${noTelaLoadedLog}`
@@ -4953,6 +4953,15 @@ async function runUiSuite(cdp) {
     await sleep(150)
   } catch (err) {
     console.warn('[M17 warning]', err instanceof Error ? err.message : String(err))
+  } finally {
+    await evalJson(`(() => {
+      if (document.querySelector('[data-testid="modal-director-annotate"]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
+      const closeBtn = document.querySelector('[data-testid="btn-close-byoa"]');
+      if (closeBtn instanceof HTMLElement) closeBtn.click();
+    })()`).catch(() => {})
+    await sleep(120)
   }
   assertCheck(
     'M17_v22_agent_crew_desks_annotate_and_draft_compare',
@@ -5886,6 +5895,149 @@ async function runUiSuite(cdp) {
     'M24_v28_extras_casting_studio_ui_and_guards',
     Boolean(m24NavOk && m24PresetsOk && m24SanitizeM4Ok && m24TabsOk && m24NoOverflowOk),
     `nav=${m24NavOk} presets=${m24PresetsOk} sanitizeM4=${m24SanitizeM4Ok} tabs=${m24TabsOk} noOverflow=${m24NoOverflowOk}${m24Detail}`
+  )
+
+  // =========================================================================
+  // 21e. M25: v2.10.0 Orca Parity (Visual ROI Markup, Queue+Flush, Unified Inbox & Crew Memory)
+  // =========================================================================
+  let m25MarkupRoiOk = false
+  let m25InboxOk = false
+  let m25QueueFlushOk = false
+  let m25MemoryTabOk = false
+  let m25PresetJumpOk = false
+  let m25Detail = ''
+  try {
+    // (1) Spawn isolated dryrun desk, open drawer, open visual annotate modal & draw a normalized ROI box
+    await evalJson(`window.directCutCrew.spawnDesk({ deskId: 'm25-orca-desk', role: 'director', agentId: 'e2e-dryrun-agent', title: 'M25 Orca Desk' })`)
+    await clickSelector('[data-testid="statusbar-byoa"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="drawer-byoa"]'))`), 'M25 crew drawer open', 5000)
+    await clickSelector('[data-testid="crew-desk-item-m25-orca-desk"]')
+    await sleep(120)
+
+    await clickSelector('[data-testid="btn-open-director-annotate"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="canvas-director-annotate"]'))`), 'M25 annotate canvas visible', 5000)
+    const storageVisible = await evalJson(`Boolean(document.querySelector('[data-testid="annotate-storage-dir-value"]'))`)
+    await clickSelector('[data-testid="btn-annotate-tool-ellipse"]')
+    await clickSelector('[data-testid="btn-annotate-tool-rect"]')
+    // Draw a box on the markup canvas via real CDP mouse drag
+    const canvasRect = await waitFor(() => getRect('[data-testid="canvas-director-annotate"]'), 'M25 canvas rect', 4000)
+    const dragX1 = Math.round(canvasRect.x + canvasRect.width * 0.2)
+    const dragY1 = Math.round(canvasRect.y + canvasRect.height * 0.2)
+    const dragX2 = Math.round(canvasRect.x + canvasRect.width * 0.65)
+    const dragY2 = Math.round(canvasRect.y + canvasRect.height * 0.65)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragX1, y: dragY1, button: 'none', buttons: 0 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragX1, y: dragY1, button: 'left', buttons: 1, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round((dragX1 + dragX2) / 2), y: Math.round((dragY1 + dragY2) / 2), button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragX2, y: dragY2, button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragX2, y: dragY2, button: 'left', buttons: 0, clickCount: 1 })
+    const roiBadgeText = await waitFor(
+      () => evalJson(`document.querySelector('[data-testid="annotate-roi-badge"]')?.textContent || ''`),
+      'M25 ROI badge rendered',
+      4000
+    )
+    await evalJson(`(() => {
+      const el = document.querySelector('[data-testid="input-director-note-comment"]');
+      if (!el) return;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, 'M25 visual ROI markup feedback');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await sleep(80)
+    await clickSelector('[data-testid="btn-director-note-save"]')
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="modal-director-annotate"]')`), 'M25 annotate modal closed', 4000)
+    m25MarkupRoiOk = Boolean(storageVisible && roiBadgeText && roiBadgeText.includes('ROI'))
+
+    // (2) Propose memory + verify statusbar red badge & unified CrewInboxPopover search + accept memory
+    const memProp = await evalJson(`window.directCutCrew.proposeMemory('global', 'Keep natural 24fps skin tone (M25)', { reason: 'E2E', deskId: 'm25-orca-desk' })`)
+    const propId = memProp?.proposalId || ''
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="statusbar-crew-inbox-btn"]'))`), 'M25 inbox badge visible', 5000)
+    await clickSelector('[data-testid="statusbar-crew-inbox-btn"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="popover-crew-inbox"]'))`), 'M25 inbox popover open', 4000)
+    const noteCardVis = await evalJson(`Boolean(document.querySelector('[data-testid="crew-inbox-item-open_note"]'))`)
+    const memCardVis = await evalJson(`Boolean(document.querySelector('[data-testid="crew-inbox-item-memory_proposal"]'))`)
+    if (propId) {
+      await clickSelector(`[data-testid="btn-inbox-mem-accept-${propId}"]`)
+      await sleep(160)
+    }
+    await clickSelector('[data-testid="btn-close-crew-inbox"]')
+    await sleep(100)
+    m25InboxOk = Boolean(noteCardVis && memCardVis && propId)
+
+    // (3) Queue 2 follow-ups & verify queue strip + Merge All Queued button
+    await evalJson(`window.directCutCrew.queuePrompt('m25-orca-desk', 'Queued step 1: tighten intro')`)
+    await evalJson(`window.directCutCrew.queuePrompt('m25-orca-desk', 'Queued step 2: warm color grade')`)
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="btn-crew-flush-queue"]'))`), 'M25 flush queue button visible', 4000)
+    const qCountBefore = await evalJson(`document.querySelectorAll('[data-testid^="crew-queued-item-"]').length`)
+    await clickSelector('[data-testid="btn-crew-flush-queue"]')
+    await waitFor(() => evalJson(`!document.querySelector('[data-testid="crew-queue-strip"]')`), 'M25 queue strip flushed', 4000)
+    m25QueueFlushOk = Number(qCountBefore) === 2
+
+    // (4) Switch to Memory tab & verify accepted entry persisted and editable
+    await clickSelector('[data-testid="crew-tab-memory"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="textarea-crew-memory"]'))`), 'M25 memory textarea visible', 4000)
+    const memText = await evalJson(`document.querySelector('[data-testid="textarea-crew-memory"]')?.value || ''`)
+    await clickSelector('[data-testid="btn-crew-memory-save"]')
+    await sleep(120)
+    m25MemoryTabOk = String(memText).includes('Keep natural 24fps skin tone (M25)')
+
+    // (5) One-click 3-desk preset button, prompt template chip & Ctrl+Shift+J fuzzy crew desk switcher
+    await clickSelector('[data-testid="btn-crew-spawn-preset-3desk"]')
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="crew-desk-item-h3-script-desk"]')) && Boolean(document.querySelector('[data-testid="crew-desk-item-h3-edit-desk"]'))`),
+      'M25 3-desk preset spawned',
+      5000
+    )
+    await clickSelector('[data-testid="btn-crew-tpl-tpl_script_h3"]')
+    const tplVal = await evalJson(`document.querySelector('[data-testid="crew-prompt-input"]')?.value || ''`)
+    await clickSelector('[data-testid="btn-close-byoa"]')
+    await sleep(140)
+    await evalJson(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'J', ctrlKey: true, shiftKey: true, bubbles: true }))`)
+    await waitFor(
+      () => evalJson(`Boolean(document.querySelector('[data-testid="cmdk-input"]'))`),
+      'M25 Ctrl+Shift+J command palette open',
+      4000
+    )
+    const jumpQuery = await evalJson(`document.querySelector('[data-testid="cmdk-input"]')?.value || ''`)
+    await evalJson(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+    await sleep(100)
+    m25PresetJumpOk = Boolean(String(tplVal).length > 10 && String(jumpQuery).toLowerCase().includes('crew'))
+
+    // Cleanup M25 test state cleanly
+    await evalJson(`(async () => {
+      await window.directCutCrew.resolveNotes();
+      await window.directCutCrew.clearResolvedNotes();
+      for (const id of ['m25-orca-desk', 'h3-script-desk', 'h3-render-desk', 'h3-edit-desk']) {
+        try { await window.directCutCrew.closeDesk(id); } catch {}
+      }
+      return true;
+    })()`)
+    await sleep(120)
+  } catch (err) {
+    m25Detail += ` err=${err instanceof Error ? err.message : String(err)}`
+    console.warn('[M25 warning]', err instanceof Error ? err.message : String(err))
+  } finally {
+    await evalJson(`(async () => {
+      if (document.querySelector('[data-testid="modal-director-annotate"]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
+      const closeInbox = document.querySelector('[data-testid="btn-close-crew-inbox"]');
+      if (closeInbox instanceof HTMLElement) closeInbox.click();
+      const closeDrawer = document.querySelector('[data-testid="btn-close-byoa"]');
+      if (closeDrawer instanceof HTMLElement) closeDrawer.click();
+      try {
+        await window.directCutCrew.resolveNotes();
+        await window.directCutCrew.clearResolvedNotes();
+        for (const id of ['m25-orca-desk', 'h3-script-desk', 'h3-render-desk', 'h3-edit-desk']) {
+          try { await window.directCutCrew.closeDesk(id); } catch {}
+        }
+      } catch {}
+    })()`).catch(() => {})
+    await sleep(120)
+  }
+  assertCheck(
+    'M25_v210_orca_parity_video_notes_queue_inbox_memory',
+    Boolean(m25MarkupRoiOk && m25InboxOk && m25QueueFlushOk && m25MemoryTabOk && m25PresetJumpOk),
+    `markupRoi=${m25MarkupRoiOk} inbox=${m25InboxOk} queueFlush=${m25QueueFlushOk} memoryTab=${m25MemoryTabOk} presetJump=${m25PresetJumpOk}${m25Detail}`
   )
 
   // =========================================================================

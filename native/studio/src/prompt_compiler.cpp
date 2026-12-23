@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -1058,6 +1059,49 @@ PromptLintResult lint_h3_prompt(
                 });
             }
         }
+        // 7d. Oil-glare / plastic skin sheen traps (order longest-first for clean auto-fix)
+        static constexpr std::array<const char*, 15> kOilGlareTerms = {{
+            "dewy glossy skin", "dewy glossy", "glossy skin", "dewy skin", "wet-looking skin",
+            "wet skin", "porcelain skin", "perspiration sheen", "oily sheen", "wet sheen",
+            "oily skin", "dewy",
+            "\xE6\xB2\xB9\xE5\x85\x89", "\xE6\xB0\xB4\xE5\x85\x89\xE8\x82\x8C", "\xE5\xA5\xB6\xE6\xB2\xB9\xE7\xA3\xA8\xE7\x9A\xAE"
+        }};
+        for (const char* term : kOilGlareTerms) {
+            if (lower_ascii(working).find(term) != std::string::npos) {
+                replace_all_case_insensitive(working, term, "semi-matte natural skin");
+                working = cleanup_prompt_punctuation(working);
+                fixed_any = true;
+                res.issues.push_back({
+                    "warning",
+                    "lifelike_oil_glare_term",
+                    std::string("Detected oily/glossy skin term '") + term + "' which inflates skin specular glare (OilGap > 0.23).",
+                    "Replace with semi-matte natural skin, subtle nose-wing pores, and restrained T-zone pinpoint highlights.",
+                    working
+                });
+                break;
+            }
+        }
+        // 7e. Strong backlight / blown window / teal-orange traps
+        static constexpr std::array<const char*, 10> kBacklightTraps = {{
+            "backlit window behind subject", "window behind subject", "backlit window",
+            "strong backlight", "harsh backlight", "bright skylight", "dramatic teal and orange",
+            "keeping every shadow airy", "\xE9\x80\x86\xE5\x85\x89\xE5\xA4\xA7\xE7\xAA\x97", "\xE5\xA4\xA7\xE7\xAA\x97\xE9\x80\x86\xE5\x85\x89"
+        }};
+        for (const char* trap : kBacklightTraps) {
+            if (lower_ascii(working).find(trap) != std::string::npos) {
+                replace_all_case_insensitive(working, trap, "soft front-side diffused natural light");
+                working = cleanup_prompt_punctuation(working);
+                fixed_any = true;
+                res.issues.push_back({
+                    "warning",
+                    "lifelike_backlight_trap",
+                    std::string("Detected backlight/overexposure trap '") + trap + "' which crushes face exposure or blows out background.",
+                    "Replace with soft front-side diffused daylight (LR 1.5:1-2.5:1) so facial midtones stay clean.",
+                    working
+                });
+                break;
+            }
+        }
     }
 
     if (fixed_any) {
@@ -1067,6 +1111,154 @@ PromptLintResult lint_h3_prompt(
     }
 
     return res;
+}
+
+namespace {
+
+bool is_static_image_ext(const std::string& path) {
+    const std::string ext = lower_ascii(directcut::path_to_utf8(directcut::utf8_to_path(path).extension()));
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
+}
+
+bool probe_image_header_dims(const std::string& path, int& out_w, int& out_h) {
+    out_w = 0;
+    out_h = 0;
+    std::ifstream ifs(directcut::utf8_to_path(path), std::ios::binary);
+    if (!ifs.is_open()) return false;
+    unsigned char hdr[32]{};
+    ifs.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+    const std::streamsize got = ifs.gcount();
+    if (got < 24) return false;
+
+    // PNG signature + IHDR
+    if (hdr[0] == 0x89 && hdr[1] == 0x50 && hdr[2] == 0x4E && hdr[3] == 0x47 &&
+        hdr[12] == 'I' && hdr[13] == 'H' && hdr[14] == 'D' && hdr[15] == 'R') {
+        out_w = (static_cast<int>(hdr[16]) << 24) | (static_cast<int>(hdr[17]) << 16) |
+                (static_cast<int>(hdr[18]) << 8) | static_cast<int>(hdr[19]);
+        out_h = (static_cast<int>(hdr[20]) << 24) | (static_cast<int>(hdr[21]) << 16) |
+                (static_cast<int>(hdr[22]) << 8) | static_cast<int>(hdr[23]);
+        return out_w > 0 && out_h > 0;
+    }
+    // BMP BITMAPINFOHEADER
+    if (hdr[0] == 'B' && hdr[1] == 'M' && got >= 26) {
+        const int32_t bw = static_cast<int32_t>(
+            static_cast<uint32_t>(hdr[18]) | (static_cast<uint32_t>(hdr[19]) << 8) |
+            (static_cast<uint32_t>(hdr[20]) << 16) | (static_cast<uint32_t>(hdr[21]) << 24));
+        const int32_t bh = static_cast<int32_t>(
+            static_cast<uint32_t>(hdr[22]) | (static_cast<uint32_t>(hdr[23]) << 8) |
+            (static_cast<uint32_t>(hdr[24]) << 16) | (static_cast<uint32_t>(hdr[25]) << 24));
+        out_w = std::abs(bw);
+        out_h = std::abs(bh);
+        return out_w > 0 && out_h > 0;
+    }
+    // JPEG SOF marker scan
+    if (hdr[0] == 0xFF && hdr[1] == 0xD8) {
+        ifs.clear();
+        ifs.seekg(2, std::ios::beg);
+        while (ifs.good()) {
+            int b = ifs.get();
+            if (b == EOF) break;
+            if (b != 0xFF) continue;
+            while (b == 0xFF) b = ifs.get();
+            if (b == EOF) break;
+            const int marker = b;
+            if (marker == 0xD9 || marker == 0xDA) break;
+            unsigned char len_b[2]{};
+            if (!ifs.read(reinterpret_cast<char*>(len_b), 2)) break;
+            const int seg_len = (static_cast<int>(len_b[0]) << 8) | static_cast<int>(len_b[1]);
+            if (seg_len < 2) break;
+            const bool is_sof =
+                (marker >= 0xC0 && marker <= 0xC3) ||
+                (marker >= 0xC5 && marker <= 0xC7) ||
+                (marker >= 0xC9 && marker <= 0xCB) ||
+                (marker >= 0xCD && marker <= 0xCF);
+            if (is_sof && seg_len >= 7) {
+                unsigned char sof[5]{};
+                if (ifs.read(reinterpret_cast<char*>(sof), 5)) {
+                    out_h = (static_cast<int>(sof[1]) << 8) | static_cast<int>(sof[2]);
+                    out_w = (static_cast<int>(sof[3]) << 8) | static_cast<int>(sof[4]);
+                    return out_w > 0 && out_h > 0;
+                }
+                break;
+            }
+            ifs.seekg(seg_len - 2, std::ios::cur);
+        }
+    }
+    return false;
+}
+
+uint64_t fnv1a_64_str(const std::string& s) {
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : s) {
+        h ^= static_cast<uint64_t>(c);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+} // namespace
+
+std::string prepare_ref_image_1024_aligned(
+    const std::string& image_path,
+    const std::string& cache_dir,
+    int max_side) {
+    if (image_path.empty() || !is_static_image_ext(image_path)) return image_path;
+    const int capped = std::clamp(max_side, 256, 2048);
+    std::error_code ec;
+    const fs::path src = directcut::utf8_to_path(image_path);
+    if (!fs::exists(src, ec) || !fs::is_regular_file(src, ec)) return image_path;
+
+    int w = 0, h = 0;
+    if (!probe_image_header_dims(image_path, w, h) || w <= 0 || h <= 0) {
+        return image_path;
+    }
+    if (w <= capped && h <= capped && (w % 16 == 0) && (h % 16 == 0)) {
+        return image_path;
+    }
+
+    const double scale = (std::max(w, h) > capped)
+        ? (static_cast<double>(capped) / static_cast<double>(std::max(w, h)))
+        : 1.0;
+    const int tw = std::max(16, (static_cast<int>(std::floor(w * scale)) / 16) * 16);
+    const int th = std::max(16, (static_cast<int>(std::floor(h * scale)) / 16) * 16);
+    if (tw == w && th == h) return image_path;
+
+    const uintmax_t fsize = fs::file_size(src, ec);
+    if (ec) ec.clear();
+    const auto mt = fs::last_write_time(src, ec);
+    const int64_t mt_ticks = ec ? 0 : static_cast<int64_t>(mt.time_since_epoch().count());
+    const std::string key_str = image_path + "|" + std::to_string(fsize) + "|" + std::to_string(mt_ticks) +
+                                "|" + std::to_string(tw) + "x" + std::to_string(th);
+    std::ostringstream hex;
+    hex << std::hex << fnv1a_64_str(key_str);
+
+    fs::path dir = cache_dir.empty()
+        ? (src.parent_path() / ".directcut_ref1024_cache")
+        : directcut::utf8_to_path(cache_dir);
+    fs::create_directories(dir, ec);
+    if (ec) return image_path;
+
+    const fs::path dst = dir / ("ref1024_" + hex.str() + "_" + std::to_string(tw) + "x" + std::to_string(th) + ".png");
+    const std::string dst_utf8 = directcut::path_to_utf8(dst);
+    if (fs::exists(dst, ec) && fs::file_size(dst, ec) > 64) {
+        return dst_utf8;
+    }
+
+    const std::string ffmpeg = resolve_ffmpeg_executable();
+    if (ffmpeg.empty()) return image_path;
+
+    const std::string vf = "scale=" + std::to_string(tw) + ":" + std::to_string(th) + ":flags=lanczos";
+    const auto r = run_external_process(
+        ffmpeg,
+        {"-y", "-v", "error", "-i", image_path, "-vf", vf, "-frames:v", "1", dst_utf8},
+        {},
+        {},
+        30,
+        nullptr);
+    if (r.exit_code == 0 && fs::exists(dst, ec) && fs::file_size(dst, ec) > 64) {
+        return dst_utf8;
+    }
+    return image_path;
 }
 
 std::vector<std::string> build_tela_render_args(
@@ -1079,7 +1271,26 @@ std::vector<std::string> build_tela_render_args(
     const StudioShot* prev_shot,
     const StudioShot* next_shot) {
     std::vector<std::string> args;
-    const std::string budget = !vram_budget_override.empty() ? vram_budget_override : cfg.vram_budget;
+    const LocalTelaConfig local = load_local_tela_config();
+    std::string budget = !vram_budget_override.empty() ? vram_budget_override : cfg.vram_budget;
+    if ((budget.empty() || budget == "auto") && !local.vram_budget.empty() && local.vram_budget != "auto") {
+        budget = local.vram_budget;
+    }
+    const std::string spill_dir = !cfg.spill_dir.empty() ? cfg.spill_dir : local.spill_dir;
+    const std::string vram_tier = (!cfg.vram_tier_preset.empty() && cfg.vram_tier_preset != "auto")
+        ? cfg.vram_tier_preset : local.vram_tier_preset;
+    std::string vae_dec_quant = !cfg.video_vae_quant.empty() ? cfg.video_vae_quant : local.video_vae_quant;
+    if (vae_dec_quant.empty() && vram_tier == "vram_6_8g") {
+        vae_dec_quant = "int8:bf16";
+    }
+    const bool auto_downscale_1024 = cfg.auto_downscale_refs_1024 && local.auto_downscale_refs_1024;
+    const bool allow_low_vram_spectral = cfg.allow_low_vram_spectral || local.allow_low_vram_spectral;
+    const std::string ref_cache_dir = !cfg.output_dir.empty()
+        ? directcut::path_to_utf8(directcut::utf8_to_path(cfg.output_dir) / ".ref1024_cache")
+        : std::string();
+    auto maybe_prepare_ref = [&](const std::string& p) -> std::string {
+        return auto_downscale_1024 ? prepare_ref_image_1024_aligned(p, ref_cache_dir, 1024) : p;
+    };
 
     if (shot.mode == ShotMode::Image) {
         const int w = align_dim_32(shot.width > 0 ? shot.width : 1024);
@@ -1312,6 +1523,9 @@ std::vector<std::string> build_tela_render_args(
         } else {
             args.insert(args.end(), {"--cuda-graph", "auto"});
         }
+        if (!spill_dir.empty()) {
+            args.insert(args.end(), {"--spill-dir", spill_dir});
+        }
         args.insert(args.end(), {"-o", output_path});
         return args;
     }
@@ -1331,7 +1545,9 @@ std::vector<std::string> build_tela_render_args(
     const bool is_viggle_swap = (shot.mode == ShotMode::ViggleSwap || eng_low == "viggle_swap");
     const bool is_viggle_edit = (shot.mode == ShotMode::ViggleEdit || eng_low == "viggle_edit");
     const std::string spec_mode = lower_ascii(shot.spectral_mode);
-    const bool enable_spectral = (spec_mode == "on" || spec_mode == "speed" || spec_mode == "fixed");
+    const bool enable_spectral =
+        (spec_mode == "on" || spec_mode == "speed" || spec_mode == "fixed") ||
+        ((spec_mode.empty() || spec_mode == "auto" || spec_mode == "off") && allow_low_vram_spectral && tier == QualityTier::Draft);
     const std::string pmode = (cfg.preview_mode == "off" || cfg.preview_mode == "auto" || cfg.preview_mode == "on")
         ? cfg.preview_mode : std::string("on");
 
@@ -1425,6 +1641,9 @@ std::vector<std::string> build_tela_render_args(
         }
         if (!budget.empty() && budget != "auto") {
             args.insert(args.end(), {"--vram-budget", budget});
+        }
+        if (!spill_dir.empty()) {
+            args.insert(args.end(), {"--spill-dir", spill_dir});
         }
         args.insert(args.end(), {"-o", output_path});
         return args;
@@ -1612,6 +1831,12 @@ std::vector<std::string> build_tela_render_args(
         "--quant", "vae-video-enc=fp16",
         "--quant", "text=nvfp4"
     });
+    if (!vae_dec_quant.empty() && lower_ascii(vae_dec_quant) != "auto") {
+        const std::string qval = (vae_dec_quant.find('=') != std::string::npos)
+            ? vae_dec_quant
+            : ("vae-video-dec=" + vae_dec_quant);
+        args.insert(args.end(), {"--quant", qval});
+    }
 
     // Optional Plato-key + small Qwen3-VL text encoder acceleration
     const auto [plato_te, plato_key] = resolve_plato_text_encoder_and_key(cfg);
@@ -1659,12 +1884,12 @@ std::vector<std::string> build_tela_render_args(
 
     if ((shot.mode == ShotMode::I2VA || shot.mode == ShotMode::FL2VA) && shot.first_frame_asset_id.has_value()) {
         if (const auto* a = find_asset_by_id(assets, *shot.first_frame_asset_id)) {
-            if (!a->file_path.empty()) args.insert(args.end(), {"--first-frame", a->file_path});
+            if (!a->file_path.empty()) args.insert(args.end(), {"--first-frame", maybe_prepare_ref(a->file_path)});
         }
     }
     if (shot.mode == ShotMode::FL2VA && shot.last_frame_asset_id.has_value()) {
         if (const auto* a = find_asset_by_id(assets, *shot.last_frame_asset_id)) {
-            if (!a->file_path.empty()) args.insert(args.end(), {"--last-frame", a->file_path});
+            if (!a->file_path.empty()) args.insert(args.end(), {"--last-frame", maybe_prepare_ref(a->file_path)});
         }
     }
 
@@ -1690,7 +1915,7 @@ std::vector<std::string> build_tela_render_args(
             }
         } else if (!a->file_path.empty()) {
             const std::string sm = b.size_mode.empty() ? "match" : b.size_mode;
-            args.insert(args.end(), {"--ref", a->file_path + ":" + sm});
+            args.insert(args.end(), {"--ref", maybe_prepare_ref(a->file_path) + ":" + sm});
             has_visual_ref = true;
         }
     }
@@ -1698,7 +1923,7 @@ std::vector<std::string> build_tela_render_args(
     // Fallback: if Motion2VA has no explicit ref binding yet, promote bound first_frame as <Picture 1>
     if (is_motion2va && !has_visual_ref && shot.first_frame_asset_id.has_value()) {
         if (const auto* a = find_asset_by_id(assets, *shot.first_frame_asset_id); a && !a->file_path.empty()) {
-            args.insert(args.end(), {"--ref", a->file_path + ":match"});
+            args.insert(args.end(), {"--ref", maybe_prepare_ref(a->file_path) + ":match"});
         }
     }
 
@@ -1817,6 +2042,9 @@ std::vector<std::string> build_tela_render_args(
     if (!budget.empty() && budget != "auto") {
         args.insert(args.end(), {"--vram-budget", budget});
     }
+    if (!spill_dir.empty()) {
+        args.insert(args.end(), {"--spill-dir", spill_dir});
+    }
     args.insert(args.end(), {"-o", output_path});
     return args;
 }
@@ -1827,6 +2055,8 @@ std::vector<std::string> build_tela_upscale_args(
     const TelaConfig& cfg,
     const std::string& output_path,
     const UpscaleOptions& opts) {
+    const LocalTelaConfig local_up = load_local_tela_config();
+    const std::string spill_dir = !cfg.spill_dir.empty() ? cfg.spill_dir : local_up.spill_dir;
     const std::string norm_engine = normalize_upscaler_engine(engine);
     const std::string pmode = (cfg.preview_mode == "off" || cfg.preview_mode == "auto" || cfg.preview_mode == "on")
         ? cfg.preview_mode : std::string("on");
@@ -1849,6 +2079,9 @@ std::vector<std::string> build_tela_upscale_args(
         if (!budget.empty() && budget != "auto") {
             args.insert(args.end(), {"--vram-budget", budget});
         }
+        if (!spill_dir.empty()) {
+            args.insert(args.end(), {"--spill-dir", spill_dir});
+        }
         args.insert(args.end(), {"-o", output_path});
         return args;
     }
@@ -1862,6 +2095,9 @@ std::vector<std::string> build_tela_upscale_args(
     const std::string budget = !opts.vram_budget_override.empty() ? opts.vram_budget_override : cfg.vram_budget;
     if (!budget.empty() && budget != "auto") {
         args.insert(args.end(), {"--vram-budget", budget});
+    }
+    if (!spill_dir.empty()) {
+        args.insert(args.end(), {"--spill-dir", spill_dir});
     }
     args.insert(args.end(), {"-o", output_path});
     return args;

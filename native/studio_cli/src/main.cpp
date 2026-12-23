@@ -2492,6 +2492,100 @@ int run_selftest_cmd() {
         tr.check("v0526.tela_pull_serve_free_inplace_refine_and_stop_preview", ok26);
     }
 
+    // 59. v2.10.0 Article Hardening: zh-Windows PROGRAMFILES strip, oil/backlight lint, low-VRAM spill/VAE & <=1024 ref guard
+    {
+        TelaRuntime env_rt;
+        const auto env_map = env_rt.build_child_env();
+        const bool strips_pf =
+            env_map.count("PROGRAMFILES") == 1 && env_map.at("PROGRAMFILES") == "\x01UNSET" &&
+            env_map.count("PROGRAMW6432") == 1 && env_map.at("PROGRAMW6432") == "\x01UNSET";
+        tr.check("v210.tela_child_env_strips_programfiles_for_zh_windows", strips_pf);
+
+        const auto lr = lint_h3_prompt(
+            "Outdoor cafe backlit window behind subject, dewy glossy skin, handheld candid portrait.",
+            ShotMode::T2VA,
+            1.0
+        );
+        bool saw_oil = false;
+        bool saw_back = false;
+        for (const auto& iss : lr.issues) {
+            if (iss.rule == "lifelike_oil_glare_term") saw_oil = true;
+            if (iss.rule == "lifelike_backlight_trap") saw_back = true;
+        }
+        tr.check("v210.lint_oil_glare_and_backlight_trap",
+                 saw_oil && saw_back &&
+                 lr.fixed_prompt.find("dewy") == std::string::npos &&
+                 lr.fixed_prompt.find("backlit window behind subject") == std::string::npos);
+
+        TelaConfig low_cfg;
+        low_cfg.vram_tier_preset = "vram_6_8g";
+        low_cfg.vram_budget = "5.5G";
+        low_cfg.spill_dir = directcut::path_to_utf8(tmp_dir / "nvme_spill");
+        low_cfg.video_vae_quant = "vae-video-dec=int8:bf16";
+        low_cfg.allow_low_vram_spectral = true;
+        low_cfg.auto_downscale_refs_1024 = true;
+
+        StudioShot low_shot;
+        low_shot.mode = ShotMode::T2VA;
+        low_shot.prompt = "Calm coastal morning walk, natural matte skin texture, soft side window light.";
+        low_shot.frames = 49;
+        const auto low_args = build_tela_render_args(low_shot, QualityTier::Draft, low_cfg, "low6g.mp4", {});
+        auto has_kv = [&](const std::string& k, const std::string& v) {
+            for (size_t i = 0; i + 1 < low_args.size(); ++i) {
+                if (low_args[i] == k && low_args[i + 1] == v) return true;
+            }
+            return false;
+        };
+
+        // Write a tiny valid-header 512x512 PNG (passes through untouched)
+        const std::string small_png = directcut::path_to_utf8(tmp_dir / "ref_512.png");
+        {
+            const unsigned char hdr[24] = {
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                0x00, 0x00, 0x02, 0x00, // width = 512
+                0x00, 0x00, 0x02, 0x00  // height = 512
+            };
+            std::ofstream pf(directcut::utf8_to_path(small_png), std::ios::binary);
+            pf.write(reinterpret_cast<const char*>(hdr), sizeof(hdr));
+        }
+        const std::string pass_ref = prepare_ref_image_1024_aligned(small_png, directcut::path_to_utf8(tmp_dir / "refcache"), 1024);
+
+        // Also test a real oversized non-16-aligned PNG (1333x2001) in a UTF-8 path -> auto-downscaled <=1024 & 16px aligned + cached!
+        bool big_downscale_ok = true;
+        std::string big_detail = "no_ffmpeg";
+        const std::string ff_bin = resolve_ffmpeg_executable();
+        if (!ff_bin.empty()) {
+            const std::string big_png = directcut::path_to_utf8(tmp_dir / directcut::utf8_to_path("ref_\xE4\xB8\xAD\xE6\x96\x87_1333x2001.png"));
+            const auto gr = run_external_process(
+                ff_bin,
+                {"-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x4477aa:s=1333x2001:d=0.04", "-frames:v", "1", big_png},
+                {}, {}, 30, nullptr);
+            if (gr.exit_code == 0 && fs::exists(directcut::utf8_to_path(big_png))) {
+                const std::string cache_d = directcut::path_to_utf8(tmp_dir / "refcache");
+                const std::string d1 = prepare_ref_image_1024_aligned(big_png, cache_d, 1024);
+                const std::string d2 = prepare_ref_image_1024_aligned(big_png, cache_d, 1024);
+                const auto pb = probe_media_file(d1, false);
+                big_detail = "scaled=" + std::to_string(pb.width) + "x" + std::to_string(pb.height) + " cached=" + std::to_string(d1 == d2);
+                big_downscale_ok =
+                    (d1 != big_png) && (d1 == d2) &&
+                    pb.width > 0 && pb.height > 0 &&
+                    pb.width <= 1024 && pb.height <= 1024 &&
+                    (pb.width % 16 == 0) && (pb.height % 16 == 0);
+            } else {
+                big_downscale_ok = false;
+                big_detail = "ffmpeg_gen_failed_rc=" + std::to_string(gr.exit_code);
+            }
+        }
+        const bool low_ok =
+            has_kv("--spill-dir", low_cfg.spill_dir) &&
+            has_kv("--quant", "vae-video-dec=int8:bf16") &&
+            has_kv("--spectral", "on") &&
+            pass_ref == small_png &&
+            big_downscale_ok;
+        tr.check("v210.low_vram_spill_dir_quant_vae_and_ref1024_guard", low_ok, big_detail);
+    }
+
     fs::remove_all(tmp_dir, ec);
     std::cout << "\nSTUDIO SELFTEST " << (tr.failed == 0 ? "OK" : "FAILED")
               << " (" << tr.passed << "/" << (tr.passed + tr.failed) << " passed, "

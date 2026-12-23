@@ -114,7 +114,9 @@ import { getSharedRenderEtaPredictor } from './renderEtaPredictor'
 import { getSharedSpendDeskManager } from './spendDeskManager'
 import { explainRenderFailure, type FailureExplainLang } from '../shared/renderFailureExplainer'
 import type { RenderEtaRequest, SpendPolicy } from '../shared/spendDeskTypes'
-import { getSharedAgentCrewManager } from './studio/agentCrewManager'
+import { buildCrewInboxItems, getSharedAgentCrewManager } from './studio/agentCrewManager'
+import { getSharedCrewMemoryStore } from './studio/crewMemoryStore'
+import type { CrewMemoryScope, CrewPresetId, CrewSendPromptOptions } from '../shared/agentCrewTypes'
 import type { CrewSpawnDeskOptions, DirectorNoteInput, DirectorNoteStatus } from '../shared/agentCrewTypes'
 import {
   applyScreencastCommandLineSwitches,
@@ -3655,7 +3657,10 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('studio:cancel-byoa-turn', () => cancelByoaDirectorTurn())
 
-  // ==================== v2.2.0 Multi-Agent Crew, Single-GPU Lock & Director Notes IPC ====================
+  // ==================== v2.2.0 / v2.9.0 Multi-Agent Crew, Single-GPU Lock, Director Notes & Crew Memory IPC ====================
+  const memoryStore = getSharedCrewMemoryStore({
+    getWorkspaceDir: () => getStudioWorkspaceDir(getStudioWorkspaceDefault())
+  })
   const crewMgr = getSharedAgentCrewManager({
     getMcpEndpoint: () => getStudioMcpStatus().url,
     getWorkspaceDir: () => getStudioWorkspaceDir(getStudioWorkspaceDefault()),
@@ -3668,6 +3673,48 @@ app.whenReady().then(() => {
         return null
       }
     },
+    captureProjectMetrics: () => {
+      try {
+        const addon = getNativeAddon()
+        if (!addon) return null
+        let clipCount = 0
+        let captionCount = 0
+        let durationSec = 0
+        const disp = addon.mcpDispatch(
+          JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_project', arguments: {} } }),
+          'crew-metrics',
+          ''
+        )
+        const rpc = disp?.responseJson ? (JSON.parse(disp.responseJson) as Record<string, unknown>) : null
+        const resObj = rpc?.result && typeof rpc.result === 'object' ? (rpc.result as Record<string, unknown>) : null
+        const content = Array.isArray(resObj?.content) ? resObj.content : []
+        const firstText = content[0] && typeof content[0] === 'object' ? (content[0] as Record<string, unknown>).text : ''
+        if (typeof firstText === 'string' && firstText.trim().startsWith('{')) {
+          const proj = JSON.parse(firstText) as Record<string, unknown>
+          const clips = Array.isArray(proj.clips) ? proj.clips : []
+          const captions = Array.isArray(proj.captions) ? proj.captions : []
+          clipCount = clips.length
+          captionCount = captions.length
+          for (const c of clips) {
+            if (c && typeof c === 'object') {
+              const obj = c as Record<string, unknown>
+              const end = Number(obj.start ?? 0) + Number(obj.duration ?? 0)
+              if (Number.isFinite(end) && end > durationSec) durationSec = end
+            }
+          }
+        }
+        let shotCount = 0
+        const studioRaw = addon.exportStudioProjectJson?.()
+        if (studioRaw) {
+          const sp = JSON.parse(studioRaw) as Record<string, unknown>
+          if (Array.isArray(sp.shots)) shotCount = sp.shots.length
+        }
+        return { clipCount, captionCount, shotCount, durationSec }
+      } catch {
+        return null
+      }
+    },
+    getMemoryPromptSection: () => memoryStore.formatForPrompt(2400),
     savePreMergeSnapshot: async (label: string) => {
       await callStudioTool('manage_versions', { action: 'save', name: label, kind: 'auto' })
     }
@@ -3675,41 +3722,85 @@ app.whenReady().then(() => {
   const noteStore = getSharedDirectorNoteStore()
   const gpuMutex = getSharedGpuSerialMutex()
 
+  const buildCrewSnapshot = () => {
+    const desks = crewMgr.listDesks()
+    const notes = noteStore.list()
+    const memory = memoryStore.getSnapshot()
+    return {
+      desks,
+      maxDesks: crewMgr.maxActiveDesks,
+      gpuLock: gpuMutex.getSnapshot(),
+      notes,
+      notesStorage: noteStore.getStorageInfo(),
+      memory,
+      inboxCount: buildCrewInboxItems(desks, notes, memory).length
+    }
+  }
+
   const emitCrewState = (): void => {
     if (mainWin && !mainWin.isDestroyed()) {
-      mainWin.webContents.send('crew:state-updated', {
-        desks: crewMgr.listDesks(),
-        maxDesks: crewMgr.maxActiveDesks,
-        gpuLock: gpuMutex.getSnapshot(),
-        notes: noteStore.list()
-      })
+      mainWin.webContents.send('crew:state-updated', buildCrewSnapshot())
     }
   }
   crewMgr.onDesksChange(emitCrewState)
   noteStore.onChange(emitCrewState)
+  memoryStore.onChange(emitCrewState)
   gpuMutex.onChange((snap) => {
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send('crew:gpu-lock-updated', snap)
     }
   })
 
-  ipcMain.handle('crew:get-state', () => ({
-    desks: crewMgr.listDesks(),
-    maxDesks: crewMgr.maxActiveDesks,
-    gpuLock: gpuMutex.getSnapshot(),
-    notes: noteStore.list()
-  }))
+  ipcMain.handle('crew:get-state', () => buildCrewSnapshot())
   ipcMain.handle('crew:spawn-desk', (_ev, opts: CrewSpawnDeskOptions) => crewMgr.spawnDesk(opts || {}))
   ipcMain.handle(
+    'crew:spawn-preset',
+    (_ev, presetId: CrewPresetId, opts?: { agentId?: string; model?: string }) =>
+      crewMgr.spawnPreset(presetId || 'h3_3desk_studio', opts)
+  )
+  ipcMain.handle(
     'crew:send-prompt',
-    (_ev, deskId: string, prompt: string, projectSummary = '', opts?: { agentId?: string; model?: string; dryRun?: boolean }) =>
+    (_ev, deskId: string, prompt: string, projectSummary = '', opts?: CrewSendPromptOptions) =>
       crewMgr.sendPrompt(deskId, prompt, projectSummary, opts)
+  )
+  ipcMain.handle('crew:queue-prompt', (_ev, deskId: string, prompt: string, noteIds?: string[]) =>
+    crewMgr.queuePrompt(deskId, prompt, noteIds)
+  )
+  ipcMain.handle('crew:remove-queued', (_ev, deskId: string, queueId: string) =>
+    crewMgr.removeQueuedPrompt(deskId, queueId)
+  )
+  ipcMain.handle('crew:clear-queue', (_ev, deskId: string) => crewMgr.clearQueue(deskId))
+  ipcMain.handle(
+    'crew:flush-queue',
+    (_ev, deskId: string, opts?: { projectSummary?: string; dryRun?: boolean }) => crewMgr.flushQueue(deskId, opts)
   )
   ipcMain.handle('crew:cancel-desk', (_ev, deskId: string) => crewMgr.cancelDesk(deskId))
   ipcMain.handle('crew:close-desk', (_ev, deskId: string) => crewMgr.closeDesk(deskId))
-  ipcMain.handle('crew:resolve-needs-you', (_ev, deskId: string, approved: boolean) =>
-    crewMgr.resolveNeedsYou(deskId, Boolean(approved))
+  ipcMain.handle(
+    'crew:resolve-needs-you',
+    (
+      _ev,
+      deskId: string,
+      approved: boolean,
+      replyText?: string,
+      projectSummary = '',
+      opts?: { autoContinue?: boolean; dryRun?: boolean }
+    ) => crewMgr.resolveNeedsYou(deskId, Boolean(approved), replyText, projectSummary, opts)
   )
+  ipcMain.handle('crew:get-inbox', () =>
+    buildCrewInboxItems(crewMgr.listDesks(), noteStore.list(), memoryStore.getSnapshot())
+  )
+  ipcMain.handle('crew:get-memory', () => memoryStore.getSnapshot())
+  ipcMain.handle('crew:save-memory', (_ev, scope: CrewMemoryScope, content: string) =>
+    memoryStore.save(scope, content)
+  )
+  ipcMain.handle(
+    'crew:propose-memory',
+    (_ev, scope: CrewMemoryScope, entry: string, meta?: { reason?: string; deskId?: string }) =>
+      memoryStore.propose(scope, entry, meta)
+  )
+  ipcMain.handle('crew:accept-memory', (_ev, proposalId: string) => memoryStore.acceptProposal(proposalId))
+  ipcMain.handle('crew:reject-memory', (_ev, proposalId: string) => memoryStore.rejectProposal(proposalId))
   ipcMain.handle('crew:compare-drafts', (_ev, deskIdA?: string, deskIdB?: string) =>
     crewMgr.compareDrafts(deskIdA, deskIdB)
   )
@@ -3729,11 +3820,15 @@ app.whenReady().then(() => {
   ipcMain.handle('crew:dispatch-notes', (_ev, noteIds?: string[], deskId?: string) => {
     const dispatched = noteStore.markDispatched(noteIds, deskId)
     let promptText = ''
-    let sendResult: { ok: boolean; error?: string } | null = null
+    let sendResult: { ok: boolean; queued?: boolean; error?: string } | null = null
     if (dispatched.length > 0) {
       promptText = noteStore.formatDispatchPrompt(dispatched)
       if (deskId) {
-        sendResult = crewMgr.sendPrompt(deskId, promptText, '', { dryRun: false })
+        sendResult = crewMgr.sendPrompt(deskId, promptText, '', {
+          dryRun: false,
+          queueIfBusy: true,
+          noteIds: dispatched.map((n) => n.noteId)
+        })
       }
     }
     return { ok: true, count: dispatched.length, notes: dispatched, prompt: promptText, sendResult }
@@ -3742,6 +3837,47 @@ app.whenReady().then(() => {
     noteStore.resolve(noteIds, singleNoteId)
   )
   ipcMain.handle('crew:clear-resolved-notes', () => noteStore.clearResolved())
+  ipcMain.handle('crew:get-notes-storage', () => noteStore.getStorageInfo())
+  ipcMain.handle('crew:set-notes-storage', (_ev, customDir: string) => noteStore.setStorageDir(customDir))
+  ipcMain.handle('crew:pick-notes-storage-dir', async () => {
+    const dlgOpts = {
+      title: 'Select Director Annotation PNG Storage Folder',
+      properties: ['openDirectory' as const, 'createDirectory' as const]
+    }
+    const picked = mainWin && !mainWin.isDestroyed()
+      ? await dialog.showOpenDialog(mainWin, dlgOpts)
+      : await dialog.showOpenDialog(dlgOpts)
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true, storage: noteStore.getStorageInfo() }
+    }
+    const storage = noteStore.setStorageDir(picked.filePaths[0])
+    return { canceled: false, storage }
+  })
+  ipcMain.handle('crew:capture-frame', async (_ev, timecodeSec?: number) => {
+    try {
+      const res = await callStudioTool('get_frame', {
+        ...(typeof timecodeSec === 'number' && Number.isFinite(timecodeSec) ? { time: timecodeSec } : {}),
+        width: 960
+      })
+      const d = (res.data ?? {}) as Record<string, unknown>
+      const b64 =
+        (typeof d.image_base64 === 'string' && d.image_base64) ||
+        (typeof d.base64 === 'string' && d.base64) ||
+        (typeof d.jpeg_base64 === 'string' && d.jpeg_base64) ||
+        ''
+      const mime = typeof d.mime_type === 'string' && d.mime_type ? d.mime_type : 'image/jpeg'
+      if (b64) {
+        const dataUrl = b64.startsWith('data:') ? b64 : `data:${mime};base64,${b64}`
+        return { ok: true, dataUrl }
+      }
+      if (typeof d.data_url === 'string' && d.data_url.startsWith('data:')) {
+        return { ok: true, dataUrl: d.data_url }
+      }
+      return { ok: false, error: res.error || 'No frame rendered' }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 
   // ==================== v2.3.0 Render ETA, Failure Explainer & Spend Desk IPC ====================
   ipcMain.handle('v23:estimate-render-eta', (_ev, req?: RenderEtaRequest) =>
@@ -4067,6 +4203,12 @@ app.whenReady().then(() => {
       }
       if (typeof patch?.agentConfirmThresholdGb === 'number' && Number.isFinite(patch.agentConfirmThresholdGb)) {
         mgr.setAgentConfirmThresholdGb(patch.agentConfirmThresholdGb)
+      }
+      if (patch?.vramTierPreset) {
+        mgr.applyVramTierPreset(patch.vramTierPreset, patch.runtime?.spillDir)
+      }
+      if (patch?.runtime && typeof patch.runtime === 'object') {
+        mgr.updateRuntimePrefs(patch.runtime)
       }
       return { ok: true, status: buildTelaStatusSnapshot(mgr) }
     } catch (err) {

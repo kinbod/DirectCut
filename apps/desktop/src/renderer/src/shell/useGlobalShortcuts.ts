@@ -10,6 +10,7 @@ export interface GlobalShortcutHandlers {
   hasModalOpen: boolean
   onSelectStage: (stage: ShellStageId) => void
   onToggleCommandPalette: () => void
+  onOpenCrewSwitcher?: () => void
   onOpenSettings: () => void
   onSave: (forceSaveAs: boolean) => void
   onOpenProject: () => void
@@ -97,6 +98,14 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
         e.preventDefault()
         e.stopPropagation()
         h.onToggleCommandPalette()
+        return
+      }
+
+      // Ctrl+Shift+J: 0.5s fuzzy jump across Agent Crew desks
+      if (mod && !e.altKey && e.shiftKey && lower === 'j' && !h.editOnlyMode && h.onOpenCrewSwitcher) {
+        e.preventDefault()
+        e.stopPropagation()
+        h.onOpenCrewSwitcher()
         return
       }
 

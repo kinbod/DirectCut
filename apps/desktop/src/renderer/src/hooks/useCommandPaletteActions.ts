@@ -2,6 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import { useMemo } from 'react'
+import type { CrewDeskSession } from '../../../shared/agentCrewTypes'
 import type { ResolvedTheme } from '../components/TopTitleBar'
 import type { AppLanguage } from '../i18n'
 import type { CommandPaletteAction } from '../shell/CommandPalette'
@@ -29,6 +30,10 @@ export interface UseCommandPaletteActionsParams {
   onStudioBatchDraft: () => void
   onPushStudioShotsToTimeline: () => Promise<unknown>
   onOpenByoaDrawer: () => void
+  crewDesks?: CrewDeskSession[]
+  onSelectCrewDesk?: (deskId: string) => void
+  onSpawnCrewPreset3Desk?: () => void
+  onOpenCrewInbox?: () => void
   onOpenTelaSettings: () => void
   onCreateNewTab: () => void
   onOpenRoom: () => void
@@ -60,6 +65,10 @@ export function useCommandPaletteActions({
   onStudioBatchDraft,
   onPushStudioShotsToTimeline,
   onOpenByoaDrawer,
+  crewDesks,
+  onSelectCrewDesk,
+  onSpawnCrewPreset3Desk,
+  onOpenCrewInbox,
   onOpenTelaSettings,
   onCreateNewTab,
   onOpenRoom,
@@ -157,10 +166,44 @@ export function useCommandPaletteActions({
             id: 'studio-byoa',
             category: 'AI',
             label: zh ? '打开 BYOA 编程 Agent 导演抽屉' : 'Open BYOA Agent Director Drawer',
-            keywords: 'byoa agent codex claude',
+            keywords: 'byoa agent codex claude crew desk 工位 剧组',
             icon: 'bot',
             run: onOpenByoaDrawer
           },
+          ...(onSpawnCrewPreset3Desk
+            ? [
+                {
+                  id: 'crew-spawn-preset-3desk',
+                  category: zh ? '剧组工位' : 'Crew',
+                  label: zh ? '一键拉起 3 工位小剧组（分镜 / 制片渲染 / 主剪辑）' : 'Spawn 3-Desk Mini Crew (Script / Render / Edit)',
+                  shortcut: 'Ctrl+Shift+J',
+                  keywords: 'crew desk preset 3desk orca mini studio 小剧组 工位 一键编队',
+                  icon: 'layers' as const,
+                  run: onSpawnCrewPreset3Desk
+                }
+              ]
+            : []),
+          ...(onOpenCrewInbox
+            ? [
+                {
+                  id: 'crew-open-inbox',
+                  category: zh ? '剧组工位' : 'Crew',
+                  label: zh ? '打开剧组统一待办收件箱（Needs You）' : 'Open Unified Crew Inbox (Needs You)',
+                  keywords: 'crew inbox needs you 待办 收件箱 审批 工位',
+                  icon: 'bell' as const,
+                  run: onOpenCrewInbox
+                }
+              ]
+            : []),
+          ...(crewDesks || []).map((d) => ({
+            id: `crew-desk-${d.deskId}`,
+            category: zh ? '剧组工位' : 'Crew Desk',
+            label: zh ? `切换工位：${d.title}（${d.status}）` : `Jump to Desk: ${d.title} (${d.status})`,
+            hint: `${d.role} · ${d.mcpGroups}${d.draftToken ? ' · draft' : ''}`,
+            keywords: `crew desk 工位 切换 ${d.deskId} ${d.title} ${d.role} ${d.agentId} ${d.status}`,
+            icon: 'bot' as const,
+            run: () => onSelectCrewDesk?.(d.deskId)
+          })),
           {
             id: 'sys-tela-settings',
             category: zh ? '设置' : 'Settings',
@@ -336,6 +379,10 @@ export function useCommandPaletteActions({
     onCycleTheme,
     onOneClickAutoCaptions,
     onOpenByoaDrawer,
+    crewDesks,
+    onSelectCrewDesk,
+    onSpawnCrewPreset3Desk,
+    onOpenCrewInbox,
     onOpenGeneralSettings,
     onOpenImport,
     onOpenMcpModal,

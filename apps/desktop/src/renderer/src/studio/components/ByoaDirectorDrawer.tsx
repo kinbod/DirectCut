@@ -9,10 +9,13 @@ export interface ByoaDirectorDrawerProps {
   lang?: UILanguage
   open: boolean
   projectSummary: string
+  initialDeskId?: string
   onClose: () => void
   onRefreshWorkspace: () => Promise<void>
   onNotify: (msg: string, err?: boolean) => void
   onOpenAnnotate?: (deskId?: string) => void
+  onOpenInbox?: () => void
+  onJumpToTimecode?: (sec: number) => void
   onPreviewGhostClips?: (worker: string, color: string, ghostClips: Array<Record<string, unknown>>) => void
 }
 

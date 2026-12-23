@@ -5,6 +5,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   CrewDeskSession,
   CrewDraftComparisonResult,
+  CrewPresetId,
   CrewSpawnDeskOptions,
   CrewStateSnapshot,
   DirectorNote,
@@ -542,26 +543,81 @@ const directCutCrewApi = {
   getState: () => ipcRenderer.invoke('crew:get-state') as Promise<CrewStateSnapshot>,
   spawnDesk: (opts?: CrewSpawnDeskOptions) =>
     ipcRenderer.invoke('crew:spawn-desk', opts) as Promise<{ ok: boolean; desk?: CrewDeskSession; error?: string }>,
+  spawnPreset: (presetId: CrewPresetId, opts?: { agentId?: string; model?: string }) =>
+    ipcRenderer.invoke('crew:spawn-preset', presetId, opts) as Promise<{
+      ok: boolean
+      presetId: CrewPresetId
+      desks: CrewDeskSession[]
+      errors: string[]
+    }>,
   sendPrompt: (
     deskId: string,
     prompt: string,
     projectSummary = '',
-    opts?: { agentId?: string; model?: string; dryRun?: boolean }
+    opts?: { agentId?: string; model?: string; dryRun?: boolean; queueIfBusy?: boolean; noteIds?: string[] }
   ) =>
     ipcRenderer.invoke('crew:send-prompt', deskId, prompt, projectSummary, opts) as Promise<{
       ok: boolean
+      desk?: CrewDeskSession
+      queued?: boolean
+      queueId?: string
+      queueLength?: number
+      error?: string
+    }>,
+  queuePrompt: (deskId: string, prompt: string, noteIds?: string[]) =>
+    ipcRenderer.invoke('crew:queue-prompt', deskId, prompt, noteIds) as Promise<{
+      ok: boolean
+      queueId?: string
+      queueLength?: number
+      desk?: CrewDeskSession
+      error?: string
+    }>,
+  removeQueued: (deskId: string, queueId: string) =>
+    ipcRenderer.invoke('crew:remove-queued', deskId, queueId) as Promise<{
+      ok: boolean
+      desk?: CrewDeskSession
+      error?: string
+    }>,
+  clearQueue: (deskId: string) =>
+    ipcRenderer.invoke('crew:clear-queue', deskId) as Promise<{
+      ok: boolean
+      removed: number
+      desk?: CrewDeskSession
+      error?: string
+    }>,
+  flushQueue: (deskId: string, opts?: { projectSummary?: string; dryRun?: boolean }) =>
+    ipcRenderer.invoke('crew:flush-queue', deskId, opts) as Promise<{
+      ok: boolean
+      mergedCount: number
+      combinedPrompt: string
+      dispatched: boolean
       desk?: CrewDeskSession
       error?: string
     }>,
   cancelDesk: (deskId: string) => ipcRenderer.invoke('crew:cancel-desk', deskId) as Promise<boolean>,
   closeDesk: (deskId: string) =>
     ipcRenderer.invoke('crew:close-desk', deskId) as Promise<{ ok: boolean; closed?: string; error?: string }>,
-  resolveNeedsYou: (deskId: string, approved: boolean) =>
-    ipcRenderer.invoke('crew:resolve-needs-you', deskId, approved) as Promise<{
+  resolveNeedsYou: (
+    deskId: string,
+    approved: boolean,
+    replyText?: string,
+    projectSummary = '',
+    opts?: { autoContinue?: boolean; dryRun?: boolean }
+  ) =>
+    ipcRenderer.invoke('crew:resolve-needs-you', deskId, approved, replyText, projectSummary, opts) as Promise<{
       ok: boolean
+      continued?: boolean
       desk?: CrewDeskSession
       error?: string
     }>,
+  getInbox: () => ipcRenderer.invoke('crew:get-inbox'),
+  getMemory: () => ipcRenderer.invoke('crew:get-memory'),
+  saveMemory: (scope: 'global' | 'project', content: string) =>
+    ipcRenderer.invoke('crew:save-memory', scope, content),
+  proposeMemory: (scope: 'global' | 'project', entry: string, meta?: { reason?: string; deskId?: string }) =>
+    ipcRenderer.invoke('crew:propose-memory', scope, entry, meta),
+  acceptMemory: (proposalId: string) => ipcRenderer.invoke('crew:accept-memory', proposalId),
+  rejectMemory: (proposalId: string) => ipcRenderer.invoke('crew:reject-memory', proposalId),
   compareDrafts: (deskIdA?: string, deskIdB?: string) =>
     ipcRenderer.invoke('crew:compare-drafts', deskIdA, deskIdB) as Promise<CrewDraftComparisonResult>,
   mergeDraft: (deskId: string, opts?: { saveSnapshot?: boolean; discardLoserDeskId?: string }) =>
@@ -582,11 +638,16 @@ const directCutCrewApi = {
       count: number
       notes: DirectorNote[]
       prompt: string
-      sendResult?: { ok: boolean; error?: string } | null
+      sendResult?: { ok: boolean; queued?: boolean; error?: string } | null
     }>,
   resolveNotes: (noteIds?: string[], singleNoteId?: string) =>
     ipcRenderer.invoke('crew:resolve-notes', noteIds, singleNoteId) as Promise<DirectorNote[]>,
   clearResolvedNotes: () => ipcRenderer.invoke('crew:clear-resolved-notes') as Promise<number>,
+  getNotesStorage: () => ipcRenderer.invoke('crew:get-notes-storage'),
+  setNotesStorage: (customDir: string) => ipcRenderer.invoke('crew:set-notes-storage', customDir),
+  pickNotesStorageDir: () => ipcRenderer.invoke('crew:pick-notes-storage-dir'),
+  captureFrame: (timecodeSec?: number) =>
+    ipcRenderer.invoke('crew:capture-frame', timecodeSec) as Promise<{ ok: boolean; dataUrl?: string; error?: string }>,
   onStateUpdated: (cb: (snap: CrewStateSnapshot) => void) => {
     const fn = (_ev: Electron.IpcRendererEvent, payload: CrewStateSnapshot): void => cb(payload)
     ipcRenderer.on('crew:state-updated', fn)

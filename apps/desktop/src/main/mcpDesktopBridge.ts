@@ -35,8 +35,18 @@ import { getSharedSpendDeskManager } from './spendDeskManager'
 import { fetchSafeWebsiteSnapshot } from './websiteSizzleFetcher'
 import { explainRenderFailure, type FailureExplainLang } from '../shared/renderFailureExplainer'
 import type { RenderEtaRequest, SpendPolicy } from '../shared/spendDeskTypes'
-import { getSharedAgentCrewManager } from './studio/agentCrewManager'
-import type { CrewRole, DirectorNoteAnchorKind, DirectorNoteStatus } from '../shared/agentCrewTypes'
+import { buildCrewInboxItems, getSharedAgentCrewManager } from './studio/agentCrewManager'
+import { getSharedCrewMemoryStore } from './studio/crewMemoryStore'
+import type {
+  CrewMemoryScope,
+  CrewPresetId,
+  CrewRole,
+  DirectorAnnotationShape,
+  DirectorNoteAnchorKind,
+  DirectorNoteStatus,
+  NormalizedRoiBox
+} from '../shared/agentCrewTypes'
+import { VRAM_TIER_PRESETS, type VramTierPresetId } from '../shared/telaEngineTypes'
 import { loadMagicConfig, saveMagicConfig, type MagicProviderKind } from './magicOrchestrator'
 import type { DesktopMcpAugmentResult, DesktopMcpToolDelegate, DesktopMcpToolResult } from './mcpServer'
 import type { DesktopModelManager, ModelMirrorMode } from './modelManager'
@@ -287,7 +297,11 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
       queue: snap.queue,
       catalog_version: snap.catalogVersion,
       recommended_tela_version: snap.recommendedTelaVersion,
-      config_path: snap.configPath
+      config_path: snap.configPath,
+      runtime: snap.runtime,
+      spill_dir: snap.runtime?.spillDir ?? '',
+      vram_tier_preset: snap.runtime?.vramTierPreset ?? 'auto',
+      vram_tier_presets: VRAM_TIER_PRESETS
     }
     if (!configured && !merged.code) {
       merged.code = 'ENGINE_NOT_CONFIGURED'
@@ -2540,6 +2554,49 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
             telaMgr.setModelDirectories(args.model_dir.trim())
             applied.model_dir = args.model_dir.trim()
           }
+          if (typeof args.vram_tier_preset === 'string' && args.vram_tier_preset.trim()) {
+            const presetRaw = args.vram_tier_preset.trim().toLowerCase()
+            const validPresets = new Set(['auto', 'vram_6_8g', 'vram_12_16g', 'vram_24g', 'vram_32g_plus'])
+            if (!validPresets.has(presetRaw)) {
+              return {
+                ok: false,
+                data: attachDep({
+                  ok: false,
+                  action: 'set_config',
+                  error: 'vram_tier_preset must be auto, vram_6_8g, vram_12_16g, vram_24g, or vram_32g_plus.'
+                })
+              }
+            }
+            const spillOverride = typeof args.spill_dir === 'string' ? args.spill_dir.trim() : undefined
+            const rt = telaMgr.applyVramTierPreset(presetRaw as VramTierPresetId, spillOverride)
+            applied.vram_tier_preset = rt.vramTierPreset
+            applied.runtime = rt
+          }
+          const rtPatch: Record<string, unknown> = {}
+          if (typeof args.spill_dir === 'string') {
+            rtPatch.spillDir = args.spill_dir.trim()
+            applied.spill_dir = rtPatch.spillDir
+          }
+          if (typeof args.vram_budget === 'string') {
+            rtPatch.vramBudget = args.vram_budget.trim()
+            applied.vram_budget = rtPatch.vramBudget
+          }
+          if (typeof args.video_vae_quant === 'string') {
+            rtPatch.videoVaeQuant = args.video_vae_quant.trim()
+            applied.video_vae_quant = rtPatch.videoVaeQuant
+          }
+          if (typeof args.auto_downscale_refs_1024 === 'boolean') {
+            rtPatch.autoDownscaleRefs1024 = args.auto_downscale_refs_1024
+            applied.auto_downscale_refs_1024 = rtPatch.autoDownscaleRefs1024
+          }
+          if (typeof args.allow_low_vram_spectral === 'boolean') {
+            rtPatch.allowLowVramSpectral = args.allow_low_vram_spectral
+            applied.allow_low_vram_spectral = rtPatch.allowLowVramSpectral
+          }
+          if (Object.keys(rtPatch).length > 0) {
+            const rt = telaMgr.updateRuntimePrefs(rtPatch)
+            applied.runtime = rt
+          }
           if (Object.keys(applied).length === 0) {
             return {
               ok: false,
@@ -2837,9 +2894,11 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         }
       }
 
-      // #138 manage_agent_crew (desktop multi-agent crew desks, draft race & GPU mutex)
+      // #138 manage_agent_crew (desktop multi-agent crew desks, queue, inbox, memory, draft race & GPU mutex)
       if (toolName === 'manage_agent_crew') {
         const crew = getSharedAgentCrewManager()
+        const memStore = getSharedCrewMemoryStore()
+        const noteStore = getSharedDirectorNoteStore()
         const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list_desks'
         if (action === 'list_agents') {
           return { ok: true, data: { ok: true, action, mode: 'desktop', agents: crew.listAgents() } }
@@ -2852,6 +2911,42 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         }
         if (action === 'gpu_lock_status') {
           return { ok: true, data: { ok: true, action, mode: 'desktop', ...getSharedGpuSerialMutex().getSnapshot() } }
+        }
+        if (action === 'list_inbox') {
+          const items = buildCrewInboxItems(crew.listDesks(), noteStore.list(), memStore.getSnapshot())
+          return { ok: true, data: { ok: true, action, mode: 'desktop', count: items.length, items } }
+        }
+        if (action === 'get_memory') {
+          return { ok: true, data: { ok: true, action, mode: 'desktop', memory: memStore.getSnapshot() } }
+        }
+        if (action === 'propose_memory') {
+          try {
+            const scope: CrewMemoryScope = args.scope === 'project' ? 'project' : 'global'
+            const entry = typeof args.entry === 'string' ? args.entry : typeof args.content === 'string' ? args.content : ''
+            const proposal = memStore.propose(scope, entry, {
+              reason: typeof args.reason === 'string' ? args.reason : undefined,
+              deskId: typeof args.desk_id === 'string' ? args.desk_id : undefined
+            })
+            return { ok: true, data: { ok: true, action, mode: 'desktop', proposal, memory: memStore.getSnapshot() } }
+          } catch (err) {
+            return { ok: false, data: { ok: false, action, error: err instanceof Error ? err.message : String(err) } }
+          }
+        }
+        if (action === 'save_memory') {
+          const scope: CrewMemoryScope = args.scope === 'project' ? 'project' : 'global'
+          const content = typeof args.content === 'string' ? args.content : ''
+          const memory = memStore.save(scope, content)
+          return { ok: true, data: { ok: true, action, mode: 'desktop', memory } }
+        }
+        if (action === 'accept_memory') {
+          const pid = typeof args.proposal_id === 'string' ? args.proposal_id.trim() : ''
+          const r = memStore.acceptProposal(pid)
+          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', memory: r.snapshot, error: r.error } }
+        }
+        if (action === 'reject_memory') {
+          const pid = typeof args.proposal_id === 'string' ? args.proposal_id.trim() : ''
+          const r = memStore.rejectProposal(pid)
+          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', memory: r.snapshot, error: r.error } }
         }
         if (action === 'spawn_desk') {
           const r = await crew.spawnDesk({
@@ -2866,6 +2961,15 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           })
           return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
         }
+        if (action === 'spawn_preset') {
+          const presetRaw = typeof args.preset_id === 'string' ? args.preset_id.trim().toLowerCase() : 'h3_3desk_studio'
+          const presetId: CrewPresetId = presetRaw === 'h3_4desk_race' ? 'h3_4desk_race' : 'h3_3desk_studio'
+          const r = await crew.spawnPreset(presetId, {
+            agentId: typeof args.agent_id === 'string' ? args.agent_id : undefined,
+            model: typeof args.model === 'string' ? args.model : undefined
+          })
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
         const deskId = typeof args.desk_id === 'string' ? args.desk_id.trim() : ''
         if (action === 'compare_drafts') {
           const deskIdB = typeof args.desk_id_b === 'string' ? args.desk_id_b.trim() : undefined
@@ -2873,16 +2977,39 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           return { ok: cmp.ok, data: { action, mode: 'desktop', ...cmp } }
         }
         if (action === 'send_prompt') {
-          const r = crew.sendPrompt(deskId, typeof args.prompt === 'string' ? args.prompt : '', '')
-          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
+          const r = crew.sendPrompt(deskId, typeof args.prompt === 'string' ? args.prompt : '', '', {
+            queueIfBusy: args.queue_if_busy !== false
+          })
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        if (action === 'queue_prompt') {
+          const r = crew.queuePrompt(deskId, typeof args.prompt === 'string' ? args.prompt : '')
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        if (action === 'remove_queued') {
+          const qid = typeof args.queue_id === 'string' ? args.queue_id.trim() : ''
+          const r = crew.removeQueuedPrompt(deskId, qid)
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        if (action === 'clear_queue') {
+          const r = crew.clearQueue(deskId)
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
+        }
+        if (action === 'flush_queue') {
+          const r = crew.flushQueue(deskId, { dryRun: args.dry_run === true })
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
         }
         if (action === 'cancel_desk') {
           const cancelled = crew.cancelDesk(deskId)
           return { ok: cancelled, data: { ok: cancelled, action, mode: 'desktop', deskId } }
         }
-        if (action === 'resolve_needs_you') {
-          const r = crew.resolveNeedsYou(deskId, args.approved === true)
-          return { ok: r.ok, data: { ok: r.ok, action, mode: 'desktop', desk: r.desk, error: r.error } }
+        if (action === 'resolve_needs_you' || action === 'reply_needs_you') {
+          const replyText = typeof args.reply_text === 'string' ? args.reply_text : undefined
+          const approved = args.approved === false ? false : true
+          const r = crew.resolveNeedsYou(deskId, approved, replyText, '', {
+            autoContinue: args.auto_continue === true || Boolean(replyText && replyText.trim())
+          })
+          return { ok: r.ok, data: { action, mode: 'desktop', ...r } }
         }
         if (action === 'merge_draft') {
           const r = await crew.mergeDraft(deskId, {
@@ -2898,11 +3025,19 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
         return { ok: false, data: { ok: false, action, error: `Unsupported manage_agent_crew action: ${action}` } }
       }
 
-      // #139 manage_director_notes (timestamped frame/shot/diff review annotations)
+      // #139 manage_director_notes (timestamped visual frame-markup/shot/diff review annotations)
       if (toolName === 'manage_director_notes') {
         const store = getSharedDirectorNoteStore()
         const action = typeof args.action === 'string' ? args.action.trim().toLowerCase() : 'list'
         try {
+          if (action === 'get_storage_dir') {
+            return { ok: true, data: { ok: true, action, mode: 'desktop', storage: store.getStorageInfo() } }
+          }
+          if (action === 'set_storage_dir') {
+            const storageDir = typeof args.storage_dir === 'string' ? args.storage_dir : ''
+            const storage = store.setStorageDir(storageDir)
+            return { ok: true, data: { ok: true, action, mode: 'desktop', storage } }
+          }
           if (action === 'list') {
             const notes = store.list({
               deskId: typeof args.desk_id === 'string' && args.desk_id.trim() ? args.desk_id.trim() : undefined,
@@ -2911,7 +3046,10 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
                   ? (args.status as DirectorNoteStatus)
                   : undefined
             })
-            return { ok: true, data: { ok: true, action, mode: 'desktop', count: notes.length, notes } }
+            return {
+              ok: true,
+              data: { ok: true, action, mode: 'desktop', count: notes.length, notes, storage: store.getStorageInfo() }
+            }
           }
           if (action === 'add') {
             const note = store.add({
@@ -2929,6 +3067,11 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
               draftToken: typeof args.draft_token === 'string' ? args.draft_token : undefined,
               comment: typeof args.comment === 'string' ? args.comment : '',
               frameDataUrl: typeof args.frame_data_url === 'string' ? args.frame_data_url : undefined,
+              annotations: Array.isArray(args.annotations) ? (args.annotations as DirectorAnnotationShape[]) : undefined,
+              roi:
+                args.roi && typeof args.roi === 'object' && !Array.isArray(args.roi)
+                  ? (args.roi as NormalizedRoiBox)
+                  : undefined,
               deskId: typeof args.desk_id === 'string' ? args.desk_id : undefined
             })
             return { ok: true, data: { ok: true, action, mode: 'desktop', note } }
@@ -3043,7 +3186,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.9.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || '2.10.0'), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

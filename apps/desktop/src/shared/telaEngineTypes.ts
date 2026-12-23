@@ -377,6 +377,104 @@ export interface RegisteredModelFile {
   verifyError?: string
 }
 
+/** 消费级显卡分档预设（对齐低显存优先抄作业清单：6-8G / 12-16G / 24G / 32G+） */
+export type VramTierPresetId = 'auto' | 'vram_6_8g' | 'vram_12_16g' | 'vram_24g' | 'vram_32g_plus'
+
+/** 本机 Tela 推理运行时偏好（存 `%APPDATA%\DirectCut\engines\tela.json`） */
+export interface TelaRuntimePrefs {
+  vramTierPreset: VramTierPresetId
+  vramBudget: string
+  spillDir: string
+  videoVaeQuant: string
+  autoDownscaleRefs1024: boolean
+  allowLowVramSpectral: boolean
+}
+
+export interface VramTierPresetSpec {
+  id: Exclude<VramTierPresetId, 'auto'>
+  labelZh: string
+  labelEn: string
+  vramRangeZh: string
+  vramRangeEn: string
+  recommendedRes: string
+  vramBudget: string
+  videoVaeQuant: string
+  allowLowVramSpectral: boolean
+  autoDownscaleRefs1024: boolean
+  hintZh: string
+  hintEn: string
+}
+
+export const VRAM_TIER_PRESETS: readonly VramTierPresetSpec[] = [
+  {
+    id: 'vram_6_8g',
+    labelZh: '6G–8G 老卡能跑档',
+    labelEn: '6–8 GB Entry Tier',
+    vramRangeZh: 'RTX 3060 / 4060',
+    vramRangeEn: 'RTX 3060 / 4060',
+    recommendedRes: '512x896 / 768x1344',
+    vramBudget: '6gb',
+    videoVaeQuant: 'int8:bf16',
+    allowLowVramSpectral: true,
+    autoDownscaleRefs1024: true,
+    hintZh: '开启 --vram-budget 6gb、老版量化 VAE 保护与草稿抽卡加速，建议配高速 NVMe --spill-dir。',
+    hintEn: 'Enables --vram-budget 6gb, int8:bf16 video VAE guard, draft spectral speedup, and recommends an NVMe --spill-dir.'
+  },
+  {
+    id: 'vram_12_16g',
+    labelZh: '12G–16G 主流甜点档',
+    labelEn: '12–16 GB Sweet Spot',
+    vramRangeZh: 'RTX 4060 Ti 16G / 4070 / 5070',
+    vramRangeEn: 'RTX 4060 Ti 16G / 4070 / 5070',
+    recommendedRes: '768x1344',
+    vramBudget: 'auto',
+    videoVaeQuant: 'int8:bf16',
+    allowLowVramSpectral: false,
+    autoDownscaleRefs1024: true,
+    hintZh: '锁定 768p 黄金分辨率 + 自动显存预算 + 参考图 1024px 预缩，最适合多工位日常批产。',
+    hintEn: 'Locks 768p sweet-spot resolution with auto VRAM budget and <=1024px ref downscaling for steady batch runs.'
+  },
+  {
+    id: 'vram_24g',
+    labelZh: '24G 消费旗舰满速档',
+    labelEn: '24 GB Flagship Tier',
+    vramRangeZh: 'RTX 3090 / 4090',
+    vramRangeEn: 'RTX 3090 / 4090',
+    recommendedRes: '768x1344 / 1088x1920 (6s)',
+    vramBudget: 'auto',
+    videoVaeQuant: '',
+    allowLowVramSpectral: false,
+    autoDownscaleRefs1024: true,
+    hintZh: '768p 满速直出，6 秒短镜可直接上原生 1080p，自动关闭 --spectral 保画质。',
+    hintEn: 'Full-speed 768p and 6s native 1080p clips with spectral disabled by default for crisp detail.'
+  },
+  {
+    id: 'vram_32g_plus',
+    labelZh: '32G+ 工作站原生档',
+    labelEn: '32 GB+ Workstation Tier',
+    vramRangeZh: 'RTX 5090 / RTX PRO 6000',
+    vramRangeEn: 'RTX 5090 / RTX PRO 6000',
+    recommendedRes: '1088x1920 Native',
+    vramBudget: 'auto',
+    videoVaeQuant: '',
+    allowLowVramSpectral: false,
+    autoDownscaleRefs1024: true,
+    hintZh: '原生 1088x1920 零超分直出，高显存常驻 Worker 与高质量精修无压力。',
+    hintEn: 'Native 1088x1920 direct render with resident serve workers and full quality headroom.'
+  }
+] as const
+
+export function createDefaultTelaRuntimePrefs(): TelaRuntimePrefs {
+  return {
+    vramTierPreset: 'auto',
+    vramBudget: 'auto',
+    spillDir: '',
+    videoVaeQuant: '',
+    autoDownscaleRefs1024: true,
+    allowLowVramSpectral: false
+  }
+}
+
 /**
  * 本机持久化配置文件 `%APPDATA%\DirectCut\engines\tela.json` 结构。
  * 与 C++ 阶段 1.6 本机配置加载器键名 100% 对齐。
@@ -391,6 +489,7 @@ export interface TelaLocalConfig {
   extraModelDirs: string[]
   registeredFiles: Record<string, RegisteredModelFile>
   network: NetworkSettings
+  runtime?: TelaRuntimePrefs
   acceptedLicenses: Record<string, LicenseAcceptance>
   agentConfirmThresholdGb: number
   updatedAt: string
@@ -667,6 +766,7 @@ export interface EngineStatusSnapshot {
   packs: ModelPackStatus[]
   queue: DownloadQueueState
   network: Omit<NetworkSettings, 'hfToken'> & { hasHfToken: boolean }
+  runtime?: TelaRuntimePrefs
   acceptedLicenses: Record<string, LicenseAcceptance>
   agentConfirmThresholdGb: number
 }

@@ -1,4 +1,4 @@
-# 测试文档索引（`DirectCut v2.8.0`）
+# 测试文档索引（`DirectCut v2.10.0`）
 
 ## 已完成
 - [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 已扩展至 **334/334** + Studio 底层 **52/52**）
@@ -57,6 +57,7 @@
 - [54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md](54-DirectCut-独立音乐制作工作台页面全栈与真机验收报告.md) — **独立音乐制作工作台页面（方案 B · 极简中心歌本舞台）全栈 11 大门禁与真机三态目视验收报告**：一级 `stage-music`（`Ctrl+7`、零 Tela 强拦截）、纯 TS 词曲/押韵/和弦引擎、歌本与作品库持久化、LLM/离线双轨写歌与 Web Audio 柱状波形/6 轨同步混音/ABC 软合成；全栈 11/11 门禁 0 失败（`codegen 146/146`、`i18n 0/0`、`testid 937/0`、`test:unit 181/181`、`selftest 345/345`、`studio:selftest 58/58`、`mcp:check 146/5/9/14`、`test:mcp 121/121 [called=146/146]`、`test:ui 46/46 [M08/M09/M12/M20/M22/M23/UI.11 全绿, exceptions=0]`、`release:dry-run forbidden=0`）与 1440×900 三态高清实机审片通过
 - [55-DirectCut-群众演员工坊全栈11大门禁验收报告.md](55-DirectCut-群众演员工坊全栈11大门禁验收报告.md) — **群众演员工坊（`mode-extras` · `#147 manage_extras_studio`）全栈门禁验收报告**：SSOT `147/147` 全驱动、`i18n 0/0`、`testid 1000/0`、`test:unit 189/189`（含 11 格 100% 比特无损 `maxOutsideDiff=0` 数学实证）、`selftest 346/346`、`mcp:check 147/5/9/14`、`test:mcp 122/122 [called=147/147 missing=none]`、`test:ui 47/47 [M24 PASS, exceptions=0 consoleErrors=0]`、`release:dry-run v2.8.1 [scanned=323, forbidden=0]` 全部一次性绿灯
 - [56-DirectCut-鼓点帧锁硬切与工业交付打包148工具全栈验收报告.md](56-DirectCut-鼓点帧锁硬切与工业交付打包148工具全栈验收报告.md) — **鼓点帧锁硬切（`#27 auto_edit beat_onset_cut`）与工业交付打包（`#148 manage_delivery_pack`）全栈 6 大门禁与视觉复检验收报告**：SSOT `148/148`（`edit[61]/studio[43]/media[12]/export[8]/system[24]`，Edit-Only `105`）、`i18n 0/0`、`testid 1000/0`、`selftest 351/351`（`V282` 5 项全绿，`snapErr=0.000000`）、`test:unit 191/191` + `typecheck` + `build` 全绿、`mcp:check 148/5/9/14`、`test:mcp 123/123 [called=148/148 missing=none]`，并肉眼复检确认竖排题签与三比例封面零叠影零乱码
+- [57-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零全栈验收报告.md](57-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零全栈验收报告.md) — **`DirectCut v2.10.0` 方案 A 对标 Orca 导演交互代差清零全栈验收报告**：暂停帧画圈标注+ROI 直通+可自定义 PNG 目录、工位自动排队/合并/CLI `session_id` 真续聊/回合变更卡、统一 `Needs You` 待办收件箱行内回复续跑、双层 `CREW_MEMORY.md` 记忆确认门；全栈 10/10 双轨门禁全绿（`codegen 148/148 [v2.10.0]`、`i18n 0/0`、`testid 1030/0`、`selftest 351/351`、`test:unit 195/195`、`mcp:check 148/5/9/14`、`test:mcp 124/124 [called=148/148]`、`test:ui 48/48 [M10/M17/M25 全绿, exceptions=0 consoleErrors=0]`、`release:dry-run v2.10.0 [scanned=368, forbidden=0]`）
 
 ## 未完成
 - `DirectCut v2.7.0` 唱片级 MV 引擎与 `YuE2+H3` 同台 A/B 验收报告详见 `52` 号报告（工作区保留既有并行特效包/活人感模板引发的计数差异说明，后续回归测试按序登记）。

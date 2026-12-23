@@ -1,17 +1,32 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import { execFileSync, spawn, type ChildProcess } from 'child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   CREW_ROLE_DEFAULTS,
   type CrewDeskSession,
   type CrewDraftComparisonResult,
   type CrewDraftDiffSummary,
+  type CrewPresetId,
+  type CrewProjectMetrics,
+  type CrewQueuedPrompt,
   type CrewRole,
-  type CrewSpawnDeskOptions
+  type CrewSendPromptOptions,
+  type CrewSendPromptResult,
+  type CrewSpawnDeskOptions,
+  type CrewTurnSummary
+} from '../../shared/agentCrewTypes'
+import type {
+  CrewInboxItem,
+  CrewMemorySnapshot,
+  DirectorNote
 } from '../../shared/agentCrewTypes'
 import type { StudioByoaAgentInfo, StudioByoaStreamEvent } from '../../shared/telaIpcTypes'
-import { discoverLocalByoaAgents } from './byoaAgents'
+import { getSharedGpuSerialMutex } from '../gpuSerialMutex'
+import { discoverLocalByoaAgents, resolveWindowsCliSpawn } from './byoaAgents'
 
 export interface AgentCrewBridgeDeps {
   getMcpEndpoint: () => string
@@ -24,12 +39,16 @@ export interface AgentCrewBridgeDeps {
   ) => Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>
   computeDraftDiff?: (token: string) => Record<string, unknown> | null
   savePreMergeSnapshot?: (label: string) => Promise<void>
+  captureProjectMetrics?: () => CrewProjectMetrics | null
+  getMemoryPromptSection?: () => string
   discoverAgents?: () => StudioByoaAgentInfo[]
   spawnProcess?: typeof spawn
 }
 
 const MAX_EVENTS_PER_DESK = 400
+const MAX_SUMMARIES_PER_DESK = 12
 const NEEDS_YOU_RE = /PENDING_USER_CONFIRMATION|needs?\s+your\s+confirm|请确认|是否继续|approve\?/i
+const INVALID_SESSION_RE = /session.*not found|unknown session|invalid.*resume|cannot resume/i
 
 function killProcessTree(child: ChildProcess): void {
   const pid = child.pid
@@ -51,47 +70,93 @@ function killProcessTree(child: ChildProcess): void {
   }
 }
 
-function parseCrewLine(agentId: string, rawLine: string, model?: string): StudioByoaStreamEvent {
+function parseCrewLine(
+  agentId: string,
+  rawLine: string,
+  model?: string
+): { evt: StudioByoaStreamEvent; sessionId?: string; toolName?: string } {
   const now = new Date().toISOString()
   const trimmed = rawLine.trim()
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>
+      const sidRaw = obj.session_id ?? obj.sessionId ?? obj.conversation_id ?? obj.thread_id
+      const sessionId = typeof sidRaw === 'string' && sidRaw.trim() ? sidRaw.trim() : undefined
       const typ = String(obj.type || '')
       if (typ.includes('tool') || obj.tool_name || obj.name) {
+        const toolName = String(obj.tool_name || obj.name || typ || trimmed)
         return {
-          type: 'tool',
-          agentId,
-          model,
-          text: String(obj.tool_name || obj.name || typ || trimmed),
-          timestamp: now
+          sessionId,
+          toolName,
+          evt: {
+            type: 'tool',
+            agentId,
+            model,
+            text: toolName,
+            timestamp: now
+          }
         }
       }
       if (typeof obj.text === 'string' && obj.text.trim()) {
-        return { type: 'assistant', agentId, model, text: obj.text, timestamp: now }
+        return {
+          sessionId,
+          evt: { type: 'assistant', agentId, model, text: obj.text, timestamp: now }
+        }
       }
       if (obj.message && typeof obj.message === 'object') {
         const msg = obj.message as Record<string, unknown>
         if (typeof msg.content === 'string') {
-          return { type: 'assistant', agentId, model, text: msg.content, timestamp: now }
+          return {
+            sessionId,
+            evt: { type: 'assistant', agentId, model, text: msg.content, timestamp: now }
+          }
+        }
+      }
+      if (sessionId) {
+        return {
+          sessionId,
+          evt: { type: 'log', agentId, model, text: rawLine, timestamp: now }
         }
       }
     } catch {
       // fall through as plain log line
     }
   }
-  return { type: 'log', agentId, model, text: rawLine, timestamp: now }
+  return { evt: { type: 'log', agentId, model, text: rawLine, timestamp: now } }
 }
 
-function buildCliArgs(agentId: string, model: string, fullPrompt: string): string[] {
+export interface CrewCliMcpBindOptions {
+  mcpEndpointUrl?: string
+  claudeMcpConfigPath?: string
+}
+
+export function buildCrewCliArgs(
+  agentId: string,
+  model: string,
+  fullPrompt: string,
+  sessionId?: string,
+  mcpBind?: CrewCliMcpBindOptions
+): string[] {
+  const sid = (sessionId || '').trim()
+  const epUrl = (mcpBind?.mcpEndpointUrl || '').trim()
   if (agentId === 'codex') {
-    const args = ['exec', '--json', '--skip-git-repo-check']
+    const args = sid
+      ? ['exec', 'resume', sid, '--json', '--skip-git-repo-check']
+      : ['exec', '--json', '--skip-git-repo-check']
+    if (epUrl) {
+      const safeTomlUrl = epUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+      args.push('-c', `mcp_servers.directcut.url="${safeTomlUrl}"`)
+    }
     if (model) args.push('-m', model)
     args.push(fullPrompt)
     return args
   }
   if (agentId === 'claude') {
     const args = ['-p', fullPrompt, '--output-format', 'stream-json', '--verbose']
+    if (mcpBind?.claudeMcpConfigPath) {
+      args.push('--mcp-config', mcpBind.claudeMcpConfigPath)
+    }
+    if (sid) args.push('--resume', sid)
     if (model) args.push('--model', model)
     return args
   }
@@ -153,12 +218,35 @@ function summarizeDiffPayload(
   }
 }
 
+function buildTurnSummaryHeadline(summary: Omit<CrewTurnSummary, 'headline'>): string {
+  const parts: string[] = []
+  if (summary.toolCalls.length > 0) parts.push(`${summary.toolCalls.length} tool(s)`)
+  if (typeof summary.clipsDelta === 'number' && summary.clipsDelta !== 0) {
+    parts.push(`clips ${summary.clipsDelta > 0 ? '+' : ''}${summary.clipsDelta}`)
+  }
+  if (typeof summary.captionsDelta === 'number' && summary.captionsDelta !== 0) {
+    parts.push(`captions ${summary.captionsDelta > 0 ? '+' : ''}${summary.captionsDelta}`)
+  }
+  if (typeof summary.shotsDelta === 'number' && summary.shotsDelta !== 0) {
+    parts.push(`shots ${summary.shotsDelta > 0 ? '+' : ''}${summary.shotsDelta}`)
+  }
+  if (typeof summary.durationDeltaSec === 'number' && Math.abs(summary.durationDeltaSec) >= 0.01) {
+    parts.push(`dur ${summary.durationDeltaSec > 0 ? '+' : ''}${summary.durationDeltaSec.toFixed(2)}s`)
+  }
+  const sec = (summary.durationMs / 1000).toFixed(1)
+  return parts.length > 0
+    ? `Turn #${summary.turnIndex} (${sec}s): ${parts.join(' · ')}`
+    : `Turn #${summary.turnIndex} finished in ${sec}s`
+}
+
 export class AgentCrewManager {
   readonly maxActiveDesks: number
   private deps: AgentCrewBridgeDeps
   private desks = new Map<string, CrewDeskSession>()
   private children = new Map<string, ChildProcess>()
+  private lastProjectSummaryByDesk = new Map<string, string>()
   private seq = 0
+  private queueSeq = 0
   private listeners = new Set<(desks: CrewDeskSession[]) => void>()
   private eventListeners = new Set<(deskId: string, evt: StudioByoaStreamEvent) => void>()
 
@@ -202,6 +290,21 @@ export class AgentCrewManager {
     }
   }
 
+  private cloneDesk(d: CrewDeskSession, eventLimit?: number): CrewDeskSession {
+    return {
+      ...d,
+      queuedPrompts: (d.queuedPrompts || []).map((q) => ({
+        ...q,
+        ...(q.noteIds ? { noteIds: [...q.noteIds] } : {})
+      })),
+      turnSummaries: (d.turnSummaries || []).map((s) => ({
+        ...s,
+        toolCalls: [...s.toolCalls]
+      })),
+      events: eventLimit ? d.events.slice(-eventLimit) : [...d.events]
+    }
+  }
+
   private pushEvent(desk: CrewDeskSession, evt: StudioByoaStreamEvent): void {
     desk.events.push(evt)
     if (desk.events.length > MAX_EVENTS_PER_DESK) {
@@ -223,15 +326,12 @@ export class AgentCrewManager {
   }
 
   listDesks(): CrewDeskSession[] {
-    return Array.from(this.desks.values()).map((d) => ({
-      ...d,
-      events: d.events.slice(-120)
-    }))
+    return Array.from(this.desks.values()).map((d) => this.cloneDesk(d, 120))
   }
 
   getDesk(deskId: string): CrewDeskSession | null {
     const d = this.desks.get(deskId)
-    return d ? { ...d, events: [...d.events] } : null
+    return d ? this.cloneDesk(d) : null
   }
 
   buildEndpointUrl(mcpGroups: string, deskId: string, draftToken?: string): string {
@@ -298,35 +398,434 @@ export class AgentCrewManager {
       ...(draftToken ? { draftToken } : {}),
       mcpEndpointUrl: this.buildEndpointUrl(mcpGroups, deskId, draftToken),
       status: 'idle',
+      turnCount: 0,
+      queuedPrompts: [],
+      turnSummaries: [],
       createdAt: now,
       updatedAt: now,
       events: []
     }
     this.desks.set(deskId, desk)
     this.emitDesks()
-    return { ok: true, desk: { ...desk, events: [] } }
+    return { ok: true, desk: this.cloneDesk(desk) }
+  }
+
+  /**
+   * One-click spawn of standard 3-desk or 4-desk video crew formations (Script / Render / Edit [+ Race B]).
+   * Reuses any already-open desk with the same deskId instead of duplicating or failing.
+   */
+  async spawnPreset(
+    presetId: CrewPresetId = 'h3_3desk_studio',
+    opts?: { agentId?: string; model?: string; skipDraftOpen?: boolean }
+  ): Promise<{ ok: boolean; presetId: CrewPresetId; desks: CrewDeskSession[]; created: string[]; error?: string }> {
+    const specs: Array<{ deskId: string; role: CrewRole; title: string }> = [
+      { deskId: 'h3-script-desk', role: 'storyboard', title: '分镜师 · Script' },
+      { deskId: 'h3-render-desk', role: 'producer', title: '制片渲染 · Render' },
+      { deskId: 'h3-edit-desk', role: 'editor', title: '主剪辑 · Edit' }
+    ]
+    if (presetId === 'h3_4desk_race') {
+      specs.push({ deskId: 'h3-race-b', role: 'race', title: '赛马B版 · Race' })
+    }
+    const created: string[] = []
+    const desks: CrewDeskSession[] = []
+    for (const spec of specs) {
+      const existing = this.getDesk(spec.deskId)
+      if (existing) {
+        desks.push(existing)
+        continue
+      }
+      const r = await this.spawnDesk({
+        deskId: spec.deskId,
+        role: spec.role,
+        title: spec.title,
+        agentId: opts?.agentId,
+        model: opts?.model,
+        skipDraftOpen: opts?.skipDraftOpen
+      })
+      if (!r.ok || !r.desk) {
+        return { ok: false, presetId, desks, created, error: r.error || `Failed to spawn ${spec.deskId}` }
+      }
+      created.push(r.desk.deskId)
+      desks.push(r.desk)
+    }
+    return { ok: true, presetId, desks, created }
   }
 
   private buildDeskPrompt(desk: CrewDeskSession, rawPrompt: string, projectSummary: string): string {
-    return [
-      `[DirectCut v2.2.0 Multi-Agent Crew Context]`,
+    const memorySection = this.deps.getMemoryPromptSection?.()?.trim() || ''
+    const recentTurns = (desk.turnSummaries || []).slice(-3)
+    const gpuLockPath = getSharedGpuSerialMutex().lockFilePath
+    const lines = [
+      `[DirectCut v2.10.0 Multi-Agent Crew Context]`,
       `- Desk: ${desk.deskId} (${desk.title}) | Role: ${desk.role}`,
       `- Scoped MCP Endpoint: ${desk.mcpEndpointUrl}`,
+      `- Scoped Groups (enforced server-side): ${desk.mcpGroups}`,
       `- Isolation: ${desk.isolationMode}${desk.draftToken ? ` (pinned draft=${desk.draftToken})` : ' (live)'}`,
       `- Project Snapshot: ${projectSummary}`,
-      `- Tip: Heavy local GPU calls are serialized automatically by GpuSerialMutex; resolve review notes via manage_director_notes(action="resolve").`,
-      ``,
-      `User / Director Instruction:`,
-      rawPrompt
-    ].join('\n')
+      `- Tip: Heavy local GPU calls are serialized automatically by GpuSerialMutex${gpuLockPath ? ` (cross-process lock file: ${gpuLockPath})` : ''}; resolve review notes via manage_director_notes(action="resolve"); propose lasting preferences via manage_agent_crew(action="propose_memory").`
+    ]
+    if (!desk.sessionId && recentTurns.length > 0) {
+      lines.push(`- Recent Turns: ${recentTurns.map((t) => t.headline).join(' | ')}`)
+    }
+    if (memorySection) {
+      lines.push('', memorySection)
+    }
+    lines.push('', 'User / Director Instruction:', rawPrompt)
+    return lines.join('\n')
+  }
+
+  queuePrompt(
+    deskId: string,
+    prompt: string,
+    noteIds?: string[]
+  ): { ok: boolean; queueId?: string; queueLength?: number; desk?: CrewDeskSession; error?: string } {
+    const desk = this.desks.get(deskId)
+    if (!desk) return { ok: false, error: `Unknown crew desk: ${deskId}` }
+    const text = String(prompt || '').trim()
+    if (!text) return { ok: false, error: 'prompt is required' }
+    if (!desk.queuedPrompts) desk.queuedPrompts = []
+    const item: CrewQueuedPrompt = {
+      queueId: `q_${++this.queueSeq}_${Date.now().toString(36)}`,
+      prompt: text,
+      createdAt: Date.now(),
+      ...(noteIds && noteIds.length > 0 ? { noteIds: [...noteIds] } : {})
+    }
+    desk.queuedPrompts.push(item)
+    desk.updatedAt = Date.now()
+    this.pushEvent(desk, {
+      type: 'log',
+      agentId: desk.agentId,
+      model: desk.model,
+      text: `[queued #${desk.queuedPrompts.length}] ${text.slice(0, 140)}`,
+      timestamp: new Date().toISOString()
+    })
+    return {
+      ok: true,
+      queueId: item.queueId,
+      queueLength: desk.queuedPrompts.length,
+      desk: this.getDesk(deskId) || undefined
+    }
+  }
+
+  removeQueuedPrompt(deskId: string, queueId: string): { ok: boolean; desk?: CrewDeskSession; error?: string } {
+    const desk = this.desks.get(deskId)
+    if (!desk) return { ok: false, error: `Unknown crew desk: ${deskId}` }
+    const list = desk.queuedPrompts || []
+    const idx = list.findIndex((q) => q.queueId === queueId)
+    if (idx < 0) return { ok: false, error: `Unknown queued prompt: ${queueId}` }
+    list.splice(idx, 1)
+    desk.queuedPrompts = list
+    desk.updatedAt = Date.now()
+    this.emitDesks()
+    return { ok: true, desk: this.getDesk(deskId) || undefined }
+  }
+
+  clearQueue(deskId: string): { ok: boolean; removed: number; desk?: CrewDeskSession; error?: string } {
+    const desk = this.desks.get(deskId)
+    if (!desk) return { ok: false, removed: 0, error: `Unknown crew desk: ${deskId}` }
+    const removed = (desk.queuedPrompts || []).length
+    desk.queuedPrompts = []
+    desk.updatedAt = Date.now()
+    this.emitDesks()
+    return { ok: true, removed, desk: this.getDesk(deskId) || undefined }
+  }
+
+  /**
+   * 合并当前工位所有排队消息为一条复合指令：
+   * - 若工位正在运行，合并后留在队首等待本回合结束自动消费；
+   * - 若工位当前空闲，则立即出队发送执行。
+   */
+  flushQueue(
+    deskId: string,
+    opts?: { projectSummary?: string; dryRun?: boolean }
+  ): { ok: boolean; mergedCount: number; combinedPrompt: string; dispatched: boolean; desk?: CrewDeskSession; error?: string } {
+    const desk = this.desks.get(deskId)
+    if (!desk) {
+      return { ok: false, mergedCount: 0, combinedPrompt: '', dispatched: false, error: `Unknown crew desk: ${deskId}` }
+    }
+    const list = desk.queuedPrompts || []
+    if (list.length === 0) {
+      return { ok: true, mergedCount: 0, combinedPrompt: '', dispatched: false, desk: this.getDesk(deskId) || undefined }
+    }
+    const mergedCount = list.length
+    const combinedPrompt =
+      mergedCount === 1
+        ? list[0].prompt
+        : [
+            `[Combined Follow-up Instructions — ${mergedCount} queued item(s)]`,
+            ...list.map((q, i) => `${i + 1}. ${q.prompt}`)
+          ].join('\n')
+    const allNoteIds = Array.from(new Set(list.flatMap((q) => q.noteIds || [])))
+
+    if (this.children.has(deskId)) {
+      desk.queuedPrompts = [
+        {
+          queueId: `q_${++this.queueSeq}_${Date.now().toString(36)}`,
+          prompt: combinedPrompt,
+          createdAt: Date.now(),
+          ...(allNoteIds.length > 0 ? { noteIds: allNoteIds } : {})
+        }
+      ]
+      desk.updatedAt = Date.now()
+      this.emitDesks()
+      return {
+        ok: true,
+        mergedCount,
+        combinedPrompt,
+        dispatched: false,
+        desk: this.getDesk(deskId) || undefined
+      }
+    }
+
+    desk.queuedPrompts = []
+    const summary = opts?.projectSummary ?? this.lastProjectSummaryByDesk.get(deskId) ?? ''
+    const res = this.sendPrompt(deskId, combinedPrompt, summary, {
+      dryRun: opts?.dryRun,
+      queueIfBusy: false,
+      noteIds: allNoteIds
+    })
+    return {
+      ok: res.ok,
+      mergedCount,
+      combinedPrompt,
+      dispatched: res.ok,
+      desk: res.desk,
+      error: res.error
+    }
+  }
+
+  private drainNextQueued(deskId: string): void {
+    const desk = this.desks.get(deskId)
+    if (!desk || this.children.has(deskId)) return
+    if (desk.status === 'needs_you') return
+    const next = desk.queuedPrompts?.shift()
+    if (!next) return
+    desk.updatedAt = Date.now()
+    this.emitDesks()
+    const summary = this.lastProjectSummaryByDesk.get(deskId) || ''
+    this.sendPrompt(deskId, next.prompt, summary, { queueIfBusy: false, noteIds: next.noteIds })
+  }
+
+  private spawnTurnProcess(
+    desk: CrewDeskSession,
+    target: StudioByoaAgentInfo,
+    rawPrompt: string,
+    projectSummary: string,
+    retriedWithoutSession = false
+  ): CrewSendPromptResult {
+    const model = desk.model || target.defaultModels[0] || ''
+    const fullPrompt = this.buildDeskPrompt(desk, rawPrompt, projectSummary)
+    const usedSessionId = retriedWithoutSession ? undefined : desk.sessionId
+    let tempClaudeMcpCfg = ''
+    if (target.id === 'claude' && desk.mcpEndpointUrl) {
+      try {
+        const safeDesk = desk.deskId.replace(/[^a-zA-Z0-9_-]/g, '_')
+        tempClaudeMcpCfg = join(tmpdir(), `directcut_crew_mcp_${safeDesk}_${process.pid}_${Date.now()}.json`)
+        writeFileSync(
+          tempClaudeMcpCfg,
+          JSON.stringify(
+            {
+              mcpServers: {
+                directcut: {
+                  type: 'http',
+                  url: desk.mcpEndpointUrl
+                }
+              }
+            },
+            null,
+            2
+          ),
+          'utf-8'
+        )
+      } catch {
+        tempClaudeMcpCfg = ''
+      }
+    }
+    const cleanupTempMcpCfg = (): void => {
+      if (!tempClaudeMcpCfg) return
+      const p = tempClaudeMcpCfg
+      tempClaudeMcpCfg = ''
+      try {
+        unlinkSync(p)
+      } catch {
+        // ignore cleanup error
+      }
+    }
+
+    const args = buildCrewCliArgs(target.id, model, fullPrompt, usedSessionId, {
+      mcpEndpointUrl: desk.mcpEndpointUrl,
+      claudeMcpConfigPath: tempClaudeMcpCfg || undefined
+    })
+    const resolvedSpawn = resolveWindowsCliSpawn(target.resolvedPath, args)
+    const wsDir = this.deps.getWorkspaceDir() || process.cwd()
+    const spawner = this.deps.spawnProcess ?? spawn
+    const startedAt = Date.now()
+    const beforeMetrics = this.deps.captureProjectMetrics?.() ?? null
+    const turnToolCalls = new Set<string>()
+    let stderrAndLogTail = ''
+    const gpuLockPath = getSharedGpuSerialMutex().lockFilePath
+
+    try {
+      const child = spawner(resolvedSpawn.command, resolvedSpawn.args, {
+        cwd: wsDir,
+        windowsHide: true,
+        shell: resolvedSpawn.shell,
+        ...(resolvedSpawn.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+        env: {
+          ...process.env,
+          DIRECTCUT_MCP_URL: desk.mcpEndpointUrl,
+          DIRECTCUT_CREW_DESK_ID: desk.deskId,
+          DIRECTCUT_MCP_GROUPS: desk.mcpGroups,
+          ...(gpuLockPath ? { DIRECTCUT_GPU_LOCK_FILE: gpuLockPath } : {}),
+          ...(desk.draftToken ? { DIRECTCUT_DRAFT_TOKEN: desk.draftToken } : {})
+        }
+      })
+      this.children.set(desk.deskId, child)
+      desk.status = 'running'
+      desk.childPid = child.pid
+      desk.updatedAt = Date.now()
+      this.emitDesks()
+
+      let outBuf = ''
+      child.stdout?.on('data', (chunk: Buffer) => {
+        outBuf += chunk.toString('utf8')
+        const lines = outBuf.split(/\r?\n/)
+        outBuf = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          const parsed = parseCrewLine(target.id, line, model)
+          if (parsed.sessionId) desk.sessionId = parsed.sessionId
+          if (parsed.toolName) turnToolCalls.add(parsed.toolName)
+          stderrAndLogTail = `${stderrAndLogTail}\n${parsed.evt.text}`.slice(-1000)
+          if (NEEDS_YOU_RE.test(parsed.evt.text)) {
+            desk.status = 'needs_you'
+            desk.pendingQuestion = parsed.evt.text.slice(0, 240)
+          }
+          this.pushEvent(desk, parsed.evt)
+        }
+      })
+
+      child.stderr?.on('data', (chunk: Buffer) => {
+        const line = chunk.toString('utf8').trim()
+        if (!line) return
+        stderrAndLogTail = `${stderrAndLogTail}\n${line}`.slice(-1000)
+        if (NEEDS_YOU_RE.test(line)) {
+          desk.status = 'needs_you'
+          desk.pendingQuestion = line.slice(0, 240)
+        }
+        this.pushEvent(desk, {
+          type: 'log',
+          agentId: target.id,
+          model,
+          text: line,
+          timestamp: new Date().toISOString()
+        })
+      })
+
+      child.on('error', (err) => {
+        cleanupTempMcpCfg()
+        this.children.delete(desk.deskId)
+        desk.childPid = undefined
+        desk.status = 'error'
+        this.pushEvent(desk, {
+          type: 'error',
+          agentId: target.id,
+          model,
+          text: err.message,
+          timestamp: new Date().toISOString()
+        })
+      })
+
+      child.on('close', (code) => {
+        cleanupTempMcpCfg()
+        this.children.delete(desk.deskId)
+        desk.childPid = undefined
+
+        // If CLI rejected a stale --resume session_id, clear it and transparently retry cold once
+        if (code !== 0 && usedSessionId && !retriedWithoutSession && INVALID_SESSION_RE.test(stderrAndLogTail)) {
+          desk.sessionId = undefined
+          this.pushEvent(desk, {
+            type: 'log',
+            agentId: target.id,
+            model,
+            text: '[session expired — retrying with fresh session + recent turn summary]',
+            timestamp: new Date().toISOString()
+          })
+          this.spawnTurnProcess(desk, target, rawPrompt, projectSummary, true)
+          return
+        }
+
+        const finishedAt = Date.now()
+        desk.turnCount = (desk.turnCount || 0) + 1
+        const afterMetrics = this.deps.captureProjectMetrics?.() ?? null
+        const summaryCore: Omit<CrewTurnSummary, 'headline'> = {
+          turnIndex: desk.turnCount,
+          startedAt,
+          finishedAt,
+          durationMs: Math.max(0, finishedAt - startedAt),
+          exitCode: code,
+          toolCalls: Array.from(turnToolCalls),
+          ...(beforeMetrics && afterMetrics
+            ? {
+                clipsDelta: afterMetrics.clipCount - beforeMetrics.clipCount,
+                captionsDelta: afterMetrics.captionCount - beforeMetrics.captionCount,
+                shotsDelta: afterMetrics.shotCount - beforeMetrics.shotCount,
+                durationDeltaSec: Number((afterMetrics.durationSec - beforeMetrics.durationSec).toFixed(2)),
+                ...(typeof afterMetrics.playheadSec === 'number' ? { anchorTimecodeSec: afterMetrics.playheadSec } : {})
+              }
+            : {})
+        }
+        const turnSummary: CrewTurnSummary = {
+          ...summaryCore,
+          headline: buildTurnSummaryHeadline(summaryCore)
+        }
+        if (!desk.turnSummaries) desk.turnSummaries = []
+        desk.turnSummaries.push(turnSummary)
+        if (desk.turnSummaries.length > MAX_SUMMARIES_PER_DESK) {
+          desk.turnSummaries.splice(0, desk.turnSummaries.length - MAX_SUMMARIES_PER_DESK)
+        }
+
+        if (desk.status === 'running') {
+          desk.status = code === 0 ? 'done' : 'error'
+        }
+        this.pushEvent(desk, {
+          type: code === 0 ? 'done' : 'error',
+          agentId: target.id,
+          model,
+          text:
+            code === 0
+              ? `${target.label} completed · ${turnSummary.headline}`
+              : `${target.label} exited with code ${code ?? -1}`,
+          timestamp: new Date().toISOString()
+        })
+
+        if (code === 0 && desk.status !== 'needs_you' && (desk.queuedPrompts?.length || 0) > 0) {
+          setTimeout(() => this.drainNextQueued(desk.deskId), 30)
+        }
+      })
+
+      return { ok: true, desk: this.getDesk(desk.deskId) || undefined }
+    } catch (err) {
+      cleanupTempMcpCfg()
+      desk.status = 'error'
+      const msg = err instanceof Error ? err.message : String(err)
+      this.pushEvent(desk, {
+        type: 'error',
+        agentId: target.id,
+        model,
+        text: msg,
+        timestamp: new Date().toISOString()
+      })
+      return { ok: false, error: msg }
+    }
   }
 
   sendPrompt(
     deskId: string,
     prompt: string,
     projectSummary = '',
-    opts?: { agentId?: string; model?: string; dryRun?: boolean }
-  ): { ok: boolean; desk?: CrewDeskSession; error?: string } {
+    opts?: CrewSendPromptOptions
+  ): CrewSendPromptResult {
     const desk = this.desks.get(deskId)
     if (!desk) return { ok: false, error: `Unknown crew desk: ${deskId}` }
     const text = String(prompt || '').trim()
@@ -334,12 +833,23 @@ export class AgentCrewManager {
 
     if (opts?.agentId) desk.agentId = opts.agentId.trim()
     if (opts?.model !== undefined) desk.model = opts.model.trim()
+    if (projectSummary) this.lastProjectSummaryByDesk.set(deskId, projectSummary)
 
     if (this.children.has(deskId)) {
+      if (opts?.queueIfBusy !== false) {
+        const q = this.queuePrompt(deskId, text, opts?.noteIds)
+        return {
+          ok: q.ok,
+          queued: true,
+          queueId: q.queueId,
+          queueLength: q.queueLength,
+          desk: q.desk,
+          error: q.error
+        }
+      }
       return { ok: false, error: `Desk ${deskId} is already running a turn` }
     }
 
-    const fullPrompt = this.buildDeskPrompt(desk, text, projectSummary)
     this.pushEvent(desk, {
       type: 'assistant',
       agentId: desk.agentId,
@@ -370,102 +880,7 @@ export class AgentCrewManager {
       return { ok: true, desk: this.getDesk(deskId) || undefined, error: msg }
     }
 
-    const model = desk.model || target.defaultModels[0] || ''
-    const args = buildCliArgs(target.id, model, fullPrompt)
-    const wsDir = this.deps.getWorkspaceDir() || process.cwd()
-    const spawner = this.deps.spawnProcess ?? spawn
-
-    try {
-      const child = spawner(target.resolvedPath, args, {
-        cwd: wsDir,
-        windowsHide: true,
-        shell: false,
-        env: {
-          ...process.env,
-          DIRECTCUT_MCP_URL: desk.mcpEndpointUrl,
-          DIRECTCUT_CREW_DESK_ID: desk.deskId,
-          ...(desk.draftToken ? { DIRECTCUT_DRAFT_TOKEN: desk.draftToken } : {})
-        }
-      })
-      this.children.set(deskId, child)
-      desk.status = 'running'
-      desk.childPid = child.pid
-      desk.updatedAt = Date.now()
-      this.emitDesks()
-
-      let outBuf = ''
-      child.stdout?.on('data', (chunk: Buffer) => {
-        outBuf += chunk.toString('utf8')
-        const lines = outBuf.split(/\r?\n/)
-        outBuf = lines.pop() ?? ''
-        for (const line of lines) {
-          if (!line.trim()) continue
-          const evt = parseCrewLine(target.id, line, model)
-          if (NEEDS_YOU_RE.test(evt.text)) {
-            desk.status = 'needs_you'
-            desk.pendingQuestion = evt.text.slice(0, 240)
-          }
-          this.pushEvent(desk, evt)
-        }
-      })
-
-      child.stderr?.on('data', (chunk: Buffer) => {
-        const line = chunk.toString('utf8').trim()
-        if (!line) return
-        if (NEEDS_YOU_RE.test(line)) {
-          desk.status = 'needs_you'
-          desk.pendingQuestion = line.slice(0, 240)
-        }
-        this.pushEvent(desk, {
-          type: 'log',
-          agentId: target.id,
-          model,
-          text: line,
-          timestamp: new Date().toISOString()
-        })
-      })
-
-      child.on('error', (err) => {
-        this.children.delete(deskId)
-        desk.childPid = undefined
-        desk.status = 'error'
-        this.pushEvent(desk, {
-          type: 'error',
-          agentId: target.id,
-          model,
-          text: err.message,
-          timestamp: new Date().toISOString()
-        })
-      })
-
-      child.on('close', (code) => {
-        this.children.delete(deskId)
-        desk.childPid = undefined
-        if (desk.status === 'running') {
-          desk.status = code === 0 ? 'done' : 'error'
-        }
-        this.pushEvent(desk, {
-          type: code === 0 ? 'done' : 'error',
-          agentId: target.id,
-          model,
-          text: code === 0 ? `${target.label} completed turn` : `${target.label} exited with code ${code ?? -1}`,
-          timestamp: new Date().toISOString()
-        })
-      })
-
-      return { ok: true, desk: this.getDesk(deskId) || undefined }
-    } catch (err) {
-      desk.status = 'error'
-      const msg = err instanceof Error ? err.message : String(err)
-      this.pushEvent(desk, {
-        type: 'error',
-        agentId: target.id,
-        model,
-        text: msg,
-        timestamp: new Date().toISOString()
-      })
-      return { ok: false, error: msg }
-    }
+    return this.spawnTurnProcess(desk, target, text, projectSummary || this.lastProjectSummaryByDesk.get(deskId) || '', false)
   }
 
   cancelDesk(deskId: string): boolean {
@@ -496,19 +911,50 @@ export class AgentCrewManager {
     return true
   }
 
-  resolveNeedsYou(deskId: string, approved: boolean): { ok: boolean; desk?: CrewDeskSession; error?: string } {
+  resolveNeedsYou(
+    deskId: string,
+    approved: boolean,
+    replyText?: string,
+    projectSummary = '',
+    opts?: { autoContinue?: boolean; dryRun?: boolean }
+  ): { ok: boolean; continued?: boolean; desk?: CrewDeskSession; error?: string } {
     const desk = this.desks.get(deskId)
     if (!desk) return { ok: false, error: `Unknown crew desk: ${deskId}` }
+    const cleanReply = String(replyText || '').trim()
+    const prevQuestion = desk.pendingQuestion || ''
     desk.pendingQuestion = undefined
     desk.status = 'idle'
     this.pushEvent(desk, {
       type: 'assistant',
       agentId: desk.agentId,
       model: desk.model,
-      text: approved ? '[approved by director]' : '[declined by director]',
+      text: cleanReply
+        ? `[${approved ? 'approved' : 'declined'} by director] ${cleanReply}`
+        : approved
+          ? '[approved by director]'
+          : '[declined by director]',
       timestamp: new Date().toISOString()
     })
-    return { ok: true, desk: this.getDesk(deskId) || undefined }
+
+    const shouldContinue = Boolean(cleanReply) || (approved && opts?.autoContinue === true)
+    let continued = false
+    if (shouldContinue) {
+      const followUp = [
+        `[Director Reply to Pending Confirmation]`,
+        ...(prevQuestion ? [`Previous question: ${prevQuestion}`] : []),
+        `Decision: ${approved ? 'APPROVED' : 'DECLINED'}`,
+        ...(cleanReply ? [`Director instruction: ${cleanReply}`] : ['Proceed with the pending step.'])
+      ].join('\n')
+      const sent = this.sendPrompt(deskId, followUp, projectSummary || this.lastProjectSummaryByDesk.get(deskId) || '', {
+        dryRun: opts?.dryRun,
+        queueIfBusy: true
+      })
+      continued = sent.ok
+    } else if ((desk.queuedPrompts?.length || 0) > 0 && !this.children.has(deskId)) {
+      setTimeout(() => this.drainNextQueued(deskId), 30)
+    }
+
+    return { ok: true, continued, desk: this.getDesk(deskId) || undefined }
   }
 
   async compareDrafts(deskIdA?: string, deskIdB?: string): Promise<CrewDraftComparisonResult> {
@@ -595,6 +1041,7 @@ export class AgentCrewManager {
       await this.deps.callNativeTool('draft_session', { action: 'discard', token: tok }).catch(() => null)
     }
     this.desks.delete(deskId)
+    this.lastProjectSummaryByDesk.delete(deskId)
     this.emitDesks()
     return { ok: true, closed: deskId }
   }
@@ -608,6 +1055,65 @@ export class AgentCrewManager {
 }
 
 let sharedCrewManager: AgentCrewManager | null = null
+
+export function buildCrewInboxItems(
+  desks: CrewDeskSession[],
+  notes: DirectorNote[],
+  memory?: CrewMemorySnapshot | null
+): CrewInboxItem[] {
+  const items: CrewInboxItem[] = []
+  for (const d of desks) {
+    if (d.status !== 'needs_you') continue
+    const q = d.pendingQuestion || ''
+    const m = /SPEND_CONFIRMATION_REQUIRED[^:]*:\s*([A-Za-z0-9_-]+)/.exec(q)
+    items.push({
+      id: `needs:${d.deskId}`,
+      kind: 'needs_you',
+      title: d.title,
+      body: q || 'Waiting for director confirmation',
+      createdAt: d.updatedAt,
+      deskId: d.deskId,
+      deskRole: d.role,
+      deskColor: d.color,
+      ...(m ? { approvalId: m[1] } : {})
+    })
+  }
+  for (const p of memory?.proposals || []) {
+    items.push({
+      id: `mem:${p.proposalId}`,
+      kind: 'memory_proposal',
+      title: p.scope === 'project' ? 'Project Memory Proposal' : 'Global Memory Proposal',
+      body: p.reason ? `${p.entry} (${p.reason})` : p.entry,
+      createdAt: p.createdAt,
+      proposalId: p.proposalId,
+      scope: p.scope,
+      ...(p.deskId ? { deskId: p.deskId } : {})
+    })
+  }
+  for (const n of notes) {
+    if (n.status !== 'open') continue
+    items.push({
+      id: `note:${n.noteId}`,
+      kind: 'open_note',
+      title: `${n.stage}${typeof n.timecodeSec === 'number' ? ` @${n.timecodeSec.toFixed(2)}s` : ''}`,
+      body: n.comment,
+      createdAt: n.createdAt,
+      noteId: n.noteId,
+      ...(n.deskId ? { deskId: n.deskId } : {}),
+      ...(typeof n.timecodeSec === 'number' ? { timecodeSec: n.timecodeSec } : {}),
+      ...(n.frameDataUrl ? { framePreviewUrl: n.frameDataUrl } : {}),
+      ...(n.annotatedFramePath ? { annotatedFramePath: n.annotatedFramePath } : {}),
+      ...(n.roi ? { roi: n.roi } : {})
+    })
+  }
+  const priority: Record<CrewInboxItem['kind'], number> = {
+    needs_you: 0,
+    memory_proposal: 1,
+    open_note: 2
+  }
+  items.sort((a, b) => priority[a.kind] - priority[b.kind] || b.createdAt - a.createdAt)
+  return items
+}
 
 export function getSharedAgentCrewManager(deps?: AgentCrewBridgeDeps): AgentCrewManager {
   if (!sharedCrewManager) {
