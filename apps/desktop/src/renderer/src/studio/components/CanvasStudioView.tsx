@@ -63,7 +63,7 @@ interface CanvasStudioViewProps {
   jobs?: RenderJob[]
   hwStatus?: TelaHardwareStatus | null
   busy: boolean
-  onRefreshGraph: (autoLayout?: boolean) => Promise<void>
+  onRefreshGraph: (autoLayout?: boolean) => Promise<StudioCanvasGraph | null | void>
   onMutateGraph: (ops: Record<string, unknown>, expectedRevision?: number, quiet?: boolean) => Promise<boolean>
   onOpenShot: (shotId: string) => void
   onOpenMusicStudio?: () => void
@@ -474,9 +474,10 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   )
 
   const handleFitView = useCallback(
-    (maxZoom = 1.2) => {
+    (maxZoom = 1.2, targetNodes?: StudioCanvasNode[]) => {
       const vp = viewportRef.current
-      if (!vp || nodes.length === 0) {
+      const fittingNodes = targetNodes || nodes
+      if (!vp || fittingNodes.length === 0) {
         setPan({ x: 24, y: 24 })
         setZoom(0.92)
         return
@@ -487,11 +488,40 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       let minY = Infinity
       let maxX = -Infinity
       let maxY = -Infinity
-      for (const n of nodes) {
-        minX = Math.min(minX, n.x)
-        minY = Math.min(minY, n.y)
-        maxX = Math.max(maxX, n.x + (n.width || 280))
-        maxY = Math.max(maxY, n.y + (n.height || 180))
+      const renderedNodes = Array.from(vp.querySelectorAll<HTMLElement>('.canvas-node-card[data-node-id]'))
+      const renderedSizes = new Map(
+        renderedNodes.map((el) => [el.dataset.nodeId || '', { width: el.offsetWidth, height: el.offsetHeight }])
+      )
+      if (targetNodes) {
+        // A layout response already contains the final coordinates. Combine those
+        // with the last rendered card sizes instead of waiting for stale local state.
+        for (const n of targetNodes) {
+          const rendered = renderedSizes.get(n.id)
+          const width = rendered?.width || n.width || 280
+          const height = rendered?.height || n.height || 180
+          minX = Math.min(minX, n.x)
+          minY = Math.min(minY, n.y)
+          maxX = Math.max(maxX, n.x + width)
+          maxY = Math.max(maxY, n.y + height)
+        }
+      } else if (renderedNodes.length > 0) {
+        // Fit what the user can actually see on this canvas page. Rich media cards
+        // can be taller than their graph metadata, so use their rendered geometry.
+        for (const el of renderedNodes) {
+          minX = Math.min(minX, el.offsetLeft)
+          minY = Math.min(minY, el.offsetTop)
+          maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth)
+          maxY = Math.max(maxY, el.offsetTop + el.offsetHeight)
+        }
+      } else {
+        for (const n of fittingNodes) {
+          const width = n.width || 280
+          const height = n.height || 180
+          minX = Math.min(minX, n.x)
+          minY = Math.min(minY, n.y)
+          maxX = Math.max(maxX, n.x + width)
+          maxY = Math.max(maxY, n.y + height)
+        }
       }
       const bw = Math.max(240, maxX - minX)
       const bh = Math.max(180, maxY - minY)
@@ -507,6 +537,14 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     },
     [nodes]
   )
+
+  const handleAutoLayout = useCallback(async () => {
+    const refreshed = await onRefreshGraph(true)
+    if (!refreshed) return
+    const nextNodes = refreshed.nodes || []
+    setNodes(nextNodes)
+    handleFitView(1.2, nextNodes)
+  }, [handleFitView, onRefreshGraph])
 
   useEffect(() => {
     if (nodes.length === 0) {
@@ -1562,7 +1600,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
         id: 'layout',
         label: t('canvasCtxAutoLayout'),
         icon: 'layers' as StudioIconName,
-        onSelect: () => void onRefreshGraph(true)
+        onSelect: () => void handleAutoLayout()
       },
       {
         id: 'fit',
@@ -1577,6 +1615,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     canvasPages,
     contextMenu,
     handleAssignNodesToPage,
+    handleAutoLayout,
     handleBranchIds,
     handleDeleteNodes,
     handleDuplicateIds,
@@ -1585,7 +1624,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     nodeMap,
     nodes,
     onOpenShot,
-    onRefreshGraph,
     onRenderShotDraft,
     resolveNodeThumbnail,
     t
@@ -1705,7 +1743,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
               className="btn btn-xs uxcp-icon-btn"
               data-testid="btn-canvas-autolayout"
               disabled={busy}
-              onClick={() => void onRefreshGraph(true)}
+              onClick={() => void handleAutoLayout()}
               title={t('uxcpCanvasBtnSyncTitle')}
             >
               <StudioIcon name="refresh" size={12} />
@@ -2037,7 +2075,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             onZoomStep={(delta) => handleZoomAt(zoom + delta)}
             onResetZoom={() => handleZoomAt(1)}
             onFitView={() => handleFitView()}
-            onAutoLayout={() => void onRefreshGraph(true)}
+            onAutoLayout={() => void handleAutoLayout()}
             onToggleMinimap={() => setMinimapVisible((v) => !v)}
             onRunWorkflow={(scope) => handleRunWorkflow(scope)}
           />

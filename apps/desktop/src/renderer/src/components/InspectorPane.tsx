@@ -6,6 +6,7 @@ import { TRANSITION_PRESETS, type NamedLayoutId } from '../../../shared/wave2Cat
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
+import { useStudioI18n } from '../i18nStudio'
 import {
   BLEND_MODES,
   computeTransitionHandleRoom,
@@ -24,6 +25,8 @@ import {
 import { ColorWheel } from './ColorWheel'
 import { StudioIcon } from './Icons'
 import { CollapsibleSection, ParamValueInput } from './InspectorPrimitives'
+import { summarizeEditSelection } from '../studio/editSelectionModel'
+import type { TimelineGenerativeInit } from '../studio/components/TimelineGenerativeModal'
 
 export const loadInspectorCaptions = () => import('./InspectorCaptions')
 export const loadInspectorEffects = () => import('./InspectorEffects')
@@ -73,6 +76,8 @@ interface InspectorPaneProps {
   totalDur: number
   selectedClip: Clip | null
   selectedClipCount: number
+  selectedClipIds?: ReadonlySet<string>
+  onOpenTimelineGenerative?: (init: TimelineGenerativeInit) => void
   grade: ColorGrade
   scopeMode: ScopeMode
   showInspectorCaptions: boolean
@@ -204,6 +209,8 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   totalDur,
   selectedClip,
   selectedClipCount,
+  selectedClipIds,
+  onOpenTimelineGenerative,
   grade,
   scopeMode,
   showInspectorCaptions,
@@ -245,6 +252,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
   const wb = getWaveBTranslations(language)
+  const { t } = useStudioI18n(language)
   const zh = language === 'zh-CN'
 
   // Local section clipboard for per-section Copy / Paste (Color Grade)
@@ -253,6 +261,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
   const [clipPropsMenuOpen, setClipPropsMenuOpen] = useState(false)
   type InspectorGroupTab = 'video' | 'audio' | 'speed' | 'motion' | 'adjust'
   const [inspectorTab, setInspectorTab] = useState<InspectorGroupTab>('video')
+  const [batchSpeedDraft, setBatchSpeedDraft] = useState('')
 
   const inspectorTabs = useMemo((): Array<{ id: InspectorGroupTab; label: string; modified: boolean }> => {
     if (!selectedClip || selectedClip.kind === 'transition') return []
@@ -335,6 +344,17 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
 
   const activeTab: InspectorGroupTab =
     inspectorTabs.find((t) => t.id === inspectorTab)?.id ?? inspectorTabs[0]?.id ?? 'video'
+
+  const selectionSummary = useMemo(
+    () => summarizeEditSelection(project, selectedClipIds ?? new Set<string>()),
+    [project, selectedClipIds]
+  )
+  useEffect(() => {
+    setBatchSpeedDraft(selectionSummary.commonSpeed === null ? '' : String(selectionSummary.commonSpeed))
+  }, [selectionSummary.commonSpeed, selectionSummary.count])
+  const selectedClipLocked = selectedClip
+    ? [...project.videoTracks, ...project.audioTracks].some((track) => track.id === selectedClip.trackID && track.locked)
+    : false
 
   const headerTitle =
     selectedClipCount > 1
@@ -533,6 +553,7 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                 setAddEffectMenuOpen(false)
                 setClipPropsMenuOpen((v) => !v)
               }}
+              data-testid="btn-clip-props"
               title={language === 'zh-CN' ? '片段属性与快捷操作' : 'Clip Properties'}
             >
               ⋯
@@ -721,6 +742,34 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
                 {language === 'zh-CN' ? '粘贴片段属性' : 'Paste Clip Attributes'}
               </button>
             )}
+            {selectedClip.kind === 'video' && selectedClipCount <= 1 && onOpenTimelineGenerative && (
+              <>
+                <button
+                  type="button"
+                  className="insp-sec-menu-item"
+                  data-testid="inspector-gen-extend"
+                  disabled={selectedClipLocked}
+                  onClick={() => {
+                    onOpenTimelineGenerative({ action: 'extend_clip', clipId: selectedClip.id, trackId: selectedClip.trackID })
+                    setClipPropsMenuOpen(false)
+                  }}
+                >
+                  {zh ? 'AI 延长此片段（生成新 Take）' : 'Extend with AI (New Take)'}
+                </button>
+                <button
+                  type="button"
+                  className="insp-sec-menu-item"
+                  data-testid="inspector-gen-retake"
+                  disabled={selectedClipLocked}
+                  onClick={() => {
+                    onOpenTimelineGenerative({ action: 'dub_or_retake', clipId: selectedClip.id, trackId: selectedClip.trackID })
+                    setClipPropsMenuOpen(false)
+                  }}
+                >
+                  {zh ? '重配 / 重拍此片段（保留原版本）' : 'Dub / Retake (Keep Original)'}
+                </button>
+              </>
+            )}
             {(selectedClip.kind === 'video' || selectedClip.kind === 'audio') && onReverseClip && (
               <button
                 type="button"
@@ -789,6 +838,65 @@ export const InspectorPane: React.FC<InspectorPaneProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {selectionSummary.count > 1 && (
+        <section
+          className="selection-context-panel"
+          data-testid="selection-context-panel"
+          data-selection-count={selectionSummary.count}
+          data-can-retime={selectionSummary.canRetimeAll}
+        >
+          <div className="selection-context-title">{t('selectionMultiTitle', { count: selectionSummary.count })}</div>
+          <div className="selection-context-meta">
+            {t('selectionMultiBreakdown', {
+              video: selectionSummary.videoCount,
+              audio: selectionSummary.audioCount,
+              other: selectionSummary.otherCount
+            })}
+          </div>
+          <div className="selection-context-speed-row">
+            <label htmlFor="selection-speed-input">{t('selectionCommonSpeed')}</label>
+            <input
+              id="selection-speed-input"
+              data-testid="selection-speed-input"
+              className="inspector-input mono"
+              type="number"
+              min={0.1}
+              max={10}
+              step={0.1}
+              value={batchSpeedDraft}
+              placeholder={selectionSummary.commonSpeed === null ? t('selectionMixedSpeed') : ''}
+              disabled={!selectionSummary.canRetimeAll || !onRetimeClips}
+              onChange={(event) => setBatchSpeedDraft(event.target.value)}
+            />
+            <button
+              type="button"
+              className="tool-btn"
+              data-testid="selection-apply-speed"
+              disabled={
+                !selectionSummary.canRetimeAll ||
+                !onRetimeClips ||
+                !Number.isFinite(Number(batchSpeedDraft)) ||
+                Number(batchSpeedDraft) <= 0
+              }
+              onClick={() => {
+                const speed = Math.max(0.1, Math.min(10, Number(batchSpeedDraft)))
+                onRetimeClips?.({ speed }, false)
+                onToast(t('selectionSpeedApplied', { count: selectionSummary.count, speed }))
+              }}
+            >
+              {t('selectionApplySpeed')}
+            </button>
+          </div>
+          <div className="selection-context-note">
+            {!selectionSummary.canRetimeAll
+              ? t('selectionRetimeUnavailable')
+              : selectionSummary.commonSpeed === null
+                ? t('selectionMixedSpeed')
+                : t('selectionMultiNote')}
+          </div>
+        </section>
+      )}
 
       {selectedClip && selectedClip.studioShotId && (
         <div

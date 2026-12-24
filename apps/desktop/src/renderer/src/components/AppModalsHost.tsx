@@ -2,7 +2,7 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { Suspense } from 'react'
-import type { McpServerStatus } from '../../../preload/index.d'
+import type { ExportQueueJob, McpServerStatus } from '../../../preload/index.d'
 import type { ClipMotion, ShapeKind } from '../../../shared/clipMotion'
 import { MCP_SSOT_TOOL_COUNT } from '../../../shared/mcpGeneratedCatalog'
 import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
@@ -118,6 +118,7 @@ export interface AppModalsHostProps {
   setShowHealthModal: (open: boolean) => void
   studioHealthReport: StudioAuditReport | null
   showExport: boolean
+  exportJobs: readonly ExportQueueJob[]
   setShowExport: (open: boolean) => void
   showMcpModal: boolean
   setShowMcpModal: (open: boolean) => void
@@ -217,6 +218,7 @@ export const AppModalsHost: React.FC<AppModalsHostProps> = ({
   setShowHealthModal,
   studioHealthReport,
   showExport,
+  exportJobs,
   setShowExport,
   showMcpModal,
   setShowMcpModal,
@@ -354,6 +356,9 @@ export const AppModalsHost: React.FC<AppModalsHostProps> = ({
             projectName={projectTitle}
             language={language}
             initialTimeSec={playheadRef.current}
+            exportJobs={exportJobs}
+            editOnlyMode={editOnlyMode}
+            onSeekTo={seekTo}
             onClose={() => setShowExport(false)}
             onExportEnqueued={(filename) => showToast(`${ex.exportEnqueuedToast}: ${filename}`, 2800)}
           />

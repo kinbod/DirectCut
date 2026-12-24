@@ -312,6 +312,8 @@ struct TranscriptLookup {
     std::optional<Transcript> transcript;
 };
 
+/// Reads an existing transcript cache or sidecar without probing or starting an ASR backend.
+TranscriptLookup get_cached_transcript(const std::string& file_path);
 TranscriptLookup get_or_create_transcript(const std::string& file_path, bool allow_external_whisper = true);
 void store_transcript_cache(const std::string& file_path, const Transcript& t);
 

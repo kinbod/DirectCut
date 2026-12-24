@@ -1112,6 +1112,9 @@
   min-height: 0;
   position: relative;
   overflow: hidden;
+  /* Pan/zoom owns navigation; overflow:clip prevents focus or scrollIntoView
+     from silently moving the canvas viewport away from the fitted graph. */
+  overflow: clip;
   background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
   background-size: 22px 22px;
   cursor: grab;

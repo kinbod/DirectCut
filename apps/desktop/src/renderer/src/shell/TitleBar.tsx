@@ -10,13 +10,14 @@ import { getWaveBTranslations } from '../i18nWaveB'
 import type { MagicStageState } from '../types/magicAnim'
 import { kbd } from './kbd'
 import {
+  getNavigationStage,
   getStageDef,
   getStageLabel,
   getStagePrimaryLabel,
   getSubModeDef,
   getSubModeLabel,
   getSubModeTitle,
-  getVisibleSubModes,
+  getVisibleContextSubModes,
   type ShellStageId,
   type ShellSubModeId
 } from './stages'
@@ -140,10 +141,11 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
   }, [tabs, maxVisibleTabs, activeTabId])
 
   const stageDef = getStageDef(activeStage)
+  const navigationStageDef = getStageDef(getNavigationStage(activeStage, activeSubMode))
   const subDef = getSubModeDef(activeSubMode)
-  const visibleSubModes = getVisibleSubModes(activeStage, editOnlyMode)
+  const visibleSubModes = getVisibleContextSubModes(activeStage, activeSubMode, editOnlyMode)
   const showSubTabs = visibleSubModes.length > 1
-  const stageLabel = getStageLabel(stageDef, language)
+  const stageLabel = getStageLabel(navigationStageDef, language)
   const subLabel = getSubModeLabel(subDef, language)
   const primaryLabel = getStagePrimaryLabel(stageDef, language)
 

@@ -3044,6 +3044,7 @@ app.whenReady().then(() => {
         toolName === 'manage_music_studio' ||
         toolName === 'manage_voice_studio' ||
         toolName === 'manage_extras_studio' ||
+        toolName === 'forensic_qa_repair' ||
         toolName === 'separate_vocals') &&
       desktopToolDelegate?.interceptToolCall
     ) {

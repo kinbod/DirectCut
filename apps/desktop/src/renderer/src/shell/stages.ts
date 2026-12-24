@@ -65,8 +65,8 @@ export const SHELL_STAGES: StageDef[] = [
     shortcutNum: 1,
     shortcutLabel: 'Ctrl+1',
     icon: 'home',
-    labelZh: '开始',
-    labelEn: 'Start',
+    labelZh: '首页',
+    labelEn: 'Home',
     aiStage: false,
     defaultMode: 'mode-home',
     primaryActionZh: '新建工程',
@@ -100,8 +100,8 @@ export const SHELL_STAGES: StageDef[] = [
     shortcutNum: 2,
     shortcutLabel: 'Ctrl+2',
     icon: 'folderStack',
-    labelZh: '资产',
-    labelEn: 'Assets',
+    labelZh: '素材',
+    labelEn: 'Media',
     aiStage: true,
     defaultMode: 'mode-assets',
     primaryActionZh: '导入素材',
@@ -166,8 +166,8 @@ export const SHELL_STAGES: StageDef[] = [
     shortcutNum: 3,
     shortcutLabel: 'Ctrl+3',
     icon: 'graph',
-    labelZh: '编排',
-    labelEn: 'Compose',
+    labelZh: '创作',
+    labelEn: 'Create',
     aiStage: true,
     defaultMode: 'mode-canvas',
     primaryActionZh: '自动排版',
@@ -344,8 +344,8 @@ export const SHELL_STAGES: StageDef[] = [
     shortcutNum: 7,
     shortcutLabel: 'Ctrl+7',
     icon: 'music',
-    labelZh: '音乐',
-    labelEn: 'Music',
+    labelZh: '声音',
+    labelEn: 'Sound',
     aiStage: true,
     defaultMode: 'mode-music',
     primaryActionZh: '送入时间线',
@@ -388,11 +388,59 @@ export function getVisibleStages(editOnlyMode: boolean): StageDef[] {
   return SHELL_STAGES.filter((s) => !s.aiStage)
 }
 
+const PRIMARY_STAGE_ORDER: ShellStageId[] = ['start', 'assets', 'compose', 'edit', 'music', 'deliver']
+
+/** Six task-facing pages. Legacy stages remain addressable through submodes, commands and shortcuts. */
+export function getPrimaryStages(editOnlyMode: boolean): StageDef[] {
+  const visible = new Set(getVisibleStages(editOnlyMode).map((stage) => stage.id))
+  return PRIMARY_STAGE_ORDER.filter((stage) => visible.has(stage)).map((stage) => getStageDef(stage))
+}
+
 export function getVisibleSubModes(stageId: ShellStageId, editOnlyMode: boolean): SubModeDef[] {
   const stage = getStageDef(stageId)
   if (!editOnlyMode) return stage.subModes
   const filtered = stage.subModes.filter((m) => !m.requiresAi)
   return filtered.length > 0 ? filtered : stage.subModes
+}
+
+export function getNavigationStage(activeStage: ShellStageId, activeSubMode: ShellSubModeId): ShellStageId {
+  if (activeStage === 'produce' || activeSubMode === 'mode-adapt') return 'compose'
+  if (activeSubMode === 'mode-voice') return 'music'
+  return activeStage
+}
+
+export function isPrimaryStageActive(
+  primaryStage: ShellStageId,
+  activeStage: ShellStageId,
+  activeSubMode: ShellSubModeId
+): boolean {
+  return getNavigationStage(activeStage, activeSubMode) === primaryStage
+}
+
+/** Context tabs merge Create and Sound without moving or duplicating the underlying stage implementations. */
+export function getVisibleContextSubModes(
+  activeStage: ShellStageId,
+  activeSubMode: ShellSubModeId,
+  editOnlyMode: boolean
+): SubModeDef[] {
+  const navigationStage = getNavigationStage(activeStage, activeSubMode)
+  if (navigationStage === 'compose') {
+    return [
+      getSubModeDef('mode-adapt'),
+      ...getVisibleSubModes('compose', editOnlyMode),
+      ...getVisibleSubModes('produce', editOnlyMode)
+    ].filter((mode) => !editOnlyMode || !mode.requiresAi)
+  }
+  if (navigationStage === 'music') {
+    return [getSubModeDef('mode-music'), getSubModeDef('mode-voice')].filter(
+      (mode) => !editOnlyMode || !mode.requiresAi
+    )
+  }
+  if (navigationStage === 'assets') {
+    return getVisibleSubModes('assets', editOnlyMode).filter((mode) => mode.id !== 'mode-voice')
+  }
+  if (navigationStage === 'start') return [getSubModeDef('mode-home')]
+  return getVisibleSubModes(navigationStage, editOnlyMode)
 }
 
 export function isAiStage(stageId: ShellStageId): boolean {

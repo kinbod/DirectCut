@@ -12,6 +12,11 @@ import { MCP_SSOT_TOOL_COUNT } from '../../../shared/mcpGeneratedCatalog'
 import type { RenderJob, TelaHardwareStatus } from '../studio/studioTypes'
 import { useShowPerfInfo } from '../utils/uiPrefs'
 import { TaskCenter } from './TaskCenter'
+import {
+  buildTaskCenterSummary,
+  type TaskCenterItem,
+  type TaskCenterSettingsTarget
+} from './taskCenterModel'
 
 export interface StatusBarProps {
   language: AppLanguage
@@ -49,6 +54,8 @@ export interface StatusBarProps {
   onCancelDownload: (id: string) => void
   onPauseAllDownloads?: () => void
   onResumeAllDownloads?: () => void
+  onLocateTask?: (item: TaskCenterItem) => void
+  onOpenTaskSettings?: (item: TaskCenterItem, target: TaskCenterSettingsTarget) => void
 }
 
 const THEME_DOTS: Record<ThemeMode, string> = {
@@ -94,7 +101,9 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   onResumeDownload,
   onCancelDownload,
   onPauseAllDownloads,
-  onResumeAllDownloads
+  onResumeAllDownloads,
+  onLocateTask,
+  onOpenTaskSettings
 }) => {
   const tr = getTranslations(language)
   const zh = language === 'zh-CN'
@@ -122,17 +131,17 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   }, [langMenuOpen, themeMenuOpen])
 
   const downloadTasks = telaQueue?.tasks ?? []
-  const activeRenderCount = renderJobs.filter((j) => j.status === 'running' || j.status === 'queued').length
-  const activeExportCount = exportJobs.filter((j) => j.status === 'running' || j.status === 'queued').length
+  const taskSummary = buildTaskCenterSummary({ language, renderJobs, exportJobs, downloadTasks })
+  const totalActiveTasks = taskSummary.activeCount
+  const attentionTaskCount = taskSummary.attentionCount
   const activeDownloadCount = downloadTasks.filter(
     (t) => t.state === 'downloading' || t.state === 'queued' || t.state === 'verifying' || t.state === 'extracting'
   ).length
-  const totalActiveTasks = activeRenderCount + activeExportCount + activeDownloadCount
 
   // Aggregate progress percentage for active tasks
   const activeProgressPct = (() => {
     const runningExport = exportJobs.find((j) => j.status === 'running')
-    if (runningExport) return Math.round(runningExport.progress ?? 0)
+    if (runningExport) return Math.round((runningExport.progress ?? 0) * 100)
     if (activeDownloadCount > 0 && telaQueue && telaQueue.totalBytes > 0) {
       return Math.round((telaQueue.downloadedBytes / telaQueue.totalBytes) * 100)
     }
@@ -268,22 +277,42 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           <button
             type="button"
             data-testid="statusbar-task-center"
-            className={`dc-sb-chip ${taskCenterOpen || totalActiveTasks > 0 ? 'active' : ''}`}
+            className={`dc-sb-chip ${taskCenterOpen || totalActiveTasks > 0 ? 'active' : ''} ${attentionTaskCount > 0 ? 'has-attention' : ''}`}
+            aria-expanded={taskCenterOpen}
+            aria-controls="task-center-popover"
+            aria-haspopup="true"
             onClick={() => setTaskCenterOpen((v) => !v)}
-            title={zh ? '统一任务中心（渲染 / 超分 / 导出 / 下载）' : 'Unified Task Center (Render / Upscale / Export / Downloads)'}
+            title={
+              zh
+                ? `任务中心：运行中 ${totalActiveTasks}，待处理 ${attentionTaskCount}${activeProgressPct !== null ? `，当前进度 ${activeProgressPct}%` : ''}`
+                : `Task Center: ${totalActiveTasks} running, ${attentionTaskCount} need attention${activeProgressPct !== null ? `, current progress ${activeProgressPct}%` : ''}`
+            }
           >
             {totalActiveTasks > 0 ? (
               <span className="dc-mini-spinner" />
+            ) : attentionTaskCount > 0 ? (
+              <StudioIcon name="alert" size={11} />
             ) : (
               <StudioIcon name="layers" size={11} />
             )}
             <span>
               {totalActiveTasks > 0
-                ? activeProgressPct !== null
-                  ? zh ? `任务 ${totalActiveTasks} (${activeProgressPct}%)` : `Tasks ${totalActiveTasks} (${activeProgressPct}%)`
-                  : zh ? `运行中 ${totalActiveTasks}` : `Running ${totalActiveTasks}`
-                : zh ? '任务中心' : 'Tasks'}
+                ? zh
+                  ? `运行中 ${totalActiveTasks}${attentionTaskCount > 0 ? ` · 待处理 ${attentionTaskCount}` : ''}`
+                  : `Running ${totalActiveTasks}${attentionTaskCount > 0 ? ` · Attention ${attentionTaskCount}` : ''}`
+                : attentionTaskCount > 0
+                  ? zh
+                    ? `待处理 ${attentionTaskCount}`
+                    : `Attention ${attentionTaskCount}`
+                  : zh
+                    ? '任务中心'
+                    : 'Tasks'}
             </span>
+            {attentionTaskCount > 0 && (
+              <span className="dc-sb-err-badge mono" data-testid="statusbar-task-attention-badge">
+                {attentionTaskCount > 99 ? '99+' : attentionTaskCount}
+              </span>
+            )}
           </button>
 
           <TaskCenter
@@ -303,6 +332,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             onCancelDownload={onCancelDownload}
             onPauseAllDownloads={onPauseAllDownloads}
             onResumeAllDownloads={onResumeAllDownloads}
+            onLocateTask={onLocateTask}
+            onOpenTaskSettings={onOpenTaskSettings}
           />
         </div>
 

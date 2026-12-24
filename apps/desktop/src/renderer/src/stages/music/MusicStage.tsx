@@ -52,6 +52,7 @@ import {
   type MusicDrawerTab,
   type StemItemRow
 } from './MusicPostDrawer'
+import { SoundTaskTabs } from '../../studio/components/SoundTaskTabs'
 
 export interface MusicStageProps {
   language: AppLanguage
@@ -62,6 +63,7 @@ export interface MusicStageProps {
   onRefreshState?: () => Promise<void> | void
   onNotify: (msg: string, isError?: boolean) => void
   onApplyRoomJson?: (roomJson: string, toast?: string) => void
+  onOpenVoiceStudio?: () => void
   onImportAudioToTimeline?: (filePath: string) => Promise<void> | void
 }
 
@@ -266,6 +268,7 @@ const MusicStageInner: React.FC<MusicStageProps> = ({
   onRefreshState,
   onNotify,
   onApplyRoomJson,
+  onOpenVoiceStudio,
   onImportAudioToTimeline
 }) => {
   const { t } = useStudioI18n(language)
@@ -1433,6 +1436,16 @@ const MusicStageInner: React.FC<MusicStageProps> = ({
           setIsPlaying(false)
           syncStemAudios(false)
         }}
+      />
+
+      <SoundTaskTabs
+        lang={language}
+        active="music"
+        onChange={(task) => {
+          if (task === 'voice') onOpenVoiceStudio?.()
+        }}
+        onOpenStems={() => openDrawerTo('stems')}
+        stemsActive={drawerOpen && drawerTab === 'stems'}
       />
 
       {/* Minimalist 44px Top Bar */}

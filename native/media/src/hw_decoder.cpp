@@ -61,7 +61,7 @@ bool is_rgb_like_pix_fmt(AVPixelFormat fmt) {
     return (desc->flags & AV_PIX_FMT_FLAG_RGB) != 0;
 }
 
-constexpr size_t kGlobalGopCacheBudgetBytes = 192ULL * 1024ULL * 1024ULL; // 192 MB process-wide reverse GOP cache cap
+constexpr size_t kGlobalGopCacheBudgetBytes = 512ULL * 1024ULL * 1024ULL; // 512 MB process-wide reverse GOP cache cap
 constexpr size_t kMaxPerStreamGopFrames = 32;
 std::atomic<size_t> g_gop_cache_bytes{0};
 
@@ -220,7 +220,7 @@ struct VideoDecoderStream::Impl {
     std::shared_ptr<const VideoFrameRGBA> last_frame;
     size_t seek_count = 0;
 
-    // Reverse/scrub GOP ring cache sorted by ascending PTS, bounded by per-stream count & 192MB global budget.
+    // Reverse/scrub GOP ring cache sorted by ascending PTS, bounded by per-stream count & 512MB global budget.
     std::deque<std::shared_ptr<const VideoFrameRGBA>> gop_cache;
     size_t gop_cache_bytes = 0;
 

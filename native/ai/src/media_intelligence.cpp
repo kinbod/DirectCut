@@ -15,6 +15,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -859,15 +861,95 @@ std::vector<TranscriptOccurrence> Transcript::occurrences(const std::string& phr
 }
 
 namespace {
-fs::path transcript_cache_file(const std::string& file_path) {
-    fs::path dir = utf8_to_path(ai_cache_root()) / "Transcripts";
+
+struct CacheFileVersion {
+    bool exists = false;
+    fs::file_time_type modified = fs::file_time_type::min();
+    uintmax_t size = 0;
+    bool operator==(const CacheFileVersion&) const = default;
+};
+
+struct CachedJsonFile {
+    CacheFileVersion version;
+    std::shared_ptr<const nlohmann::json> document;
+};
+
+CacheFileVersion cache_file_version(const fs::path& file) {
+    CacheFileVersion version;
     std::error_code ec;
-    fs::create_directories(dir, ec);
-    return dir / (fnv1a_cache_key(file_path) + ".json");
+    version.exists = fs::exists(file, ec) && !ec;
+    if (!version.exists) return version;
+    version.modified = fs::last_write_time(file, ec);
+    if (ec) return CacheFileVersion{};
+    version.size = fs::file_size(file, ec);
+    if (ec) return CacheFileVersion{};
+    return version;
 }
+
+struct JsonFileReadCache {
+    std::mutex mu;
+    std::unordered_map<fs::path, CachedJsonFile> entries;
+};
+
+JsonFileReadCache& json_file_read_cache() {
+    static JsonFileReadCache cache;
+    return cache;
+}
+
+std::shared_ptr<const nlohmann::json> read_cached_json_file(const fs::path& file) {
+    auto& cache = json_file_read_cache();
+    std::lock_guard<std::mutex> lk(cache.mu);
+    const CacheFileVersion version = cache_file_version(file);
+    auto it = cache.entries.find(file);
+    if (it != cache.entries.end() && it->second.version == version) return it->second.document;
+    auto document = std::make_shared<nlohmann::json>();
+    if (version.exists) {
+        try {
+            std::ifstream ifs(file, std::ios::binary);
+            *document = nlohmann::json::parse(ifs);
+        } catch (...) {
+            document.reset();
+        }
+    }
+    if (cache.entries.size() >= 256) cache.entries.clear();
+    return cache.entries.insert_or_assign(file, CachedJsonFile{version, std::move(document)}).first->second.document;
+}
+
+void invalidate_cached_json_file(const fs::path& file) {
+    auto& cache = json_file_read_cache();
+    std::lock_guard<std::mutex> lk(cache.mu);
+    cache.entries.erase(file);
+}
+
+fs::path transcript_cache_file(const std::string& file_path) {
+    return utf8_to_path(ai_cache_root()) / "Transcripts" / (fnv1a_cache_key(file_path) + ".json");
+}
+
+std::optional<Transcript> read_transcript_cache(const std::string& file_path) {
+    const auto document = read_cached_json_file(transcript_cache_file(file_path));
+    if (!document || !document->is_object()) return std::nullopt;
+    try {
+        Transcript t;
+        t.language = document->value("language", "en");
+        if (document->contains("words") && (*document)["words"].is_array()) {
+            for (const auto& wj : (*document)["words"]) {
+                TranscriptWord tw{wj.value("start", 0.0), wj.value("end", 0.0), wj.value("text", ""), std::nullopt};
+                if (wj.contains("speaker") && wj["speaker"].is_string() && !wj["speaker"].get<std::string>().empty()) {
+                    tw.speaker = wj["speaker"].get<std::string>();
+                }
+                t.words.push_back(std::move(tw));
+            }
+        }
+        return t;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 } // namespace
 
 void store_transcript_cache(const std::string& file_path, const Transcript& t) {
+    const fs::path file = transcript_cache_file(file_path);
     try {
         nlohmann::json ws = nlohmann::json::array();
         for (const auto& w : t.words) {
@@ -876,10 +958,14 @@ void store_transcript_cache(const std::string& file_path, const Transcript& t) {
             ws.push_back(std::move(wj));
         }
         nlohmann::json j = {{"language", t.language}, {"words", ws}};
-        std::ofstream ofs(transcript_cache_file(file_path), std::ios::binary | std::ios::trunc);
+        std::error_code ec;
+        fs::create_directories(file.parent_path(), ec);
+        std::ofstream ofs(file, std::ios::binary | std::ios::trunc);
         ofs << j.dump();
+        ofs.close();
     } catch (...) {
     }
+    invalidate_cached_json_file(file);
 }
 
 // Forward-declared in ai_engine.hpp; helper implementation below.
@@ -1061,35 +1147,20 @@ AsrTranscribeResult transcribe_media_offline(const std::string& file_path, const
     const std::string req_lang = norm_lang_code(opts.language);
 
     // 1. Check disk cache unless force=true or requested language differs from cached language.
-    const fs::path cache = transcript_cache_file(file_path);
-    if (!opts.force && fs::exists(cache, ec)) {
-        try {
-            std::ifstream ifs(cache, std::ios::binary);
-            nlohmann::json j = nlohmann::json::parse(ifs);
-            Transcript t;
-            t.language = j.value("language", "en");
-            const std::string cached_lang = norm_lang_code(t.language);
+    if (!opts.force) {
+        if (auto cached = read_transcript_cache(file_path)) {
+            const std::string cached_lang = norm_lang_code(cached->language);
             const bool lang_matches = req_lang.empty() || req_lang == "auto" ||
                                       cached_lang == req_lang ||
                                       (cached_lang.size() >= 2 && req_lang.size() >= 2 &&
                                        cached_lang.substr(0, 2) == req_lang.substr(0, 2));
             if (lang_matches) {
-                if (j.contains("words") && j["words"].is_array()) {
-                    for (const auto& wj : j["words"]) {
-                        TranscriptWord tw{wj.value("start", 0.0), wj.value("end", 0.0), wj.value("text", ""), std::nullopt};
-                        if (wj.contains("speaker") && wj["speaker"].is_string() && !wj["speaker"].get<std::string>().empty()) {
-                            tw.speaker = wj["speaker"].get<std::string>();
-                        }
-                        t.words.push_back(std::move(tw));
-                    }
-                }
                 res.ok = true;
-                res.status = t.empty() ? "no_speech" : "ready";
+                res.status = cached->empty() ? "no_speech" : "ready";
                 res.backend = "cache";
-                res.transcript = std::move(t);
+                res.transcript = std::move(*cached);
                 return res;
             }
-        } catch (...) {
         }
     }
 
@@ -1310,6 +1381,25 @@ AsrTranscribeResult transcribe_media_offline(const std::string& file_path, const
     return res;
 }
 
+TranscriptLookup get_cached_transcript(const std::string& file_path) {
+    auto cached = read_transcript_cache(file_path);
+    if (!cached) {
+        std::error_code ec;
+        fs::path sidecar = utf8_to_path(file_path);
+        for (const char* ext : {".srt", ".vtt"}) {
+            sidecar.replace_extension(ext);
+            if (!fs::exists(sidecar, ec)) continue;
+            if (auto parsed = parse_sidecar_subtitles(sidecar)) {
+                store_transcript_cache(file_path, *parsed);
+                return {parsed->empty() ? "no_speech" : "ready", "Imported sidecar subtitles.", std::move(*parsed)};
+            }
+        }
+        return {"unavailable", "No cached transcript.", std::nullopt};
+    }
+    const std::string status = cached->empty() ? "no_speech" : "ready";
+    return {status, "", std::move(cached)};
+}
+
 TranscriptLookup get_or_create_transcript(const std::string& file_path, bool allow_external_whisper) {
     AsrOptions opts;
     opts.force = false;
@@ -1523,30 +1613,29 @@ std::vector<SceneTag> SceneTags::matching(const std::string& word) const {
 
 namespace {
 fs::path scene_cache_file(const std::string& file_path) {
-    fs::path dir = utf8_to_path(ai_cache_root()) / "Scenes";
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    return dir / (fnv1a_cache_key(file_path) + "-3.json");
+    return utf8_to_path(ai_cache_root()) / "Scenes" / (fnv1a_cache_key(file_path) + "-3.json");
 }
 
 fs::path notes_cache_file() {
-    fs::path dir = utf8_to_path(ai_cache_root());
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    return dir / "media_notes.json";
+    return utf8_to_path(ai_cache_root()) / "media_notes.json";
 }
 } // namespace
 
 void store_scene_tags_cache(const std::string& file_path, const SceneTags& tags) {
+    const fs::path file = scene_cache_file(file_path);
     try {
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& t : tags.tags) {
             arr.push_back({{"name", t.name}, {"confidence", t.confidence}, {"times", t.times}});
         }
-        std::ofstream ofs(scene_cache_file(file_path), std::ios::binary | std::ios::trunc);
+        std::error_code ec;
+        fs::create_directories(file.parent_path(), ec);
+        std::ofstream ofs(file, std::ios::binary | std::ios::trunc);
         ofs << nlohmann::json({{"tags", arr}}).dump();
+        ofs.close();
     } catch (...) {
     }
+    invalidate_cached_json_file(file);
 }
 
 size_t scene_alias_count() {
@@ -1700,23 +1789,18 @@ std::optional<SceneTags> get_or_create_scene_tags(
     bool compute_if_missing
 ) {
     const fs::path cache = scene_cache_file(file_path);
-    if (fs::exists(cache)) {
-        try {
-            std::ifstream ifs(cache, std::ios::binary);
-            nlohmann::json j = nlohmann::json::parse(ifs);
-            SceneTags out;
-            if (j.contains("tags") && j["tags"].is_array()) {
-                for (const auto& tj : j["tags"]) {
-                    out.tags.push_back({
-                        tj.value("name", ""),
-                        tj.value("confidence", 0.5),
-                        tj.value("times", std::vector<double>{})
-                    });
-                }
+    if (const auto document = read_cached_json_file(cache)) {
+        SceneTags out;
+        if (document->contains("tags") && (*document)["tags"].is_array()) {
+            for (const auto& tj : (*document)["tags"]) {
+                out.tags.push_back({
+                    tj.value("name", ""),
+                    tj.value("confidence", 0.5),
+                    tj.value("times", std::vector<double>{})
+                });
             }
-            return out;
-        } catch (...) {
         }
+        return out;
     }
 
     if (!compute_if_missing || kind == MediaKind::Audio) return std::nullopt;
@@ -1808,16 +1892,11 @@ std::optional<SceneTags> get_or_create_scene_tags(
 }
 
 std::optional<std::string> load_media_note(const std::string& file_path) {
-    const fs::path f = notes_cache_file();
-    if (!fs::exists(f)) return std::nullopt;
-    try {
-        std::ifstream ifs(f, std::ios::binary);
-        nlohmann::json j = nlohmann::json::parse(ifs);
-        const std::string key = fnv1a_cache_key(file_path);
-        if (j.contains(key) && j[key].is_object() && j[key].contains("text")) {
-            return j[key]["text"].get<std::string>();
-        }
-    } catch (...) {
+    const auto root = read_cached_json_file(notes_cache_file());
+    if (!root || !root->is_object()) return std::nullopt;
+    const std::string key = fnv1a_cache_key(file_path);
+    if (root->contains(key) && (*root)[key].is_object() && (*root)[key].contains("text")) {
+        return (*root)[key]["text"].get<std::string>();
     }
     return std::nullopt;
 }
@@ -1836,8 +1915,12 @@ void save_media_note(const std::string& file_path, const std::string& notes, con
     }
     const std::string key = fnv1a_cache_key(file_path);
     root[key] = {{"path", file_path}, {"text", notes}, {"by", author}};
+    std::error_code ec;
+    fs::create_directories(f.parent_path(), ec);
     std::ofstream ofs(f, std::ios::binary | std::ios::trunc);
     ofs << root.dump(2);
+    ofs.close();
+    invalidate_cached_json_file(f);
 }
 
 } // namespace directcut

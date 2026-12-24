@@ -886,9 +886,40 @@
 .dc-task-center {
   bottom: calc(100% + 6px);
   left: 0;
-  width: 390px;
+  width: 460px;
   max-width: calc(100vw - 24px);
   box-shadow: var(--dc-shadow-lg), inset 0 1px 0 var(--top-light);
+}
+
+.dc-task-center .dc-popover-head {
+  align-items: flex-start;
+}
+
+.dc-task-center .dc-popover-title {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.dc-task-center .dc-popover-head-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.dc-task-center .dc-popover-body {
+  max-height: min(420px, calc(100vh - 190px));
+}
+
+.dc-task-attention-label {
+  color: var(--red);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dc-sb-chip.has-attention {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 42%, transparent);
 }
 
 .dc-task-tabs {
@@ -940,13 +971,19 @@
 }
 
 .dc-task-row {
-  padding: 7px 9px;
+  min-width: 0;
+  padding: 8px 9px;
   border-radius: 7px;
   border: 1px solid var(--stroke);
   background: var(--panel);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.dc-task-row.is-danger {
+  border-color: color-mix(in srgb, var(--red) 42%, var(--stroke));
+  background: color-mix(in srgb, var(--red) 4%, var(--panel));
 }
 
 .dc-task-row-top,
@@ -991,9 +1028,28 @@
 }
 
 .dc-task-status {
+  flex-shrink: 0;
   font-size: 11px;
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dc-task-status.is-danger {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.dc-task-status.is-success {
+  color: var(--green);
+}
+
+.dc-task-status.is-active {
+  color: var(--accent);
+}
+
+.dc-task-status.is-warning {
+  color: var(--amber);
 }
 
 .dc-task-progress {
@@ -1021,8 +1077,75 @@
 .dc-task-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 4px;
-  flex-shrink: 0;
+  min-width: 0;
+}
+
+.dc-task-actions .is-task-fix {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--control));
+  color: var(--text);
+}
+
+.dc-task-failure {
+  min-width: 0;
+  padding: 6px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--red) 7%, var(--well));
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.dc-task-failure-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+  color: var(--red);
+  font-weight: 600;
+}
+
+.dc-task-failure-explanation {
+  overflow-wrap: anywhere;
+}
+
+.dc-task-technical-detail {
+  margin-top: 5px;
+  color: var(--text-faint);
+}
+
+.dc-task-technical-detail summary {
+  width: max-content;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dc-task-technical-detail pre {
+  max-height: 110px;
+  margin: 5px 0 0;
+  padding: 5px 6px;
+  overflow: auto;
+  border-radius: 4px;
+  background: var(--well);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font: 10px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.dc-task-filter-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+}
+
+@media (max-height: 700px) {
+  .dc-task-center .dc-popover-body {
+    max-height: min(310px, calc(100vh - 170px));
+  }
 }
 
 /* Bottom-Center Non-Blocking Toast & Notification History Panel */

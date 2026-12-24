@@ -265,6 +265,7 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
     return (
       <div
         data-testid={`canvas-node-${node.kind}`}
+        data-node-id={node.id}
         className={classNames}
         style={{
           left: node.x,

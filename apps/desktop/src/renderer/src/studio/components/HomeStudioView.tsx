@@ -13,8 +13,8 @@ import {
 } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
-import { formatComboDisplay } from '../../utils/shortcuts'
 import { TemplateDetailModal } from './TemplateDetailModal'
+import { CreationTaskWizard, type CreationTaskTarget } from './CreationTaskWizard'
 import { WebsiteSizzleModal, type WebsiteSizzlePlanResult } from './WebsiteSizzleModal'
 import '../styles/studio-workbenches-a.css'
 
@@ -31,6 +31,8 @@ export interface HomeStudioViewProps {
   onGotoInteractive?: () => void
   onOpenProjectFile: () => Promise<void> | void
   onOpenRecentProject: (projectPath: string) => Promise<void>
+  onNewEditProject: () => void
+  onOpenMusic: () => void
   onRefreshState: () => Promise<void>
   onAfterInstantiateTemplate?: (template: StudioTemplateInfo, targetMode: 'canvas' | 'video') => void
   onChangeWorkspaceMode: (mode: WorkspaceMode) => void
@@ -90,6 +92,8 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   onGotoInteractive,
   onOpenProjectFile,
   onOpenRecentProject,
+  onNewEditProject,
+  onOpenMusic,
   onRefreshState,
   onAfterInstantiateTemplate,
   onChangeWorkspaceMode,
@@ -119,6 +123,26 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
   const [sizzleOpen, setSizzleOpen] = useState(false)
   const [sizzleBusy, setSizzleBusy] = useState(false)
   const [sizzlePlan, setSizzlePlan] = useState<WebsiteSizzlePlanResult | null>(null)
+  const [creationWizardOpen, setCreationWizardOpen] = useState(false)
+
+  const handleCreationTaskSelect = (target: CreationTaskTarget): void => {
+    setCreationWizardOpen(false)
+    if (target === 'drama') {
+      onGotoAdapt()
+      return
+    }
+    if (target === 'commercial') {
+      setCategoryFilter('commercial')
+      setRatioFilter('all')
+      setTagFilterId('all')
+      setSearchQuery('')
+      window.setTimeout(() => {
+        document.querySelector<HTMLElement>('[data-testid="home-template-grid"]')?.scrollIntoView({ block: 'start' })
+      }, 0)
+      return
+    }
+    void onBlankCanvas()
+  }
 
   useEffect(() => {
     if (!filterOpen) return
@@ -544,107 +568,173 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
             </form>
           )}
 
-          {/* Hero continue card + compact quick actions */}
-          <section className="home-launch-grid">
-            <button
-              type="button"
-              className="home-continue-card"
-              data-testid="btn-home-continue-project"
-              disabled={effectiveBusy}
-              onClick={() => onChangeWorkspaceMode('video')}
-              title={t('homeContinueCardTitle')}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%' }}>
-                <span className="wb-pill accent">
-                  <StudioIcon name="play" size={11} /> {t('homeContinueBadge')}
-                </span>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>{formatComboDisplay('Mod+4')}</span>
+          {/* Task-first launcher: start or resume before exposing specialist creation tools. */}
+          <section className="home-task-section" data-testid="home-task-launcher">
+            <div className="home-task-heading">
+              <div>
+                <h1 className="home-hero-title">{t('homeTaskTitle')}</h1>
+                <p className="home-task-subtitle">{t('homeTaskSubtitle')}</p>
               </div>
-              <div style={{ fontSize: 16, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' }}>
-                {(() => {
-                  const rawName = project?.name || latestSavedProject?.name || 'Untitled DirectCut'
-                  return rawName === 'Untitled DirectStudio' ? 'Untitled DirectCut' : rawName
-                })()}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', fontSize: 11, color: 'var(--text-dim)' }}>
-                <span>{t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })}</span>
-                <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{t('homeEnterVideoStudio')}</span>
-              </div>
-            </button>
-
-            <div className="home-quick-grid">
               <button
-                className="home-quick-card accent"
-                data-testid="btn-home-blank"
-                disabled={effectiveBusy}
-                onClick={() => void onBlankCanvas()}
-                title={t('homeQuickBlankTitle')}
-              >
-                <span className="home-quick-icon"><StudioIcon name="graph" size={18} /></span>
-                <span className="home-quick-title">{t('homeQuickBlank')}</span>
-                <span className="home-quick-sub">{t('uxsaQuickBlankSub')}</span>
-              </button>
-
-              <button
-                className="home-quick-card purple"
-                data-testid="btn-home-goto-3d"
-                disabled={effectiveBusy}
-                onClick={onGoto3D}
-                title={t('homeQuick3dTitle')}
-              >
-                <span className="home-quick-icon"><StudioIcon name="video" size={18} /></span>
-                <span className="home-quick-title">{t('homeQuick3d')}</span>
-                <span className="home-quick-sub">{t('homeQuick3dSub')}</span>
-              </button>
-
-              <button
-                className="home-quick-card green"
-                data-testid="btn-home-goto-adapt"
-                disabled={effectiveBusy}
-                onClick={onGotoAdapt}
-                title={t('homeQuickAdaptTitle')}
-              >
-                <span className="home-quick-icon"><StudioIcon name="mask" size={18} /></span>
-                <span className="home-quick-title">{t('homeQuickAdapt')}</span>
-                <span className="home-quick-sub">{t('homeQuickAdaptSub')}</span>
-              </button>
-
-              <button
-                className="home-quick-card amber"
-                data-testid="btn-home-goto-interactive"
-                disabled={effectiveBusy}
-                onClick={() => (onGotoInteractive ? onGotoInteractive() : onChangeWorkspaceMode('interactive'))}
-                title={t('homeQuickInteractiveTitle')}
-              >
-                <span className="home-quick-icon"><StudioIcon name="gamepad" size={18} /></span>
-                <span className="home-quick-title">{t('homeQuickInteractive')}</span>
-                <span className="home-quick-sub">{t('homeQuickInteractiveSub')}</span>
-              </button>
-
-              <button
-                className="home-quick-card"
-                data-testid="btn-v24-open-website-sizzle"
-                disabled={effectiveBusy}
-                onClick={() => setSizzleOpen(true)}
-                title={t('v24SizTitle')}
-              >
-                <span className="home-quick-icon"><StudioIcon name="spark" size={18} /></span>
-                <span className="home-quick-title">{t('v24SizTitle')}</span>
-                <span className="home-quick-sub">{t('v24SizSubtitle')}</span>
-              </button>
-
-              <button
-                className="home-quick-card"
+                type="button"
+                className="btn btn-xs"
                 data-testid="btn-home-open-project"
                 disabled={effectiveBusy}
                 onClick={() => void onOpenProjectFile()}
                 title={t('uxsaQuickOpenTitle')}
               >
-                <span className="home-quick-icon"><StudioIcon name="folder" size={18} /></span>
-                <span className="home-quick-title">{t('homeQuickOpen')}</span>
-                <span className="home-quick-sub">{t('uxsaQuickOpenSub')}</span>
+                <StudioIcon name="folder" size={12} /> {t('homeQuickOpen')}
               </button>
             </div>
+
+            <div className="home-task-grid">
+              <button
+                type="button"
+                className="home-task-card edit"
+                data-testid="btn-home-task-edit"
+                disabled={effectiveBusy}
+                onClick={onNewEditProject}
+              >
+                <span className="home-task-icon"><StudioIcon name="scissors" size={20} /></span>
+                <span className="home-task-copy">
+                  <strong>{t('homeTaskEditTitle')}</strong>
+                  <span>{t('homeTaskEditSub')}</span>
+                </span>
+                <span className="home-task-cta">{t('homeTaskEditAction')}</span>
+              </button>
+
+              <button
+                type="button"
+                className="home-task-card create"
+                data-testid="btn-home-task-create"
+                disabled={effectiveBusy}
+                onClick={() => setCreationWizardOpen(true)}
+              >
+                <span className="home-task-icon"><StudioIcon name="clapper" size={20} /></span>
+                <span className="home-task-copy">
+                  <strong>{t('homeTaskCreateTitle')}</strong>
+                  <span>{t('homeTaskCreateSub')}</span>
+                </span>
+                <span className="home-task-cta">{t('homeTaskCreateAction')}</span>
+              </button>
+
+              <button
+                type="button"
+                className="home-task-card sound"
+                data-testid="btn-home-task-music"
+                disabled={effectiveBusy}
+                onClick={onOpenMusic}
+              >
+                <span className="home-task-icon"><StudioIcon name="music" size={20} /></span>
+                <span className="home-task-copy">
+                  <strong>{t('homeTaskMusicTitle')}</strong>
+                  <span>{t('homeTaskMusicSub')}</span>
+                </span>
+                <span className="home-task-cta">{t('homeTaskMusicAction')}</span>
+              </button>
+            </div>
+
+            {(project || latestSavedProject?.projectPath) && (
+              <button
+                type="button"
+                className="home-continue-card"
+                data-testid="btn-home-continue-project"
+                disabled={effectiveBusy}
+                onClick={() => {
+                  if (project) onChangeWorkspaceMode('video')
+                  else if (latestSavedProject?.projectPath) void onOpenRecentProject(latestSavedProject.projectPath)
+                }}
+                title={t('homeContinueCardTitle')}
+              >
+                <span className="wb-pill accent">
+                  <StudioIcon name="play" size={11} /> {t('homeContinueBadge')}
+                </span>
+                <span className="home-continue-name">
+                  {(project?.name || latestSavedProject?.name || 'Untitled DirectCut').replace('Untitled DirectStudio', 'Untitled DirectCut')}
+                </span>
+                <span className="home-continue-meta">
+                  <span>
+                    {project
+                      ? t('homeProjectStats', { shots: currentShotCount, assets: currentAssetCount })
+                      : t('homeShotsCount', { count: latestSavedProject?.shotCount || 0 })}
+                  </span>
+                  <strong>{t('homeContinueAction')}</strong>
+                </span>
+              </button>
+            )}
+
+            <details className="home-advanced-creation" data-testid="home-advanced-creation">
+              <summary>
+                <StudioIcon name="sliders" size={12} />
+                <span>{t('homeMoreCreation')}</span>
+              </summary>
+              <div className="home-quick-grid">
+                <button
+                  type="button"
+                  className="home-quick-card accent"
+                  data-testid="btn-home-blank"
+                  disabled={effectiveBusy}
+                  onClick={() => void onBlankCanvas()}
+                  title={t('homeQuickBlankTitle')}
+                >
+                  <span className="home-quick-icon"><StudioIcon name="graph" size={18} /></span>
+                  <span className="home-quick-title">{t('homeQuickBlank')}</span>
+                  <span className="home-quick-sub">{t('uxsaQuickBlankSub')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="home-quick-card purple"
+                  data-testid="btn-home-goto-3d"
+                  disabled={effectiveBusy}
+                  onClick={onGoto3D}
+                  title={t('homeQuick3dTitle')}
+                >
+                  <span className="home-quick-icon"><StudioIcon name="video" size={18} /></span>
+                  <span className="home-quick-title">{t('homeQuick3d')}</span>
+                  <span className="home-quick-sub">{t('homeQuick3dSub')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="home-quick-card green"
+                  data-testid="btn-home-goto-adapt"
+                  disabled={effectiveBusy}
+                  onClick={onGotoAdapt}
+                  title={t('homeQuickAdaptTitle')}
+                >
+                  <span className="home-quick-icon"><StudioIcon name="mask" size={18} /></span>
+                  <span className="home-quick-title">{t('homeQuickAdapt')}</span>
+                  <span className="home-quick-sub">{t('homeQuickAdaptSub')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="home-quick-card amber"
+                  data-testid="btn-home-goto-interactive"
+                  disabled={effectiveBusy}
+                  onClick={() => (onGotoInteractive ? onGotoInteractive() : onChangeWorkspaceMode('interactive'))}
+                  title={t('homeQuickInteractiveTitle')}
+                >
+                  <span className="home-quick-icon"><StudioIcon name="gamepad" size={18} /></span>
+                  <span className="home-quick-title">{t('homeQuickInteractive')}</span>
+                  <span className="home-quick-sub">{t('homeQuickInteractiveSub')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="home-quick-card"
+                  data-testid="btn-v24-open-website-sizzle"
+                  disabled={effectiveBusy}
+                  onClick={() => setSizzleOpen(true)}
+                  title={t('v24SizTitle')}
+                >
+                  <span className="home-quick-icon"><StudioIcon name="spark" size={18} /></span>
+                  <span className="home-quick-title">{t('v24SizTitle')}</span>
+                  <span className="home-quick-sub">{t('v24SizSubtitle')}</span>
+                </button>
+              </div>
+            </details>
           </section>
 
           <section data-testid="home-recent-section">
@@ -890,6 +980,14 @@ export const HomeStudioView: React.FC<HomeStudioViewProps> = ({
           </section>
         </div>
       </div>
+
+      <CreationTaskWizard
+        open={creationWizardOpen}
+        lang={activeLang}
+        busy={effectiveBusy}
+        onClose={() => setCreationWizardOpen(false)}
+        onSelect={handleCreationTaskSelect}
+      />
 
       <TemplateDetailModal
         lang={activeLang}

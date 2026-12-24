@@ -13,6 +13,7 @@ import type {
 } from '../../../../shared/voiceStudioTypes'
 import { clampIndexTtsEmoVector } from '../../../../shared/voiceQcEngine'
 import type { StudioAsset, StudioShot } from '../studioTypes'
+import { SoundTaskTabs } from './SoundTaskTabs'
 
 export type VoiceWorkbenchMode = 'design' | 'clone' | 'indextts' | 'combo'
 type VoiceRightTab = 'qc' | 'bible' | 'shots'
@@ -24,6 +25,8 @@ export interface VoiceStudioViewProps {
   onOpenSettings: () => void
   onRefreshState: () => Promise<void>
   onNotify: (msg: string, err?: boolean) => void
+  onOpenMusicStudio?: () => void
+  onImportAudioToTimeline?: (filePath: string) => Promise<void> | void
 }
 
 const EMO_KEYS = [
@@ -41,7 +44,9 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
   shots,
   onOpenSettings,
   onRefreshState,
-  onNotify
+  onNotify,
+  onOpenMusicStudio,
+  onImportAudioToTimeline
 }) => {
   const { t } = useStudioI18n()
   const [status, setStatus] = useState<VoiceStatusSnapshot | null>(null)
@@ -116,6 +121,7 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
     () => shots.filter((s) => Boolean((s.dialogue || '').trim())),
     [shots]
   )
+  const currentAudioPath = lastWavPath || refAudioPath.trim()
 
   const emoGuard = useMemo(() => clampIndexTtsEmoVector(emoVec), [emoVec])
 
@@ -273,6 +279,12 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
 
   return (
     <div className="voice-studio-root" data-testid="view-voice-studio">
+      <SoundTaskTabs
+        active="voice"
+        onChange={(task) => {
+          if (task === 'music') onOpenMusicStudio?.()
+        }}
+      />
       <div className="voice-studio-header">
         <div className="voice-studio-heading">
           <div className="voice-studio-title">
@@ -604,6 +616,37 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
             <div className="voice-tab-pane" data-testid="voice-pane-qc">
               {previewUrl && (
                 <audio controls src={previewUrl} style={{ width: '100%' }} />
+              )}
+              {currentAudioPath && (
+                <div className="voice-output-strip" data-testid="voice-output-strip">
+                  <div className="voice-output-path" title={currentAudioPath}>
+                    <span>{t('voiceOutputTitle')}</span>
+                    <span className="mono">{currentAudioPath}</span>
+                  </div>
+                  <div className="voice-output-actions">
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      data-testid="voice-output-reveal"
+                      onClick={() => void window.directCut?.showExportInFolder?.(currentAudioPath)}
+                    >
+                      {t('voiceOutputReveal')}
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn primary"
+                      data-testid="voice-output-send-timeline"
+                      disabled={busy || !onImportAudioToTimeline}
+                      onClick={async () => {
+                        if (!onImportAudioToTimeline || !currentAudioPath) return
+                        await onImportAudioToTimeline(currentAudioPath)
+                        onNotify(t('voiceOutputSent'), false)
+                      }}
+                    >
+                      {t('voiceOutputSendTimeline')}
+                    </button>
+                  </div>
+                </div>
               )}
               {!qcReport ? (
                 <div className="voice-empty">{t('voiceQcEmpty')}</div>

@@ -3,7 +3,7 @@
 ## 已完成
 - [01-总体架构与Electron零拷贝方案.md](01-总体架构与Electron零拷贝方案.md) — Electron + C++20 + `wgpu-native` WGSL + `sharedTexture` / `SharedArrayBuffer` 零拷贝架构
 - [02-C++20核心模型与非线性编辑状态机.md](02-C++20核心模型与非线性编辑状态机.md) — `.room` v1 数据模型（含 `folders`/`hiddenMedia`/`captionFixes`/`magicHistory` 透传）、SpeedRamp Simpson/二分、200 步快照 Undo/Redo、Q/W 波纹裁剪、Sticky Edges 24 步二分防碰撞与同轨联动音频清理
-- [03-WGSL渲染管线与FFmpeg硬件解码桥接.md](03-WGSL渲染管线与FFmpeg硬件解码桥接.md) — FFmpeg 9.1 LGPL D3D11VA 硬解、`mmap` ScrubCache 与 WGSL 多轨合成
+- [03-WGSL渲染管线与FFmpeg硬件解码桥接.md](03-WGSL渲染管线与FFmpeg硬件解码桥接.md) — FFmpeg 9.1 LGPL D3D11VA 硬解、`mmap` ScrubCache、WGSL 多轨合成，以及 512 MiB 顺序倒放 GOP 缓存预算与 `seek_count`／`cache_bytes` 可观测性（[64 号实测](../测试/64-DirectCut-倒放GOP缓存提速与全栈回归验收报告.md)）
 - [04-miniaudio音频主时钟与DSP母带管线.md](04-miniaudio音频主时钟与DSP母带管线.md) — WASAPI 音频主时钟、无锁多轨混音、等功率交叉淡化与波形提取
 - [05-MCP服务端与Magic沙箱Diff架构.md](05-MCP服务端与Magic沙箱Diff架构.md) — `127.0.0.1:47920/mcp`、早中期 **65 工具**全软件 C++20 MCP 引擎架构与 `?draft=` 隔离沙箱、`--mcp` 静默桥接设计（`v2.0.0` 已统一演进至 135 工具 / 5 分组 / 9 Resources SSOT）
 - [06-Editroom-AI操作特色动画与蜂群演出架构.md](06-Editroom-AI操作特色动画与蜂群演出架构.md) — **Editroom 5 大 AI 动画子系统 1:1 复刻架构**（`MagicThinking` 挖孔暗幕/扫描/点阵/蚂蚁线幽灵、`MagicShow` 14–64 黄金角蜂群与 4 大道具、`Performer` + `AgentPresence` 12s 呼吸停泊、顶栏活态动词流/`MagicNotePopover` 与零阻塞异步契约）
@@ -35,5 +35,5 @@
 - [31-DirectCut-v2.9.0-方案A对标Orca导演交互代差清零架构设计.md](31-DirectCut-v2.9.0-方案A对标Orca导演交互代差清零架构设计.md) — **方案 A 对标 Orca 导演交互代差清零架构设计（已随 `DirectCut v2.10.0` 完成全栈验收）**：暂停帧矢量画圈标注与归一化 ROI 直通（支持自定义 PNG 存放目录）、工位默认自动排队/一键合并/CLI `session_id` 多轮真续聊/回合变更卡、统一 `Needs You` 待办收件箱行内回复续跑、双层明文 `CREW_MEMORY.md` 导演记忆与确认门禁（SSOT 零膨胀维持 `148` 工具，验收见 [测试 57](../测试/57-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零全栈验收报告.md)）
 
 ## 未完成
-- [32-DirectCut-六页面任务式信息架构与组件改造清单.md](32-DirectCut-六页面任务式信息架构与组件改造清单.md) — **六页面任务式信息架构与组件改造清单（待评审、待实施）**：细化首页、素材、创作、剪辑、声音、交付及共享壳层的区域、信息层级、逻辑组件、复用／改造／新增／归并类型、关键交互、必备状态和逐页验收；区分 Phase 1 界面改造与 Phase 2 真实后端依赖。
+- [32-DirectCut-六页面任务式信息架构与组件改造清单.md](32-DirectCut-六页面任务式信息架构与组件改造清单.md) — **六页面任务式信息架构与组件改造清单（批次 A、批次 B 统一浏览首轮、批次 C 共享状态首轮、批次 D 创作主流程首轮、批次 E 剪辑与声音首轮、批次 F 用途式交付首轮已落地，其余待实施）**：细化首页、素材、创作、剪辑、声音、交付及共享壳层的区域、信息层级、逻辑组件、复用／改造／新增／归并类型、关键交互、必备状态和逐页验收；记录统一素材适配层的真实边界，区分 Phase 1 界面改造与 Phase 2 真实后端依赖。
 - 后续若推进制片监看器直连 WebGPU 管线、多卡 GPU 并行调度或 `v3.0.0` 别名清理，将按需增补专题模块设计文档。

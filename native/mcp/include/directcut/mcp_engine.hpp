@@ -115,6 +115,7 @@ public:
         std::string groups_query;
         bool include_aliases = false;
         bool compact = false;
+        bool prefer_serialized_response = false;
     };
 
     McpEngine(DecoderPool& decoders, WgpuCompositor& gpu);
@@ -177,6 +178,7 @@ public:
     // Main JSON-RPC 2.0 dispatcher. Returns `mutated = true` if the live project changed.
     struct DispatchResult {
         nlohmann::json response;
+        std::string serialized_response;
         bool is_notification = false;
         bool live_project_mutated = false;
         bool playback_changed = false;
@@ -284,7 +286,8 @@ private:
     std::vector<HeadlessDirectorNote> director_notes_;
     uint64_t crew_seq_ = 0;
     uint64_t note_seq_ = 0;
-    std::unique_lock<std::mutex>* active_mu_lock_ = nullptr;
+    static thread_local const McpEngine* active_mu_lock_owner_;
+    static thread_local std::unique_lock<std::mutex>* active_mu_lock_;
     // Lazily initialized AI Studio sub-engine (zero cold-start overhead; never created in constructor)
     mutable std::unique_ptr<directstudio::StudioMcpEngine> studio_mcp_;
     std::string default_groups_override_;
@@ -293,6 +296,11 @@ private:
     directstudio::StudioMcpEngine& ensure_studio_mcp_locked() const;
     directstudio::StudioMcpEngine& ensure_studio_mcp_threadsafe(const std::string& project_file_hint) const;
     std::string resolve_effective_groups_locked(const std::string& requested_groups) const;
+    std::shared_ptr<const std::string> tool_definitions_json_filtered(
+        const std::string& groups_csv,
+        bool include_aliases,
+        bool compact
+    ) const;
 
     nlohmann::json execute_tool_locked(
         const std::string& name,
@@ -368,6 +376,7 @@ private:
 
     nlohmann::json compute_draft_diff_locked(const std::string& token) const;
     nlohmann::json project_to_mcp_json_locked(const Project& p, double ph) const;
+    nlohmann::json render_frame_content(const Project& snapshot, const nlohmann::json& args, double fallback_playhead);
     nlohmann::json clip_to_mcp_json_locked(const Clip& c, const Project& p) const;
     nlohmann::json asset_to_mcp_json_locked(const MediaAsset& a, bool rich, const Project* project_ctx = nullptr) const;
 };

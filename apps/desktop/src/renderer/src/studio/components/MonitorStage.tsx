@@ -209,6 +209,48 @@ export const MonitorStage: React.FC<MonitorStageProps> = ({
               ))
             )}
           </div>
+          {compareMode && leftTake && rightTake && (
+            <div className="take-compare-controls" data-testid="take-compare-controls">
+              {(['left', 'right'] as const).map((side) => {
+                const sideTake = side === 'left' ? leftTake : rightTake
+                const otherTake = side === 'left' ? rightTake : leftTake
+                return (
+                  <label key={side} className="take-compare-picker">
+                    <span>{side === 'left' ? 'A' : 'B'}</span>
+                    <select
+                      data-testid={`compare-${side}-select`}
+                      aria-label={t(side === 'left' ? 'creationCompareLeftTake' : 'creationCompareRightTake')}
+                      value={sideTake.id}
+                      onChange={(event) => {
+                        const nextId = event.target.value
+                        if (nextId === otherTake.id) return
+                        onSetCompareTakes(side === 'left' ? nextId : leftTake.id, side === 'right' ? nextId : rightTake.id)
+                      }}
+                    >
+                      {takes.map((take) => {
+                        const index = takes.indexOf(take)
+                        return (
+                          <option key={take.id} value={take.id} disabled={take.id === otherTake.id}>
+                            T{index + 1} · {tierLabel(take.tier)}
+                          </option>
+                        )
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      data-testid={`compare-use-${side}`}
+                      disabled={activeTake?.id === sideTake.id}
+                      onClick={() => onSelectTake(sideTake.id)}
+                    >
+                      {t('creationCompareSetActive', { side: side === 'left' ? 'A' : 'B' })}
+                    </button>
+                  </label>
+                )
+              })}
+              <span className="take-compare-keep-note">{t('creationCompareKeepNote')}</span>
+            </div>
+          )}
           {activeTake?.engineSummary && (
             <span
               style={{

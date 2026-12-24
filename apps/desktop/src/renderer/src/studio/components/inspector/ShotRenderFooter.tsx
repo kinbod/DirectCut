@@ -2,7 +2,9 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useEffect, useState } from 'react'
-import { type QualityTier, type StudioShot } from '../../studioTypes'
+import { type QualityTier, type StudioShot, type TelaHardwareStatus } from '../../studioTypes'
+import type { EngineStatusSnapshot } from '../../../../../shared/telaEngineTypes'
+import type { RenderEtaResult, RenderEtaSource } from '../../../../../shared/spendDeskTypes'
 import {
   tStudio,
   useStudioI18n,
@@ -300,8 +302,32 @@ export function getRefineTierOptions(
 export const REFINE_TIER_OPTIONS: Array<{ value: QualityTier; label: string; shortLabel: string }> =
   getRefineTierOptions('en')
 
+const ETA_SOURCE_KEYS: Record<RenderEtaSource, StudioTranslationKey> = {
+  exact_median: 'preflightEtaExact',
+  work_scaled: 'preflightEtaScaled',
+  reference_fallback: 'preflightEtaReference'
+}
+
+function formatPreflightBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  return `${Math.max(0, Math.round(bytes / 1024))} KB`
+}
+
+function formatPreflightEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '—'
+  if (seconds < 60) return `~${Math.max(1, Math.round(seconds))}s`
+  const minutes = Math.floor(seconds / 60)
+  const secs = Math.round(seconds % 60)
+  return `~${minutes}m${secs > 0 ? ` ${secs}s` : ''}`
+}
+
 export interface ShotRenderFooterProps {
   shot: StudioShot
+  telaStatus?: EngineStatusSnapshot | null
+  hwStatus?: TelaHardwareStatus | null
+  onOpenEngineSettings?: () => void
   busy?: boolean
   disabledReason?: string
   compact?: boolean
@@ -320,6 +346,9 @@ export interface ShotRenderFooterProps {
 
 export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
   shot,
+  telaStatus,
+  hwStatus,
+  onOpenEngineSettings,
   busy = false,
   disabledReason,
   compact = false,
@@ -335,6 +364,9 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
   const { lang: activeLang, t } = useStudioI18n(lang)
   const [refineTier, setRefineTier] = useState<QualityTier>('balanced_latent_up')
   const [refineMenuOpen, setRefineMenuOpen] = useState(false)
+  const [preflightOpen, setPreflightOpen] = useState(false)
+  const [etaResult, setEtaResult] = useState<RenderEtaResult | null>(null)
+  const [etaState, setEtaState] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle')
 
   useEffect(() => {
     if (shot.preferredTier && shot.preferredTier !== 'draft') {
@@ -344,6 +376,60 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
     }
     setRefineMenuOpen(false)
   }, [shot.id, shot.preferredTier])
+
+  useEffect(() => {
+    if (!preflightOpen || !onOpenEngineSettings) return
+    const estimate = window.directCut?.estimateRenderEta
+    if (!estimate) {
+      setEtaResult(null)
+      setEtaState('unavailable')
+      return
+    }
+    let cancelled = false
+    setEtaResult(null)
+    setEtaState('loading')
+    void estimate({
+      kind: shot.mode === 'image' ? 'image' : shot.mode === 'upscale_only' ? 'upscale' : 'video',
+      mode: shot.mode,
+      width: shot.width,
+      height: shot.height,
+      frames: shot.frames,
+      durationSec: shot.durationSec,
+      fps: shot.fps,
+      takes: 1,
+      steps: shot.steps
+    })
+      .then((result) => {
+        if (cancelled) return
+        if (result && Number.isFinite(result.estimatedSec) && result.estimatedSec > 0) {
+          setEtaResult(result)
+          setEtaState('ready')
+        } else {
+          setEtaResult(null)
+          setEtaState('unavailable')
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEtaResult(null)
+          setEtaState('unavailable')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    onOpenEngineSettings,
+    preflightOpen,
+    shot.durationSec,
+    shot.fps,
+    shot.frames,
+    shot.height,
+    shot.id,
+    shot.mode,
+    shot.steps,
+    shot.width
+  ])
 
   const refineOptions = getRefineTierOptions(activeLang)
   const activeTake =
@@ -383,8 +469,103 @@ export const ShotRenderFooter: React.FC<ShotRenderFooterProps> = ({
     ? t('capBlockedTooltip', { capability: effectiveRefineMissing.capabilityName })
     : disabledReason || t('inspBtnRefineTitle', { tier: activeTierShort })
 
+  const preflightSummary = disabledReason
+    ? t('preflightBlockedParam')
+    : effectiveDraftMissing
+      ? t('preflightMissingModel')
+      : telaStatus?.configured && capabilities
+        ? t('preflightReady')
+        : t('preflightUnknown')
+  const preflightTone = disabledReason || effectiveDraftMissing ? 'is-warn' : telaStatus?.configured && capabilities ? 'is-ready' : 'is-unknown'
+  const engineLabel = telaStatus
+    ? telaStatus.configured
+      ? telaStatus.activeVersion?.version || t('preflightEngineConfigured')
+      : t('preflightEngineMissing')
+    : t('preflightEngineUnknown')
+  const modelLabel = effectiveDraftMissing
+    ? effectiveDraftMissing.capabilityName
+    : capabilities
+      ? t('preflightModelReady')
+      : t('preflightModelUnknown')
+  const hasVram = Boolean(hwStatus?.gpu && hwStatus.gpu.totalVramMiB > 0)
+  const diskLabel = telaStatus?.diskSpace ? formatPreflightBytes(telaStatus.diskSpace.availableBytes) : ''
+
   return (
     <div className={`inspector-fixed-footer ${compact ? 'is-compact' : ''}`} data-testid="inspector-render-footer">
+      {onOpenEngineSettings && (
+        <div className={`inspector-preflight ${preflightOpen ? 'is-open' : ''}`}>
+          <button
+            type="button"
+            className="inspector-preflight-toggle"
+            data-testid="btn-shot-preflight"
+            aria-expanded={preflightOpen}
+            aria-controls="shot-preflight-panel"
+            onClick={() => setPreflightOpen((value) => !value)}
+          >
+            <StudioIcon name={effectiveDraftMissing || disabledReason ? 'alert' : 'shield'} size={12} />
+            <span>{t('preflightToggle')}</span>
+            <span className={`inspector-preflight-summary ${preflightTone}`}>{preflightSummary}</span>
+            <span className="inspector-preflight-chevron" aria-hidden="true">›</span>
+          </button>
+          {preflightOpen && (
+            <div className="inspector-preflight-panel" id="shot-preflight-panel" data-testid="shot-preflight-panel">
+              <div className="inspector-preflight-grid">
+                <div className="inspector-preflight-item is-wide">
+                  <span>{t('preflightTarget')}</span>
+                  <b title={`${shot.code} · ${shot.title}`}>{shot.code} · {shot.title}</b>
+                </div>
+                <div className="inspector-preflight-item is-wide">
+                  <span>{t('preflightSpec')}</span>
+                  <b>{shot.mode.toUpperCase()} · {shot.width}×{shot.height} · {shot.frames}f / {shot.fps || 24}fps</b>
+                </div>
+                <div className="inspector-preflight-item">
+                  <span>{t('preflightEngine')}</span>
+                  <b>{engineLabel}</b>
+                </div>
+                <div className="inspector-preflight-item">
+                  <span>{t('preflightModel')}</span>
+                  <b title={effectiveDraftMissing?.missingFiles.join(', ')}>{modelLabel}</b>
+                </div>
+                {hasVram && hwStatus?.gpu && (
+                  <div className="inspector-preflight-item">
+                    <span>{t('preflightVram')}</span>
+                    <b>{(hwStatus.gpu.freeVramMiB / 1024).toFixed(1)} / {(hwStatus.gpu.totalVramMiB / 1024).toFixed(1)} GB</b>
+                  </div>
+                )}
+                {diskLabel && (
+                  <div className="inspector-preflight-item">
+                    <span>{t('preflightDisk')}</span>
+                    <b>{diskLabel}</b>
+                  </div>
+                )}
+                <div className="inspector-preflight-item is-wide" data-testid="shot-preflight-eta">
+                  <span>{t('preflightEta')}</span>
+                  <b>
+                    {etaState === 'loading'
+                      ? t('preflightEtaLoading')
+                      : etaResult
+                        ? formatPreflightEta(etaResult.estimatedSec)
+                        : t('preflightEtaUnknown')}
+                  </b>
+                  {etaResult && (
+                    <small>
+                      {t(ETA_SOURCE_KEYS[etaResult.source])}
+                      {etaResult.sampleCount > 0 ? ` · ${t('preflightEtaSamples', { count: etaResult.sampleCount })}` : ''}
+                    </small>
+                  )}
+                </div>
+              </div>
+              {hasVram && <div className="inspector-preflight-note">{t('preflightVramHint')}</div>}
+              {!telaStatus?.configured && (
+                <button type="button" className="tool-btn inspector-preflight-engine-btn" data-testid="btn-shot-preflight-engine" onClick={onOpenEngineSettings}>
+                  {t('preflightOpenEngine')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="inspector-telemetry-row" data-testid="inspector-perf-estimate">
         <span>{t('inspTelemetryLabel')}</span>
         <b>{hasTelemetry ? `${wallText} · ${vramText}` : '—'}</b>

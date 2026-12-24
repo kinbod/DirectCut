@@ -1949,10 +1949,11 @@ McpDispatchOutput run_mcp_dispatch_core(
         }
     }
 
-    const auto res = st.mcp.dispatch_jsonrpc(req, client_name, draft_token, dispatch_opts);
+    auto res = st.mcp.dispatch_jsonrpc(req, client_name, draft_token, dispatch_opts);
 
     out.is_notification = res.is_notification;
-    out.response_json = res.is_notification ? "" : res.response.dump();
+    out.response_json = res.is_notification ? "" :
+        (res.serialized_response.empty() ? res.response.dump() : std::move(res.serialized_response));
     out.live_project_mutated = res.live_project_mutated;
     out.playback_changed = res.playback_changed;
     out.playback_action = res.playback_action;
@@ -2095,6 +2096,7 @@ Napi::Value McpDispatch(const Napi::CallbackInfo& info) {
     }
     std::string body, client_name, draft_token;
     directcut::McpEngine::DispatchOptions dispatch_opts;
+    dispatch_opts.prefer_serialized_response = true;
     parse_mcp_dispatch_args(info, body, client_name, draft_token, dispatch_opts);
     return pack_mcp_dispatch_result(env, run_mcp_dispatch_core(state(), body, client_name, draft_token, dispatch_opts));
 }
@@ -2153,6 +2155,7 @@ Napi::Value McpDispatchAsync(const Napi::CallbackInfo& info) {
     }
     std::string body, client_name, draft_token;
     directcut::McpEngine::DispatchOptions dispatch_opts;
+    dispatch_opts.prefer_serialized_response = true;
     parse_mcp_dispatch_args(info, body, client_name, draft_token, dispatch_opts);
     auto* worker = new McpDispatchWorker(env, std::move(body), std::move(client_name), std::move(draft_token), std::move(dispatch_opts));
     auto p = worker->Promise();

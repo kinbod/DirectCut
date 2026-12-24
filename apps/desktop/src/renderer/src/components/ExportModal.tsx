@@ -9,6 +9,9 @@ import { getWaveBTranslations } from '../i18nWaveB'
 import { projectDuration, type Project } from '../types/project'
 import { readBrandStorage, writeBrandStorage } from '../../../shared/brand'
 import { StudioIcon, type StudioIconName } from './Icons'
+import type { ExportQueueJob } from '../../../preload/index.d'
+import { deliveryQaConfigSignature, normalizeDeliveryQaReport, selectRecentDeliveryJobs, type DeliveryQaReport } from '../studio/deliveryModel'
+import { DeliveryHistoryCard, DeliveryQaCard, DeliveryRepairPreview, DeliverySummaryCard } from './DeliveryPanels'
 
 export type ExportPlatformPreset = 'landscape_h264' | 'vertical_916' | 'prores_hdr' | 'fcpxml'
 
@@ -23,6 +26,9 @@ interface ExportModalProps {
   onExportDcut?: () => void
   onClose?: () => void
   onExportEnqueued?: (filename: string) => void
+  exportJobs?: readonly ExportQueueJob[]
+  editOnlyMode?: boolean
+  onSeekTo?: (timeSec: number) => void
 }
 
 type ExportShape = 'original' | 'vertical' | 'square' | 'portrait'
@@ -101,7 +107,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onExportRoom,
   onExportDcut,
   onClose,
-  onExportEnqueued
+  onExportEnqueued,
+  exportJobs = [],
+  editOnlyMode = false,
+  onSeekTo
 }) => {
   const tr = getTranslations(language)
   const ex = getExtraTranslations(language)
@@ -141,18 +150,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [exporting, setExporting] = useState(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [lastExportedPath, setLastExportedPath] = useState<string>('')
+  const [lastExportQueued, setLastExportQueued] = useState(false)
   const [qaBusy, setQaBusy] = useState(false)
-  const [qaReport, setQaReport] = useState<{
-    score: number
-    passed: boolean
-    issues: Array<{ severity?: string; code?: string; message?: string; time?: number }>
-    metrics?: Record<string, unknown>
-    contactSheetDataUrl?: string
-  } | null>(null)
+  const [qaReport, setQaReport] = useState<DeliveryQaReport | null>(null)
   const dialogRef = useDialogA11y(!embedded, safeClose, { busy: exporting || qaBusy })
 
   const applyPlatformPreset = useCallback((preset: ExportPlatformPreset): void => {
     setActivePreset(preset)
+    setFpsOverride(undefined)
     if (preset === 'landscape_h264') {
       setFormat('mp4')
       setCodec('h264')
@@ -220,6 +225,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     hasRange && rangeOnly
       ? Math.max(0.1, (project.outPoint ?? totalDur) - (project.inPoint ?? 0))
       : totalDur
+  const timelineExportBlocked = project.clips.length === 0 || effectiveDuration <= 0
+  const timelineExportBlockedMessage = zh
+    ? '当前时间线为空或没有有效时长，请先放置素材或生成镜头'
+    : 'The timeline is empty or has no playable duration. Add media or rendered takes first.'
 
   // Load persisted default export folder on open
   useEffect(() => {
@@ -421,8 +430,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }
 
   const handleExport = async (): Promise<void> => {
+    if (timelineExportBlocked) {
+      setStatusMsg(timelineExportBlockedMessage)
+      return
+    }
     setPreviewPlaying(false)
     setExporting(true)
+    setQaReport(null)
+    setLastExportQueued(false)
     const roomJson = JSON.stringify({ version: 1, project })
     const baseName =
       (exportFilename.trim() || projectName.replace(/\.(room|dcut|cutplay)$/i, '') || 'DirectCut_Export').replace(
@@ -499,6 +514,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         }
         if (queued.ok) {
           const fname = queued.job?.filename || queued.outputPath?.split(/[\\/]/).pop() || `${baseName}.${format}`
+          setLastExportQueued(true)
           if (queued.outputPath) setLastExportedPath(queued.outputPath)
           onExportEnqueued?.(fname)
           if (embedded) {
@@ -537,8 +553,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   }
 
+  const qaBasePath = lastExportedPath || fullOutputPath
+  const latestQaJob = qaBasePath
+    ? selectRecentDeliveryJobs(exportJobs.filter((job) => job.outputPath === qaBasePath), 1)[0]
+    : undefined
+  const qaTarget = latestQaJob
+    ? latestQaJob.status === 'done'
+      ? latestQaJob.outputPath
+      : ''
+    : lastExportQueued
+      ? targetExists
+        ? lastExportedPath
+        : ''
+      : lastExportedPath || (targetExists ? fullOutputPath : '')
+  const qaConfigSignature = useMemo(
+    () => deliveryQaConfigSignature({
+      targetPath: qaTarget,
+      width: isVideoContainer ? dims.w : 0,
+      height: isVideoContainer ? dims.h : 0,
+      fps: exportFps,
+      targetLufs: loudnessPresets[loudnessIdx]?.lufs ?? null
+    }),
+    [qaTarget, isVideoContainer, dims.w, dims.h, exportFps, loudnessIdx]
+  )
+
   const runExportQa = async (): Promise<void> => {
-    const qaTarget = lastExportedPath || (targetExists ? fullOutputPath : '')
     if (!qaTarget || !window.directCut?.callMcpTool) return
     setQaBusy(true)
     setQaReport(null)
@@ -564,20 +603,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         return
       }
       const d = (res.data || {}) as Record<string, unknown>
-      const rawIssues = Array.isArray(d.issues) ? (d.issues as Array<Record<string, unknown>>) : []
       const img = res.images?.[0]
-      setQaReport({
-        score: typeof d.score === 'number' ? d.score : d.passed ? 100 : 70,
-        passed: d.passed !== false,
-        issues: rawIssues.map((it) => ({
-          severity: typeof it.severity === 'string' ? it.severity : 'warn',
-          code: typeof it.code === 'string' ? it.code : undefined,
-          message: typeof it.message === 'string' ? it.message : JSON.stringify(it),
-          time: typeof it.time === 'number' ? it.time : undefined
-        })),
-        metrics: d.metrics && typeof d.metrics === 'object' ? (d.metrics as Record<string, unknown>) : undefined,
+      setQaReport(normalizeDeliveryQaReport(d, {
+        targetPath: qaTarget,
+        configSignature: qaConfigSignature,
         contactSheetDataUrl: img ? `data:${img.mimeType};base64,${img.dataBase64}` : undefined
-      })
+      }))
     } catch (err) {
       setStatusMsg(`QA error: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -593,30 +624,35 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     icon: StudioIconName
     title: string
     sub: string
+    description: string
   }> = [
     {
       id: 'landscape_h264',
       icon: 'film',
       title: zh ? '横屏通用 H.264' : 'Landscape H.264',
-      sub: 'MP4 · SDR · -14 LUFS'
+      sub: 'MP4 · SDR · -14 LUFS',
+      description: zh ? '课程、网页与常规横屏视频发布' : 'Courses, web publishing, and general landscape video'
     },
     {
       id: 'vertical_916',
       icon: 'video',
       title: zh ? '9:16 竖屏避脸' : '9:16 Vertical Reframe',
-      sub: '1080×1920 · Face-Safe'
+      sub: '1080×1920 · Face-Safe',
+      description: zh ? '竖屏短视频、广告与移动端观看' : 'Vertical shorts, ads, and mobile viewing'
     },
     {
       id: 'prores_hdr',
       icon: 'spark',
       title: zh ? 'ProRes 422 HQ·10-bit HDR' : 'ProRes 422 HQ · 10-bit HDR',
-      sub: 'MOV · HLG · Master'
+      sub: 'MOV · HLG · Master',
+      description: zh ? '后期母版、HDR 归档与专业精剪' : 'Post-production masters, HDR archives, and finishing'
     },
     {
       id: 'fcpxml',
       icon: 'layers',
       title: 'FCPXML 1.10',
-      sub: zh ? 'Final Cut / Resolve 工程' : 'NLE Roundtrip XML'
+      sub: zh ? 'Final Cut / Resolve 时间线交换' : 'Final Cut / Resolve timeline interchange',
+      description: zh ? '导出工程结构，供其他剪辑流程继续处理' : 'Export the timeline for another editing workflow'
     }
   ]
 
@@ -638,25 +674,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const preflightItems = [
     {
-      ok: project.clips.length > 0 && effectiveDuration > 0,
-      label:
-        project.clips.length > 0
-          ? zh
-            ? `时间线就绪：${project.clips.length} 个片段 · ${effectiveDuration.toFixed(1)}s`
-            : `Timeline ready: ${project.clips.length} clips · ${effectiveDuration.toFixed(1)}s`
-          : zh
-            ? '当前时间线为空，请先放置素材或生成镜头'
-            : 'Timeline is empty — add media or rendered takes first'
+      ok: !timelineExportBlocked,
+      label: timelineExportBlocked
+        ? timelineExportBlockedMessage
+        : zh
+          ? `时间线就绪：${project.clips.length} 个片段 · ${effectiveDuration.toFixed(1)}s`
+          : `Timeline ready: ${project.clips.length} clips · ${effectiveDuration.toFixed(1)}s`
     },
     {
-      ok: !targetExists,
-      label: targetExists
+      ok: exportDir.trim() ? !targetExists : null,
+      label: !exportDir.trim()
         ? zh
-          ? '目标目录存在同名文件，导出将覆写原文件'
-          : 'Destination file exists and will be overwritten'
-        : zh
-          ? '目标输出路径无重名冲突'
-          : 'Output path is clear (no overwrite conflict)'
+          ? '尚未选择输出目录；导出时选择后将自动检查同名文件'
+          : 'No output folder selected; overwrite check runs after you choose one'
+        : targetExists
+          ? zh
+            ? '目标目录存在同名文件，导出将覆写原文件'
+            : 'Destination file exists and will be overwritten'
+          : zh
+            ? '目标输出路径无重名冲突'
+            : 'Output path is clear (no overwrite conflict)'
     },
     {
       ok: noAudio || (loudnessPresets[loudnessIdx]?.lufs !== null && ffmpegLimiter),
@@ -684,7 +721,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="export-card">
               <div className="export-card-head">
                 <StudioIcon name="compass" size={13} />
-                <span>{zh ? '平台预设快捷条' : 'Platform Delivery Presets'}</span>
+                <span>{zh ? '先选择交付用途' : 'Choose Delivery Purpose'}</span>
               </div>
               <div className="export-preset-strip" data-testid="export-platform-presets">
                 {platformPresetCards.map((card) => (
@@ -692,6 +729,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     key={card.id}
                     type="button"
                     data-testid={`export-preset-${card.id}`}
+                    data-purpose={card.id}
+                    aria-pressed={activePreset === card.id}
                     className={`export-preset-chip${activePreset === card.id ? ' active' : ''}`}
                     onClick={() => applyPlatformPreset(card.id)}
                   >
@@ -700,6 +739,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       <span className="export-preset-chip-title">{card.title}</span>
                     </div>
                     <span className="export-preset-chip-sub mono">{card.sub}</span>
+                    <span className="export-preset-chip-desc">{card.description}</span>
                   </button>
                 ))}
               </div>
@@ -716,6 +756,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <input
                     type="text"
                     className="inspector-input mono"
+                    data-testid="export-filename-input"
                     value={exportFilename}
                     onChange={(e) => setExportFilename(e.target.value)}
                     placeholder="DirectCut_Export"
@@ -758,11 +799,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             )}
 
-            <div className="export-card">
-              <div className="export-card-head">
+            <details className="export-card delivery-advanced" data-testid="delivery-advanced-codecs">
+              <summary className="export-card-head">
                 <StudioIcon name="sliders" size={13} />
-                <span>{zh ? '格式与编码规格' : 'Format & Codec Parameters'}</span>
-              </div>
+                <span>{zh ? '高级格式与编码' : 'Advanced Format & Codec'}</span>
+                <span className="delivery-advanced-current mono">{format.toUpperCase()}{isVideoContainer ? ` · ${codec.toUpperCase()}` : ''}</span>
+              </summary>
+              <div className="delivery-advanced-body">
               <div className="param-row" style={{ gridTemplateColumns: '98px 1fr' }}>
                 <span style={{ color: 'var(--text-dim)' }}>{ex.exportFormat}</span>
                 <select
@@ -939,13 +982,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </>
               )}
 
-              {format !== 'fcpxml' && format !== 'srt' && format !== 'vtt' && hasRange && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-dim)', cursor: 'pointer', fontSize: 12 }}>
-                  <input type="checkbox" checked={rangeOnly} onChange={(e) => setRangeOnly(e.target.checked)} />
-                  <span>{ex.exportRangeOnly}</span>
-                </label>
-              )}
-            </div>
+              </div>
+            </details>
 
             <div className="export-card">
               <div className="export-card-head">
@@ -1040,6 +1078,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
             )}
+            <DeliveryHistoryCard language={language} jobs={exportJobs} />
           </div>
 
           {/* Right Column: Large Live Preview, Specs Summary, Preflight & Primary CTA */}
@@ -1193,6 +1232,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             </div>
 
+            <DeliverySummaryCard
+              language={language}
+              projectName={projectName}
+              clipCount={project.clips.length}
+              durationSec={effectiveDuration}
+              formatLabel={format.toUpperCase()}
+              specLabel={isVideoContainer ? `${dims.w}×${dims.h} · ${exportFps}fps · ${codec.toUpperCase()}` : `${exportFps}fps`}
+              outputPath={fullOutputPath}
+              estimatedSize={estSize}
+              targetExists={targetExists}
+              blocked={timelineExportBlocked}
+              hasRange={hasRange && format !== 'fcpxml' && format !== 'srt' && format !== 'vtt'}
+              rangeOnly={rangeOnly}
+              inPoint={project.inPoint}
+              outPoint={project.outPoint}
+              onRangeOnlyChange={setRangeOnly}
+            />
+
             {/* Preflight Self-Check Summary + QA + Primary Export CTA */}
             <div className="export-card">
               <div className="export-card-head">
@@ -1201,8 +1258,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
               <div className="export-preflight-list">
                 {preflightItems.map((item, idx) => (
-                  <div key={idx} className={`export-preflight-item${item.ok ? ' is-ok' : ' is-warn'}`}>
-                    <StudioIcon name={item.ok ? 'shield' : 'alert'} size={12} />
+                  <div
+                    key={idx}
+                    className={`export-preflight-item${item.ok === null ? ' is-pending' : item.ok ? ' is-ok' : ' is-warn'}`}
+                    data-preflight-index={idx}
+                    data-preflight-state={item.ok === null ? 'pending' : item.ok ? 'ok' : 'warn'}
+                  >
+                    <StudioIcon name={item.ok === null ? 'clock' : item.ok ? 'shield' : 'alert'} size={12} />
                     <span>{item.label}</span>
                   </div>
                 ))}
@@ -1225,44 +1287,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               )}
 
-              {qaReport && (
-                <div className={`export-qa-card mono ${qaReport.passed ? 'pass' : 'warn'}`} data-testid="export-qa-report">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <strong>
-                      {zh ? '成片 QA 体检' : 'Export QA Report'}: {qaReport.score}/100
-                    </strong>
-                    <span className={`version-kind-badge ${qaReport.passed ? 'auto' : 'manual'}`}>
-                      {qaReport.passed ? 'PASS' : 'CHECK'}
-                    </span>
-                  </div>
-                  {qaReport.issues.length === 0 ? (
-                    <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>
-                      {zh
-                        ? '零黑帧 / 零静帧 / 零削波 / 参数与响度全部达标。'
-                        : 'Zero black/freeze frames, zero clipping, specs & loudness passed.'}
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}>
-                      {qaReport.issues.slice(0, 6).map((iss, idx) => (
-                        <div key={idx} style={{ color: iss.severity === 'error' ? '#ff6b5b' : '#f59e0b' }}>
-                          [{iss.code || iss.severity}] {iss.message}
-                          {typeof iss.time === 'number' ? ` @ ${iss.time.toFixed(2)}s` : ''}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {qaReport.contactSheetDataUrl && (
-                    <img
-                      src={qaReport.contactSheetDataUrl}
-                      alt="Export QA Cut Contact Sheet"
-                      style={{ width: '100%', borderRadius: 4, marginTop: 6, border: '1px solid var(--stroke)' }}
-                    />
-                  )}
-                </div>
+              <DeliveryQaCard
+                language={language}
+                report={qaReport}
+                targetPath={qaTarget}
+                configSignature={qaConfigSignature}
+                rangeOffsetSec={hasRange && rangeOnly ? (project.inPoint ?? 0) : 0}
+                onSeekTo={onSeekTo}
+              />
+
+              {qaTarget && isVideoContainer && !editOnlyMode && (
+                <DeliveryRepairPreview language={language} targetPath={qaTarget} />
               )}
 
               <div className="export-embedded-cta-bar">
-                {(lastExportedPath || targetExists) && isVideoContainer && (
+                {qaTarget && isVideoContainer && (
                   <button
                     type="button"
                     className="tool-btn mono"
@@ -1282,7 +1321,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   data-testid="btn-export-start"
                   className="tool-btn export-secondary-cta"
                   onClick={handleExport}
-                  disabled={exporting || qaBusy}
+                  disabled={exporting || qaBusy || timelineExportBlocked}
+                  title={timelineExportBlocked ? timelineExportBlockedMessage : exportActionLabel}
                 >
                   <StudioIcon name="rocket" size={13} />
                   <span>{exportActionLabel}</span>
@@ -1700,45 +1740,36 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
         )}
 
-        {qaReport && (
-          <div className={`export-qa-card mono ${qaReport.passed ? 'pass' : 'warn'}`} data-testid="export-qa-report">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <strong>
-                {language === 'zh-CN' ? '成片 QA 体检' : 'Export QA Report'}: {qaReport.score}/100
-              </strong>
-              <span className={`version-kind-badge ${qaReport.passed ? 'auto' : 'manual'}`}>
-                {qaReport.passed ? 'PASS' : 'CHECK'}
-              </span>
-            </div>
-            {qaReport.issues.length === 0 ? (
-              <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>
-                {language === 'zh-CN'
-                  ? '零黑帧 / 零静帧 / 零削波 / 参数与响度全部达标。'
-                  : 'Zero black/freeze frames, zero clipping, specs & loudness passed.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11 }}>
-                {qaReport.issues.slice(0, 6).map((iss, idx) => (
-                  <div key={idx} style={{ color: iss.severity === 'error' ? '#ff6b5b' : '#f59e0b' }}>
-                    [{iss.code || iss.severity}] {iss.message}
-                    {typeof iss.time === 'number' ? ` @ ${iss.time.toFixed(2)}s` : ''}
-                  </div>
-                ))}
-              </div>
-            )}
-            {qaReport.contactSheetDataUrl && (
-              <img
-                src={qaReport.contactSheetDataUrl}
-                alt="Export QA Cut Contact Sheet"
-                style={{ width: '100%', borderRadius: 4, marginTop: 6, border: '1px solid var(--stroke)' }}
-              />
-            )}
-          </div>
+        <DeliverySummaryCard
+          language={language}
+          projectName={projectName}
+          clipCount={project.clips.length}
+          durationSec={effectiveDuration}
+          formatLabel={format.toUpperCase()}
+          specLabel={isVideoContainer ? `${dims.w}×${dims.h} · ${exportFps}fps · ${codec.toUpperCase()}` : `${exportFps}fps`}
+          outputPath={fullOutputPath}
+          estimatedSize={estSize}
+          targetExists={targetExists}
+          blocked={timelineExportBlocked}
+          hasRange={false}
+          rangeOnly={rangeOnly}
+        />
+        <DeliveryQaCard
+          language={language}
+          report={qaReport}
+          targetPath={qaTarget}
+          configSignature={qaConfigSignature}
+          rangeOffsetSec={hasRange && rangeOnly ? (project.inPoint ?? 0) : 0}
+          onSeekTo={onSeekTo}
+        />
+        {qaTarget && isVideoContainer && !editOnlyMode && (
+          <DeliveryRepairPreview language={language} targetPath={qaTarget} />
         )}
+        <DeliveryHistoryCard language={language} jobs={exportJobs} />
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
           <div>
-            {(lastExportedPath || targetExists) && isVideoContainer && (
+            {qaTarget && isVideoContainer && (
               <button
                 type="button"
                 className="tool-btn mono"
@@ -1761,7 +1792,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button className="pill-btn" onClick={safeClose} disabled={exporting || qaBusy}>
               {tr.close}
             </button>
-            <button className="pill-btn prominent" onClick={handleExport} disabled={exporting || qaBusy}>
+            <button
+              className="pill-btn prominent"
+              onClick={handleExport}
+              disabled={exporting || qaBusy || timelineExportBlocked}
+              title={timelineExportBlocked ? timelineExportBlockedMessage : exportActionLabel}
+            >
               {exportActionLabel}
             </button>
           </div>

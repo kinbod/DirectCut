@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useRef, useState } from 'react'
 import '../studio/styles/index.css'
 import { StudioIcon, type StudioIconName } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
@@ -9,6 +9,8 @@ import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
 import { StageToolbar } from '../shell/StageToolbar'
 import { AssetsHubView } from '../studio/components/AssetsHubView'
+import { UnifiedAssetLibraryView } from '../studio/components/UnifiedAssetLibraryView'
+import type { MediaUsageSummary } from '../studio/unifiedAssetModel'
 import type { AssetKind, StudioStateSnapshot, UpscalerEngineId } from '../studio/studioTypes'
 import type { MediaAsset } from '../types/project'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
@@ -35,15 +37,18 @@ export interface AssetsStageProps {
   studio: StudioWorkspaceController
   editMediaAssets: MediaAsset[]
   editMediaThumbs: Record<string, string>
+  editMediaOfflinePaths: Set<string>
+  editMediaUsage: Record<string, MediaUsageSummary>
   onOpenImportEditMedia: () => void
   onAppendEditAssetToTimeline: (asset: MediaAsset) => void
   onNavigateSubMode: (mode: ShellSubModeId) => void
   onOpenTelaSettings: () => void
   onOpenModelDownload?: (packId?: string) => void
+  onImportAudioToTimeline?: (filePath: string) => Promise<void> | void
   onNotify: (msg: string, err?: boolean) => void
 }
 
-type AssetSourceFilter = 'reference' | 'edit-media'
+type AssetSourceFilter = 'all' | 'reference' | 'edit-media'
 
 interface ImportMenuItem {
   key: string
@@ -136,25 +141,19 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
   studio,
   editMediaAssets,
   editMediaThumbs,
+  editMediaOfflinePaths,
+  editMediaUsage,
   onOpenImportEditMedia,
   onAppendEditAssetToTimeline,
   onNavigateSubMode,
   onOpenTelaSettings,
   onOpenModelDownload,
+  onImportAudioToTimeline,
   onNotify
 }) => {
   const zh = language === 'zh-CN'
-  const [sourceTab, setSourceTab] = useState<AssetSourceFilter>('reference')
-  const [mediaQuery, setMediaQuery] = useState('')
+  const [sourceTab, setSourceTab] = useState<AssetSourceFilter>('all')
   const [refKind, setRefKind] = useState<'all' | AssetKind>('all')
-
-  const filteredEditMedia = useMemo(() => {
-    const q = mediaQuery.trim().toLowerCase()
-    if (!q) return editMediaAssets
-    return editMediaAssets.filter(
-      (a) => a.name.toLowerCase().includes(q) || a.kind.toLowerCase().includes(q)
-    )
-  }, [editMediaAssets, mediaQuery])
 
   const renderTelaGate = () => (
     <>
@@ -378,6 +377,8 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
               onOpenSettings={onOpenTelaSettings}
               onRefreshState={studio.refreshState}
               onNotify={onNotify}
+              onOpenMusicStudio={() => onNavigateSubMode('mode-music')}
+              onImportAudioToTimeline={onImportAudioToTimeline}
             />
           </Suspense>
         </div>
@@ -418,56 +419,56 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
   }
 
   // Default: mode-assets (Unified Reference Assets + DirectCut Editing Media Library)
+  const mediaImportItems: ImportMenuItem[] = [
+    {
+      key: 'media',
+      label: zh ? '视频 / 音频 / 图片…' : 'Video / audio / image…',
+      icon: 'film',
+      testId: 'btn-assets-import-edit-media',
+      onSelect: onOpenImportEditMedia
+    }
+  ]
+  const referenceImportItems: ImportMenuItem[] = [
+    {
+      key: 'local',
+      label: zh ? '参考资产…' : 'Reference asset…',
+      icon: 'folder',
+      testId: 'btn-assets-import',
+      onSelect: () => void studio.handleImportAsset(refKind === 'all' ? 'character' : refKind)
+    },
+    {
+      key: 'glb',
+      label: zh ? '.glb 3D 模型…' : '.glb 3D model…',
+      icon: 'brick',
+      testId: 'btn-assets-import-glb',
+      title: zh
+        ? '导入本地 .glb/.gltf 模型到道具库（也可在 3D 导演台生成）'
+        : 'Import a local .glb/.gltf model into the prop library (or generate one in the 3D Director)',
+      onSelect: () => void studio.handleImportAsset('prop')
+    }
+  ]
+  const creationImportItems: ImportMenuItem[] = [
+    {
+      key: 'ai',
+      label: zh ? 'AI 生图' : 'AI image',
+      icon: 'palette',
+      testId: 'btn-assets-goto-image',
+      onSelect: () => onNavigateSubMode('mode-image')
+    },
+    {
+      key: 'extras',
+      label: zh ? '群演工坊 (2×6)' : 'Extras Studio (2×6)',
+      icon: 'grid',
+      testId: 'btn-assets-goto-extras',
+      onSelect: () => onNavigateSubMode('mode-extras')
+    }
+  ]
   const importItems: ImportMenuItem[] =
-    sourceTab === 'reference'
-      ? [
-          {
-            key: 'local',
-            label: zh ? '本地素材…' : 'Local file…',
-            icon: 'folder',
-            testId: 'btn-assets-import',
-            onSelect: () => void studio.handleImportAsset(refKind === 'all' ? 'character' : refKind)
-          },
-          {
-            key: 'glb',
-            label: zh ? '.glb 3D 模型…' : '.glb 3D model…',
-            icon: 'brick',
-            testId: 'btn-assets-import-glb',
-            title: zh
-              ? '导入本地 .glb/.gltf 模型到道具库（也可在 3D 导演台生成）'
-              : 'Import a local .glb/.gltf model into the prop library (or generate one in the 3D Director)',
-            onSelect: () => void studio.handleImportAsset('prop')
-          },
-          {
-            key: 'ai',
-            label: zh ? 'AI 生图' : 'AI image',
-            icon: 'palette',
-            testId: 'btn-assets-goto-image',
-            onSelect: () => onNavigateSubMode('mode-image')
-          },
-          {
-            key: 'extras',
-            label: zh ? '群演工坊 (2×6)' : 'Extras Studio (2×6)',
-            icon: 'grid',
-            testId: 'btn-assets-goto-extras',
-            onSelect: () => onNavigateSubMode('mode-extras')
-          }
-        ]
-      : [
-          {
-            key: 'media',
-            label: zh ? '视频 / 音频 / 图片…' : 'Video / audio / image…',
-            icon: 'film',
-            testId: 'btn-assets-import-edit-media',
-            onSelect: onOpenImportEditMedia
-          },
-          {
-            key: 'ai',
-            label: zh ? 'AI 生图' : 'AI image',
-            icon: 'palette',
-            onSelect: () => onNavigateSubMode('mode-image')
-          }
-        ]
+    sourceTab === 'all'
+      ? [...mediaImportItems, ...referenceImportItems, ...creationImportItems]
+      : sourceTab === 'reference'
+        ? [...referenceImportItems, ...creationImportItems]
+        : [...mediaImportItems, creationImportItems[0]]
 
   const refCount = studio.assets.length
   const mediaCount = editMediaAssets.length
@@ -479,6 +480,20 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
         testId="assets-stage-toolbar"
         left={
           <div className="dc-seg-group" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === 'all'}
+              data-testid="assets-filter-all"
+              className={`dc-seg-btn ${sourceTab === 'all' ? 'active' : ''}`}
+              onClick={() => setSourceTab('all')}
+            >
+              <StudioIcon name="folderStack" size={12} />
+              <span>
+                {zh ? '全部素材' : 'All Assets'}
+                {refCount + mediaCount > 0 ? ` (${refCount + mediaCount})` : ''}
+              </span>
+            </button>
             <button
               type="button"
               role="tab"
@@ -510,19 +525,7 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           </div>
         }
         right={
-          <>
-            {sourceTab === 'edit-media' && mediaCount > 0 && (
-              <input
-                type="text"
-                className="inspector-input"
-                style={{ width: 190, height: 24, fontSize: 12 }}
-                placeholder={zh ? '筛选剪辑媒体…' : 'Filter editing media…'}
-                value={mediaQuery}
-                onChange={(e) => setMediaQuery(e.target.value)}
-              />
-            )}
-            <ImportMenu label={zh ? '导入' : 'Import'} items={importItems} disabled={studio.busy} />
-          </>
+          <ImportMenu label={zh ? '导入' : 'Import'} items={importItems} disabled={studio.busy} />
         }
       />
       {renderTelaGate()}
@@ -555,84 +558,34 @@ export const AssetsStage: React.FC<AssetsStageProps> = ({
           />
         </div>
       ) : (
-        <div className="dc-stage-scroll" data-testid="assets-edit-media-grid">
-          {filteredEditMedia.length === 0 ? (
-            <div style={{ padding: '44px 16px' }}>
-              <div className="dc-empty-state-card" data-testid="assets-edit-media-empty-card">
-                <div className="dc-empty-state-icon" aria-hidden="true">
-                  <StudioIcon name="film" size={20} />
-                </div>
-                <div className="dc-empty-state-title">
-                  {zh ? '当前剪辑工程尚未导入媒体素材' : 'No media imported in this editing project yet'}
-                </div>
-                <div className="dc-empty-state-desc">
-                  {zh
-                    ? '导入本地视频、音频或图片后，即可一键送入时间线剪辑或作为参考资产。'
-                    : 'Import local video, audio, or image files to add them to your timeline or reference library.'}
-                </div>
-                <div className="dc-empty-state-actions">
-                  <button type="button" className="pill-btn uxsa-btn-strong" data-testid="assets-edit-media-empty-import" onClick={onOpenImportEditMedia}>
-                    <StudioIcon name="folder" size={12} />
-                    <span>{zh ? '导入视频 / 音频 / 图片' : 'Import Video / Audio / Image'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="dc-card-grid">
-              {filteredEditMedia.map((asset) => {
-                const thumb = editMediaThumbs[asset.id]
-                return (
-                  <div key={asset.id} className="dc-surface-card">
-                    <div
-                      style={{
-                        height: 124,
-                        borderRadius: 6,
-                        background: 'var(--field)',
-                        overflow: 'hidden',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        border: '1px solid var(--stroke)'
-                      }}
-                    >
-                      {thumb ? (
-                        <img src={thumb} alt={asset.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <StudioIcon name={asset.kind === 'audio' ? 'music' : asset.kind === 'image' ? 'image' : 'video'} size={24} />
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span className="dc-ellipsis" style={{ fontWeight: 600, fontSize: 12 }} title={asset.path}>
-                        {asset.name}
-                      </span>
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-dim)', flexShrink: 0 }}>
-                        {asset.kind.toUpperCase()}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
-                        {asset.width && asset.height ? `${asset.width}×${asset.height} · ` : ''}
-                        {asset.duration.toFixed(1)}s
-                      </span>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        onClick={() => {
-                          onAppendEditAssetToTimeline(asset)
-                          onNavigateSubMode('mode-edit-timeline')
-                        }}
-                      >
-                        <StudioIcon name="plus" size={11} />
-                        <span>{zh ? '上时间线' : 'To Timeline'}</span>
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
+        <UnifiedAssetLibraryView
+          source={sourceTab}
+          editMediaAssets={editMediaAssets}
+          referenceAssets={studio.assets}
+          shots={studio.shots}
+          editMediaThumbs={editMediaThumbs}
+          editMediaOfflinePaths={editMediaOfflinePaths}
+          editMediaUsage={editMediaUsage}
+          selectedReferenceId={studio.uiState?.selectedAssetId || ''}
+          selectedShotLabel={studio.selectedShot ? `${studio.selectedShot.code} · ${studio.selectedShot.title}` : undefined}
+          hasSelectedShot={Boolean(studio.selectedShot)}
+          busy={studio.busy}
+          onSelectReference={(id) => void studio.runAction('set_studio_ui', { selectedAssetId: id }, undefined, false)}
+          onAppendMedia={(asset) => {
+            onAppendEditAssetToTimeline(asset)
+            onNavigateSubMode('mode-edit-timeline')
+          }}
+          onImportMedia={onOpenImportEditMedia}
+          onImportReference={() => void studio.handleImportAsset('character')}
+          onGotoImageStudio={() => onNavigateSubMode('mode-image')}
+          onGotoDirector3D={() => onNavigateSubMode('mode-director3d')}
+          onOpenPath={(path) => void window.directStudio?.openPath?.(path)}
+          onInspectReference={(asset) => void studio.handleInspectKitty({ assetId: asset.id, title: asset.name })}
+          onBindReference={(asset, role) => void studio.handleBindShot(asset, role)}
+          onLocateReferenceShot={(shotId) => {
+            void studio.handleSelectShotById(shotId).then(() => onNavigateSubMode('mode-video'))
+          }}
+        />
       )}
       </div>
     </StudioI18nProvider>

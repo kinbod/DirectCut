@@ -852,6 +852,28 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       `bytes=${rawPng.length}`
     )
 
+    const frameConcurrencySamples = []
+    for (let trial = 0; trial < 5; ++trial) {
+      const frameStarted = performance.now()
+      const pendingFrame = callTool('get_frame', { time: 2.1 })
+      await new Promise((resolveImmediate) => setImmediate(resolveImmediate))
+      const readsStarted = performance.now()
+      const concurrentRead = await callTool('get_workspace_state', {})
+      const concurrentReadMs = performance.now() - readsStarted
+      const pendingFrameResult = await pendingFrame
+      frameConcurrencySamples.push({
+        frameMs: performance.now() - frameStarted,
+        readMs: concurrentReadMs,
+        ok: !pendingFrameResult.isError && !concurrentRead.isError
+      })
+    }
+    const nonblockingSamples = frameConcurrencySamples.filter((sample) => sample.readMs < sample.frameMs * 0.75).length
+    assertCheck(
+      'MCP_PERF.frame_snapshot_nonblocking_reads',
+      frameConcurrencySamples.every((sample) => sample.ok) && nonblockingSamples >= 3,
+      `nonblocking=${nonblockingSamples}/5 ${frameConcurrencySamples.map((sample) => `${sample.frameMs.toFixed(1)}/${sample.readMs.toFixed(1)}ms`).join(' ')}`
+    )
+
     // 6. Color Grade (32^3 LUT + 36 Built-in Film Looks + Wheels) & Regression Guard: get_histogram PMF math
     const looks = await callTool('list_looks', {})
     assertCheck(
@@ -1155,6 +1177,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     const dOpen = await callTool('draft_session', { action: 'open' })
     const dTok = dOpen.parsed?.token || ''
     await callTool('add_title', { text: 'Sandbox Ephemeral', start: 0.0, duration: 1.0 }, dTok)
+    const dFrame = await callTool('get_frame', { time: 0.5 }, dTok)
     const dBlockedExport = await callTool('export', { format: 'fcpxml', output_path: join(outDir, 'blocked.fcpxml') }, dTok)
     const dDiff = await callTool('draft_session', { action: 'diff', token: dTok })
     const liveClipsDuringDraft = (await callTool('get_project', {})).parsed?.clips?.length || 0
@@ -1162,6 +1185,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     assertCheck(
       'SANDBOX.draft_isolation_diff_discard',
       Boolean(dTok) &&
+        !dFrame.isError &&
+        (dDiff.parsed?.calls || 0) >= 2 &&
         dBlockedExport.isError &&
         liveClipsDuringDraft === liveClipsBeforeDraft &&
         (dDiff.parsed?.added?.length || 0) >= 1
@@ -3246,6 +3271,14 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           ? join(DESKTOP_DIR, 'node_modules', '.bin', 'electron.cmd')
           : join(DESKTOP_DIR, 'node_modules', '.bin', 'electron')
 
+      const scrubEnv = {
+        ...process.env,
+        DIRECTCUT_CACHE_DIR: scrubCacheDir,
+        DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
+        DIRECTCUT_NO_QUIT_PROMPT: '1'
+      }
+      delete scrubEnv.ELECTRON_RUN_AS_NODE
+
       const scrubRes = await new Promise((resolveScrub) => {
         const child = spawn(
           bin,
@@ -3253,12 +3286,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           {
             cwd: DESKTOP_DIR,
             shell: !useDirect && process.platform === 'win32',
-            env: {
-              ...process.env,
-              DIRECTCUT_CACHE_DIR: scrubCacheDir,
-              DIRECTCUT_ALLOW_MULTI_INSTANCE: '1',
-              DIRECTCUT_NO_QUIT_PROMPT: '1'
-            },
+            env: scrubEnv,
             stdio: ['ignore', 'pipe', 'pipe']
           }
         )
@@ -8202,7 +8230,11 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const edlText = existsSync(v24Edl) ? readFileSync(v24Edl, 'utf8') : ''
       let zipListText = ''
       if (existsSync(v24Zip) && statSync(v24Zip).size > 0) {
-        zipListText = execFileSync('tar', ['-tf', v24Zip], { encoding: 'utf8', timeout: 10000 })
+        const tarBin =
+          process.platform === 'win32'
+            ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+            : 'tar'
+        zipListText = execFileSync(tarBin, ['-tf', v24Zip], { encoding: 'utf8', timeout: 10000 })
       }
       const exOk =
         !exFcp7.isError &&

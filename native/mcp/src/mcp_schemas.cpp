@@ -290,6 +290,33 @@ nlohmann::json McpEngine::tool_definitions_filtered(
     }
 }
 
+std::shared_ptr<const std::string> McpEngine::tool_definitions_json_filtered(
+    const std::string& groups_csv,
+    bool include_aliases,
+    bool compact
+) const {
+    const std::string key = groups_csv + (include_aliases ? "|a=1" : "|a=0") + (compact ? "|c=1" : "|c=0");
+    static std::mutex serialized_mu;
+    static std::unordered_map<std::string, std::shared_ptr<const std::string>> serialized_cache;
+    {
+        std::lock_guard<std::mutex> lk(serialized_mu);
+        auto it = serialized_cache.find(key);
+        if (it != serialized_cache.end()) return it->second;
+    }
+    auto payload = std::make_shared<const std::string>(tool_definitions_filtered(groups_csv, include_aliases, compact).dump());
+    std::lock_guard<std::mutex> lk(serialized_mu);
+    auto [it, inserted] = serialized_cache.emplace(key, std::move(payload));
+    if (!inserted) return it->second;
+    if (serialized_cache.size() > 64) {
+        for (auto entry = serialized_cache.begin(); entry != serialized_cache.end();) {
+            if (entry != it) entry = serialized_cache.erase(entry);
+            else ++entry;
+            if (serialized_cache.size() <= 64) break;
+        }
+    }
+    return it->second;
+}
+
 nlohmann::json McpEngine::resource_definitions() {
     return nlohmann::json::array({
         {

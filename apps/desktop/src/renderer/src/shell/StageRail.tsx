@@ -5,12 +5,19 @@ import React from 'react'
 import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import { getTranslations } from '../i18n'
-import { getStageLabel, getVisibleStages, type ShellStageId } from './stages'
+import {
+  getPrimaryStages,
+  getStageLabel,
+  isPrimaryStageActive,
+  type ShellStageId,
+  type ShellSubModeId
+} from './stages'
 import { kbd } from './kbd'
 
 export interface StageRailProps {
   language: AppLanguage
   activeStage: ShellStageId
+  activeSubMode: ShellSubModeId
   editOnlyMode: boolean
   showSettings: boolean
   showShortcuts: boolean
@@ -22,6 +29,7 @@ export interface StageRailProps {
 export const StageRail: React.FC<StageRailProps> = React.memo(({
   language,
   activeStage,
+  activeSubMode,
   editOnlyMode,
   showSettings,
   showShortcuts,
@@ -30,36 +38,34 @@ export const StageRail: React.FC<StageRailProps> = React.memo(({
   onOpenShortcuts
 }) => {
   const tr = getTranslations(language)
-  const stages = getVisibleStages(editOnlyMode)
+  const stages = getPrimaryStages(editOnlyMode)
 
   return (
     <nav
       className="dc-stage-rail"
-      aria-label={language === 'zh-CN' ? '工作流阶段导航' : 'Workflow stages'}
+      aria-label={language === 'zh-CN' ? '主导航' : 'Main navigation'}
       data-testid="shell-stage-rail"
     >
       <div className="dc-stage-rail-list">
         {stages.map((st) => {
-          const active = st.id === activeStage
+          const active = isPrimaryStageActive(st.id, activeStage, activeSubMode)
           const label = getStageLabel(st, language)
           return (
-            <React.Fragment key={st.id}>
-              {st.id === 'music' && <div className="dc-stage-rail-sep" aria-hidden="true" />}
-              <button
-                type="button"
-                data-testid={st.testId}
-                className={`dc-stage-btn ${active ? 'active' : ''}`}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => onSelectStage(st.id)}
-                title={`${label} (${kbd(st.shortcutLabel)})`}
-              >
-                <span className="dc-stage-btn-bar" aria-hidden="true" />
-                <span className="dc-stage-btn-icon" aria-hidden="true">
-                  <StudioIcon name={st.icon} size={17} />
-                </span>
-                <span className="dc-stage-btn-label">{label}</span>
-              </button>
-            </React.Fragment>
+            <button
+              key={st.id}
+              type="button"
+              data-testid={st.testId}
+              className={`dc-stage-btn ${active ? 'active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => onSelectStage(st.id)}
+              title={`${label} (${kbd(st.shortcutLabel)})`}
+            >
+              <span className="dc-stage-btn-bar" aria-hidden="true" />
+              <span className="dc-stage-btn-icon" aria-hidden="true">
+                <StudioIcon name={st.icon} size={17} />
+              </span>
+              <span className="dc-stage-btn-label">{label}</span>
+            </button>
           )
         })}
       </div>

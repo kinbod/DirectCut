@@ -252,33 +252,32 @@ export const StartStage: React.FC<StartStageProps> = ({
                   <StudioIcon name="package" size={12} />
                   <span>{zh ? '导入演示素材包' : 'Import Demo Pack'}</span>
                 </button>
-                {/* AI 模板视图内已有「导入工程」快捷卡，此处仅在其不可见时提供唯一的打开工程入口 */}
                 <button type="button" className="tool-btn" data-testid="start-btn-open-project" onClick={onOpenProjectFile}>
                   <StudioIcon name="folder" size={12} />
                   <span>{zh ? '打开工程' : 'Open Project'}</span>
                 </button>
+                {!editOnlyMode && (
+                  <button
+                    type="button"
+                    data-testid="start-btn-open-music"
+                    className="tool-btn"
+                    onClick={() => onNavigateSubMode('mode-music')}
+                  >
+                    <StudioIcon name="music" size={12} />
+                    <span>{zh ? '音乐制作台' : 'Music Studio'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="start-btn-new-edit"
+                  className="pill-btn"
+                  onClick={onNewEditProject}
+                >
+                  <StudioIcon name="scissors" size={12} />
+                  <span>{zh ? '直接进入剪辑台' : 'Open Edit Timeline'}</span>
+                </button>
               </>
             )}
-            {!editOnlyMode && (
-              <button
-                type="button"
-                data-testid="start-btn-open-music"
-                className="tool-btn"
-                onClick={() => onNavigateSubMode('mode-music')}
-              >
-                <StudioIcon name="music" size={12} />
-                <span>{zh ? '音乐制作台' : 'Music Studio'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              data-testid="start-btn-new-edit"
-              className="pill-btn"
-              onClick={onNewEditProject}
-            >
-              <StudioIcon name="scissors" size={12} />
-              <span>{zh ? '直接进入剪辑台' : 'Open Edit Timeline'}</span>
-            </button>
           </>
         }
       />
@@ -309,6 +308,8 @@ export const StartStage: React.FC<StartStageProps> = ({
               onGotoAdapt={() => onNavigateSubMode('mode-adapt')}
               onGotoInteractive={() => onNavigateSubMode('mode-interactive')}
               onOpenProjectFile={onOpenProjectFile}
+              onNewEditProject={onNewEditProject}
+              onOpenMusic={() => onNavigateSubMode('mode-music')}
               onOpenRecentProject={async (p) => {
                 if (/\.(room|dcut|cutplay)$/i.test(p)) {
                   onOpenRecentProjectFile(p)

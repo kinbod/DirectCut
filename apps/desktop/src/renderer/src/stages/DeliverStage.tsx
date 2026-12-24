@@ -10,6 +10,7 @@ import type { ShellSubModeId } from '../shell/stages'
 import type { StudioSubtitleCue } from '../studio/studioTypes'
 import { projectDuration, type Project } from '../types/project'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
+import type { ExportQueueJob } from '../../../preload/index.d'
 
 const ExportModal = React.lazy(() =>
   import('../components/ExportModal').then((m) => ({ default: m.ExportModal }))
@@ -43,6 +44,8 @@ export interface DeliverStageProps {
   projectTitle: string
   playheadSec: number
   studio: StudioWorkspaceController
+  exportJobs: readonly ExportQueueJob[]
+  onSeekTo: (timeSec: number) => void
   onOpenHealthCheck: () => void
   onExportRoom: () => void
   onExportDcut: () => void
@@ -61,6 +64,8 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
   projectTitle,
   playheadSec,
   studio,
+  exportJobs,
+  onSeekTo,
   onOpenHealthCheck,
   onExportRoom,
   onExportDcut,
@@ -223,6 +228,9 @@ export const DeliverStage: React.FC<DeliverStageProps> = ({
             projectName={projectTitle}
             language={language}
             initialTimeSec={playheadSec}
+            exportJobs={exportJobs}
+            editOnlyMode={editOnlyMode}
+            onSeekTo={onSeekTo}
             onExportRoom={onExportRoom}
             onExportDcut={onExportDcut}
             onExportEnqueued={onExportEnqueued}

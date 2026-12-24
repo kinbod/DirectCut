@@ -5,8 +5,8 @@
  * DirectStudio Phase 2 E2E Selftest
  * Verifies:
  *  - Streamable HTTP MCP server (:47921 / --port 0) + DNS Rebinding 403 guard
- *  - 100% tool coverage assertion (called=44/44 missing=none)
- *  - Real Tela v0.5.21 calls: Ideogram still gen, tela serve worker, RefMod,
+ *  - 100% tool coverage assertion (called=53/53 missing=none)
+ *  - Real Tela calls: Ideogram still gen, tela serve worker, RefMod,
  *    H3 Draft 544p -> Refine LatentUpscaler 1088p, RelayVSR x2 2D upscale
  *  - Real FFmpeg/FFprobe QA: inspect frame, 3x2 contact sheet, hstack take compare,
  *    48kHz zero-drift concat rough cut, -xerror decode verification
@@ -24,6 +24,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const CLI_EXE = path.join(ROOT, 'native', 'build-studio', 'studio_cli', 'Release', 'directstudio-cli.exe');
 const WORKSPACE = path.join(ROOT, 'outputs', 'studio_mcp_e2e');
+const EXPECTED_STUDIO_TOOL_COUNT = 53;
+const MIN_STUDIO_BUILTIN_TEMPLATE_COUNT = 26;
 
 function rawHttpRequest({ port, method, reqPath, headers = {}, body = '' }) {
   return new Promise((resolve, reject) => {
@@ -89,7 +91,7 @@ async function stdioSmokeTest() {
         const r1 = JSON.parse(completeLines[0]);
         const r2 = JSON.parse(completeLines[1]);
         assert.equal(r1.result.serverInfo.name, 'directstudio');
-        assert.equal(r2.result.tools.length, 51);
+        assert.equal(r2.result.tools.length, EXPECTED_STUDIO_TOOL_COUNT);
         resolve();
       }
     });
@@ -176,7 +178,7 @@ async function main() {
     assert.equal(initRes.result.serverInfo.name, 'directstudio');
     const listRes = await rpc('tools/list');
     const expectedTools = listRes.result.tools.map((t) => t.name);
-    assert.equal(expectedTools.length, 51, `Expected 51 MCP tools, got ${expectedTools.length}`);
+    assert.equal(expectedTools.length, EXPECTED_STUDIO_TOOL_COUNT, `Expected ${EXPECTED_STUDIO_TOOL_COUNT} MCP tools, got ${expectedTools.length}`);
     console.log(`[E2E] Handshake & DNS Rebinding guard OK (${expectedTools.length} tools advertised)`);
 
     // 2. Project & Hardware Status
@@ -502,9 +504,9 @@ async function main() {
     assert.equal(subRough.payload.burnedSubtitles, true);
     assert.equal(subRough.payload.embeddedSubtitles, true);
 
-    // 8.6 OpenTV-Grade Templates (16 built-in + custom), Stage3D, Short-Drama Adapt & Recent/Share Manifest
+    // 8.6 OpenTV-Grade Templates (26+ built-in + custom), Stage3D, Short-Drama Adapt & Recent/Share Manifest
     const tplList = await callTool('manage_templates', { action: 'list' });
-    assert.equal(tplList.payload.builtinCount, 18, 'Expected 18 built-in templates');
+    assert.ok(tplList.payload.builtinCount >= MIN_STUDIO_BUILTIN_TEMPLATE_COUNT, `Expected at least ${MIN_STUDIO_BUILTIN_TEMPLATE_COUNT} built-in templates, got ${tplList.payload.builtinCount}`);
     const tplSaved = await callTool('manage_templates', {
       action: 'save_current',
       name: 'E2E_Custom_Tpl',
@@ -597,6 +599,54 @@ async function main() {
     });
     assert.ok(locSrt.payload.count >= 1);
 
+    // 8.8 Providers (zero bundled weights) + Series Bible idempotent mount & bundle roundtrip
+    const providerList = await callTool('manage_providers', { action: 'list' });
+    assert.ok(Array.isArray(providerList.payload.providers));
+    const providerPresets = await callTool('manage_providers', { action: 'list_presets' });
+    assert.equal(providerPresets.payload.count, 5);
+    assert.equal(providerPresets.payload.zeroBundledWeights, true);
+
+    const sbCreate = await callTool('manage_series_bible', {
+      action: 'create',
+      bibleId: 'e2e-series-bible',
+      title: 'E2E Drama Series',
+      visualStyleLock: 'natural daylight 5600K matte skin',
+      characters: [{
+        id: 'hero',
+        name: 'Lin',
+        basePrompt: 'East Asian investigator',
+        wardrobes: [
+          { id: 'look_a', label: 'Look A', promptFragment: 'charcoal coat', isDefault: true },
+          { id: 'look_b', label: 'Look B', promptFragment: 'navy blazer', isDefault: false },
+        ],
+      }],
+    });
+    assert.equal(sbCreate.payload.ok, true);
+    const sbMount1 = await callTool('manage_series_bible', {
+      action: 'mount_to_project', bibleId: 'e2e-series-bible', applyStyleLock: true,
+    });
+    assert.equal(sbMount1.payload.addedCount, 1);
+    const sbMount2 = await callTool('manage_series_bible', {
+      action: 'mount_to_project', bibleId: 'e2e-series-bible', wardrobeOverrides: { hero: 'look_b' }, applyStyleLock: true,
+    });
+    assert.equal(sbMount2.payload.addedCount, 0);
+    assert.equal(sbMount2.payload.updatedCount, 1);
+    const sbSync = await callTool('manage_series_bible', { action: 'check_sync' });
+    assert.equal(sbSync.payload.inSync, true);
+    const sbExport = await callTool('manage_series_bible', {
+      action: 'export_bundle', bibleId: 'e2e-series-bible', outputPath: path.join(WORKSPACE, 'e2e_series_bible'),
+    });
+    assert.ok(fs.existsSync(sbExport.payload.markdownPath));
+    const sbImport = await callTool('manage_series_bible', {
+      action: 'import_bundle',
+      bundleJson: { ...sbExport.payload.bundle, id: 'e2e-series-bible-copy', title: 'E2E Drama Series Copy' },
+    });
+    assert.equal(sbImport.payload.bible.id, 'e2e-series-bible-copy');
+    const sbList = await callTool('manage_series_bible', { action: 'list' });
+    assert.ok(sbList.payload.count >= 2);
+    await callTool('manage_series_bible', { action: 'delete', bibleId: 'e2e-series-bible-copy' });
+    await callTool('manage_series_bible', { action: 'delete', bibleId: 'e2e-series-bible' });
+
     // Restore tidy saved pilot project for downstream UI E2E tests
     await callTool('open_studio_project', { path: projectFile });
     await callTool('list_recent_projects', {
@@ -615,15 +665,15 @@ async function main() {
     assert.equal(shareManifest.payload.ok, true);
     assert.ok(fs.existsSync(shareManifest.payload.markdownPath) && fs.existsSync(shareManifest.payload.jsonPath));
 
-    // 9. Assert 51/51 tool coverage
+    // 9. Assert full advertised tool coverage
     const missing = expectedTools.filter((t) => !calledTools.has(t));
     console.log(`\n[E2E COVERAGE] called=${calledTools.size}/${expectedTools.length} missing=${missing.length === 0 ? 'none' : missing.join(',')}`);
     assert.equal(missing.length, 0, `Missing MCP tools: ${missing.join(', ')}`);
 
     // 10. Stdio (--mcp) parity check
     await stdioSmokeTest();
-    console.log('[E2E STDIO] --mcp initialize + tools/list (51 tools) OK');
-    console.log('\nDIRECTSTUDIO MCP E2E PASS (51/51 tools + real Tela + FFmpeg QA + Subtitles + DirectCut .room)');
+    console.log(`[E2E STDIO] --mcp initialize + tools/list (${EXPECTED_STUDIO_TOOL_COUNT} tools) OK`);
+    console.log(`\nDIRECTSTUDIO MCP E2E PASS (${EXPECTED_STUDIO_TOOL_COUNT}/${EXPECTED_STUDIO_TOOL_COUNT} tools + real Tela + FFmpeg QA + Subtitles + DirectCut .room)`);
   } finally {
     srvProc.kill();
   }

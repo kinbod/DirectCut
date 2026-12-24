@@ -11,6 +11,7 @@ import {
   type TelaHardwareStatus
 } from '../studioTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
+import type { EngineStatusSnapshot } from '../../../../shared/telaEngineTypes'
 import { StudioIcon } from '../../components/Icons'
 import { ShotInspectorHeader } from './inspector/ShotInspectorHeader'
 import {
@@ -30,6 +31,8 @@ export interface ShotInspectorProps {
   shots?: StudioShot[]
   assets: StudioAsset[]
   hwStatus?: TelaHardwareStatus | null
+  telaStatus?: EngineStatusSnapshot | null
+  onOpenEngineSettings?: () => void
   busy: boolean
   lang?: UILanguage
   missingCapabilityInfo?: MissingCapabilityInfo | null
@@ -49,6 +52,8 @@ export const ShotInspector: React.FC<ShotInspectorProps> = ({
   shots = [],
   assets,
   hwStatus,
+  telaStatus,
+  onOpenEngineSettings,
   busy,
   lang,
   missingCapabilityInfo,
@@ -229,6 +234,9 @@ export const ShotInspector: React.FC<ShotInspectorProps> = ({
         busy={busy}
         disabledReason={blockingWarning}
         lang={activeLang}
+        telaStatus={telaStatus}
+        hwStatus={hwStatus}
+        onOpenEngineSettings={onOpenEngineSettings}
         missingCapabilityInfo={missingCapabilityInfo}
         capabilities={capabilities}
         onOpenModelDownload={onOpenModelDownload}

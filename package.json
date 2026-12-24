@@ -12,6 +12,7 @@
     "selftest": "native\\build\\cli\\Release\\directcut-cli.exe --selftest",
     "format-check": "native\\build\\cli\\Release\\directcut-cli.exe --format-check",
     "bench": "native\\build\\cli\\Release\\directcut-cli.exe --bench",
+    "bench:mcp": "node scripts/mcp-speed-bench.mjs",
     "test:mcp": "node scripts/mcp-e2e-selftest.mjs",
     "test:mcp:full": "node scripts/mcp-e2e-selftest.mjs --full",
     "mcp:check": "node scripts/check-mcp.mjs",

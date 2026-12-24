@@ -174,25 +174,26 @@ export function useStudioWorkspace({
     }
   }, [editOnlyMode, refreshTelaStatus])
 
-  const refreshCanvasGraph = useCallback(async (autoLayout = false) => {
-    if (editOnlyMode || !window.directStudio?.callTool) return
+  const refreshCanvasGraph = useCallback(async (autoLayout = false): Promise<StudioCanvasGraph | null> => {
+    if (editOnlyMode || !window.directStudio?.callTool) return null
     const r = await window.directStudio
       .callTool<StudioCanvasGraph & { ok?: boolean }>('get_canvas_graph', {
         autoSync: true,
         autoLayout
       })
       .catch(() => null)
-    if (r?.ok && r.data) {
-      setCanvasGraph({
-        revision: r.data.revision,
-        nodes: r.data.nodes || [],
-        edges: r.data.edges || [],
-        canUndo: r.data.canUndo,
-        canRedo: r.data.canRedo,
-        undoDepth: r.data.undoDepth,
-        redoDepth: r.data.redoDepth
-      })
+    if (!r?.ok || !r.data) return null
+    const nextGraph: StudioCanvasGraph = {
+      revision: r.data.revision,
+      nodes: r.data.nodes || [],
+      edges: r.data.edges || [],
+      canUndo: r.data.canUndo,
+      canRedo: r.data.canRedo,
+      undoDepth: r.data.undoDepth,
+      redoDepth: r.data.redoDepth
     }
+    setCanvasGraph(nextGraph)
+    return nextGraph
   }, [editOnlyMode])
 
   const ensureStudioLoaded = useCallback(async () => {

@@ -6,6 +6,7 @@ import { buildMediaUrl, isVideoPath, type RenderJob, type StudioShot } from '../
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
 import { OvernightHuntModal, type OvernightBatchState, type OvernightDailiesData } from './OvernightHuntModal'
+import { getCreationShotState, type CreationShotState } from '../creationWorkflowModel'
 
 const STORYBOARD_HEIGHT_KEY = 'ds_storyboard_height_v3'
 
@@ -26,6 +27,9 @@ export interface StoryboardDockProps {
   onMoveShot: (id: string, delta: -1 | 1) => void
   onOpenAuditModal?: () => void
   onBatchDraft?: () => void
+  checkedShotIds?: string[]
+  onToggleCheckedShot?: (shotId: string) => void
+  onToggleAllShots?: () => void
   onExportRoughCut: () => void
   onCancelJob: (jobId: string) => void
 }
@@ -45,6 +49,9 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
   onAddShot,
   onDeleteShot,
   onMoveShot,
+  checkedShotIds = [],
+  onToggleCheckedShot,
+  onToggleAllShots,
   onExportRoughCut,
   onCancelJob
 }) => {
@@ -71,6 +78,20 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
         return t('uxcpDockModeUpscale')
       default:
         return mode
+    }
+  }
+  const formatShotState = (state: CreationShotState): string => {
+    switch (state) {
+      case 'ready':
+        return t('creationStateReady')
+      case 'queued':
+        return t('creationStateQueued')
+      case 'running':
+        return t('creationStateRunning')
+      case 'failed':
+        return t('creationStateFailed')
+      default:
+        return t('creationStateNotGenerated')
     }
   }
   const [showQueue, setShowQueue] = useState(false)
@@ -200,6 +221,17 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
               {t('dockAddShot')}
             </button>
           )}
+          {onToggleAllShots && shots.length > 0 && (
+            <button
+              type="button"
+              className={`btn btn-xs ${checkedShotIds.length === shots.length ? 'uxcp-toggle is-selected' : ''}`}
+              data-testid="btn-select-all-shots"
+              aria-pressed={checkedShotIds.length === shots.length}
+              onClick={onToggleAllShots}
+            >
+              {checkedShotIds.length === shots.length ? t('creationClearAll') : t('creationSelectAll')}
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -255,13 +287,27 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
               {shots.map((s, idx) => {
                 const tk = s.takes.find((item) => item.id === s.activeTakeId) || s.takes[s.takes.length - 1]
                 const url = tk ? buildMediaUrl(tk.outputPath) : ''
+                const state = getCreationShotState(s, jobs)
                 return (
                   <div
                     key={s.id}
-                    className={`shot-card ${selectedShotId === s.id ? 'active' : ''}`}
+                    className={`shot-card ${selectedShotId === s.id ? 'active' : ''} ${checkedShotIds.includes(s.id) ? 'is-checked' : ''}`}
+                    data-shot-id={s.id}
+                    data-shot-state={state}
                     onClick={() => onSelectShot(s.id)}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                    <div className="creation-shot-card-top">
+                      {onToggleCheckedShot && (
+                        <input
+                          type="checkbox"
+                          className="creation-shot-check"
+                          data-testid={`shot-select-${s.id}`}
+                          checked={checkedShotIds.includes(s.id)}
+                          aria-label={t('creationSelectShot', { code: s.code })}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => onToggleCheckedShot(s.id)}
+                        />
+                      )}
                       <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {s.code} · {s.title}
                       </span>
@@ -293,12 +339,12 @@ export const StoryboardDock: React.FC<StoryboardDockProps> = ({
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <span
-                        style={{ fontSize: 11, color: 'var(--text-faint)' }}
-                        title={t('dockTakesCount', { count: s.takes.length })}
-                      >
-                        {t('uxcpDockTakesCount', { count: s.takes.length })}
-                      </span>
+                      <div className="creation-shot-card-meta">
+                        <span title={t('dockTakesCount', { count: s.takes.length })}>
+                          {t('uxcpDockTakesCount', { count: s.takes.length })}
+                        </span>
+                        <span className={`creation-shot-state is-${state}`}>{formatShotState(state)}</span>
+                      </div>
                       <div style={{ display: 'flex', gap: 3 }}>
                         <button
                           type="button"

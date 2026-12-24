@@ -468,6 +468,34 @@ namespace directcut {
 
 using namespace mcp_detail;
 
+nlohmann::json McpEngine::render_frame_content(
+    const Project& snapshot,
+    const nlohmann::json& args,
+    double fallback_playhead
+) {
+    if (snapshot.clips.empty()) throw ToolError("The timeline is empty.");
+    const double t = opt_num(args, "time").value_or(fallback_playhead);
+    const double aspect = static_cast<double>(std::max(1, snapshot.width)) / static_cast<double>(std::max(1, snapshot.height));
+    uint32_t out_w = 640;
+    uint32_t out_h = 360;
+    if (aspect >= 1.0) {
+        out_w = 640;
+        out_h = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 / aspect)) / 2) * 2);
+    } else {
+        out_h = 640;
+        out_w = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 * aspect)) / 2) * 2);
+    }
+    const auto rgba = render_project_frame(snapshot, t, out_w, out_h, decoders_, gpu_);
+    const auto png = encode_rgba_to_png(rgba.data(), out_w, out_h);
+    if (png.empty()) throw ToolError("Couldn't render a frame at " + std::to_string(round3(t)) + "s.");
+    std::ostringstream oss;
+    oss << "Frame at " << round3(t) << "s.";
+    return nlohmann::json::array({
+        {{"type", "image"}, {"data", base64_encode(png.data(), png.size())}, {"mimeType", "image/png"}},
+        {{"type", "text"}, {"text", oss.str()}}
+    });
+}
+
 std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
     const std::string& name,
     const nlohmann::json& args,
@@ -508,27 +536,7 @@ std::optional<nlohmann::json> McpEngine::dispatch_effects_export_tools_locked(
 
     // ---- 10. get_frame ----
     if (name == "get_frame") {
-        if (p.clips.empty()) throw ToolError("The timeline is empty.");
-        const double t = opt_num(args, "time").value_or(draft ? draft->playhead : playhead_load());
-        const double aspect = static_cast<double>(std::max(1, p.width)) / static_cast<double>(std::max(1, p.height));
-        uint32_t out_w = 640;
-        uint32_t out_h = 360;
-        if (aspect >= 1.0) {
-            out_w = 640;
-            out_h = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 / aspect)) / 2) * 2);
-        } else {
-            out_h = 640;
-            out_w = std::max<uint32_t>(2, (static_cast<uint32_t>(std::lround(640.0 * aspect)) / 2) * 2);
-        }
-        const auto rgba = render_project_frame(p, t, out_w, out_h, decoders_, gpu_);
-        const auto png = encode_rgba_to_png(rgba.data(), out_w, out_h);
-        if (png.empty()) throw ToolError("Couldn't render a frame at " + std::to_string(round3(t)) + "s.");
-        std::ostringstream oss;
-        oss << "Frame at " << round3(t) << "s.";
-        return nlohmann::json::array({
-            {{"type", "image"}, {"data", base64_encode(png.data(), png.size())}, {"mimeType", "image/png"}},
-            {{"type", "text"}, {"text", oss.str()}}
-        });
+        return render_frame_content(p, args, draft ? draft->playhead : playhead_load());
     }
 
     // ---- 21. set_captions ----

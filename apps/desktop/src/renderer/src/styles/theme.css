@@ -8323,6 +8323,16 @@ input[type='range'] {
   border-color: color-mix(in srgb, var(--amber) 45%, transparent);
 }
 
+.export-preflight-item.is-pending {
+  color: var(--text-dim);
+  background: var(--field);
+  border-style: dashed;
+}
+
+.export-preflight-item.is-pending svg {
+  color: var(--text-faint);
+}
+
 .export-embedded-cta-bar {
   display: flex;
   align-items: center;

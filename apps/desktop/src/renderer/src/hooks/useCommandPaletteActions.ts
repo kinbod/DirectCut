@@ -90,13 +90,23 @@ export function useCommandPaletteActions({
     const visibleStages = getVisibleStages(editOnlyMode)
     const stageCmds: CommandPaletteAction[] = visibleStages.map((st) => ({
       id: `stage-${st.id}`,
-      category: zh ? '阶段' : 'Stage',
-      label: zh ? `切换到「${getStageLabel(st, language)}」阶段` : `Switch to ${getStageLabel(st, language)}`,
+      category: zh ? '页面' : 'Pages',
+      label: zh ? `打开「${getStageLabel(st, language)}」` : `Open ${getStageLabel(st, language)}`,
       hint: getVisibleSubModes(st.id, editOnlyMode)
         .map((m) => getSubModeLabel(m, language))
         .join(' / '),
       shortcut: st.shortcutLabel,
-      keywords: `${st.id} ${st.labelZh} ${st.labelEn}`,
+      keywords: `${st.id} ${st.labelZh} ${st.labelEn} ${
+        st.id === 'compose'
+          ? 'create creation 创作 编排 制片'
+          : st.id === 'produce'
+            ? 'create production 创作 制片 分镜'
+            : st.id === 'music'
+              ? 'sound audio music voice 声音 音乐 配音'
+              : st.id === 'start'
+                ? 'home launcher 首页 开始'
+                : ''
+      }`,
       icon: st.icon,
       run: () => selectStage(st.id)
     }))

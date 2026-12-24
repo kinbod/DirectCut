@@ -98,6 +98,9 @@ namespace directcut {
 
 using namespace mcp_detail;
 
+thread_local const McpEngine* McpEngine::active_mu_lock_owner_ = nullptr;
+thread_local std::unique_lock<std::mutex>* McpEngine::active_mu_lock_ = nullptr;
+
 McpEngine::McpEngine(DecoderPool& decoders, WgpuCompositor& gpu)
     : decoders_(decoders), gpu_(gpu), model_(Project::make_default()) {
     register_ai_portrait_matte_provider();
@@ -406,7 +409,7 @@ nlohmann::json McpEngine::asset_to_mcp_json_locked(const MediaAsset& a, bool ric
             if (!top.empty()) d["shows"] = top;
         }
         if (a.kind != MediaKind::Image) {
-            const auto tr = get_or_create_transcript(a.path, false);
+            const auto tr = get_cached_transcript(a.path);
             if (tr.transcript.has_value()) {
                 d["speech"] = !tr.transcript->empty();
                 if (!tr.transcript->empty()) {
@@ -1076,11 +1079,16 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
             std::lock_guard<std::mutex> lk(mu_);
             eff_groups = resolve_effective_groups_locked(req_groups);
         }
-        res.response = {
-            {"jsonrpc", "2.0"},
-            {"id", id},
-            {"result", {{"tools", tool_definitions_filtered(eff_groups, inc_aliases, compact)}}}
-        };
+        if (opts.prefer_serialized_response) {
+            const auto tools = tool_definitions_json_filtered(eff_groups, inc_aliases, compact);
+            res.serialized_response = "{\"jsonrpc\":\"2.0\",\"id\":" + id.dump() + ",\"result\":{\"tools\":" + *tools + "}}";
+        } else {
+            res.response = {
+                {"jsonrpc", "2.0"},
+                {"id", id},
+                {"result", {{"tools", tool_definitions_filtered(eff_groups, inc_aliases, compact)}}}
+            };
+        }
         return res;
     }
 
@@ -1128,10 +1136,18 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
 
     std::unique_lock<std::mutex> lk(mu_);
     struct ActiveLockGuard {
-        std::unique_lock<std::mutex>*& slot;
-        ActiveLockGuard(std::unique_lock<std::mutex>*& s, std::unique_lock<std::mutex>* cur) : slot(s) { slot = cur; }
-        ~ActiveLockGuard() { slot = nullptr; }
-    } active_lock_guard(active_mu_lock_, &lk);
+        const McpEngine* previous_owner;
+        std::unique_lock<std::mutex>* previous_slot;
+        ActiveLockGuard(const McpEngine* owner, std::unique_lock<std::mutex>* cur)
+            : previous_owner(active_mu_lock_owner_), previous_slot(active_mu_lock_) {
+            active_mu_lock_owner_ = owner;
+            active_mu_lock_ = cur;
+        }
+        ~ActiveLockGuard() {
+            active_mu_lock_owner_ = previous_owner;
+            active_mu_lock_ = previous_slot;
+        }
+    } active_lock_guard(this, &lk);
     DraftSession* draft = nullptr;
     if (!draft_token.empty()) {
         auto it = drafts_.find(draft_token);
@@ -1143,7 +1159,30 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
     }
 
     try {
-        nlohmann::json content = execute_tool_locked(tool_name, args, client_name, draft, res);
+        nlohmann::json content;
+        if (tool_name == "get_frame" && active_mu_lock_owner_ == this && active_mu_lock_ == &lk) {
+            if (draft) {
+                draft->calls += 1;
+                draft->last_tool = tool_name;
+                draft->last_used = ++draft_tick_;
+            }
+            Project snapshot = draft ? draft->model.project() : model_.project();
+            const double fallback_playhead = draft ? draft->playhead : playhead_load();
+            struct FrameUnlockGuard {
+                std::unique_lock<std::mutex>& lk;
+                explicit FrameUnlockGuard(std::unique_lock<std::mutex>& lock) : lk(lock) {
+                    active_mu_lock_ = nullptr;
+                    lk.unlock();
+                }
+                ~FrameUnlockGuard() {
+                    lk.lock();
+                    active_mu_lock_ = &lk;
+                }
+            } unlock(lk);
+            content = render_frame_content(snapshot, args, fallback_playhead);
+        } else {
+            content = execute_tool_locked(tool_name, args, client_name, draft, res);
+        }
         res.response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"content", std::move(content)}, {"isError", false}}}};
     } catch (const ToolError& e) {
         res.response = {{"jsonrpc", "2.0"}, {"id", id}, {"result", tool_failure(e.what())}};
@@ -2070,15 +2109,19 @@ nlohmann::json McpEngine::execute_tool_locked(
     // ---- 55. get_workspace_state ----
     if (name == "get_workspace_state") {
         const auto& gs = gpu_.summary();
-        nlohmann::json lang_presets_j = nlohmann::json::array();
-        for (const auto& lp : list_title_language_presets()) {
-            lang_presets_j.push_back({
-                {"id", lp.id},
-                {"label", lp.label},
-                {"writing_direction", lp.writing_direction},
-                {"sample_text", lp.sample_text}
-            });
-        }
+        static const nlohmann::json lang_presets_j = []() {
+            nlohmann::json out = nlohmann::json::array();
+            for (const auto& lp : list_title_language_presets()) {
+                out.push_back({
+                    {"id", lp.id},
+                    {"label", lp.label},
+                    {"writing_direction", lp.writing_direction},
+                    {"sample_text", lp.sample_text}
+                });
+            }
+            return out;
+        }();
+        static const size_t resource_count = resource_definitions().size();
         nlohmann::json studio_summary = {{"initialized", studio_mcp_ != nullptr}};
         if (studio_mcp_) {
             const auto sp = studio_mcp_->snapshot_project();
@@ -2091,10 +2134,10 @@ nlohmann::json McpEngine::execute_tool_locked(
         }
         return json_content({
             {"version", mcp_ssot::kSsotVersion},
-            {"tool_count", tool_definitions().size()},
+            {"tool_count", mcp_ssot::kSsotMcpToolCount},
             {"alias_count", mcp_ssot::kSsotAliasCount},
-            {"resource_count", resource_definitions().size()},
-            {"title_language_presets", std::move(lang_presets_j)},
+            {"resource_count", resource_count},
+            {"title_language_presets", lang_presets_j},
             {"engine", {
                 {"gpu_available", gs.available},
                 {"device_name", gs.device_name},

@@ -803,6 +803,7 @@ export function App(): React.ReactElement {
   const [mcpStatus, setMcpStatus] = useState<McpServerStatus | null>(null)
   const [exportJobs, setExportJobs] = useState<ExportQueueJob[]>([])
   const [localModelQueue, setLocalModelQueue] = useState<import('../../shared/telaEngineTypes').DownloadQueueState | null>(null)
+  const [creationCheckedShotIds, setCreationCheckedShotIds] = useState<string[]>([])
   const [statusToast, setStatusToast] = useState<string>('')
   const [aiSearchIds, setAiSearchIds] = useState<Set<string> | null>(null)
   const [aiSearchSnippets, setAiSearchSnippets] = useState<Record<string, string>>({})
@@ -958,6 +959,22 @@ export function App(): React.ReactElement {
   const selectedClip = useMemo(() => project.clips.find((c) => c.id === selectedClipId) ?? null, [project.clips, selectedClipId])
   const folders: MediaFolder[] = project.folders ?? []
   const hiddenSet = useMemo(() => new Set<string>(project.hiddenMedia ?? []), [project.hiddenMedia])
+  const editMediaUsage = useMemo(() => {
+    const usage: Record<string, { count: number; timelines: string[] }> = {}
+    const timelines = project.timelines?.length
+      ? project.timelines
+      : [{ id: 'active', name: language === 'zh-CN' ? '主时间线' : 'Main Timeline', clips: project.clips }]
+    for (const timeline of timelines) {
+      for (const clip of timeline.clips) {
+        if (!clip.assetID) continue
+        const entry = usage[clip.assetID] ?? { count: 0, timelines: [] }
+        entry.count += 1
+        if (!entry.timelines.includes(timeline.name)) entry.timelines.push(timeline.name)
+        usage[clip.assetID] = entry
+      }
+    }
+    return usage
+  }, [language, project.clips, project.timelines])
 
   useEffect(() => {
     if (!window.matchMedia) return
@@ -1243,7 +1260,9 @@ export function App(): React.ReactElement {
   const selectStage = useCallback(
     (nextStage: ShellStageId) => {
       if (editOnlyMode && getStageDef(nextStage).aiStage) return
-      const visible = getVisibleSubModes(nextStage, editOnlyMode)
+      const visible = getVisibleSubModes(nextStage, editOnlyMode).filter(
+        (mode) => nextStage !== 'assets' || mode.id !== 'mode-voice'
+      )
       const remembered = stageSubModeMemRef.current[nextStage]
       const target =
         remembered && visible.some((m) => m.id === remembered)
@@ -3294,6 +3313,37 @@ export function App(): React.ReactElement {
     [handleDropAssetAt, handleDropAssetsAt, handleDropExternalFilesAt, handleDropGeneratorAt]
   )
 
+  const importAudioToTimeline = useCallback(async (filePath: string): Promise<void> => {
+    const imported = await importFiles([filePath])
+    if (imported.length > 0) {
+      appendAssetToTimeline(imported[0])
+      selectSubMode('mode-edit-timeline')
+    }
+  }, [appendAssetToTimeline, importFiles, selectSubMode])
+
+  const openTimelineGenerative = useCallback((init: TimelineGenerativeInit): void => {
+    setTimelineGenResult(null)
+    setTimelineGenInit(init)
+    const estimate = window.directCut?.estimateRenderEta
+    if (!estimate) {
+      setTimelineGenEta('')
+      return
+    }
+    void estimate({
+      kind: 'video',
+      mode: init.action === 'bridge_gap' ? 'fl2va' : init.action === 'extend_clip' ? 'i2va' : 'ref2va',
+      frames: 73,
+      takes: 1,
+      steps: 4
+    })
+      .then((res) => {
+        if (res && typeof res.estimatedSec === 'number' && res.estimatedSec > 0) {
+          setTimelineGenEta(`~${Math.round(res.estimatedSec)}s`)
+        }
+      })
+      .catch(() => setTimelineGenEta(''))
+  }, [])
+
   const {
     contextMenu,
     closeContextMenu,
@@ -3341,28 +3391,7 @@ export function App(): React.ReactElement {
     selectSingleClip,
     showToast,
     editOnlyMode,
-    onOpenTimelineGenerative: (init) => {
-      setTimelineGenResult(null)
-      setTimelineGenInit(init)
-      const fn = window.directCut?.estimateRenderEta
-      if (fn) {
-        void fn({
-          kind: 'video',
-          mode: init.action === 'bridge_gap' ? 'fl2va' : init.action === 'extend_clip' ? 'i2va' : 'ref2va',
-          frames: 73,
-          takes: 1,
-          steps: 4
-        })
-          .then((res) => {
-            if (res && typeof res.estimatedSec === 'number' && res.estimatedSec > 0) {
-              setTimelineGenEta(`~${Math.round(res.estimatedSec)}s`)
-            }
-          })
-          .catch(() => setTimelineGenEta(''))
-      } else {
-        setTimelineGenEta('')
-      }
-    }
+    onOpenTimelineGenerative: openTimelineGenerative
   })
 
   const toggleAudioScrubbing = useCallback(() => {
@@ -3608,6 +3637,10 @@ export function App(): React.ReactElement {
     () => project.clips.some((c) => Boolean(c.studioShotId)),
     [project.clips]
   )
+  const creationTimelineShotCount = useMemo(
+    () => new Set(project.clips.filter((clip) => clip.studioShotId).map((clip) => clip.studioShotId)).size,
+    [project.clips]
+  )
   useEffect(() => {
     if (hasStudioLinkedClips && !editOnlyMode && studio.shots.length === 0) {
       void studio.refreshState()
@@ -3813,6 +3846,13 @@ export function App(): React.ReactElement {
     setSettingsInitialTab(editOnlyModeRef.current ? 'general' : 'tela')
     setSettingsInitialTelaSubTab('models')
     setSettingsInitialPackId(packId || undefined)
+    setShowSettings(true)
+  }, [])
+
+  const openTelaSettingsSubTab = useCallback((subTab: TelaSettingsSubTab) => {
+    setSettingsInitialTab(editOnlyModeRef.current ? 'general' : 'tela')
+    setSettingsInitialTelaSubTab(subTab)
+    setSettingsInitialPackId(undefined)
     setShowSettings(true)
   }, [])
 
@@ -5108,6 +5148,7 @@ export function App(): React.ReactElement {
         stageRail={{
           language,
           activeStage,
+          activeSubMode,
           editOnlyMode,
           showSettings,
           showShortcuts,
@@ -5213,6 +5254,37 @@ export function App(): React.ReactElement {
                 if (res?.snapshot?.queue) setLocalModelQueue(res.snapshot.queue)
               })
             }
+          },
+          onLocateTask: (item) => {
+            if (item.kind === 'render') {
+              if (item.job.shotId) void handleBackToProduceShot(item.job.shotId)
+              return
+            }
+            if (item.kind === 'export') {
+              selectSubMode('mode-export')
+              return
+            }
+            const task = item.job
+            if (task.kind === 'local_ai_model' || task.id.startsWith('local_model:')) {
+              openSettingsAtTab('models')
+            } else if (task.kind === 'tela' || task.kind === 'tela_w4a4') {
+              openTelaSettings()
+            } else {
+              openModelDownload(task.packIds?.[0] || task.modelId)
+            }
+          },
+          onOpenTaskSettings: (item, target) => {
+            if (item.kind === 'download' && (item.job.kind === 'local_ai_model' || item.job.id.startsWith('local_model:'))) {
+              openSettingsAtTab('models')
+              return
+            }
+            if (target === 'model') {
+              openModelDownload(item.kind === 'download' ? item.job.packIds?.[0] || item.job.modelId : undefined)
+            } else if (target === 'engine') {
+              openTelaSettings()
+            } else {
+              openTelaSettingsSubTab(target)
+            }
           }
         }}
         notificationCenter={{
@@ -5283,11 +5355,14 @@ export function App(): React.ReactElement {
               studio={studio}
               editMediaAssets={project.assets}
               editMediaThumbs={thumbs}
+              editMediaOfflinePaths={offlinePaths}
+              editMediaUsage={editMediaUsage}
               onOpenImportEditMedia={handleOpenImport}
               onAppendEditAssetToTimeline={appendAssetToTimeline}
               onNavigateSubMode={selectSubMode}
               onOpenTelaSettings={openTelaSettings}
               onOpenModelDownload={openModelDownload}
+              onImportAudioToTimeline={importAudioToTimeline}
               onNotify={(msg, err) => pushNotification(msg, err ? 'error' : 'info')}
             />
           </Suspense>
@@ -5320,6 +5395,9 @@ export function App(): React.ReactElement {
               onOpenTelaSettings={openTelaSettings}
               onOpenModelDownload={openModelDownload}
               onOpenHealthCheck={openUnifiedHealthCheck}
+              timelineShotCount={creationTimelineShotCount}
+              checkedShotIds={creationCheckedShotIds}
+              onCheckedShotIdsChange={setCreationCheckedShotIds}
               onPushShotsToTimeline={async ({ shotIds }) => {
                 await handlePushStudioShotsToTimeline({ action: 'append', shotIds })
               }}
@@ -5340,6 +5418,11 @@ export function App(): React.ReactElement {
               projectTitle={projectTitle}
               playheadSec={playheadRef.current}
               studio={studio}
+              exportJobs={exportJobs}
+              onSeekTo={(timeSec) => {
+                selectSubMode('mode-edit-timeline')
+                seekTo(timeSec)
+              }}
               onOpenHealthCheck={openUnifiedHealthCheck}
               onExportRoom={() => void handleExportProjectVariant('room')}
               onExportDcut={() => void handleExportProjectVariant('dcut')}
@@ -5385,13 +5468,8 @@ export function App(): React.ReactElement {
                   // ignore malformed room json
                 }
               }}
-              onImportAudioToTimeline={async (filePath) => {
-                const imported = await importFiles([filePath])
-                if (imported.length > 0) {
-                  appendAssetToTimeline(imported[0])
-                  selectSubMode('mode-edit-timeline')
-                }
-              }}
+              onOpenVoiceStudio={() => selectSubMode('mode-voice')}
+              onImportAudioToTimeline={importAudioToTimeline}
             />
           </Suspense>
         )}
@@ -5570,6 +5648,8 @@ export function App(): React.ReactElement {
             totalDur,
             selectedClip,
             selectedClipCount: selectedClipIds.size,
+            selectedClipIds,
+            onOpenTimelineGenerative: editOnlyMode ? undefined : openTimelineGenerative,
             grade,
             scopeMode,
             showInspectorCaptions,
@@ -6124,6 +6204,7 @@ export function App(): React.ReactElement {
         timeStyle={timeStyle}
         uiDensity={uiDensity}
         editOnlyMode={editOnlyMode}
+        exportJobs={exportJobs}
         defaultStartInEdit={defaultStartInEdit}
         autoSaveEnabled={autoSaveEnabled}
         hideMagic={hideMagic}

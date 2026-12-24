@@ -1184,6 +1184,12 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
     const auto ana_j = nlohmann::json::parse(r_ana["content"][0]["text"].get<std::string>());
     check("MCP_TOOLS.analyze_media", !r_ana.value("isError", true) && ana_j.contains("best_moments"));
 
+    const fs::path corrupt_tr_cache = utf8_to_path(ai_cache_root()) / "Transcripts" / (fnv1a_cache_key(synth_mp4) + ".json");
+    fs::create_directories(corrupt_tr_cache.parent_path(), ec);
+    {
+        std::ofstream corrupt(corrupt_tr_cache, std::ios::binary | std::ios::trunc);
+        corrupt << "null";
+    }
     const auto r_tr = rpc_tool("get_transcript", {{"asset_id", asset_id}, {"words", true}});
     const auto tr_j = nlohmann::json::parse(r_tr["content"][0]["text"].get<std::string>());
     check("MCP_TOOLS.get_transcript", tr_j.value("status", "") == "ready" && tr_j["sentences"].size() == 2);
@@ -1194,11 +1200,22 @@ void test_mcp_server_44_tools_and_sandbox(WgpuCompositor& gpu) {
           r_look["content"][0].value("mimeType", "") == "image/jpeg" &&
           r_look["content"][0].value("data", "").size() > 500);
 
+    const auto r_cached_rich = rpc_tool("list_media", {});
+    const auto cached_rich_j = nlohmann::json::parse(r_cached_rich["content"][0]["text"].get<std::string>());
+    bool cached_speech_visible = false;
+    for (const auto& item : cached_rich_j) {
+        if (item.value("id", "") == asset_id) {
+            cached_speech_visible = item.value("speech", false) && item.value("says", "").find("Hello DirectCut") != std::string::npos;
+        }
+    }
     const auto r_note = rpc_tool("note_media", {{"asset_id", asset_id}, {"notes", "0-3s vibrant rainbow test pattern"}});
+    const auto r_notes_list = rpc_tool("list_media", {});
+    const auto notes_list_j = nlohmann::json::parse(r_notes_list["content"][0]["text"].get<std::string>());
+    const bool note_visible = notes_list_j.dump().find("vibrant rainbow test pattern") != std::string::npos;
     const auto r_search = rpc_tool("search_media", {{"shows", "rainbow"}, {"said", "DirectCut"}});
     const auto search_j = nlohmann::json::parse(r_search["content"][0]["text"].get<std::string>());
     check("MCP_TOOLS.note_and_search",
-          !r_note.value("isError", true) && search_j["found"].size() == 1);
+          !r_note.value("isError", true) && cached_speech_visible && note_visible && search_j["found"].size() == 1);
 
     // 4. Perform a multi-step edit sequence (recording exact Undo count) then undo all the way back to 0 clips!
     int edit_steps = 0;
@@ -3464,6 +3481,7 @@ void test_wave2_perf_and_safety_suite(WgpuCompositor& gpu) {
         const std::string mp4_str = path_to_generic_utf8(tmp_mp4);
         bool ok = generate_synthetic_test_mp4(mp4_str, 640, 360, 30.0, 1.0, 440.0);
         size_t cache_b = 0;
+        size_t seeks_after_initial = 0;
         bool same_ptr = false;
         double rev_avg_ms = 0.0;
         if (ok) {
@@ -3486,6 +3504,7 @@ void test_wave2_perf_and_safety_suite(WgpuCompositor& gpu) {
                 }
                 rev_avg_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / std::max(1, decoded_rev);
                 cache_b = dec.cached_bytes();
+                seeks_after_initial = dec.seek_count();
                 if (ok && dec.decode_at_shared(0.90 - 4 * (1.0 / 30.0), f_mid2)) {
                     same_ptr = (f_mid1 && f_mid2 && f_mid1.get() == f_mid2.get());
                 }
@@ -3493,9 +3512,9 @@ void test_wave2_perf_and_safety_suite(WgpuCompositor& gpu) {
             std::error_code ec;
             fs::remove(tmp_mp4, ec);
         }
-        check("PERF_DECODER.reverse_gop_cache_and_shared_zero_copy", ok && cache_b > 0 && same_ptr,
+        check("PERF_DECODER.reverse_gop_cache_and_shared_zero_copy", ok && cache_b > 0 && cache_b <= 512ULL * 1024ULL * 1024ULL && same_ptr && seeks_after_initial > 0 && seeks_after_initial <= 2,
               "cache_bytes=" + std::to_string(cache_b) + " zero_copy_ptr=" + std::string(same_ptr ? "true" : "false") +
-              " rev_avg_ms=" + std::to_string(rev_avg_ms));
+              " rev_avg_ms=" + std::to_string(rev_avg_ms) + " seeks=" + std::to_string(seeks_after_initial));
     }
 
     // 4. MCP Draft LRU cap (32) + fast compression_level=1 PNG encode.
@@ -9868,6 +9887,8 @@ int run_bench_4k60(WgpuCompositor& gpu, bool allow_no_gpu) {
     ScrubCache::build(mp4_1080, scrub_1080, 12.0f, 1280);
 
     bool rev1080_hw = false;
+    size_t rev1080_seeks = 0;
+    size_t rev1080_cache_bytes = 0;
     std::vector<double> rev1080_ms;
     {
         VideoDecoderStream dec;
@@ -9880,12 +9901,16 @@ int run_bench_4k60(WgpuCompositor& gpu, bool allow_no_gpu) {
                 dec.decode_at(ts_sec, vf);
                 rev1080_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             }
+            rev1080_seeks = dec.seek_count();
+            rev1080_cache_bytes = dec.cached_bytes();
         }
     }
     if (rev1080_ms.empty()) rev1080_ms.push_back(0.0);
     auto [r1080_avg, r1080_p50, r1080_p95, r1080_fps] = stats_from_ms(rev1080_ms);
 
     bool rev4k_hw = false;
+    size_t rev4k_seeks = 0;
+    size_t rev4k_cache_bytes = 0;
     std::vector<double> rev4k_ms;
     {
         VideoDecoderStream dec;
@@ -9898,6 +9923,8 @@ int run_bench_4k60(WgpuCompositor& gpu, bool allow_no_gpu) {
                 dec.decode_at(ts_sec, vf);
                 rev4k_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             }
+            rev4k_seeks = dec.seek_count();
+            rev4k_cache_bytes = dec.cached_bytes();
         }
     }
     if (rev4k_ms.empty()) rev4k_ms.push_back(0.0);
@@ -10048,8 +10075,10 @@ int run_bench_4k60(WgpuCompositor& gpu, bool allow_no_gpu) {
               << "    1080p Preview: avg=" << st1080_avg << " ms  p50=" << st1080_p50 << " ms  p95=" << st1080_p95 << " ms  fps=" << st1080_fps
               << "  60fps_target=" << (st1080_fps >= 60.0 ? "MET" : "BELOW_60FPS") << "\n"
               << "[3] Reverse Decode Throughput:\n"
-              << "    1080p H.264 reverse decode_at (" << (rev1080_hw ? "D3D11VA" : "CPU") << "): avg=" << r1080_avg << " ms  p50=" << r1080_p50 << " ms  p95=" << r1080_p95 << " ms  fps=" << r1080_fps << "\n"
-              << "    4K    H.264 reverse decode_at (" << (rev4k_hw ? "D3D11VA" : "CPU") << "): avg=" << r4k_avg << " ms  p50=" << r4k_p50 << " ms  p95=" << r4k_p95 << " ms  fps=" << r4k_fps << "\n"
+              << "    1080p H.264 reverse decode_at (" << (rev1080_hw ? "D3D11VA" : "CPU") << "): avg=" << r1080_avg << " ms  p50=" << r1080_p50 << " ms  p95=" << r1080_p95 << " ms  fps=" << r1080_fps
+              << "  seeks=" << rev1080_seeks << "  cache_bytes=" << rev1080_cache_bytes << "\n"
+              << "    4K    H.264 reverse decode_at (" << (rev4k_hw ? "D3D11VA" : "CPU") << "): avg=" << r4k_avg << " ms  p50=" << r4k_p50 << " ms  p95=" << r4k_p95 << " ms  fps=" << r4k_fps
+              << "  seeks=" << rev4k_seeks << "  cache_bytes=" << rev4k_cache_bytes << "\n"
               << "    12fps ScrubCache mmap reverse: avg=" << sc_avg << " ms  p50=" << sc_p50 << " ms  p95=" << sc_p95 << " ms  fps=" << sc_fps
               << "  60fps_target=" << (sc_fps >= 60.0 ? "MET" : "BELOW_60FPS") << "\n"
               << "[4] Timeline & Caption Binary Index (400 overrides x 1,000 queries):\n"
@@ -10072,8 +10101,8 @@ int run_bench_4k60(WgpuCompositor& gpu, bool allow_no_gpu) {
         {"preview_staging_ring_ms", std::round(st1080_avg * 100.0) / 100.0},
         {"staging_ring_4k", {{"avg_ms", std::round(st4k_avg * 100.0) / 100.0}, {"p50_ms", std::round(st4k_p50 * 100.0) / 100.0}, {"p95_ms", std::round(st4k_p95 * 100.0) / 100.0}, {"fps", std::round(st4k_fps * 100.0) / 100.0}, {"reuses", staging_reuses_delta}, {"meets_60fps", st4k_fps >= 60.0}}},
         {"staging_ring_1080p", {{"avg_ms", std::round(st1080_avg * 100.0) / 100.0}, {"p50_ms", std::round(st1080_p50 * 100.0) / 100.0}, {"p95_ms", std::round(st1080_p95 * 100.0) / 100.0}, {"fps", std::round(st1080_fps * 100.0) / 100.0}, {"meets_60fps", st1080_fps >= 60.0}}},
-        {"reverse_decode_1080p", {{"hw", rev1080_hw}, {"avg_ms", std::round(r1080_avg * 100.0) / 100.0}, {"p50_ms", std::round(r1080_p50 * 100.0) / 100.0}, {"p95_ms", std::round(r1080_p95 * 100.0) / 100.0}, {"fps", std::round(r1080_fps * 100.0) / 100.0}}},
-        {"reverse_decode_4k", {{"hw", rev4k_hw}, {"avg_ms", std::round(r4k_avg * 100.0) / 100.0}, {"p50_ms", std::round(r4k_p50 * 100.0) / 100.0}, {"p95_ms", std::round(r4k_p95 * 100.0) / 100.0}, {"fps", std::round(r4k_fps * 100.0) / 100.0}}},
+        {"reverse_decode_1080p", {{"hw", rev1080_hw}, {"avg_ms", std::round(r1080_avg * 100.0) / 100.0}, {"p50_ms", std::round(r1080_p50 * 100.0) / 100.0}, {"p95_ms", std::round(r1080_p95 * 100.0) / 100.0}, {"fps", std::round(r1080_fps * 100.0) / 100.0}, {"seek_count", rev1080_seeks}, {"cache_bytes", rev1080_cache_bytes}}},
+        {"reverse_decode_4k", {{"hw", rev4k_hw}, {"avg_ms", std::round(r4k_avg * 100.0) / 100.0}, {"p50_ms", std::round(r4k_p50 * 100.0) / 100.0}, {"p95_ms", std::round(r4k_p95 * 100.0) / 100.0}, {"fps", std::round(r4k_fps * 100.0) / 100.0}, {"seek_count", rev4k_seeks}, {"cache_bytes", rev4k_cache_bytes}}},
         {"reverse_scrub_mmap", {{"avg_ms", std::round(sc_avg * 100.0) / 100.0}, {"p50_ms", std::round(sc_p50 * 100.0) / 100.0}, {"p95_ms", std::round(sc_p95 * 100.0) / 100.0}, {"fps", std::round(sc_fps * 100.0) / 100.0}, {"meets_60fps", sc_fps >= 60.0}}},
         {"caption_index", {{"sorted_ms", std::round(cap_bin_ms * 100.0) / 100.0}, {"unsorted_ms", std::round(cap_unsorted_ms * 100.0) / 100.0}, {"speedup_x", std::round((cap_bin_ms > 0.0 ? (cap_unsorted_ms / cap_bin_ms) : 0.0) * 100.0) / 100.0}}},
         {"gpu_static_cache_4k", {{"avg_ms", std::round(tc4k_avg * 100.0) / 100.0}, {"p50_ms", std::round(tc4k_p50 * 100.0) / 100.0}, {"p95_ms", std::round(tc4k_p95 * 100.0) / 100.0}, {"fps", std::round(tc4k_fps * 100.0) / 100.0}, {"hits", gpu_hits_delta}, {"uploads", gpu_ups_delta}}},

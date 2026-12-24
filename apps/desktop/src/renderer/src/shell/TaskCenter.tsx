@@ -7,6 +7,14 @@ import type { DownloadTask } from '../../../shared/telaEngineTypes'
 import { StudioIcon } from '../components/Icons'
 import type { AppLanguage } from '../i18n'
 import type { RenderJob } from '../studio/studioTypes'
+import {
+  buildTaskCenterSummary,
+  filterTaskCenterItems,
+  type TaskCenterAction,
+  type TaskCenterFilter,
+  type TaskCenterItem,
+  type TaskCenterSettingsTarget
+} from './taskCenterModel'
 
 export interface TaskCenterProps {
   language: AppLanguage
@@ -25,15 +33,37 @@ export interface TaskCenterProps {
   onCancelDownload: (id: string) => void
   onPauseAllDownloads?: () => void
   onResumeAllDownloads?: () => void
+  onLocateTask?: (item: TaskCenterItem) => void
+  onOpenTaskSettings?: (item: TaskCenterItem, target: TaskCenterSettingsTarget) => void
 }
 
-type TaskFilterTab = 'all' | 'render' | 'export' | 'download'
+function actionLabel(action: TaskCenterAction, item: TaskCenterItem, zh: boolean): string {
+  if (action === 'cancel') return zh ? '取消' : 'Cancel'
+  if (action === 'pause') return zh ? '暂停' : 'Pause'
+  if (action === 'resume') return zh ? '继续' : 'Resume'
+  if (action === 'retry') return zh ? '重试' : 'Retry'
+  if (action === 'reveal') return zh ? '定位文件' : 'Reveal File'
+  if (action === 'open-engine') return zh ? '打开引擎设置' : 'Engine Settings'
+  if (action === 'open-model') return zh ? '打开模型管理' : 'Model Manager'
+  if (action === 'open-storage') return zh ? '检查下载与存储' : 'Downloads & Storage'
+  if (action === 'open-providers') return zh ? '检查算力通道' : 'Provider Settings'
+  if (item.kind === 'render') return zh ? '查看镜头' : 'View Shot'
+  if (item.kind === 'export') return zh ? '回到交付检查' : 'Review Delivery'
+  return item.job.kind === 'local_ai_model' || item.job.id.startsWith('local_model:')
+    ? zh
+      ? '查看模型'
+      : 'View Model'
+    : zh
+      ? '查看下载'
+      : 'View Download'
+}
 
-function formatSpeed(bps: number): string {
-  if (!Number.isFinite(bps) || bps <= 0) return ''
-  if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(1)} MB/s`
-  if (bps >= 1024) return `${(bps / 1024).toFixed(0)} KB/s`
-  return `${Math.round(bps)} B/s`
+function settingsTargetForAction(action: TaskCenterAction): TaskCenterSettingsTarget | null {
+  if (action === 'open-engine') return 'engine'
+  if (action === 'open-model') return 'model'
+  if (action === 'open-storage') return 'storage'
+  if (action === 'open-providers') return 'providers'
+  return null
 }
 
 export const TaskCenter: React.FC<TaskCenterProps> = ({
@@ -52,10 +82,12 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
   onResumeDownload,
   onCancelDownload,
   onPauseAllDownloads,
-  onResumeAllDownloads
+  onResumeAllDownloads,
+  onLocateTask,
+  onOpenTaskSettings
 }) => {
   const zh = language === 'zh-CN'
-  const [filter, setFilter] = useState<TaskFilterTab>('all')
+  const [filter, setFilter] = useState<TaskCenterFilter>('all')
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -67,13 +99,25 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
       if (target.closest('[data-testid="statusbar-task-center"]')) return
       onClose()
     }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
     window.addEventListener('mousedown', onMouseDown)
-    return () => window.removeEventListener('mousedown', onMouseDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
   }, [open, onClose])
+
+  const summary = buildTaskCenterSummary({ language, renderJobs, exportJobs, downloadTasks })
+  const visibleItems = filterTaskCenterItems(summary.items, filter)
 
   if (!open) return null
 
-  const totalCount = renderJobs.length + exportJobs.length + downloadTasks.length
   const hasFinishedExports = exportJobs.some((j) => j.status === 'done' || j.status === 'failed' || j.status === 'cancelled')
   const hasFinishedDownloads = downloadTasks.some(
     (t) => t.state === 'completed' || t.state === 'failed' || t.state === 'cancelled'
@@ -81,13 +125,42 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
   const hasPausableDownloads = downloadTasks.some((t) => t.state === 'downloading' || t.state === 'queued')
   const hasResumableDownloads = downloadTasks.some((t) => t.state === 'paused' || t.state === 'failed')
 
-  const showRender = filter === 'all' || filter === 'render'
-  const showExport = filter === 'all' || filter === 'export'
-  const showDownload = filter === 'all' || filter === 'download'
+  const runAction = (item: TaskCenterItem, action: TaskCenterAction): void => {
+    if (action === 'cancel') {
+      if (item.kind === 'render') onCancelRenderJob(item.job.jobId)
+      else if (item.kind === 'export') onCancelExportJob(item.job.jobId)
+      else onCancelDownload(item.job.id)
+      return
+    }
+    if (item.kind === 'download' && action === 'pause') {
+      onPauseDownload(item.job.id)
+      return
+    }
+    if (item.kind === 'download' && (action === 'resume' || action === 'retry')) {
+      onResumeDownload(item.job.id)
+      return
+    }
+    if (action === 'reveal') {
+      const path = item.kind === 'download' ? item.job.targetPath : item.kind === 'export' ? item.job.outputPath : ''
+      if (path) onShowExportInFolder(path)
+      return
+    }
+    if (action === 'locate') {
+      onLocateTask?.(item)
+      onClose()
+      return
+    }
+    const target = settingsTargetForAction(action)
+    if (target) {
+      onOpenTaskSettings?.(item, target)
+      onClose()
+    }
+  }
 
   return (
     <div
       ref={panelRef}
+      id="task-center-popover"
       className="dc-popover dc-task-center"
       role="region"
       aria-label={zh ? '任务中心' : 'Task Center'}
@@ -96,8 +169,13 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
       <div className="dc-popover-head">
         <span className="dc-popover-title">
           <StudioIcon name="layers" size={13} />
-          <span>{zh ? '统一任务中心' : 'Task Center'}</span>
-          <span className="dc-popover-count mono">{totalCount}</span>
+          <span>{zh ? '任务中心' : 'Task Center'}</span>
+          <span className="dc-popover-count mono">{summary.counts.all}</span>
+          {summary.attentionCount > 0 && (
+            <span className="dc-task-attention-label" data-testid="task-center-attention">
+              {zh ? `${summary.attentionCount} 项待处理` : `${summary.attentionCount} need attention`}
+            </span>
+          )}
         </span>
         <div className="dc-popover-head-actions">
           {hasPausableDownloads && onPauseAllDownloads && (
@@ -119,10 +197,10 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
                 if (hasFinishedDownloads) onClearFinishedDownloads?.()
               }}
             >
-              {zh ? '清除已完成' : 'Clear Done'}
+              {zh ? '清理已结束' : 'Clear Finished'}
             </button>
           )}
-          <button type="button" className="tool-btn" onClick={onClose}>
+          <button type="button" className="tool-btn" onClick={onClose} aria-label={zh ? '关闭任务中心' : 'Close Task Center'}>
             ×
           </button>
         </div>
@@ -131,161 +209,109 @@ export const TaskCenter: React.FC<TaskCenterProps> = ({
       <div className="dc-task-tabs" role="tablist">
         {(
           [
-            { id: 'all', label: zh ? '全部' : 'All', count: totalCount },
-            { id: 'render', label: zh ? '渲染/超分' : 'Render', count: renderJobs.length },
-            { id: 'export', label: zh ? '成片导出' : 'Export', count: exportJobs.length },
-            { id: 'download', label: zh ? '引擎/模型' : 'Downloads', count: downloadTasks.length }
-          ] as Array<{ id: TaskFilterTab; label: string; count: number }>
-        ).map((t) => (
+            { id: 'all', label: zh ? '全部' : 'All' },
+            { id: 'render', label: zh ? 'AI 镜头' : 'AI Shots' },
+            { id: 'export', label: zh ? '成片导出' : 'Exports' },
+            { id: 'download', label: zh ? '引擎与模型' : 'Downloads' }
+          ] as Array<{ id: TaskCenterFilter; label: string }>
+        ).map((tab) => (
           <button
-            key={t.id}
+            key={tab.id}
             type="button"
             role="tab"
-            aria-selected={filter === t.id}
-            className={`dc-task-tab ${filter === t.id ? 'active' : ''}`}
-            onClick={() => setFilter(t.id)}
+            aria-selected={filter === tab.id}
+            data-testid={`task-filter-${tab.id}`}
+            className={`dc-task-tab ${filter === tab.id ? 'active' : ''}`}
+            onClick={() => setFilter(tab.id)}
           >
-            <span>{t.label}</span>
-            {t.count > 0 && <span className="mono dc-task-tab-badge">{t.count}</span>}
+            <span>{tab.label}</span>
+            <span className="mono dc-task-tab-badge">{summary.counts[tab.id]}</span>
           </button>
         ))}
       </div>
 
-      <div className="dc-popover-body">
-        {totalCount === 0 ? (
-          <div className="dc-popover-empty">
-            {zh ? '当前无进行中或历史后台任务' : 'No active or recent background tasks'}
+      <div className="dc-popover-body" data-testid="task-center-list">
+        {summary.counts.all === 0 ? (
+          <div className="dc-popover-empty" data-testid="task-center-empty">
+            {zh ? '暂无后台任务。生成、导出和下载后会在这里集中显示。' : 'No background tasks yet. AI generation, exports, and downloads will appear here.'}
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="dc-popover-empty dc-task-filter-empty" data-testid="task-center-filter-empty">
+            <span>{zh ? '这个分类暂时没有任务，其他分类的记录仍然保留。' : 'No tasks in this category. Records in other categories are preserved.'}</span>
+            <button type="button" className="tool-btn" data-testid="task-center-show-all" onClick={() => setFilter('all')}>
+              {zh ? '查看全部任务' : 'Show All Tasks'}
+            </button>
           </div>
         ) : (
-          <>
-            {showExport &&
-              exportJobs.map((job) => {
-                const active = job.status === 'running' || job.status === 'queued'
-                const pct = Math.max(0, Math.min(100, Math.round(job.progress ?? 0)))
-                return (
-                  <div key={`exp-${job.jobId}`} className="dc-task-row">
-                    <div className="dc-task-row-top">
-                      <span className="dc-task-kind-tag kind-export">{zh ? '导出' : 'EXP'}</span>
-                      <span className="dc-task-name" title={job.outputPath || job.filename}>
-                        {job.filename}
-                      </span>
-                      <span className="dc-task-status mono">
-                        {active ? `${pct}%` : job.status}
-                      </span>
-                    </div>
-                    {active && (
-                      <div className="dc-task-progress">
-                        <div className="dc-task-progress-fill" style={{ width: `${Math.max(4, pct)}%` }} />
-                      </div>
-                    )}
-                    <div className="dc-task-row-foot">
-                      <span className="dc-task-meta mono">
-                        {job.width}×{job.height} · {job.format.toUpperCase()}
-                        {job.error ? ` · ${job.error}` : ''}
-                      </span>
-                      <div className="dc-task-actions">
-                        {active && (
-                          <button type="button" className="tool-btn" onClick={() => onCancelExportJob(job.jobId)}>
-                            {zh ? '取消' : 'Cancel'}
-                          </button>
-                        )}
-                        {job.status === 'done' && job.outputPath && (
-                          <button
-                            type="button"
-                            className="tool-btn"
-                            onClick={() => onShowExportInFolder(job.outputPath)}
-                          >
-                            {zh ? '定位' : 'Reveal'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
+          visibleItems.map((item) => (
+            <article
+              key={item.key}
+              className={`dc-task-row is-${item.tone}`}
+              data-task-key={item.key}
+              data-task-kind={item.kind}
+              data-task-attention={item.attention ? 'true' : 'false'}
+            >
+              <div className="dc-task-row-top">
+                <span className={`dc-task-kind-tag kind-${item.kind}`}>
+                  {item.kind === 'export' ? (zh ? '导出' : 'EXP') : item.kind === 'render' ? (zh ? 'AI 镜头' : 'AI') : zh ? '下载' : 'DL'}
+                </span>
+                <span className="dc-task-name" title={item.title}>
+                  {item.title}
+                </span>
+                <span className={`dc-task-status is-${item.tone}`}>
+                  {item.statusLabel}{item.progressPct !== null ? ` · ${item.progressPct}%` : ''}
+                </span>
+              </div>
+              {item.progressPct !== null && (
+                <div
+                  className="dc-task-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={item.progressPct}
+                >
+                  <div className="dc-task-progress-fill" style={{ width: `${Math.max(3, item.progressPct)}%` }} />
+                </div>
+              )}
+              {item.meta.length > 0 && (
+                <div className="dc-task-meta" title={item.meta.join(' · ')}>
+                  {item.meta.join(' · ')}
+                </div>
+              )}
+              {item.failure && (
+                <div className="dc-task-failure" data-task-failure={item.key}>
+                  <div className="dc-task-failure-title">
+                    <StudioIcon name="alert" size={12} />
+                    <span>{item.failure.title}</span>
                   </div>
-                )
-              })}
-
-            {showRender &&
-              renderJobs.map((job) => {
-                const active = job.status === 'running' || job.status === 'queued'
-                return (
-                  <div key={`ren-${job.jobId}`} className="dc-task-row">
-                    <div className="dc-task-row-top">
-                      <span className="dc-task-kind-tag kind-render">{zh ? '制片' : 'AI'}</span>
-                      <span className="dc-task-name" title={job.label || job.jobId}>
-                        {job.label || `${job.shotId} · ${job.tier}`}
-                      </span>
-                      <span className="dc-task-status mono">{job.status}</span>
-                    </div>
-                    <div className="dc-task-row-foot">
-                      <span className="dc-task-meta mono">
-                        {job.wallSec > 0 ? `${job.wallSec.toFixed(1)}s` : job.tier}
-                        {job.error ? ` · ${job.error}` : ''}
-                      </span>
-                      <div className="dc-task-actions">
-                        {active && (
-                          <button type="button" className="tool-btn" onClick={() => onCancelRenderJob(job.jobId)}>
-                            {zh ? '取消' : 'Cancel'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-
-            {showDownload &&
-              downloadTasks.map((task) => {
-                const isRunning = task.state === 'downloading' || task.state === 'queued' || task.state === 'verifying' || task.state === 'extracting'
-                const isPaused = task.state === 'paused'
-                const pct = Math.max(0, Math.min(100, Math.round((task.progress ?? 0) * 100)))
-                return (
-                  <div key={`dl-${task.id}`} className="dc-task-row">
-                    <div className="dc-task-row-top">
-                      <span className="dc-task-kind-tag kind-download">{zh ? '下载' : 'DL'}</span>
-                      <span className="dc-task-name" title={task.label || task.filename}>
-                        {task.label || task.filename}
-                      </span>
-                      <span className="dc-task-status mono">
-                        {isRunning ? `${pct}%` : task.state}
-                      </span>
-                    </div>
-                    {(isRunning || isPaused) && (
-                      <div className="dc-task-progress">
-                        <div className="dc-task-progress-fill" style={{ width: `${Math.max(3, pct)}%` }} />
-                      </div>
-                    )}
-                    <div className="dc-task-row-foot">
-                      <span className="dc-task-meta mono">
-                        {formatSpeed(task.speedBytesPerSec) || task.filename}
-                        {task.errorMessage ? ` · ${task.errorMessage}` : ''}
-                      </span>
-                      <div className="dc-task-actions">
-                        {(task.state === 'downloading' || task.state === 'queued') && (
-                          <button type="button" className="tool-btn" onClick={() => onPauseDownload(task.id)}>
-                            {zh ? '暂停' : 'Pause'}
-                          </button>
-                        )}
-                        {(isPaused || task.state === 'failed') && (
-                          <button type="button" className="tool-btn" onClick={() => onResumeDownload(task.id)}>
-                            {task.state === 'failed' ? (zh ? '重试' : 'Retry') : zh ? '继续' : 'Resume'}
-                          </button>
-                        )}
-                        {(isRunning || isPaused) && (
-                          <button type="button" className="tool-btn" onClick={() => onCancelDownload(task.id)}>
-                            {zh ? '取消' : 'Cancel'}
-                          </button>
-                        )}
-                        {task.state === 'completed' && task.targetPath && (
-                          <button type="button" className="tool-btn" onClick={() => onShowExportInFolder(task.targetPath)}>
-                            {zh ? '定位' : 'Reveal'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-          </>
+                  <div className="dc-task-failure-explanation">{item.failure.explanation}</div>
+                  <details className="dc-task-technical-detail">
+                    <summary>{zh ? '技术详情' : 'Technical Details'}</summary>
+                    <pre>{item.failure.rawDetail}</pre>
+                  </details>
+                </div>
+              )}
+              {item.actions.length > 0 && (
+                <div className="dc-task-actions">
+                  {item.actions.map((action) => {
+                    if (action === 'locate' && !onLocateTask) return null
+                    if (settingsTargetForAction(action) && !onOpenTaskSettings) return null
+                    return (
+                      <button
+                        key={action}
+                        type="button"
+                        className={`tool-btn${action === 'retry' || action.startsWith('open-') ? ' is-task-fix' : ''}`}
+                        data-task-action={action}
+                        onClick={() => runAction(item, action)}
+                      >
+                        {actionLabel(action, item, zh)}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </article>
+          ))
         )}
       </div>
     </div>

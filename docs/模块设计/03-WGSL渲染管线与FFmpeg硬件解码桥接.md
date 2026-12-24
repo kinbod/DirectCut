@@ -17,3 +17,12 @@
 - **`composite_layer.wgsl`**：单 Pass 完成单图层到输出画布的仿射变换（适配画幅 + `scale/x/y`）、`32³ 3D LUT` 硬件三线性调色、`wipe` 擦除裁剪、`opacity`（叠加 `fadeIn/fadeOut` 与 `dissolve/dipToBlack`）与预乘 Alpha `SourceOver` 合成。
 - **不透明遮挡剔除**：自顶向下扫描当前帧图层，遇到首个覆盖全画布且 `opacity >= 0.999` 的不透明图层立即截断，跳过下层解码与 GPU 计算。
 - **预览与导出单源一致**：预览封顶 1080p，通过零拷贝 `SharedArrayBuffer` / Electron `sharedTexture` 直送 `<canvas>`；导出以完整分辨率（最高 4K）进入 `NVENC / QSV / AMF / MF` 硬编码器。
+
+
+## 4. 顺序倒放 GOP 缓存预算与可观测性（2026-12-24）
+
+- `VideoDecoderStream` 的进程级 GOP 缓存硬上限由 192 MiB 调整为 **512 MiB**，单流 32 帧上限、全局计数回收、后台前组预取与共享不可变帧语义保持不变。
+- 该预算减少 4K RGBA 顺序倒放时因缓存窗口过短产生的重复 seek／GOP 重建；它是按需占用的上限，不是启动预分配。
+- `--bench` 对 1080p／4K 倒放新增 `seek_count` 与 `cache_bytes` 文本及 JSON 输出；既有原生回归同时校验共享指针命中、缓存上限和短倒放 seek 数。
+- 同机三次采样中，4K 倒放中位数由 23.10 提升至 31.26 fps（+35.3%），1080p 中位数由 116.80 提升至 160.77 fps（+37.6%）。p95 尾延迟在负载下仍有波动，后续边界调度优化必须单独测量。
+- 完整实测、构建锁处理与全栈回归见 [64 号报告](../测试/64-DirectCut-倒放GOP缓存提速与全栈回归验收报告.md)。

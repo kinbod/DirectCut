@@ -1,7 +1,7 @@
 // Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { StudioIcon } from '../../components/Icons'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import type { ForensicAuditReport, ForensicRepairLoopResult } from '../../../../shared/forensicQaTypes'
@@ -24,6 +24,16 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
   const [report, setReport] = useState<ForensicAuditReport | null>(null)
   const [loopResult, setLoopResult] = useState<ForensicRepairLoopResult | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
+
+  useEffect(() => {
+    setTargetPath(defaultPath)
+  }, [defaultPath])
+
+  useEffect(() => {
+    setReport(null)
+    setLoopResult(null)
+    setErrorMsg('')
+  }, [targetPath, targetScore])
 
   const callTool = async <T,>(args: Record<string, unknown>): Promise<{ ok: boolean; data?: T; error?: string }> => {
     const dcFn = window.directCut?.callMcpTool
@@ -66,6 +76,10 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
       setReport(res.data)
       setLoopResult(null)
       onNotify?.(t('forensicAuditDone', { score: res.data.score }))
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      setErrorMsg(msg)
+      onNotify?.(msg, true)
     } finally {
       setBusy(null)
     }
@@ -76,6 +90,12 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
     if (!p) {
       setErrorMsg(t('forensicPathRequired'))
       onNotify?.(t('forensicPathRequired'), true)
+      return
+    }
+    if (!dryRun && !loopResult?.dryRun) {
+      const msg = t('forensicLiveRequiresPreview')
+      setErrorMsg(msg)
+      onNotify?.(msg, true)
       return
     }
     setBusy(dryRun ? 'dryrun' : 'repair')
@@ -100,6 +120,10 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
           ? t('forensicDryRunDone', { count: res.data.rounds[0]?.executed.length ?? 0 })
           : t('forensicRepairDone', { before: res.data.initialScore, after: res.data.finalScore })
       )
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error)
+      setErrorMsg(msg)
+      onNotify?.(msg, true)
     } finally {
       setBusy(null)
     }
@@ -148,6 +172,7 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
           data-testid="forensic-path-input"
           className="music-input mono"
           style={{ flex: '1 1 220px', minWidth: 160 }}
+          disabled={busy !== null}
           value={targetPath}
           placeholder={t('forensicPathPlaceholder')}
           onChange={(e) => setTargetPath(e.target.value)}
@@ -159,6 +184,7 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
             data-testid="forensic-target-score-input"
             min={50}
             max={100}
+            disabled={busy !== null}
             value={targetScore}
             onChange={(e) => setTargetScore(Math.max(50, Math.min(100, Number(e.target.value) || 95)))}
             style={{ width: 52, padding: '3px 5px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-input)', color: 'var(--text)' }}
@@ -191,7 +217,8 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
           type="button"
           className="btn btn-xs"
           data-testid="forensic-repair-btn"
-          disabled={busy !== null}
+          disabled={busy !== null || !loopResult?.dryRun}
+          title={t('forensicLiveRequiresPreview')}
           onClick={() => void handleLoop(false)}
         >
           <StudioIcon name="spark" size={11} />
@@ -266,17 +293,44 @@ export const ForensicQaPanel: React.FC<ForensicQaPanelProps> = ({
       {loopResult && (
         <div
           data-testid="forensic-loop-summary"
-          style={{
-            fontSize: 11,
-            padding: '6px 8px',
-            borderRadius: 6,
-            border: '1px solid var(--border)',
-            color: loopResult.converged ? 'var(--green)' : 'var(--text-dim)'
-          }}
+          data-dry-run={loopResult.dryRun}
+          data-planned-count={loopResult.rounds[0]?.executed.length ?? 0}
+          className="forensic-loop-summary"
+          style={{ color: loopResult.converged ? 'var(--green)' : 'var(--text-dim)' }}
         >
-          {loopResult.dryRun
-            ? t('forensicDryRunDone', { count: loopResult.rounds[0]?.executed.length ?? 0 })
-            : t('forensicRepairDone', { before: loopResult.initialScore, after: loopResult.finalScore })}
+          <div>
+            {loopResult.dryRun
+              ? t('forensicDryRunDone', { count: loopResult.rounds[0]?.executed.length ?? 0 })
+              : t('forensicRepairDone', { before: loopResult.initialScore, after: loopResult.finalScore })}
+          </div>
+          <div className="forensic-score-compare" data-testid="forensic-score-compare">
+            <span>{t('forensicScoreBefore')}: {loopResult.initialScore}</span>
+            <span aria-hidden="true">→</span>
+            <span>{t('forensicScoreAfter')}: {loopResult.finalScore}</span>
+          </div>
+          <div className="forensic-loop-note">
+            {loopResult.dryRun ? t('forensicDryRunScoreNote') : t('forensicLiveResultNote')}
+          </div>
+          {(loopResult.rounds[0]?.executed.length ?? 0) > 0 && (
+            <div className="forensic-action-list" data-testid="forensic-preview-list">
+              {loopResult.rounds[0]?.executed.map((action, index) => (
+                <div className="forensic-action-row" data-testid="forensic-preview-item" key={`${action.prescriptionId}-${index}`} title={action.reason || action.code}>
+                  <span className="mono">{action.code}</span>
+                  <span className="mono">{action.toolName}</span>
+                  <span>
+                    {loopResult.dryRun
+                      ? t('forensicPreviewOnly')
+                      : action.ok
+                        ? t('forensicExecuted')
+                        : t('forensicSkipped')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {!loopResult.dryRun && loopResult.remainingPrescriptions.length > 0 && (
+            <div className="forensic-loop-note">{t('forensicRemainingItems', { count: loopResult.remainingPrescriptions.length })}</div>
+          )}
         </div>
       )}
     </section>

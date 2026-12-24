@@ -325,6 +325,7 @@ void McpHttpServer::handle_client(intptr_t client_fd) {
 
     const std::string draft_tok = extract_draft_query(path);
     McpEngine::DispatchOptions dispatch_opts;
+    dispatch_opts.prefer_serialized_response = true;
     dispatch_opts.groups_query = extract_query_param(path, "groups");
     const std::string inc_a = to_lower_str(trim_ws(extract_query_param(path, "include_aliases")));
     dispatch_opts.include_aliases = (inc_a == "1" || inc_a == "true" || inc_a == "yes");
@@ -360,7 +361,7 @@ void McpHttpServer::handle_client(intptr_t client_fd) {
 
     std::vector<std::pair<std::string, std::string>> resp_headers = {{"Content-Type", "application/json"}};
     if (!session.empty()) resp_headers.push_back({"Mcp-Session-Id", session});
-    send_http(fd, "200 OK", dispatch.response.dump(), resp_headers);
+    send_http(fd, "200 OK", dispatch.serialized_response.empty() ? dispatch.response.dump() : std::move(dispatch.serialized_response), resp_headers);
     close_sock(fd);
 }
 

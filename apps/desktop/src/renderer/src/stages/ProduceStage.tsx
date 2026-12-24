@@ -13,6 +13,8 @@ import { DirectorPresetDrawer } from '../studio/components/DirectorPresetDrawer'
 import { MonitorStage } from '../studio/components/MonitorStage'
 import { ShotInspector } from '../studio/components/ShotInspector'
 import { StoryboardDock } from '../studio/components/StoryboardDock'
+import { CreationWorkflowBar } from '../studio/components/CreationWorkflowBar'
+import { CreationBatchBar } from '../studio/components/CreationBatchBar'
 import { appendPresetSnippet } from '../studio/directorPresets'
 import {
   IMAGE_ASPECT_RATIOS,
@@ -37,6 +39,9 @@ export interface ProduceStageProps {
   onOpenTelaSettings: () => void
   onOpenModelDownload?: (packId?: string) => void
   onOpenHealthCheck: () => void
+  timelineShotCount?: number
+  checkedShotIds: string[]
+  onCheckedShotIdsChange: React.Dispatch<React.SetStateAction<string[]>>
   onPushShotsToTimeline: (opts: { scope: 'current' | 'selected' | 'all'; shotIds?: string[] }) => Promise<void>
   onNotify: (msg: string, err?: boolean) => void
 }
@@ -69,6 +74,9 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   onOpenTelaSettings,
   onOpenModelDownload,
   onOpenHealthCheck,
+  timelineShotCount = 0,
+  checkedShotIds,
+  onCheckedShotIdsChange,
   onPushShotsToTimeline,
   onNotify
 }) => {
@@ -82,8 +90,16 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
   const [showPresetStrip, setShowPresetStrip] = useState(false)
   const [pushMenuOpen, setPushMenuOpen] = useState(false)
   const [pushBusy, setPushBusy] = useState(false)
-  const [checkedShotIds, setCheckedShotIds] = useState<string[]>([])
+  const setCheckedShotIds = onCheckedShotIdsChange
   const pushMenuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const validIds = new Set(studio.shots.map((shot) => shot.id))
+    setCheckedShotIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [studio.shots])
 
   useEffect(() => {
     if (!pushMenuOpen) return
@@ -169,6 +185,17 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
     } finally {
       setPushBusy(false)
     }
+  }
+
+  const runCheckedDraft = (): void => {
+    const shotIds = checkedShotIds.filter((id) => studio.shots.some((shot) => shot.id === id))
+    if (shotIds.length === 0) return
+    void studio.runAction(
+      'batch_render_shots',
+      { shotIds, tier: 'draft', reuseUnchanged: true, wait: false },
+      zh ? `已提交 ${shotIds.length} 个选中镜头；相同输入由执行器复用` : `Queued ${shotIds.length} selected shots; matching inputs are reused by the executor`,
+      false
+    )
   }
 
   return (
@@ -303,6 +330,17 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
         }
       />
 
+      <CreationWorkflowBar
+        lang={language}
+        shots={studio.shots}
+        jobs={studio.jobs}
+        timelineShotCount={timelineShotCount}
+        pushMenuOpen={pushMenuOpen}
+        onOpenScript={() => onNavigateSubMode('mode-adapt')}
+        onOpenStoryboard={() => onNavigateSubMode('mode-canvas')}
+        onOpenPushMenu={() => setPushMenuOpen(true)}
+      />
+
       {studio.showTelaUnconfiguredBanner && (
         <div className="dc-tela-banner">
           <div className="dc-tela-banner-main">
@@ -323,6 +361,19 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
           </div>
         </div>
       )}
+
+      <CreationBatchBar
+        lang={language}
+        shots={studio.shots}
+        selectedShotIds={checkedShotIds}
+        jobs={studio.jobs}
+        telaStatus={studio.telaStatus}
+        busy={pushBusy || studio.busy}
+        onClear={() => setCheckedShotIds([])}
+        onRun={runCheckedDraft}
+        onPush={() => void runPushAction('selected')}
+        onOpenEngineSettings={onOpenTelaSettings}
+      />
 
       {showPresetStrip && (
         <div style={{ padding: '6px 10px', borderBottom: '1px solid var(--stroke)', background: 'var(--panel)' }}>
@@ -492,6 +543,8 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
                 shots={studio.shots}
                 assets={studio.assets}
                 hwStatus={studio.hwStatus}
+                telaStatus={studio.telaStatus}
+                onOpenEngineSettings={onOpenTelaSettings}
                 busy={studio.busy}
                 capabilities={studio.telaStatus?.capabilities ?? null}
                 onOpenModelDownload={onOpenModelDownload}
@@ -520,6 +573,13 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
         lang={language}
         shots={studio.shots}
         selectedShotId={selectedShot?.id || ''}
+        checkedShotIds={checkedShotIds}
+        onToggleCheckedShot={(shotId) =>
+          setCheckedShotIds((prev) => prev.includes(shotId) ? prev.filter((id) => id !== shotId) : [...prev, shotId])
+        }
+        onToggleAllShots={() =>
+          setCheckedShotIds((prev) => prev.length === studio.shots.length ? [] : studio.shots.map((shot) => shot.id))
+        }
         viewMode={studio.uiState?.viewMode || 'storyboard'}
         jobs={studio.jobs}
         busy={studio.busy}
