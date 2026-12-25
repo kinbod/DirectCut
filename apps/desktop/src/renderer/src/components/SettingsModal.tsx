@@ -16,6 +16,7 @@ import type {
   UpdaterStatus
 } from '../../../preload/index.d'
 import type { EngineStatusSnapshot } from '../../../shared/telaEngineTypes'
+import { MCP_SSOT_VERSION } from '../../../shared/mcpGeneratedCatalog'
 import type { UiDensity } from '../shell/stages'
 import { ShortcutEditableGroups, useShortcutBindings } from './ShortcutEditorPanel'
 import { TelaEngineSettingsTabs, type TelaSettingsSubTab } from './TelaEngineSettingsTabs'
@@ -1735,7 +1736,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 600 }}>
-                        DirectCut <span className="mono">v{updater?.currentVersion || '1.5.0'}</span>
+                        DirectCut <span className="mono">v{updater?.currentVersion || MCP_SSOT_VERSION}</span>
                       </div>
                       <div className="settings-hint" style={{ marginTop: 3 }}>
                         {updaterStateLabel(updater)}

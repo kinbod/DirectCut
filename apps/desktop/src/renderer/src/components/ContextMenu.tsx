@@ -12,6 +12,7 @@ export type ContextMenuItem =
       checked?: boolean
       disabled?: boolean
       danger?: boolean
+      testId?: string
       onSelect: () => void
     }
 
@@ -20,9 +21,10 @@ interface ContextMenuProps {
   y: number
   items: ContextMenuItem[]
   onClose: () => void
+  testId?: string
 }
 
-export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }) => {
+export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose, testId }) => {
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
 
@@ -60,6 +62,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
     <div
       ref={menuRef}
       className="ctx-menu"
+      data-testid={testId}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -72,6 +75,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
             key={`${item.label}-${idx}`}
             type="button"
             disabled={item.disabled}
+            data-testid={item.testId}
             className={`ctx-item ${item.danger ? 'danger' : ''}`}
             onClick={() => {
               if (item.disabled) return

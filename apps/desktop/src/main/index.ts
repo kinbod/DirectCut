@@ -31,7 +31,7 @@ import {
 import { createDesktopMcpBridge, type DesktopMcpRendererResponse } from './mcpDesktopBridge'
 import { BRAND_NAME, getBrandEnv, isBrandEnvTrue, isSupportedProjectFilePath } from '../shared/brand'
 import { classifyProjectLoadError, type PreviewBackendLabel } from '../shared/mcpBridgeHelpers'
-import { MCP_SSOT_TOOL_COUNT } from '../shared/mcpGeneratedCatalog'
+import { MCP_SSOT_TOOL_COUNT, MCP_SSOT_VERSION } from '../shared/mcpGeneratedCatalog'
 import { extractMcpToolPayload } from '../shared/magicLoopHelpers'
 import { computeProjectVersionKey, getDesktopVersionStore } from './versionStore'
 import {
@@ -501,7 +501,7 @@ function showAboutDialog(): void {
   const isZh = lang.startsWith('zh')
   const isJa = lang.startsWith('ja')
   const isKo = lang.startsWith('ko')
-  const ver = getEngineStatus().version || '1.5.0'
+  const ver = getEngineStatus().version || MCP_SSOT_VERSION
   const opts = {
     type: 'info' as const,
     title: isZh ? `关于 ${BRAND_NAME}` : isJa ? `${BRAND_NAME} について` : isKo ? `${BRAND_NAME} 정보` : `About ${BRAND_NAME}`,
@@ -2119,6 +2119,16 @@ app.whenReady().then(() => {
   ipcMain.handle('clipboard:write', (_ev, text: string) => {
     clipboard.writeText(text)
     return true
+  })
+  ipcMain.handle('clipboard:read', () => clipboard.readText())
+  ipcMain.handle('clipboard:read-image', () => {
+    try {
+      const image = clipboard.readImage()
+      if (image.isEmpty()) return null
+      return `data:image/png;base64,${image.toPNG().toString('base64')}`
+    } catch {
+      return null
+    }
   })
 
   ipcMain.handle('ai:analyze-media', async (_ev, filePath: string, kind: string) => {

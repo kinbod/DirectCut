@@ -154,7 +154,7 @@ async function runBenchmark(endpoint) {
   const init = await post('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
-    clientInfo: { name: 'DirectCut-MCP-Speed-Bench', version: '2.10.0' }
+    clientInfo: { name: 'DirectCut-MCP-Speed-Bench', version: '2.12.0' }
   })
   assert.equal(init.payload.result?.serverInfo?.name, 'DirectCut')
   await call('load_demo_media')

@@ -27,12 +27,13 @@ export interface CanvasRichNodeCardProps {
   timelineSummary?: CanvasTimelineSummary
   isZh: boolean
   zoom: number
+  flowLayout?: boolean
   labels?: Record<string, string>
   onNodeMouseDown: (e: React.MouseEvent<HTMLDivElement>, node: StudioCanvasNode) => void
   onNodeDoubleClick: (e: React.MouseEvent<HTMLDivElement>, nodeId: string) => void
   onNodeContextMenu: (e: React.MouseEvent<HTMLDivElement>, node: StudioCanvasNode) => void
   onPortDragStart: (
-    e: React.MouseEvent<HTMLButtonElement>,
+    e: React.PointerEvent<HTMLButtonElement>,
     node: StudioCanvasNode,
     direction: 'downstream' | 'upstream'
   ) => void
@@ -104,6 +105,7 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
     thumbMediaType,
     timelineSummary,
     zoom,
+    flowLayout = false,
     labels,
     onNodeMouseDown,
     onNodeDoubleClick,
@@ -268,8 +270,9 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
         data-node-id={node.id}
         className={classNames}
         style={{
-          left: node.x,
-          top: node.y,
+          position: flowLayout ? 'relative' : undefined,
+          left: flowLayout ? 0 : node.x,
+          top: flowLayout ? 0 : node.y,
           width: cardWidth,
           minHeight: cardMinHeight,
           borderColor
@@ -310,6 +313,7 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
               <button
                 type="button"
                 className="dc-canvas-node-action-btn"
+                data-testid={`canvas-node-run-${node.id}`}
                 title={getLabel(labels, 'actionRun', 'Run')}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -364,10 +368,11 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
             className="canvas-port canvas-port-in dc-canvas-port"
             data-testid={`canvas-port-in-${node.id}`}
             title={getLabel(labels, 'portInTitle', 'Drag or click to connect upstream')}
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation()
               onPortDragStart(e, node, 'upstream')
             }}
+            onClick={(e) => e.stopPropagation()}
             onMouseEnter={() => onPortMouseEnter?.(node.id, 'upstream')}
             onMouseLeave={() => onPortMouseLeave?.(node.id, 'upstream')}
           />
@@ -378,10 +383,11 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
             className="canvas-port canvas-port-out dc-canvas-port"
             data-testid={`canvas-port-out-${node.id}`}
             title={getLabel(labels, 'portOutTitle', 'Drag or click to connect downstream')}
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation()
               onPortDragStart(e, node, 'downstream')
             }}
+            onClick={(e) => e.stopPropagation()}
             onMouseEnter={() => onPortMouseEnter?.(node.id, 'downstream')}
             onMouseLeave={() => onPortMouseLeave?.(node.id, 'downstream')}
           />
@@ -433,7 +439,7 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
         {thumbMediaPath && thumbMediaType === 'image' && (
           <div
             className="canvas-node-thumb-wrap dc-canvas-media-stage"
-            style={{ height: layout.stageHeight }}
+            style={{ height: layout.stageHeight, minHeight: 0, flexShrink: 0 }}
             onDoubleClick={(e) => {
               e.stopPropagation()
               onPreviewLightbox(node, thumbMediaPath, 'image')
@@ -452,7 +458,7 @@ export const CanvasRichNodeCard = React.memo<CanvasRichNodeCardProps>(
         {thumbMediaPath && thumbMediaType === 'video' && (
           <div
             className="canvas-node-thumb-wrap dc-canvas-media-stage dc-canvas-video-stage"
-            style={{ height: layout.stageHeight }}
+            style={{ height: layout.stageHeight, minHeight: 0, flexShrink: 0 }}
             onDoubleClick={(e) => {
               e.stopPropagation()
               onPreviewLightbox(node, thumbMediaPath, 'video')

@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextInput } from '../../components/PromptInput'
 import { useStudioI18n } from '../../i18nStudio'
 import type {
   VoiceEmotionMode,
@@ -448,10 +449,11 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
           {mode === 'clone' && (
             <label className="voice-field">
               <span>{t('voicePromptTextLabel')}</span>
-              <input
+              <PromptTextInput
                 className="input"
+                data-testid="voice-prompt-text-input"
                 value={promptText}
-                onChange={(e) => setPromptText(e.target.value)}
+                onChange={setPromptText}
               />
             </label>
           )}
@@ -501,11 +503,12 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
 
           {(mode === 'indextts' || mode === 'combo') && emoMode === 'audio' && (
             <div className="voice-input-row">
-              <input
+              <PromptTextInput
                 className="input"
+                data-testid="voice-emo-audio-prompt-input"
                 value={emoAudioPrompt}
                 placeholder={t('voiceEmoAudio')}
-                onChange={(e) => setEmoAudioPrompt(e.target.value)}
+                onChange={setEmoAudioPrompt}
               />
               <button type="button" className="tool-btn" onClick={() => void handlePickRef(setEmoAudioPrompt)}>
                 {t('voiceBtnPickAudio')}
@@ -514,11 +517,12 @@ export const VoiceStudioView: React.FC<VoiceStudioViewProps> = ({
           )}
 
           {(mode === 'indextts' || mode === 'combo') && emoMode === 'text' && (
-            <input
+            <PromptTextInput
               className="input"
+              data-testid="voice-emo-text-prompt-input"
               value={emoText}
               placeholder={t('voiceEmoText')}
-              onChange={(e) => setEmoText(e.target.value)}
+              onChange={setEmoText}
             />
           )}
 

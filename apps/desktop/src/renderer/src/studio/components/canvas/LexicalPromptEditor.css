@@ -1,0 +1,84 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut */
+
+.dc-canvas-lexical-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.dc-canvas-lexical-content {
+  position: relative;
+  width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: text;
+  resize: none;
+}
+
+.dc-canvas-lexical-content[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.62;
+}
+
+.dc-canvas-lexical-paragraph {
+  margin: 0;
+  min-height: 17px;
+}
+
+.dc-canvas-lexical-placeholder {
+  position: absolute;
+  top: 7px;
+  left: 8px;
+  right: 34px;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.dc-canvas-inline-mention-slot {
+  display: inline;
+}
+
+.dc-canvas-inline-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--stroke));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--text);
+  font-size: 11px;
+  line-height: 17px;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+.dc-canvas-inline-mention.is-locatable {
+  cursor: pointer;
+}
+
+.dc-canvas-inline-mention > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dc-canvas-inline-mention img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.dc-canvas-inline-mention svg {
+  flex: 0 0 auto;
+}

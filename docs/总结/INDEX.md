@@ -1,4 +1,4 @@
-# 总结文档索引（`DirectCut v2.10.0`）
+# 总结文档索引（`DirectCut v2.12.0`）
 
 ## 已完成
 - [01-Phase0骨架搭建与WGSL首测复盘.md](01-Phase0骨架搭建与WGSL首测复盘.md) — Phase 0 真机编译、WGSL 像素真值测试与 Electron 构建复盘

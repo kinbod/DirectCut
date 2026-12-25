@@ -17,6 +17,46 @@ function lbl(labels: Record<string, string> | undefined, key: string, fallback: 
   return labels?.[key] || fallback
 }
 
+const CanvasHelpPanel: React.FC<{ labels?: Record<string, string>; onClose: () => void }> = ({ labels, onClose }) => (
+  <div
+    className="dc-canvas-help-panel"
+    data-testid="canvas-help-panel"
+    role="dialog"
+    aria-modal="false"
+    aria-label={lbl(labels, 'helpTitle', 'Canvas quick guide')}
+  >
+    <div className="dc-canvas-help-head">
+      <strong>{lbl(labels, 'helpTitle', 'Canvas quick guide')}</strong>
+      <button
+        type="button"
+        className="dc-canvas-bar-btn"
+        data-testid="btn-canvas-help-close"
+        aria-label={lbl(labels, 'helpClose', 'Close guide')}
+        autoFocus
+        onClick={onClose}
+      >
+        ×
+      </button>
+    </div>
+    <section>
+      <strong>{lbl(labels, 'helpNavigate', 'Navigate & select')}</strong>
+      <p>{lbl(labels, 'helpNavigateText', 'V selects nodes, H or Space pans, F fits all nodes, and Shift+F fits the selection.')}</p>
+    </section>
+    <section>
+      <strong>{lbl(labels, 'helpGestures', 'Zoom & gestures')}</strong>
+      <p>{lbl(labels, 'helpGesturesText', 'Use the wheel or pinch to zoom. Ctrl/⌘+0 fits all, 0 restores 100%, and Ctrl/⌘ plus or minus changes zoom.')}</p>
+    </section>
+    <section>
+      <strong>{lbl(labels, 'helpEdit', 'Edit & connect')}</strong>
+      <p>{lbl(labels, 'helpEditText', 'Click to select, Shift-click or drag to multi-select. Drag an output port to connect; double-click empty space to search and add nodes.')}</p>
+    </section>
+    <section>
+      <strong>{lbl(labels, 'helpSelection', 'Selection shortcuts')}</strong>
+      <p>{lbl(labels, 'helpSelectionText', 'Ctrl/⌘+D duplicates, Delete removes, and Esc clears the selection or closes the current panel.')}</p>
+    </section>
+  </div>
+)
+
 // ============================================================================
 // CanvasBottomBar
 // ============================================================================
@@ -33,11 +73,13 @@ export interface CanvasBottomBarProps {
   labels?: Record<string, string>
   onChangeToolMode: (mode: CanvasToolMode) => void
   onCycleInputMode?: () => void
+  onSetInputMode?: (mode: CanvasInputMode) => void
   onUndo?: () => void
   onRedo?: () => void
   onZoomStep: (delta: number) => void
-  onResetZoom?: () => void
+  onSetZoom: (zoom: number) => void
   onFitView: () => void
+  onFitSelection?: () => void
   onAutoLayout: () => void
   onToggleMinimap: () => void
   onRunWorkflow: (scope?: CanvasRunScope) => void
@@ -55,17 +97,21 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
   labels,
   onChangeToolMode,
   onCycleInputMode,
+  onSetInputMode,
   onUndo,
   onRedo,
   onZoomStep,
-  onResetZoom,
+  onSetZoom,
   onFitView,
+  onFitSelection,
   onAutoLayout,
   onToggleMinimap,
   onRunWorkflow
 }) => {
   const [scopeOpen, setScopeOpen] = useState(false)
   const scopeRef = useRef<HTMLDivElement | null>(null)
+  const [viewMenu, setViewMenu] = useState<'zoom' | 'input' | 'help' | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (!scopeOpen) return
@@ -76,6 +122,26 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
     return () => window.removeEventListener('mousedown', onDown)
   }, [scopeOpen])
 
+  useEffect(() => {
+    if (!viewMenu) return
+    setScopeOpen(false)
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setViewMenu(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setViewMenu(null)
+      }
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [viewMenu])
+
   const inputModeLabel =
     inputMode === 'mouse'
       ? lbl(labels, 'inputModeMouse', 'Mouse')
@@ -85,6 +151,7 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
 
   return (
     <div
+      ref={menuRef}
       className="dc-canvas-bottom-bar"
       data-testid="canvas-bottom-bar"
       onMouseDown={(e) => e.stopPropagation()}
@@ -143,6 +210,8 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
         <button
           type="button"
           className="dc-canvas-bar-btn"
+          data-testid="btn-canvas-zoom-out"
+          aria-label={lbl(labels, 'zoomOut', 'Zoom Out')}
           title={lbl(labels, 'zoomOut', 'Zoom Out')}
           onClick={() => onZoomStep(-0.12)}
         >
@@ -151,19 +220,89 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
         <button
           type="button"
           className="dc-canvas-bar-zoom-pct"
-          title={lbl(labels, 'resetZoom', 'Reset 100%')}
-          onClick={() => (onResetZoom ? onResetZoom() : onFitView())}
+          data-testid="btn-canvas-zoom-menu"
+          aria-haspopup="dialog"
+          aria-expanded={viewMenu === 'zoom'}
+          title={lbl(labels, 'zoomTitle', 'Zoom & view options')}
+          onClick={() => setViewMenu((current) => (current === 'zoom' ? null : 'zoom'))}
         >
           {Math.round(zoom * 100)}%
         </button>
         <button
           type="button"
           className="dc-canvas-bar-btn"
+          data-testid="btn-canvas-zoom-in"
+          aria-label={lbl(labels, 'zoomIn', 'Zoom In')}
           title={lbl(labels, 'zoomIn', 'Zoom In')}
           onClick={() => onZoomStep(0.12)}
         >
           +
         </button>
+        {viewMenu === 'zoom' && (
+          <div
+            className="dc-canvas-view-menu"
+            data-testid="canvas-zoom-menu"
+            role="dialog"
+            aria-modal="false"
+            aria-label={lbl(labels, 'zoomTitle', 'Zoom & view options')}
+          >
+            <div className="dc-canvas-zoom-current">
+              <span>{lbl(labels, 'zoomTitle', 'Zoom & view options')}</span>
+              <strong>{Math.round(zoom * 100)}%</strong>
+            </div>
+            <input
+              type="range"
+              min={8}
+              max={300}
+              step={5}
+              value={Math.round(zoom * 100)}
+              data-testid="canvas-zoom-range"
+              aria-label={lbl(labels, 'zoomTitle', 'Zoom & view options')}
+              onChange={(e) => onSetZoom(Number(e.target.value) / 100)}
+            />
+            <div className="dc-canvas-zoom-presets">
+              {[50, 75, 100, 125, 150, 200].map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  className={Math.round(zoom * 100) === pct ? 'is-active' : ''}
+                  data-testid={`btn-canvas-zoom-${pct}`}
+                  aria-pressed={Math.round(zoom * 100) === pct}
+                  onClick={() => {
+                    onSetZoom(pct / 100)
+                    setViewMenu(null)
+                  }}
+                >
+                  {pct}%
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="dc-canvas-view-action"
+              data-testid="btn-canvas-zoom-fit"
+              onClick={() => {
+                onFitView()
+                setViewMenu(null)
+              }}
+            >
+              {lbl(labels, 'fitView', 'Fit View (F)')}
+            </button>
+            {onFitSelection && (
+              <button
+                type="button"
+                className="dc-canvas-view-action"
+                data-testid="btn-canvas-fit-selection"
+                onClick={() => {
+                  onFitSelection()
+                  setViewMenu(null)
+                }}
+              >
+                {lbl(labels, 'fitSelection', 'Fit selection (Shift+F)')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="dc-canvas-bar-sep" />
@@ -197,17 +336,61 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
         >
           <StudioIcon name="grid" size={13} />
         </button>
-        {onCycleInputMode && (
+        {(onSetInputMode || onCycleInputMode) && (
           <button
             type="button"
             className="dc-canvas-bar-mode-pill"
             data-testid="btn-canvas-input-mode"
+            aria-haspopup="dialog"
+            aria-expanded={viewMenu === 'input'}
             title={lbl(labels, 'inputModeTitle', 'Input gesture mode')}
-            onClick={onCycleInputMode}
+            onClick={() => {
+              if (onSetInputMode) setViewMenu((current) => (current === 'input' ? null : 'input'))
+              else onCycleInputMode?.()
+            }}
           >
             {inputModeLabel}
           </button>
         )}
+        <button
+          type="button"
+          className="dc-canvas-bar-btn"
+          data-testid="btn-canvas-help"
+          aria-label={lbl(labels, 'helpTitle', 'Canvas quick guide')}
+          aria-haspopup="dialog"
+          aria-expanded={viewMenu === 'help'}
+          title={lbl(labels, 'helpTitle', 'Canvas quick guide')}
+          onClick={() => setViewMenu((current) => (current === 'help' ? null : 'help'))}
+        >
+          ?
+        </button>
+        {viewMenu === 'input' && onSetInputMode && (
+          <div
+            className="dc-canvas-view-menu dc-canvas-input-menu"
+            data-testid="canvas-input-mode-menu"
+            role="dialog"
+            aria-modal="false"
+            aria-label={lbl(labels, 'inputModeTitle', 'Input gesture mode')}
+          >
+            {(['auto', 'mouse', 'trackpad'] as CanvasInputMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`dc-canvas-view-action ${inputMode === mode ? 'is-active' : ''}`}
+                data-testid={`canvas-input-mode-option-${mode}`}
+                aria-pressed={inputMode === mode}
+                onClick={() => {
+                  onSetInputMode(mode)
+                  setViewMenu(null)
+                }}
+              >
+                <span>{lbl(labels, `inputMode${mode === 'auto' ? 'Auto' : mode === 'mouse' ? 'Mouse' : 'Trackpad'}`, mode)}</span>
+                {inputMode === mode && <StudioIcon name="check" size={12} />}
+              </button>
+            ))}
+          </div>
+        )}
+        {viewMenu === 'help' && <CanvasHelpPanel labels={labels} onClose={() => setViewMenu(null)} />}
       </div>
 
       <div className="dc-canvas-bar-sep" />
@@ -234,7 +417,10 @@ export const CanvasBottomBar: React.FC<CanvasBottomBarProps> = ({
           data-testid="btn-canvas-run-scope"
           title={lbl(labels, 'runScopeTitle', 'Run scope')}
           disabled={busy}
-          onClick={() => setScopeOpen((v) => !v)}
+          onClick={() => {
+            setViewMenu(null)
+            setScopeOpen((v) => !v)
+          }}
         >
           ▾
         </button>
@@ -555,7 +741,8 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
           <button
             type="button"
             className={`dc-canvas-ctx-item ${item.danger ? 'is-danger' : ''}`}
-            disabled={item.disabled}
+            data-testid={`canvas-context-item-${item.id}`}
+          disabled={item.disabled}
             onClick={() => {
               item.onSelect()
               onClose()

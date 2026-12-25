@@ -7,6 +7,7 @@ import type { ProjectTabMeta } from '../components/TopTitleBar'
 import { getTranslations, type AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
+import { MCP_SSOT_VERSION } from '../../../shared/mcpGeneratedCatalog'
 import type { MagicStageState } from '../types/magicAnim'
 import { kbd } from './kbd'
 import {
@@ -167,7 +168,7 @@ export const TitleBar: React.FC<TitleBarProps> = React.memo(({
           type="button"
           className="dc-brand-mark"
           onClick={onGoHome}
-          title="DirectCut v2.10.0"
+          title={`DirectCut v${MCP_SSOT_VERSION}`}
           aria-label="DirectCut"
         >
           <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">

@@ -829,9 +829,25 @@ StudioCanvasGraph build_synced_canvas_graph(const StudioProject& proj, bool forc
         push_edge("edge_sub_export", "node_subtitle_track", exp_id, "subtitle");
     }
 
-    // Preserve user-authored custom edges whose endpoints still exist
+    auto is_generated_edge = [&](const StudioCanvasEdge& edge) {
+        if (edge.id == "edge_sub_export") {
+            return edge.from_node_id == "node_subtitle_track" && edge.to_node_id == exp_id;
+        }
+        if (edge.from_node_id.rfind("node_shot_", 0) == 0 && edge.to_node_id == exp_id) {
+            return edge.id == "edge_export_" + edge.from_node_id.substr(10);
+        }
+        if (edge.from_node_id.rfind("node_shot_", 0) == 0 && edge.to_node_id.rfind("node_shot_", 0) == 0) {
+            return edge.id == "edge_flow_" + edge.from_node_id.substr(10) + "_" + edge.to_node_id.substr(10);
+        }
+        if (edge.from_node_id.rfind("node_asset_", 0) != 0 || edge.to_node_id.rfind("node_shot_", 0) != 0) return false;
+        const std::string asset_id = edge.from_node_id.substr(11);
+        const std::string shot_id = edge.to_node_id.substr(10);
+        if (edge.id == "edge_ff_" + shot_id || edge.id == "edge_lf_" + shot_id || edge.id == "edge_motion_" + shot_id) return true;
+        return edge.id == "edge_" + edge.port + "_" + shot_id + "_" + asset_id;
+    };
+    // Preserve custom edge_* IDs; discard only generated IDs with their matching managed endpoints.
     for (const auto& prev_e : proj.canvas.edges) {
-        if (prev_e.id.rfind("edge_", 0) == 0) continue;
+        if (is_generated_edge(prev_e)) continue;
         push_edge(prev_e.id, prev_e.from_node_id, prev_e.to_node_id, prev_e.port);
     }
 
@@ -1224,6 +1240,14 @@ bool StudioModel::mutate_canvas(
 
     if (ops.contains("duplicateNodeIds") && ops.at("duplicateNodeIds").is_array()) {
         const bool branch_ab = ops.value("branchAb", false);
+        const auto& duplicate_offset = ops.contains("duplicateOffset") && ops.at("duplicateOffset").is_object()
+            ? ops.at("duplicateOffset") : nlohmann::json::object();
+        const double duplicate_offset_x = duplicate_offset.contains("x") && duplicate_offset.at("x").is_number()
+            ? duplicate_offset.at("x").get<double>() : 44.0;
+        const double duplicate_offset_y = duplicate_offset.contains("y") && duplicate_offset.at("y").is_number()
+            ? duplicate_offset.at("y").get<double>() : 44.0;
+        const bool duplicate_internal_edges = ops.value("duplicateInternalEdges", false);
+        std::unordered_map<std::string, std::string> duplicated_node_ids;
         std::random_device rd;
         std::mt19937_64 rng(rd());
         std::uniform_int_distribution<int64_t> seed_dist(100000, 2147483000);
@@ -1253,8 +1277,8 @@ bool StudioModel::mutate_canvas(
                     StudioCanvasNode dup = *orig;
                     dup.id = "node_shot_" + copy.id;
                     dup.ref_id = copy.id;
-                    dup.x += 44.0;
-                    dup.y += 44.0;
+                    dup.x = orig->x + duplicate_offset_x;
+                    dup.y = orig->y + duplicate_offset_y;
                     dup.label = copy.code + " · " + (copy.title.empty() ? "Untitled" : copy.title);
                     if (!dup.data.is_object()) dup.data = nlohmann::json::object();
                     dup.data["code"] = copy.code;
@@ -1265,6 +1289,7 @@ bool StudioModel::mutate_canvas(
                     dup.data["takePath"] = tk ? tk->output_path : "";
                     dup.data["stale"] = false;
                     if (dup.data.contains("staleReason")) dup.data.erase("staleReason");
+                    duplicated_node_ids[orig->id] = dup.id;
                     if (branch_ab) {
                         dup.data["branch"] = "B";
                         dup.data["isAltBranch"] = true;
@@ -1294,11 +1319,30 @@ bool StudioModel::mutate_canvas(
 
             StudioCanvasNode dup = *orig;
             dup.id = directcut::generate_uuid();
-            dup.x += 44.0;
-            dup.y += 44.0;
+            dup.x = orig->x + duplicate_offset_x;
+            dup.y = orig->y + duplicate_offset_y;
             if (branch_ab) dup.label += " [B]";
+            duplicated_node_ids[orig->id] = dup.id;
             if (meta_out) meta_out->created_node_ids.push_back(dup.id);
             added_nodes.push_back(std::move(dup));
+        }
+        if (duplicate_internal_edges) {
+            for (const auto& edge : project_.canvas.edges) {
+                const auto from_it = duplicated_node_ids.find(edge.from_node_id);
+                const auto to_it = duplicated_node_ids.find(edge.to_node_id);
+                if (from_it == duplicated_node_ids.end() || to_it == duplicated_node_ids.end()) continue;
+                const bool already_copied = std::any_of(added_edges.begin(), added_edges.end(), [&](const StudioCanvasEdge& added) {
+                    return added.from_node_id == from_it->second &&
+                           added.to_node_id == to_it->second &&
+                           added.port == edge.port;
+                });
+                if (already_copied) continue;
+                StudioCanvasEdge copied = edge;
+                copied.id = "edge_paste_" + directcut::generate_uuid();
+                copied.from_node_id = from_it->second;
+                copied.to_node_id = to_it->second;
+                added_edges.push_back(std::move(copied));
+            }
         }
         for (auto& dn : added_nodes) project_.canvas.nodes.push_back(std::move(dn));
         for (auto& de : added_edges) project_.canvas.edges.push_back(std::move(de));

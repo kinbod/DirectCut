@@ -6,8 +6,8 @@
 
 **开源、本地优先的一体化 AI 制片、独立音乐创作与 4K60 专业非编剪辑单应用 —— 7 阶段全流程工作台（`Ctrl+1–7`），内置多 Agent 导演级交互全面升级（暂停帧矢量画圈标注 + 联合归一化 ROI + 可自定义 PNG 目录、工位自动排队与一键合并排队项、CLI `session_id` 真续聊与回合变更卡、统一 `Needs You` 待办收件箱行内回复续跑、全局+项目双层 `CREW_MEMORY.md` 人工审批记忆门禁）与消费级低显存小剧组 8 项实机加固（6G–32G+ 四档显存一键预设 + `--spill-dir` + 量化 VAE + 草稿 `--spectral on`、Windows `.cmd`/`.bat` 零 `EINVAL` 启动器、工位 `?groups=` `-32003` 服务端硬拦截、中文 Windows 自动剔除 `PROGRAMFILES`、油光/逆光毒词净化、`<=1024px` 16px 对齐参考图预缩缓存、一键「3 工位小剧组」+ `Ctrl+Shift+J` 模糊切工位、跨进程 OS 原子 GPU 锁文件），延续群众演员工坊（`#147`）、鼓点帧锁硬切（`#27`）与工业交付打包（`#148`）、独立一级音乐制作工作台（`Ctrl+7`）、唱片级 AI MV 引擎（`#142–145`）与 Qwen3+VAD 逐字对齐、OFL 思源 SC 字体管理（`#146`）、5D 法医级视觉 QA、本地配音与声纹工作室、9 套精选案例 + 5 套群演示范母表、新一代流式创作画布 `v2.5`、148 工具统一 MCP（`:47920` · `?compact=1` 瘦身 55.7%）、外挂 Tela `v0.5.26` 全量模型、C++20 & WebGPU 4K 145+ FPS（缓存 338+ FPS），以及统一单文件 `.dcut` v2 容器。**
 
-[![当前版本 v2.10.0](https://img.shields.io/badge/版本-v2.10.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0)
-[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0)
+[![当前版本 v2.12.0](https://img.shields.io/badge/版本-v2.12.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0)
+[![Windows x64 下载](https://img.shields.io/badge/下载-Windows%20x64-0078d6?style=for-the-badge&logo=windows)](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0)
 [![MCP 工具 148/148](https://img.shields.io/badge/MCP%20工具-148%2F148%20(5%20分组)-10b981?style=for-the-badge)](#mcp-148-zh)
 [![7 阶段单应用](https://img.shields.io/badge/工作流-7%20阶段%20视频%20%2B%20音乐%20%2B%20非编-f59e0b?style=for-the-badge)](#why-zh)
 [![4K GPU 145 FPS](https://img.shields.io/badge/4K%20GPU-145.4%20FPS%20%7C%20缓存%20338.4-8b5cf6?style=for-the-badge)](#benchmarks-zh)
@@ -15,12 +15,12 @@
 
 [![三端 CI](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml/badge.svg)](https://github.com/superfang-119/DirectCut/actions/workflows/ci-cross-platform.yml)
 
-[下载 v2.10.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0) ·
+[下载 v2.12.0](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0) ·
 [启用本地 AI 制片（Tela）](#tela-ai-production-zh) ·
 [AI 实时剪辑演示](#demo-zh) ·
 [30 秒接入智能体（148 MCP）](#quickstart-zh) ·
 [核心能力](#capabilities-zh) ·
-[v2.10.0 性能与门禁](#benchmarks-zh) ·
+[v2.12.0 性能与门禁](#benchmarks-zh) ·
 [常见问题](#faq-zh) ·
 [English](README.md) ·
 [日本語](README.ja.md) ·
@@ -28,9 +28,9 @@
 
 <br />
 
-<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v2.10.0 一体化 7 阶段 AI 制片、音乐创作与 4K60 专业非编桌面工作台 —— WebGPU 实时预览、常驻资源坞、属性检查器、磁性多时间线与 148 工具 MCP 控制" width="100%" />
+<img src="docs/assets/hero-workspace.jpg" alt="DirectCut v2.12.0 一体化 7 阶段 AI 制片、音乐创作与 4K60 专业非编桌面工作台 —— WebGPU 实时预览、常驻资源坞、属性检查器、磁性多时间线与 148 工具 MCP 控制" width="100%" />
 
-<sub><em>DirectCut v2.10.0 将 AI 制片、多 Agent 剧组导演指挥舱、群众演员工坊、独立音乐工作台与 4K60 专业非编深度整合为统一单应用：7 阶段直通工作台（<code>Ctrl+1–7</code>）、唯一 <code>:47920</code> 统一 MCP（148 工具 / 5 分组 / 9 Resources / 14 别名）、以及零开销「仅剪辑模式」。</em></sub>
+<sub><em>DirectCut v2.12.0 将 AI 制片、多 Agent 剧组导演指挥舱、群众演员工坊、独立音乐工作台与 4K60 专业非编深度整合为统一单应用：六大任务阶段 + 独立音乐工作台（<code>Ctrl+1–7</code>）、唯一 <code>:47920</code> 统一 MCP（148 工具 / 5 分组 / 9 Resources / 14 别名）、以及零开销「仅剪辑模式」。</em></sub>
 
 </div>
 
@@ -38,9 +38,9 @@
 
 <a id="why-zh"></a>
 
-## ✨ 为什么选择 DirectCut `v2.10.0`？
+## ✨ 为什么选择 DirectCut `v2.12.0`？
 
-当角色三卡、群演选角、无限画布 DAG、AI 生图/生视频/写歌、口型同步、超分放大与帧精确时间轴剪辑分散在互不连通的脚本或昂贵的云端订阅平台中，创作链路就会反复断裂。**DirectCut `v2.10.0`** 将**全栈 AI 视频制片、多 Agent 剧组协同、独立音乐工作室与 4K60 专业非编**融为**一款开源、本地优先的桌面单应用**，基于 **C++20 + `wgpu-native` + FFmpeg 9.1 LGPL + DirectML ONNX** 打造，并内置可选的外挂 **Tela** 与本地音频引擎管理：
+当角色三卡、群演选角、无限画布 DAG、AI 生图/生视频/写歌、口型同步、超分放大与帧精确时间轴剪辑分散在互不连通的脚本或昂贵的云端订阅平台中，创作链路就会反复断裂。**DirectCut `v2.12.0`** 将**全栈 AI 视频制片、多 Agent 剧组协同、独立音乐工作室与 4K60 专业非编**融为**一款开源、本地优先的桌面单应用**，基于 **C++20 + `wgpu-native` + FFmpeg 9.1 LGPL + DirectML ONNX** 打造，并内置可选的外挂 **Tela** 与本地音频引擎管理：
 
 - 🎬 **统一 7 阶段工作台（`Ctrl+1–7`）+ 多 Agent 导演交互升级 + 消费级低显存小剧组加固**：
   - **导演级多 Agent 剧组交互（`#138/#139` · 零工具膨胀）**：暂停帧矢量画圈标注（矩形/椭圆/箭头）与联合归一化 ROI 直通（支持自定义 PNG 目录）、工位运行中默认自动排队 + 一键 **「合并所有排队项」**、真实 CLI `session_id` 续聊（`claude --resume` / `codex exec resume`）与结构化回合变更卡、统一 **`Needs You` 待办收件箱**（`Ctrl+F` 过滤 + 行内回复立即续跑），以及全局+项目双层明文 **`CREW_MEMORY.md`** 导演记忆人工审批门禁。
@@ -48,9 +48,12 @@
   - **7 大全流程阶段**：**① 开始**（26 模板 + 9 大内置案例 + 短剧改编）· **② 资产**（三卡参考 + 群众演员工坊 `#147` + 本地配音工作室）· **③ 编排**（流式画布 `v2.5` + 2D 走位 + 3D/Sculta）· **④ 制片**（分镜台 + 锁帧精审监视器 + Overnight Batch Hunt + 跨集圣经）· **⑤ 剪辑**（4K60 非编 + `#27` 鼓点硬切 + `#140` 原地生成 + MV `#142–145` + OFL 字体 `#146`）· **⑥ 交付**（`#148` 工业交付打包 + 5D 法医 QA）· **⑦ 音乐**（极简居中歌本 + 8 套经典和弦 + 黑胶播控 + 6 轨 M/S 混音）。纯剪辑用户开启 **「仅剪辑模式」** 冷启动 **0 次 Tela 探测**。
 - 🤖 **统一 148 工具 SSOT MCP（`:47920` · `?compact=1` 瘦身 55.7% · 5 大分组 · 9 Resources · 14 兼容别名）**：全栈收敛至单一 Streamable HTTP（`http://127.0.0.1:47920/mcp`）与无头 Stdio（`directcut-cli --mcp`）控制面，支持按分组动态暴露与工位硬限权（`edit` 61 / `studio` 43 / `media` 12 / `export` 8 / `system` 24，默认 Edit-Only `105` 工具）与 `?compact=1` Schema 瘦身（`217.8 KB → 96.5 KB`）、`Ctrl+K` 融合命令面板 + `Ctrl+Shift+J` 切工位 + `>` Magic AI 导演、`?draft=` 沙箱预览、跨双引擎原子回滚，并受强制 `called=148/148 missing=none` 全覆盖 E2E 门禁守卫。
 - ⚡ **4K 145+ FPS WebGPU、无锁 60Hz 播放、DirectML 真权重推理与声明式特效/转场包**：常驻 GPU 源纹理缓存（4K 三层 **`338.39 fps`**）、解耦 MCP 全局双锁 + `ETag/304` 异步缓存与画布 RAF/Memo 优化保障 60Hz 丝滑播放、SPSC 硬件编码导出（NVENC / AV1 8·10-bit / ProRes / 10-bit HLG·PQ HDR，1080p 静态 **`348.90 fps`**）、**DirectML GPU ONNX** 真权重推理（SlimSAM-77 交互抠图与跨帧追点 `20.74×`、Spleeter 人声分离 `3.39×`、Kokoro 82M TTS、Chatterbox/Pocket 零样本克隆、SenseVoice 字幕、Silero-VAD、MODNet 人像抠像与一键字在人后），外加 12 套开放声明式 WGSL 特效与双纹理转场包。
-- 🔄 **统一单文件 `.dcut` v2 容器 + 100% 无损兼容 `.room` / `.dstudio`**：`.dcut` v2（自 `v2.0.0` 引入并在 `v2.10.0` 持续无损延续）单文件容器同时承载剪辑时间线 `project` 与 AI 制片画布/分镜 `studio`，并无缝读写标准 `.room`（兼容 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)）与历史 `.dstudio`/`.dstudio.zip` 工程（保存时自动剥离遗留本机绝对路径）。
+- 🧭 **任务式创作与交付闭环（批次 A–F）**：六大主任务阶段与独立音乐工作台；任务式首页、统一素材浏览、共享运行前检查与任务中心、创作向导与 Take A/B 选版、多选检查器与声音任务、用途式交付和 QA 修复预演全部串联。
+- 🎨 **React Flow 画布、行内引用与恢复中心（`v2.12.0`）**：受控 React Flow 图、边原子重连与子图复制；Lexical 行内 `@` 引用保留稳定身份并兼容 `@[名称]` 文本；提示词清空／右键粘贴、图片批量粘贴去重与一次 Undo、按共享错误类别分组的恢复中心和组重试。
+- ⚡ **MCP 与倒放解码提速**：`list_media` **`10.567 → 2.273 ms（-78.5%）`**；16 并发工作区读取 **`471.05 → 940.60 次/秒`**；`get_frame` 快照渲染期间释放工程全局锁。4K 顺序倒放 **`23.10 → 31.26 fps（+35.3%）`**，GOP 缓存采用 512 MiB 上限。
+- 🔄 **统一单文件 `.dcut` v2 容器 + 100% 无损兼容 `.room` / `.dstudio`**：`.dcut` v2（自 `v2.0.0` 引入并在 `v2.12.0` 持续无损延续）单文件容器同时承载剪辑时间线 `project` 与 AI 制片画布/分镜 `studio`，并无缝读写标准 `.room`（兼容 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)）与历史 `.dstudio`/`.dstudio.zip` 工程（保存时自动剥离遗留本机绝对路径）。
 
-| 对比维度 | 云端 AI 视频 SaaS | 传统桌面非编软件 | **DirectCut `v2.10.0`** |
+| 对比维度 | 云端 AI 视频 SaaS | 传统桌面非编软件 | **DirectCut `v2.12.0`** |
 |---|---|---|---|
 | **工作流覆盖** | 碎片化生成 · 缺专业时间轴 | 仅剪辑 · 无原生 AI 制片 | **单应用全贯通：7 阶段 AI 视频 + 音乐 + 群演 + 4K60 非编** |
 | **费用与隐私** | 月费订阅 · 素材上传云端 | 买断或订阅 · 纯本地 | **GPLv3 开源免费 · 100% 本地 · 零强制捆绑权重** |
@@ -58,13 +61,33 @@
 | **预览与导出** | 云端排队等待 | GPU 流畅但插件封闭 | **C++20 + WebGPU（4K `145.4 fps` · 缓存 `338.4 fps`）+ NVENC/AV1** |
 | **工程可迁移性** | 私有平台锁定 | 私有二进制格式 | **无损 `.room` + `.dcut` + `.dstudio` + FCPXML 1.10** |
 
+<a id="capcut-comparison-zh"></a>
+
+### 与剪映专业版对比
+
+依据剪映官方[功能介绍](https://www.capcut.cn/)与[全终端说明](https://www.capcut.cn/learning)，结合本仓库当前已验证能力。以下比较功能、架构和工作流；未进行剪映同机性能测试。
+
+| 维度 | 剪映专业版 | **DirectCut `v2.12.0`** |
+|---|---|---|
+| **核心定位** | 低学习成本的通用视频创作，模板素材与跨端生态成熟 | 本地优先、可编程的 AI 制片、精细剪辑与可审计交付 |
+| **剪辑体验** | GUI 引导直观，模板、滤镜和曲库丰富，适合快速出片 | 六大任务阶段与独立音乐工作台，统一运行前检查和任务中心，需要时可展开深度参数 |
+| **AI 制片范围** | AI 生成、美颜美体、画质增强、智能抠像、智能调色、AI 补帧等 | 剧本到分镜、跨集资产一致性、Take 选版、时间线生成、音乐／MV 制作与 QA 修复闭环 |
+| **Agent 自动化** | 本次查阅的官方功能页未列出 MCP 控制面 | 148 个 MCP 工具经 HTTP／Stdio 开放，支持草稿沙箱、工位权限和跨剪辑／制片原子撤销 |
+| **本地控制与隐私** | 桌面剪辑结合在线 AI 与平台服务，数据范围取决于具体功能和账号设置 | 本地剪辑无需捆绑模型；可选本机引擎与模型明确展示依赖、成本、权限和数据边界 |
+| **开放与迁移** | 商业产品，围绕自有工程与跨端生态 | GPL／商业双许可，开放 `.dcut`／`.room`／`.dstudio` 兼容路径，以及 FCPXML／FCP7／EDL／ZIP 导出能力 |
+| **性能证据** | 需要专门搭建同素材、同机器、同导出参数的测试才能判断快慢 | 已有 [MCP 调用基准](docs/测试/65-DirectCut-MCP调用延迟与吞吐优化验收报告.md)与[倒放解码 A/B](docs/测试/64-DirectCut-倒放GOP缓存提速与全栈回归验收报告.md)，均只代表 DirectCut 自身 |
+
+**快速通用剪辑、模板与跨端协同可优先剪映；可重复 AI 制片、外部 Agent 自动化、本地可控与工程审计可优先 DirectCut。**
+
+完整差距、优先级与验收条件见[待开发功能需求清单](docs/需求/17-DirectCut-待开发功能与竞品差距需求清单.md)。
+
 ---
 
 <a id="tela-ai-production-zh"></a>
 
 ## 🧠 启用本地 AI 制片（Tela 外挂引擎与模型管理）
 
-DirectCut `v2.10.0` 在架构上严格将**专业剪辑**与**重型生成式 AI 推理**解耦：
+DirectCut `v2.12.0` 在架构上严格将**专业剪辑**与**重型生成式 AI 推理**解耦：
 
 - **安装包不含 Tela 程序（`BUSL-1.1`）与大模型权重**：DirectCut 安装包与便携版均**零捆绑** `tela.exe` 与任何扩散/超分模型权重。纯剪辑模式零依赖即开即用（剪辑、调色、字幕、混音、硬件导出全部立即可用），且冷启动 **0 次 Tela 探测**。
 - **设置 › AI 引擎（Tela）三页签与首次四步引导**：
@@ -112,21 +135,21 @@ DirectCut `v2.10.0` 在架构上严格将**专业剪辑**与**重型生成式 AI
 
 ## 🚀 快速上手：下载安装包与 30 秒接入 AI（148 MCP）
 
-### 1. 下载 DirectCut `v2.10.0`（Windows x64）
+### 1. 下载 DirectCut `v2.12.0`（Windows x64）
 
 开箱即用，无需另装 Python、无需手动配环境变量——安装包内已随附动态链接的 **FFmpeg 9.1（GNU LGPL v3.0）**、`wgpu_native.dll`、开放声明式 WGSL 特效/转场包、`tela-catalog.json` 元数据清单、30 项离线 CC0 音频资产、**9 大内置案例与 5 套群演示范母表**以及 `directcut-cli.exe`（**不含任何 Tela 程序或模型权重**）。
 
 | 分发包 | 适用场景 | 下载入口 |
 |---|---|---|
-| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单快捷方式及 `.room`/`.dcut`/`.dstudio` 关联 | [**`DirectCut-2.10.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0)（`181.76 MiB`） |
-| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘或隔离工作站 | [**`DirectCut-2.10.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0)（`165.05 MiB`） |
-| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0) |
+| **Windows x64 安装版（NSIS Setup）** | 常规桌面使用，支持开始菜单快捷方式及 `.room`/`.dcut`/`.dstudio` 关联 | [**`DirectCut-2.11.0-win-x64-setup.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0)（`181.76 MiB`） |
+| **Windows x64 便携版（Portable）** | 免安装单文件直接运行，适合 U 盘或隔离工作站 | [**`DirectCut-2.11.0-win-x64-portable.exe`**](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0)（`165.05 MiB`） |
+| **校验码与更新清单** | 核对文件完整性的校验数据（`SHA256SUMS.txt`、`latest.yml`、`appcast.xml`） | [**查看 Release 资产**](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0) |
 
-> **关于未签名提示：** 当前 `v2.10.0` Windows 安装包采用开源 `--unsigned` 构建。首次打开如遇 SmartScreen 提示，可核对 `SHA256SUMS.txt` 一致后点击 **更多信息 → 仍要运行**。macOS 与 Linux CI 见 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)。
+> **关于未签名提示：** 当前 `v2.12.0` Windows 安装包采用开源 `--unsigned` 构建。首次打开如遇 SmartScreen 提示，可核对 `SHA256SUMS.txt` 一致后点击 **更多信息 → 仍要运行**。macOS 与 Linux CI 见 [ci-cross-platform.yml](.github/workflows/ci-cross-platform.yml)。
 
 ### 2. 30 秒接入你的 AI 智能体（统一端口 `:47920`）
 
-DirectCut `v2.10.0` 将剪辑、AI 制片、群演工坊、音乐制作与工业交付打包统一收敛至单一环回端口 **`:47920`**（停用旧 `:47921`，带 `403` DNS Rebinding 防护与工位 `?groups=` `-32003` 越权硬拦截）。可执行 `pnpm setup:mcp` 或在软件内一键接入 **Claude Code、Codex CLI、Claude Desktop、Cursor、Antigravity、Windsurf、DeepSeek DSH、WorkBuddy、OpenCode、Gemini CLI、Kimi Code、Qwen**（Windows `.cmd`/`.bat` 零 `EINVAL` 启动，自动检测并迁移旧 `directstudio:47921` 配置）。
+DirectCut `v2.12.0` 将剪辑、AI 制片、群演工坊、音乐制作与工业交付打包统一收敛至单一环回端口 **`:47920`**（停用旧 `:47921`，带 `403` DNS Rebinding 防护与工位 `?groups=` `-32003` 越权硬拦截）。可执行 `pnpm setup:mcp` 或在软件内一键接入 **Claude Code、Codex CLI、Claude Desktop、Cursor、Antigravity、Windsurf、DeepSeek DSH、WorkBuddy、OpenCode、Gemini CLI、Kimi Code、Qwen**（Windows `.cmd`/`.bat` 零 `EINVAL` 启动，自动检测并迁移旧 `directstudio:47921` 配置）。
 
 **方式 A — Streamable HTTP MCP（全量 148 工具或按分组按需加载）**
 
@@ -256,7 +279,7 @@ DirectCut `v2.10.0` 将剪辑、AI 制片、群演工坊、音乐制作与工业
 <details>
 <summary><b>🧰 查看全部 148 个统一 MCP 工具清单（5 大分组 · 9 Resources · 14 个 v2.x 兼容别名）</b></summary>
 
-| 分组 | 数量 | 主实现工具列表（`schemas/mcp-tools.ssot.json` · `v2.10.0`） |
+| 分组 | 数量 | 主实现工具列表（`schemas/mcp-tools.ssot.json` · `v2.12.0`） |
 |---|---:|---|
 | **`edit`** | 61 | `get_transcript`, `add_clip`, `add_title`, `move_clip`, `trim_clip`, `set_speed`, `set_speed_ramp`, `set_captions`, `split_clip`, `delete_clips`, `set_grade`, `list_looks`, `set_audio`, `set_transition`, `add_track`, `auto_edit`, `set_marker`, `delete_markers`, `set_in_out`, `set_effects`, `set_transform`, `set_title_style`, `freeze_frame`, `reverse_clip`, `detach_audio`, `duplicate_clip`, `set_track`, `add_solid`, `set_solid_color`, `delete_track`, `close_gaps`, `get_histogram`, `measure_loudness`, `draft_session`, `remove_silences`, `get_scopes`, `import_export_captions`, `copy_attributes`, `transcribe_media`, `magic_director`, `quick_timeline_ops`, `script_edit`, `transcript_edit`, `set_fx_stack`, `manage_keyframes`, `apply_layout_and_reframe`, `track_and_safe_zones`, `multicam_edit`, `ffmpeg_filter`, `manage_shape`, `set_clip_motion`, `manage_transition_clip`, `sound_library`, `merge_clips`, `manage_masks`, `enhance_and_stabilize`, `separate_vocals`, `generate_speech`, `record_voiceover`, `interactive_matte`, `manage_fx_packages` |
 | **`studio`** | 43 | `get_studio_state`, `list_assets`, `import_asset`, `generate_asset_image`, `bake_refmod`, `update_asset`, `delete_asset`, `list_shots`, `add_shot`, `update_shot`, `reorder_shots`, `delete_shots`, `bind_shot_refs`, `set_shot_prompt`, `manage_takes`, `render_shot_draft`, `refine_shot`, `upscale_media`, `batch_render_shots`, `get_job_queue`, `cancel_job`, `wait_for_jobs`, `lint_h3_prompt`, `compare_takes`, `get_canvas_graph`, `mutate_canvas_graph`, `build_drama_workflow`, `apply_lip_sync`, `manage_templates`, `manage_stage3d`, `adapt_short_drama`, `manage_interactive_story`, `manage_sculta_3d`, `studio_shots_to_timeline`, `manage_providers`, `manage_series_bible`, `timeline_generative_edit`, `build_website_sizzle`, `manage_music_studio`, `manage_voice_studio`, `build_mv_pipeline`, `forensic_qa_repair`, `manage_extras_studio` |
@@ -290,21 +313,21 @@ flowchart LR
 
 <a id="benchmarks-zh"></a>
 
-## 📊 已验证的 `v2.10.0` 全栈质量门禁、多轮压测与性能实测
+## 📊 已验证的 `v2.12.0` 全栈质量门禁与性能实测
 
 基于 Windows 11 x64（`NVIDIA RTX PRO 6000 Blackwell Workstation Edition [Vulkan / D3D11VA / DirectML / NVENC]`）真机实测：
 
-| # | 门禁 / 实测维度 | 执行命令 | `v2.10.0` 实测结果 | 状态 |
+| # | 门禁 / 实测维度 | 执行命令 | `v2.12.0` 实测结果 | 状态 |
 |---:|---|---|---|---|
-| 1 | **SSOT Schema 代码生成门禁** | `node scripts/codegen-mcp-schema.mjs --check --strict-cpp` | **`148/148`** 100% 同步（`v2.10.0`, `sha256=b4a8f58ba306`, `ssot_full_driven=true`, 最大单工具 `7,804 B` `[manage_music_studio]`） | **PASS** |
-| 2 | **i18n 与 TestID 静态门禁** | `check-studio-i18n.mjs` & `check-testid-conflicts.mjs` | `59` 份制片源码 **0 硬编码中文、0 功能 emoji**；`161` 份文件 `1,038` 唯一 testid **0 冲突** | **PASS** |
-| 3 | **C++20 原生与色彩往返自测** | `pnpm selftest`, `pnpm studio:selftest`, `pnpm format-check` | **`352/352`**（`SELFTEST OK`）+ **`61/61`**（`STUDIO SELFTEST OK`，含中文路径 `<=1024px` 预缩缓存与 `PROGRAMFILES` 剔除）+ `FORMAT_CHECK OK`（`MAE=0.3093`, 10-bit HLG/PQ） | **PASS** |
-| 4 | **桌面端单测、类型与打包** | `pnpm test:unit && pnpm typecheck && pnpm build` | **`197/197`** 通过 · **0 TS 错误** · `electron-vite build` 通过 | **PASS** |
+| 1 | **SSOT Schema 代码生成门禁** | `node scripts/codegen-mcp-schema.mjs --check --strict-cpp` | **`148/148`** 100% 同步（`v2.12.0`, `sha256=ba721e6dbaeb`, `ssot_full_driven=true`, 最大单工具 `7,804 B` `[manage_music_studio]`） | **PASS** |
+| 2 | **i18n 与 TestID 静态门禁** | `check-studio-i18n.mjs` & `check-testid-conflicts.mjs` | `68` 份制片源码 **0 硬编码中文、0 功能 emoji**；`172` 份文件 `1,106` 唯一 testid **0 冲突** | **PASS** |
+| 3 | **C++20 原生与色彩往返自测** | `pnpm selftest`, `pnpm studio:selftest`, `pnpm format-check` | **`353/353`**（`SELFTEST OK`）+ **`61/61`**（`STUDIO SELFTEST OK`）+ `FORMAT_CHECK OK`（`MAE=0.3093`, 10-bit HLG/PQ） | **PASS** |
+| 4 | **桌面端单测、类型与打包** | `pnpm test:unit && pnpm typecheck && pnpm build` | **`220/220`** 通过 · **0 TS 错误** · `electron-vite build` 通过 | **PASS** |
 | 5 | **Stdio MCP 协议探活** | `pnpm mcp:check` | **`148 tools, 5 groups, 9 resources, 14 aliases`**（`?compact=1` **`217.8 KB → 96.5 KB`, `-55.7%`**） | **PASS** |
-| 6 | **真实 HTTP MCP 148/148 全量** | `pnpm test:mcp` & `pnpm test:mcp:full` | **`125/125`**（`40.52s`）& **`128/128`**（`45.79s`，含 AV1 `av1_nvenc`，强制 **`called=148/148 missing=none`**） | **PASS** |
-| 7 | **连续 3 轮 CDP UI 与小剧组对抗压测** | `pnpm test:ui`（×3）与 P0/P1 对抗压测 | **连续 3/3 轮 `48/48`（`144/144`, `exceptions=0, consoleErrors=0`）** + **3/3 轮小剧组全链路真机复测** + **7/7 对抗压测**（8 CLI × 3 轮 `24/24` 零 `EINVAL`、4 进程 `SIGKILL` 锁恢复、`15/15` `-32003` 越权矩阵） | **PASS** |
-| 8 | **4K GPU、无锁播放与冷启动** | `pnpm bench` & 3 轮隔离冷启动 | 4K LUT **`145.40 fps`**、4K 常驻纹理 **`338.39 fps`**、1080p 静态导出 **`348.90 fps`**；`ETag/304` + 无锁 60Hz 播放；**0 Tela 探测** | **PASS** |
-| 9 | **打包审计与零捆绑脱敏门禁** | `pnpm release:dry-run` & 安装包审计 | **`DRY-RUN OK (v2.10.0)`**，**`forbidden=0`**（五处版本一致 + 安装包零 Tela 二进制与零模型权重） | **PASS** |
+| 6 | **真实 HTTP MCP 148/148 全量** | `pnpm test:mcp:full` | **`128/128`** 项检查，含 AV1 `av1_nvenc`，强制 **`called=148/148 missing=none`** | **PASS** |
+| 7 | **点击级 CDP UI 全量回归** | `pnpm test:ui` | **`54/54`**，**`exceptions=0, consoleErrors=0`** | **PASS** |
+| 8 | **4K GPU、倒放解码与 MCP 热路径** | `pnpm bench` & `pnpm bench:mcp -- --iterations 256` | 4K60+ 目标达标；4K 倒放 A/B **`23.10 → 31.26 fps（+35.3%）**`；`list_media` **`10.567 → 2.273 ms`**；工作区 16 并发 **`471.05 → 940.60 次/秒`** | **PASS** |
+| 9 | **打包审计与零捆绑脱敏门禁** | `pnpm release:dry-run` & 安装包审计 | **`DRY-RUN OK (v2.12.0)`**，**`forbidden=0`**（五处版本一致 + 安装包零 Tela 二进制与零模型权重） | **PASS** |
 
 ---
 
@@ -324,7 +347,7 @@ pnpm install
 pnpm build:native
 pnpm build:addon
 
-# 3. 运行 v2.10.0 全栈门禁验证
+# 3. 运行 v2.12.0 全栈门禁验证
 node scripts/codegen-mcp-schema.mjs --check --strict-cpp
 node scripts/check-studio-i18n.mjs
 node scripts/check-testid-conflicts.mjs
@@ -352,7 +375,7 @@ pnpm dist:win
 
 <details>
 <summary><b>1. 我原来的 `.room`、`.dcut` 和旧版 DirectStudio `.dstudio` 工程都能直接打开吗？</b></summary>
-可以。DirectCut `v2.10.0` 延续 **统一单文件 `.dcut` v2 容器**（自 `v2.0.0` 引入，单个文件即可无损承载时间线 `project` 与 AI 制片画布/分镜 `studio`），同时 100% 双向兼容标准 `.room` 以及历史 `.dstudio`/`.dstudio.zip` 工程。溯源字段（`studioShotId`、`studioTakeId`、`studioProjectPath`）采用稀疏存储；打开含旧本机绝对路径的 `.dstudio` 时会自动引导导入本机引擎配置，并在保存时彻底剥离盘符绝对路径。
+可以。DirectCut `v2.12.0` 延续 **统一单文件 `.dcut` v2 容器**（自 `v2.0.0` 引入，单个文件即可无损承载时间线 `project` 与 AI 制片画布/分镜 `studio`），同时 100% 双向兼容标准 `.room` 以及历史 `.dstudio`/`.dstudio.zip` 工程。溯源字段（`studioShotId`、`studioTakeId`、`studioProjectPath`）采用稀疏存储；打开含旧本机绝对路径的 `.dstudio` 时会自动引导导入本机引擎配置，并在保存时彻底剥离盘符绝对路径。
 </details>
 
 <details>
@@ -367,7 +390,7 @@ pnpm dist:win
 
 <details>
 <summary><b>4. 为什么首次打开 Windows 安装包会提示未识别应用（SmartScreen）？</b></summary>
-目前 `v2.10.0` Windows 安装包采用开源 `--unsigned` 模式构建，尚未购买商业 EV 代码签名证书。每次发版均随附 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`，建议核对 SHA-256 哈希无误后点击 **更多信息 → 仍要运行**。
+目前 `v2.12.0` Windows 安装包采用开源 `--unsigned` 模式构建，尚未购买商业 EV 代码签名证书。每次发版均随附 `SHA256SUMS.txt`、`latest.yml` 与 `appcast.xml`，建议核对 SHA-256 哈希无误后点击 **更多信息 → 仍要运行**。
 </details>
 
 <details>
@@ -377,20 +400,32 @@ DirectCut 采用 **GNU GPL v3.0 或更高版本** 与 **商业双许可**（详�
 
 ---
 
+<a id="star-history-zh"></a>
+
+## ⭐ Star 增长趋势
+
+<div align="center">
+<a href="https://star-history.com/#superfang-119/DirectCut&amp;Date">
+  <img src="https://api.star-history.com/svg?repos=superfang-119/DirectCut&amp;type=Date" alt="DirectCut GitHub Star 历史增长曲线" width="96%" />
+</a>
+</div>
+
+---
+
 ## 📄 作者、开源协议、分类文档与致谢
 
 - **作者与版权方**：**方知微 (Fang Zhiwei)**（[`@superfang119`](https://github.com/superfang119)）
 - **开源与商业双许可**：主代码遵循 **[GPL-3.0-or-later](LICENSE)**（商业授权见 [COMMERCIAL_LICENSE.zh-CN.md](COMMERCIAL_LICENSE.zh-CN.md)，贡献者协议见 [CLA.zh-CN.md](CLA.zh-CN.md)，商标保护见 [TRADEMARKS.zh-CN.md](TRADEMARKS.zh-CN.md)，第三方与外挂引擎/模型分离声明见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)，贡献指南见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)）。
-- **工程与测试文档（中 · EN · 日 · 韩四语同步）**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护（共 **174** 篇），总入口见 [docs/INDEX.md](docs/INDEX.md)（重点推荐：**[v2.10.0 多 Agent 导演交互升级架构设计（31）](docs/模块设计/31-DirectCut-v2.9.0-方案A对标Orca导演交互代差清零架构设计.md)**、**[v2.10.0 全栈与多轮压测验收报告（57）](docs/测试/57-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零全栈验收报告.md)**、**[v2.10.0 升级总结（38）](docs/总结/38-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零升级总结.md)**、**[群众演员工坊架构设计（29）](docs/模块设计/29-DirectCut-群众演员工坊专项页面与147工具MCP架构设计.md)**、**[148 工具交付打包设计（30）](docs/模块设计/30-DirectCut-鼓点帧锁硬切与工业交付打包148工具MCP架构设计.md)**、**[9 大内置案例与示范母表索引](samples/INDEX.md)**、**[`directcut-editor` Skill](skills/directcut-editor/SKILL.md)** 与 **[`directstudio-director` Skill](skills/directstudio-director/SKILL.md)**）。
+- **工程与测试文档（中 · EN · 日 · 韩四语同步）**：按需求 / 计划 / 模块设计 / 测试 / 总结 / 培训六大目录维护（共 **184** 篇），总入口见 [docs/INDEX.md](docs/INDEX.md)（重点推荐：**[v2.10.0 多 Agent 导演交互升级架构设计（31）](docs/模块设计/31-DirectCut-v2.9.0-方案A对标Orca导演交互代差清零架构设计.md)**、**[v2.10.0 全栈与多轮压测验收报告（57）](docs/测试/57-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零全栈验收报告.md)**、**[v2.10.0 升级总结（38）](docs/总结/38-DirectCut-v2.10.0-方案A对标Orca导演交互代差清零升级总结.md)**、**[群众演员工坊架构设计（29）](docs/模块设计/29-DirectCut-群众演员工坊专项页面与147工具MCP架构设计.md)**、**[148 工具交付打包设计（30）](docs/模块设计/30-DirectCut-鼓点帧锁硬切与工业交付打包148工具MCP架构设计.md)**、**[9 大内置案例与示范母表索引](samples/INDEX.md)**、**[`directcut-editor` Skill](skills/directcut-editor/SKILL.md)** 与 **[`directstudio-director` Skill](skills/directstudio-director/SKILL.md)**）。
 - **致谢**：远端仓库 `https://github.com/superfang-119/DirectCut`，致敬 [robbietilton/Editroom](https://github.com/robbietilton/Editroom)（MIT）开创了 `.room` 单文件开放剪辑格式。
 
 <div align="center">
 
 <br />
 
-**如果 DirectCut v2.10.0 帮你打通了本地 AI 制片、多 Agent 小剧组、音乐创作、群演选角与 4K60 专业剪辑全链路，欢迎点击右上角给仓库一颗 ⭐ Star！**
+**如果 DirectCut v2.12.0 帮你打通了本地 AI 制片、多 Agent 小剧组、音乐创作、群演选角与 4K60 专业剪辑全链路，欢迎点击右上角给仓库一颗 ⭐ Star！**
 
-[![下载 DirectCut v2.10.0](https://img.shields.io/badge/立即获取-DirectCut%20v2.10.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.10.0)
+[![下载 DirectCut v2.12.0](https://img.shields.io/badge/立即获取-DirectCut%20v2.12.0-ff4a1c?style=for-the-badge&logo=github)](https://github.com/superfang-119/DirectCut/releases/tag/v2.12.0)
 [![English README](https://img.shields.io/badge/Read-English%20README-3b82f6?style=for-the-badge)](README.md)
 [![日本語 README](https://img.shields.io/badge/読む-日本語版%20README-8b5cf6?style=for-the-badge)](README.ja.md)
 [![한국어 README](https://img.shields.io/badge/읽기-한국어%20README-ec4899?style=for-the-badge)](README.ko.md)

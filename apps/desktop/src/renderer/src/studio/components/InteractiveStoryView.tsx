@@ -15,6 +15,7 @@ import {
 } from '../studioTypes'
 import { tStudio, useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon, type StudioIconName } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 import { StageToolbar } from '../../shell/StageToolbar'
 import '../styles/studio-interactive.css'
 
@@ -995,11 +996,12 @@ export const InteractiveStoryView: React.FC<InteractiveStoryViewProps> = ({
 
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label className="field-label">{t('storyFieldPrompt')}</label>
-                    <textarea
+                    <PromptTextarea
                       className="textarea"
+                      data-testid="interactive-node-prompt-input"
                       style={{ minHeight: 54 }}
                       value={selectedNode.prompt || ''}
-                      onChange={(e) => updateNode(selectedNode.id, { prompt: e.target.value })}
+                      onChange={(value) => updateNode(selectedNode.id, { prompt: value })}
                     />
                   </div>
                 </div>

@@ -718,7 +718,9 @@ nlohmann::json StudioMcpEngine::all_tool_schemas() {
             {"deleteNodeIds", prop_arr("Node IDs to delete")},
             {"connectEdges", prop_arr("Edges to connect [{id?, fromNodeId, toNodeId, port?}]", prop_obj("Canvas edge"))},
             {"disconnectEdgeIds", prop_arr("Edge IDs to remove")},
-            {"autoLayout", prop_bool("Re-layout nodes cleanly after applying mutations")}
+            {"autoLayout", prop_bool("Re-layout nodes cleanly after applying mutations")},
+            {"duplicateOffset", prop_obj("Optional world-coordinate {x,y} offset applied to every duplicated node (default 44,44)")},
+            {"duplicateInternalEdges", prop_bool("With duplicateNodeIds: copy internal edges and remap both endpoints to new node IDs")}
         }));
 
     list.push_back(make_tool(

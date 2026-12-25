@@ -1921,6 +1921,68 @@ int run_selftest_cmd() {
                  " layout=" + std::to_string(ok_layout_dims) +
                  " remove=" + std::to_string(ok_remove));
 
+        // 41g2. Duplicate offset + internal subgraph edges + one-step undo for clipboard paste
+        {
+            const auto pre_paste_g = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", false}}));
+            const auto paste_r = parse_ok(ceng.call_tool("mutate_canvas_graph", {
+                {"duplicateNodeIds", nlohmann::json::array({"scr_intro", s1_nid, s2_nid})},
+                {"duplicateOffset", {{"x", 24.0}, {"y", -16.0}}},
+                {"duplicateInternalEdges", true}
+            }));
+            const auto created_ids = paste_r.value("createdNodeIds", nlohmann::json::array());
+            bool ok_paste_ids = created_ids.size() == 3;
+            bool ok_paste_positions = ok_paste_ids;
+            bool ok_paste_internal = ok_paste_ids;
+            if (ok_paste_ids) {
+                const std::array<std::string, 3> original_ids = {"scr_intro", s1_nid, s2_nid};
+                for (size_t i = 0; i < original_ids.size(); ++i) {
+                    const auto before = find_node_j(pre_paste_g, original_ids[i]);
+                    const auto copied = find_node_j(paste_r, created_ids[i].get<std::string>());
+                    ok_paste_positions = ok_paste_positions && !copied.is_null() &&
+                        std::abs(copied.value("x", 0.0) - before.value("x", 0.0) - 24.0) < 0.01 &&
+                        std::abs(copied.value("y", 0.0) - before.value("y", 0.0) + 16.0) < 0.01;
+                }
+                ok_paste_internal =
+                    has_edge_between(paste_r, created_ids[0].get<std::string>(), created_ids[1].get<std::string>(), "flow") &&
+                    has_edge_between(paste_r, created_ids[1].get<std::string>(), created_ids[2].get<std::string>(), "flow");
+            }
+            std::string original_internal_a, original_internal_b;
+            for (const auto& edge : pre_paste_g.at("edges")) {
+                if (edge.value("fromNodeId", "") == "scr_intro" && edge.value("toNodeId", "") == s1_nid) original_internal_a = edge.value("id", "");
+                if (edge.value("fromNodeId", "") == s1_nid && edge.value("toNodeId", "") == s2_nid) original_internal_b = edge.value("id", "");
+            }
+            const auto has_edge_id = [](const nlohmann::json& graph, const std::string& id) {
+                return !id.empty() && std::any_of(graph.at("edges").begin(), graph.at("edges").end(), [&](const auto& edge) {
+                    return edge.value("id", "") == id;
+                });
+            };
+            const auto paste_undone = parse_ok(ceng.call_tool("mutate_canvas_graph", {{"historyAction", "undo"}}));
+            bool ok_paste_undo = ok_paste_ids && paste_undone.at("nodes").size() == pre_paste_g.at("nodes").size() &&
+                has_edge_id(paste_undone, original_internal_a) && has_edge_id(paste_undone, original_internal_b);
+            for (const auto& id : created_ids) {
+                ok_paste_undo = ok_paste_undo && find_node_j(paste_undone, id.get<std::string>()).is_null();
+            }
+            const auto paste_redone = parse_ok(ceng.call_tool("mutate_canvas_graph", {{"historyAction", "redo"}}));
+            bool ok_paste_redo = ok_paste_ids && has_edge_between(paste_redone, created_ids[0].get<std::string>(), created_ids[1].get<std::string>(), "flow") &&
+                has_edge_between(paste_redone, created_ids[1].get<std::string>(), created_ids[2].get<std::string>(), "flow");
+            for (const auto& edge : paste_redone.at("edges")) {
+                if (edge.value("fromNodeId", "") == created_ids[0].get<std::string>() && edge.value("toNodeId", "") == created_ids[1].get<std::string>()) {
+                    ok_paste_redo = ok_paste_redo && edge.value("id", "").rfind("edge_paste_", 0) == 0;
+                }
+            }
+            const auto paste_reundone = parse_ok(ceng.call_tool("mutate_canvas_graph", {{"historyAction", "undo"}}));
+            for (const auto& id : created_ids) {
+                ok_paste_redo = ok_paste_redo && find_node_j(paste_reundone, id.get<std::string>()).is_null();
+            }
+            tr.check("canvas_v2_5.duplicate_offset_internal_edges_atomic",
+                     ok_paste_ids && ok_paste_positions && ok_paste_internal && ok_paste_undo && ok_paste_redo,
+                     "ids=" + std::to_string(ok_paste_ids) +
+                     " offset=" + std::to_string(ok_paste_positions) +
+                     " internal=" + std::to_string(ok_paste_internal) +
+                     " atomic=" + std::to_string(ok_paste_undo) +
+                     " redo=" + std::to_string(ok_paste_redo));
+        }
+
         // 41h. Canvas v2.5: atomic undo/redo + passive autoSync preserves redo + set_active_take stale + assignCanvasPage
         const auto pre_move_g = parse_ok(ceng.call_tool("get_canvas_graph", {{"autoSync", true}}));
         const double s1_x0 = find_node_j(pre_move_g, s1_nid).value("x", 0.0);

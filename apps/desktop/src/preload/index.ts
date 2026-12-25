@@ -535,6 +535,8 @@ const directStudioApi = {
   saveDataUrlImage: (dataUrl: string, suggestedName?: string) =>
     ipcRenderer.invoke('studio:save-data-url-image', dataUrl, suggestedName),
   copyText: (text: string) => ipcRenderer.invoke('studio:copy-text', text),
+  readText: () => ipcRenderer.invoke('clipboard:read') as Promise<string>,
+  readImage: () => ipcRenderer.invoke('clipboard:read-image') as Promise<string | null>,
   mediaUrl: (filePath: string): string =>
     filePath ? `directstudio-media://local?path=${encodeURIComponent(filePath)}` : ''
 }

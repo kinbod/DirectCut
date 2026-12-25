@@ -4,6 +4,7 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react'
 import '../studio/styles/index.css'
 import { StudioIcon } from '../components/Icons'
+import { PromptTextarea } from '../components/PromptInput'
 import type { AppLanguage } from '../i18n'
 import { StudioI18nProvider } from '../i18nStudio'
 import { StageToolbar } from '../shell/StageToolbar'
@@ -699,11 +700,13 @@ export const ProduceStage: React.FC<ProduceStageProps> = ({
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11, marginBottom: 12 }}>
               <span>{zh ? '生图提示词' : 'Prompt'}</span>
-              <textarea
+              <PromptTextarea
                 className="inspector-input"
+                data-testid="produce-gen-prompt"
                 style={{ minHeight: 72, padding: 8, resize: 'vertical' }}
                 value={genPrompt}
-                onChange={(e) => setGenPrompt(e.target.value)}
+                lang={language}
+                onChange={setGenPrompt}
               />
             </label>
 

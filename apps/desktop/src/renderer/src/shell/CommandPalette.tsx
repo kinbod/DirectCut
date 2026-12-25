@@ -12,6 +12,7 @@ import type {
 import { readBrandStorage, writeBrandStorage } from '../../../shared/brand'
 import { stripMagicHistoryForRollback } from '../../../shared/magicLoopHelpers'
 import { StudioIcon, type StudioIconName } from '../components/Icons'
+import { PromptTextarea } from '../components/PromptInput'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { kbd } from './kbd'
@@ -671,19 +672,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </div>
 
             <div className="dc-cmdk-magic-input-wrap">
-              <textarea
-                ref={magicInputRef}
+              <PromptTextarea
+                inputRef={magicInputRef}
                 data-testid="magic-bar-input"
                 className="dc-cmdk-magic-textarea"
                 rows={3}
                 disabled={magicBusy}
+                lang={language}
                 value={magicPrompt}
                 placeholder={
                   zh
                     ? '用自然语言指挥剪辑（支持 @selected / @playhead / @track:V1），回车交由 Magic AI 并在剪辑台审阅 Draft…'
                     : 'Describe an edit in natural language (@selected, @playhead, @track:V1). Press Enter to run & review in Edit stage…'
                 }
-                onChange={(e) => setMagicPrompt(e.target.value)}
+                onChange={setMagicPrompt}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Escape') {

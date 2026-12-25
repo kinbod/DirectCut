@@ -14,6 +14,7 @@ import {
 } from '../studioTypes'
 import { tStudio, useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 import '../styles/studio-workbenches-a.css'
 
 export interface DramaAdaptViewProps {
@@ -495,12 +496,12 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
 
               <div className="field" style={{ marginBottom: 0 }}>
                 <label className="field-label">{t('adaptS1FieldStory')}</label>
-                <textarea
+                <PromptTextarea
                   className="textarea"
                   style={{ minHeight: 118 }}
                   data-testid="adapt-story-input"
                   value={storyText}
-                  onChange={(e) => setStoryText(e.target.value)}
+                  onChange={setStoryText}
                   placeholder={t('adaptS1FieldStoryPh')}
                 />
               </div>
@@ -832,11 +833,12 @@ export const DramaAdaptView: React.FC<DramaAdaptViewProps> = ({
 
                   <div className="field" style={{ marginBottom: 0 }}>
                     <label className="field-label">{t('adaptShotFieldPrompt')}</label>
-                    <textarea
+                    <PromptTextarea
                       className="textarea"
+                      data-testid={`adapt-shot-prompt-${idx}`}
                       style={{ minHeight: 62 }}
                       value={s.prompt}
-                      onChange={(e) => updateShot(idx, { prompt: e.target.value })}
+                      onChange={(value) => updateShot(idx, { prompt: value })}
                     />
                   </div>
 

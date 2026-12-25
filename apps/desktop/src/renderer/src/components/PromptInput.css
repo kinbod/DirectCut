@@ -1,0 +1,45 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut */
+
+.dc-prompt-input-wrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.dc-prompt-input {
+  padding-right: 34px;
+}
+
+.dc-prompt-clear {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-dim);
+  font: 14px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.dc-prompt-clear:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.dc-prompt-clear:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ctx-menu[data-testid="prompt-input-context-menu"] {
+  z-index: 2000;
+  min-width: 180px;
+}

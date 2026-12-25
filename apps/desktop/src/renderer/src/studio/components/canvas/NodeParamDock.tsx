@@ -119,6 +119,8 @@ export const NodeParamDock: React.FC<NodeParamDockProps> = ({
   const latestFieldsRef = useRef({ label: '', prompt: '' })
 
   useEffect(() => {
+    const nodeChanged = activeNodeIdRef.current !== node.id
+    if (!nodeChanged && dirtyRef.current) return
     activeNodeIdRef.current = node.id
     const nextPrompt =
       shot?.prompt ??

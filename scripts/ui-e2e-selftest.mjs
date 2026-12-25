@@ -401,7 +401,7 @@ class CdpClient {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         rejectSend(new Error(`CDP timeout (${timeoutMs}ms) on ${method}`))
-      }, timeoutMs)
+      }, method === 'Page.captureScreenshot' ? Math.max(timeoutMs, 60000) : timeoutMs)
 
       this.pending.set(id, { resolve: resolveSend, reject: rejectSend, timer, method })
       this.ws.send(JSON.stringify({ id, method, params }))
@@ -436,7 +436,7 @@ async function launchIsolatedDesktopForCdp(extraEnv = {}) {
   const childEnv = {
     ...process.env,
     DIRECTCUT_CACHE_DIR: isolatedCacheDir,
-    DIRECTCUT_TELA_CONFIG_PATH: 'none',
+    DIRECTCUT_TELA_CONFIG_PATH: extraEnv.DIRECTCUT_TELA_EXE ? join(isolatedCacheDir, 'tela_ui.json') : 'none',
     DIRECTCUT_YUE2_CONFIG_PATH: 'none',
     DIRECTCUT_VOICE_CONFIG_PATH: 'none',
     DIRECTCUT_RENDER_TIMING_PATH: join(isolatedCacheDir, 'render_timing_ui.json'),
@@ -729,6 +729,300 @@ async function runUiSuite(cdp) {
     console.log(`[UI-SelfTest] Detected compact host display (${nativeViewport.w}x${nativeViewport.h}); applying 1480x940 baseline override`)
     await restoreBaseViewport()
     await sleep(200)
+  }
+
+  async function runCanvasImagePasteChecks() {
+    await evalJson(`window.directStudio.callTool('new_project', { mode: 'studio', title: 'Canvas Image Paste E2E' })`)
+    await clickSelector('[data-testid="stage-assets"]')
+    await evalJson(`window.directStudio.callTool('mutate_canvas_graph', { addNodes: [{ id: 'paste_seed_script', kind: 'script', label: 'Internal Paste Seed', x: 120, y: 120, width: 296, height: 188, data: { text: 'Internal clipboard seed' } }] })`)
+    await clickSelector('[data-testid="stage-compose"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="view-canvas-studio"]'))`), 'image paste canvas mounted', 8000)
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tela-wizard-dismiss"]'))`), 'optional Tela wizard dismissal button', 1200).catch(() => false)
+    if (await evalJson(`Boolean(document.querySelector('[data-testid="tela-wizard-dismiss"]'))`)) await clickSelector('[data-testid="tela-wizard-dismiss"]')
+    if (await evalJson(`Boolean(document.querySelector('[data-testid="mode-canvas"]:not(.active)'))`)) await clickSelector('[data-testid="mode-canvas"]')
+    await waitFor(() => getRect('[data-testid="view-canvas-studio"] .canvas-viewport'), 'image paste viewport ready', 6000)
+    const before = await evalJson(`(async () => {
+      const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const state = await window.directStudio.callTool('get_studio_state', {});
+      const graph = graphResult?.data?.canvas || graphResult?.data || {};
+      return { nodeIds: (graph.nodes || []).map((node) => node.id), assetIds: (state?.data?.project?.assets || state?.data?.assets || []).map((asset) => asset.id) };
+    })()`)
+    await clickSelector('[data-testid="btn-canvas-fit"]')
+    await clickSelector('.react-flow__node[data-id="paste_seed_script"]')
+    const seedSelected = Boolean(await waitFor(() => evalJson(`document.querySelector('.react-flow__node[data-id="paste_seed_script"]')?.classList.contains('selected')`), 'internal paste seed selected before Ctrl+C', 4000).catch(() => false))
+    if (!seedSelected) throw new Error(`Internal paste seed selection failed: ${JSON.stringify(await evalJson(`(() => { const node = document.querySelector('.react-flow__node[data-id="paste_seed_script"]'); const r = node?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return { className: node?.className, rect: r?.toJSON(), hit: hit?.outerHTML?.slice(0, 300), selected: Array.from(document.querySelectorAll('.react-flow__node.selected')).map((item) => item.getAttribute('data-id')), selectActive: document.querySelector('[data-testid="btn-canvas-tool-select"]')?.getAttribute('class') }; })()`))}`)
+    const seedRect = await getRect('.react-flow__node[data-id="paste_seed_script"]')
+    await rightClickAt(seedRect.cx, seedRect.cy)
+    await clickSelector('[data-testid="canvas-context-item-copy"]')
+    const dispatched = await evalJson(`(() => {
+      const viewport = document.querySelector('[data-testid="view-canvas-studio"] .canvas-viewport');
+      if (!viewport) return false;
+      const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), (char) => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], 'clipboard-a.png', { type: 'image/png' }));
+      transfer.items.add(new File([bytes], 'clipboard-b.png', { type: 'image/png' }));
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer });
+      Object.defineProperty(event, 'clipboardData', { configurable: true, value: transfer });
+      let observed = null;
+      viewport.addEventListener('paste', (pasteEvent) => { observed = { files: pasteEvent.clipboardData?.files?.length ?? -1, types: pasteEvent.clipboardData?.types ? Array.from(pasteEvent.clipboardData.types) : [] }; }, { capture: true, once: true });
+      const unhandled = viewport.dispatchEvent(event);
+      return { unhandled, observed, hasSubtleCrypto: Boolean(globalThis.crypto?.subtle) };
+    })()`)
+    if (dispatched.unhandled || dispatched.observed?.files !== 2) throw new Error(`Image paste fixture was not handled with two files: ${JSON.stringify(dispatched)}`)
+    const pasted = await waitFor(() => evalJson(`(async () => {
+      const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const state = await window.directStudio.callTool('get_studio_state', {});
+      const graph = graphResult?.data?.canvas || graphResult?.data || {};
+      const created = (graph.nodes || []).filter((node) => !${JSON.stringify(before.nodeIds)}.includes(node.id));
+      const assets = state?.data?.project?.assets || state?.data?.assets || [];
+      const newAssets = assets.filter((asset) => !${JSON.stringify(before.assetIds)}.includes(asset.id));
+      const selected = Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id'));
+      return created.length === 2 && created.every((node) => node.kind === 'scene' && node.refId && node.refId === created[0].refId && node.data?.filePath) && newAssets.length === 1 && created.every((node) => selected.includes(node.id)) ? { created, newAssets, selected } : null;
+    })()`), 'two pasted images create two selected nodes sharing one deduplicated asset', 10000).catch(async (error) => {
+      const debug = await evalJson(`(async () => {
+        const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const state = await window.directStudio.callTool('get_studio_state', {});
+        const graph = graphResult?.data?.canvas || graphResult?.data || {};
+        return { graphResult, nodes: graph.nodes || [], assets: state?.data?.project?.assets || state?.data?.assets || [], stateError: state?.error || '', selected: Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id')), exceptions: ${JSON.stringify(uncaughtExceptions)}, consoleErrors: ${JSON.stringify(consoleErrors)} };
+      })()`)
+      await saveWindowScreenshot('canvas_image_paste_failure.png')
+      console.warn(`[Canvas image paste debug] ${JSON.stringify(debug)}`)
+      throw error
+    })
+    await evalJson(`document.querySelector('[data-testid="btn-canvas-undo"]')?.click()`)
+    const undoOk = Boolean(await waitFor(() => evalJson(`(async () => {
+      const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const graph = graphResult?.data?.canvas || graphResult?.data || {};
+      return ${JSON.stringify(pasted.created.map((node) => node.id))}.every((id) => !(graph.nodes || []).some((node) => node.id === id));
+    })()`), 'single undo removes both pasted image nodes', 6000).catch(() => false))
+    const preKeyboardIds = await evalJson(`(async () => { const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false }); const graph = result?.data?.canvas || result?.data || {}; return (graph.nodes || []).map((node) => node.id); })()`)
+    await pressKey({ key: 'v', code: 'KeyV', keyCode: 86, modifiers: 2 })
+    let internalDebug = null
+    const internalKeyboardPasteOk = Boolean(await waitFor(() => evalJson(`(async () => {
+      const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const graph = graphResult?.data?.canvas || graphResult?.data || {};
+      const created = (graph.nodes || []).filter((node) => !${JSON.stringify(preKeyboardIds)}.includes(node.id));
+      return created.length === 1 && created[0].kind === 'script';
+    })()`), 'internal node clipboard still pastes through Ctrl+V fallback', 4000).catch(async () => {
+      internalDebug = await evalJson(`(async () => { const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false }); const graph = result?.data?.canvas || result?.data || {}; return { nodes: graph.nodes || [], selected: Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id')), active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName }; })()`)
+      return false
+    }))
+    await evalJson(`document.querySelector('[data-testid="btn-canvas-undo"]')?.click()`)
+
+    const previousClipboardText = await evalJson(`window.directStudio.readText()`).catch(() => '')
+    const fixtureScriptPath = join(tmpdir(), `directcut_bitmap_fixture_${process.pid}_${Date.now()}.cjs`)
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    writeFileSync(fixtureScriptPath, `const { app, clipboard, nativeImage } = require('electron');\nconst image = nativeImage.createFromBuffer(Buffer.from('${pngBase64}', 'base64'));\napp.whenReady().then(() => { clipboard.writeImage(image); const read = clipboard.readImage(); process.stdout.write('READY:' + read.getSize().width + 'x' + read.getSize().height + '\\n'); });\nprocess.stdin.on('data', () => app.quit()); process.stdin.resume();\n`)
+    let fixtureProc = null
+    let nativeBitmapOk = false
+    let nativeBitmapDetail = ''
+    try {
+      const electronExe = join(DESKTOP_DIR, 'node_modules', 'electron', 'dist', 'electron.exe')
+      const fixtureEnv = { ...process.env }
+      delete fixtureEnv.ELECTRON_RUN_AS_NODE
+      fixtureProc = spawn(electronExe, [fixtureScriptPath], { cwd: REPO_ROOT, env: fixtureEnv, stdio: ['pipe', 'pipe', 'pipe'] })
+      let stderr = ''
+      fixtureProc.stderr.on('data', (chunk) => { stderr += String(chunk) })
+      const readyText = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`bitmap fixture timeout: ${stderr}`)), 15000)
+        let output = ''
+        fixtureProc.stdout.on('data', (chunk) => {
+          output += String(chunk)
+          if (output.includes('READY:')) {
+            clearTimeout(timer)
+            resolve(output)
+          }
+        })
+        fixtureProc.once('exit', (code) => { clearTimeout(timer); reject(new Error(`bitmap fixture exited ${code}: ${stderr}`)) })
+      })
+      const bridgeDataUrl = await evalJson(`window.directStudio.readImage()`)
+      const bridgeOk = typeof bridgeDataUrl === 'string' && bridgeDataUrl.startsWith('data:image/png;base64,') && bridgeDataUrl.length > 80
+      const beforeNativeIds = await evalJson(`(async () => { const r = await window.directStudio.callTool('get_canvas_graph', { autoSync: false }); const g = r?.data?.canvas || r?.data || {}; return (g.nodes || []).map((n) => n.id); })()`)
+      await evalJson(`(() => {
+        const viewport = document.querySelector('[data-testid="view-canvas-studio"] .canvas-viewport');
+        const transfer = new DataTransfer();
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { configurable: true, value: transfer });
+        viewport.dispatchEvent(event);
+        return true;
+      })()`)
+      const nativeNode = await waitFor(() => evalJson(`(async () => {
+        const r = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const g = r?.data?.canvas || r?.data || {};
+        const created = (g.nodes || []).filter((node) => !${JSON.stringify(beforeNativeIds)}.includes(node.id) && node.kind === 'scene' && node.data?.filePath);
+        return created.length === 1 ? created[0] : null;
+      })()`), 'system nativeImage clipboard bitmap falls back into a scene node', 8000).catch(() => null)
+      nativeBitmapOk = Boolean(bridgeOk && nativeNode)
+      nativeBitmapDetail = `ready=${readyText.trim()} bridgePng=${bridgeOk} node=${nativeNode?.id || 'none'}`
+    } catch (error) {
+      nativeBitmapDetail = error instanceof Error ? error.message : String(error)
+    } finally {
+      if (fixtureProc) {
+        try { fixtureProc.stdin.end('quit\n') } catch {}
+        await Promise.race([
+          new Promise((resolve) => fixtureProc.once('exit', resolve)),
+          sleep(1500).then(() => { if (fixtureProc.exitCode === null) fixtureProc.kill() })
+        ])
+      }
+      rmSync(fixtureScriptPath, { force: true })
+      if (typeof previousClipboardText === 'string') await evalJson(`window.directStudio.copyText(${JSON.stringify(previousClipboardText)})`).catch(() => {})
+    }
+
+    const ok = Boolean(undoOk && internalKeyboardPasteOk && nativeBitmapOk && uncaughtExceptions.length === 0 && consoleErrors.length === 0)
+    return { ok, detail: `nodes=${pasted.created.length} sharedAsset=${pasted.created[0]?.refId === pasted.created[1]?.refId} newAssets=${pasted.newAssets.length} selected=${pasted.selected.length} imageUndo=${undoOk} internalCtrlV=${internalKeyboardPasteOk} nativeBitmap=${nativeBitmapOk}(${nativeBitmapDetail})${internalDebug ? ' debug=' + JSON.stringify(internalDebug) : ''} errors=${uncaughtExceptions.length}/${consoleErrors.length}` }
+  }
+
+  async function runPromptInputChecks() {
+    const fixture = await evalJson(`(async () => {
+      await window.directStudio.callTool('new_project', { mode: 'studio', title: 'Prompt Input E2E' });
+      const result = await window.directStudio.callTool('add_shot', { title: 'Prompt Input Shot', code: 'P01', mode: 't2va', prompt: 'Original prompt' });
+      const shotId = result?.data?.shotId || '';
+      const linked = shotId ? await window.directStudio.callTool('mutate_canvas_graph', {
+        addNodes: [{ id: 'prompt_reference_source', kind: 'script', label: 'Reference Hero', x: -360, y: 0, width: 280, height: 180, data: { text: 'Linked reference text' } }],
+        connectEdges: [{ id: 'prompt_reference_edge', fromNodeId: 'prompt_reference_source', toNodeId: 'node_shot_' + shotId, port: 'prompt' }],
+        syncProjectEntities: true
+      }) : null;
+      return { shotId, ok: Boolean(result?.ok && linked?.ok) };
+    })()`)
+    if (!fixture.ok || !fixture.shotId) throw new Error(`Prompt input fixture failed: ${JSON.stringify(fixture)}`)
+    await clickSelector('[data-testid="stage-compose"]')
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="view-canvas-studio"]'))`), 'prompt input canvas mounted', 8000)
+    await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="tela-wizard-dismiss"]'))`), 'optional Tela wizard dismissal button', 1200).catch(() => false)
+    if (await evalJson(`Boolean(document.querySelector('[data-testid="tela-wizard-dismiss"]'))`)) await clickSelector('[data-testid="tela-wizard-dismiss"]')
+    if (await evalJson(`Boolean(document.querySelector('[data-testid="mode-canvas"]:not(.active)'))`)) await clickSelector('[data-testid="mode-canvas"]')
+    const nodeSelector = `.react-flow__node[data-id=${JSON.stringify(`node_shot_${fixture.shotId}`)}] .canvas-node-head`
+    await waitFor(() => getRect(nodeSelector), 'prompt shot node mounted', 8000)
+    await clickSelector('[data-testid="btn-canvas-fit"]')
+    await clickAt((await getRect(nodeSelector)).cx, (await getRect(nodeSelector)).cy)
+    await waitFor(() => evalJson(`(() => { const input = document.querySelector('[data-testid="canvas-dock-prompt"]'); return (input?.getAttribute('data-prompt-value') || '') === 'Original prompt' && input?.textContent === 'Original prompt'; })()`), 'prompt dock loaded', 6000)
+
+    await clickSelector('[data-testid="canvas-dock-prompt-clear"]')
+    const clearOk = Boolean(await waitFor(() => evalJson(`(document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') === '' && !document.querySelector('[data-testid="canvas-dock-prompt-clear"]')`), 'prompt clear button empties dock', 4000).catch(() => false))
+    await clickSelector('[data-testid="canvas-dock-prompt"]')
+    await pressKey({ key: 'z', code: 'KeyZ', keyCode: 90, modifiers: 2 })
+    const clearUndoOk = Boolean(await waitFor(() => evalJson(`(document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') === 'Original prompt'`), 'prompt clear is undoable', 4000).catch(() => false))
+    if (!clearUndoOk) {
+      const debug = await evalJson(`(() => { const input = document.querySelector('[data-testid="canvas-dock-prompt"]'); return { value: input?.getAttribute('data-prompt-value'), text: input?.textContent, html: input?.innerHTML, active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName, exceptions: ${JSON.stringify(uncaughtExceptions)}, consoleErrors: ${JSON.stringify(consoleErrors)} }; })()`)
+      await saveWindowScreenshot('prompt_clear_undo_failure.png')
+      throw new Error(`Prompt clear undo failed: ${JSON.stringify(debug)}`)
+    }
+    await clickSelector('[data-testid="canvas-dock-prompt-clear"]')
+    const secondClearOk = Boolean(await waitFor(() => evalJson(`(document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') === ''`), 'prompt cleared again after undo', 4000).catch(() => false))
+    if (!secondClearOk) {
+      const debug = await evalJson(`(async () => { const input = document.querySelector('[data-testid="canvas-dock-prompt"]'); const result = await window.directStudio.callTool('get_studio_state', {}); return { value: input?.getAttribute('data-prompt-value'), text: input?.textContent, html: input?.innerHTML, native: (result?.data?.project?.shots || []).find((item) => item.id === ${JSON.stringify(fixture.shotId)})?.prompt, exceptions: ${JSON.stringify(uncaughtExceptions)}, consoleErrors: ${JSON.stringify(consoleErrors)} }; })()`)
+      await saveWindowScreenshot('prompt_second_clear_failure.png')
+      throw new Error(`Prompt second clear failed: ${JSON.stringify(debug)}`)
+    }
+    await clickSelector('[data-testid="canvas-dock-prompt"]')
+    await cdp.send('Input.insertText', { text: 'StartEnd' })
+    await sleep(300)
+    await pressKey({ key: 'Home', code: 'Home', keyCode: 36 })
+    for (let index = 0; index < 5; index += 1) await pressKey({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 })
+    const clipboardPrepared = await evalJson(`window.directCut.copyText(' + ')`)
+    const clipboardReady = Boolean(await waitFor(() => evalJson(`window.directStudio.readText().then((text) => text === ' + ')`), 'system clipboard contains prompt fixture', 3000).catch(() => false))
+    if (!clipboardReady) console.warn(`[Prompt clipboard preparation] written=${clipboardPrepared} readText returned empty; continuing so later assertions can report independently`)
+    const promptRect = await getRect('[data-testid="canvas-dock-prompt"]')
+    await evalJson(`(() => {
+      window.__promptContextDebug = [];
+      window.__promptContextListener = (event) => window.__promptContextDebug.push({ target: event.target?.getAttribute?.('data-testid') || event.target?.tagName || '', x: event.clientX, y: event.clientY, button: event.button, prevented: event.defaultPrevented });
+      document.addEventListener('contextmenu', window.__promptContextListener, true);
+    })()`)
+    await rightClickAt(promptRect.cx, promptRect.cy)
+    const menuOk = Boolean(await waitFor(() => evalJson(`(() => {
+      const menu = document.querySelector('[data-testid="prompt-input-context-menu"]');
+      const paste = document.querySelector('[data-testid="prompt-context-paste"]');
+      if (!menu || !paste) return null;
+      const rect = menu.getBoundingClientRect();
+      return rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight;
+    })()`), 'prompt context menu is visible and in viewport', 4000).catch(() => false))
+    if (!menuOk) {
+      console.warn(`[Prompt context debug] ${JSON.stringify(await evalJson(`(() => { const input = document.querySelector('[data-testid="canvas-dock-prompt"]'); const hit = document.elementFromPoint(${promptRect.cx}, ${promptRect.cy}); const menu = document.querySelector('[data-testid="prompt-input-context-menu"]'); return { events: window.__promptContextDebug || [], disabled: input?.disabled, hit: hit?.getAttribute?.('data-testid') || hit?.className || hit?.tagName || '', menu: menu?.getBoundingClientRect().toJSON() || null }; })()`))}`)
+      await saveWindowScreenshot('prompt_context_failure.png')
+    }
+    await clickSelector('[data-testid="prompt-context-paste"]')
+    const pasteOk = Boolean(await waitFor(() => evalJson(`(document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') === 'Start + End'`), 'prompt context paste replaces caret selection', 4000).catch(() => false))
+    if (!pasteOk) {
+      console.warn(`[Prompt paste debug] ${JSON.stringify(await evalJson(`(async () => { const result = await window.directStudio.callTool('get_studio_state', {}); return { value: (document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') || '', native: (result?.data?.project?.shots || []).find((item) => item.id === ${JSON.stringify(fixture.shotId)})?.prompt || '', clipboard: await window.directStudio.readText(), menu: Boolean(document.querySelector('[data-testid="prompt-input-context-menu"]')), error: document.querySelector('[data-testid="prompt-context-paste"]')?.textContent || '' }; })()`))}`)
+      await saveWindowScreenshot('prompt_paste_failure.png')
+    }
+    const pasteSaved = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_studio_state', {});
+      const shot = (result?.data?.project?.shots || []).find((item) => item.id === ${JSON.stringify(fixture.shotId)});
+      return shot?.prompt === 'Start + End';
+    })()`), 'pasted dock prompt saved to native shot', 6000).catch(() => false))
+    await clickSelector('[data-testid="canvas-dock-prompt-clear"]')
+    const clearSaved = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_studio_state', {});
+      const shot = (result?.data?.project?.shots || []).find((item) => item.id === ${JSON.stringify(fixture.shotId)});
+      return shot?.prompt === '';
+    })()`), 'clear button saved empty prompt to native shot', 6000).catch(() => false))
+
+    await clickSelector('[data-testid="canvas-dock-prompt"]')
+    await clickSelector('[data-testid="btn-canvas-dock-at"]')
+    await waitFor(() => getRect('[data-testid="canvas-mention-menu"] .dc-canvas-mention-item'), 'mention reference option mounted', 4000)
+    await clickSelector('[data-testid="canvas-mention-menu"] .dc-canvas-mention-item')
+    const mentionInserted = Boolean(await waitFor(() => evalJson(`(() => {
+      const input = document.querySelector('[data-testid="canvas-dock-prompt"]');
+      const mention = input?.querySelector('.dc-canvas-inline-mention[data-mention-node-id="prompt_reference_source"]');
+      return Boolean(mention) && (input?.getAttribute('data-prompt-value') || '') === '@[Reference Hero] ';
+    })()`), 'inline mention preserves stable source identity', 4000).catch(() => false))
+    await pressKey({ key: 'Backspace', code: 'Backspace', keyCode: 8 })
+    await pressKey({ key: 'Backspace', code: 'Backspace', keyCode: 8 })
+    const mentionAtomicDelete = Boolean(await waitFor(() => evalJson(`(() => {
+      const input = document.querySelector('[data-testid="canvas-dock-prompt"]');
+      return !input?.querySelector('.dc-canvas-inline-mention') && (input?.getAttribute('data-prompt-value') || '') === '';
+    })()`), 'inline mention is deleted atomically', 4000).catch(() => false))
+
+    const head = await getRect(nodeSelector)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: head.cx, y: head.cy, button: 'left', buttons: 1, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: head.cx, y: head.cy, button: 'left', buttons: 0, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: head.cx, y: head.cy, button: 'left', buttons: 1, clickCount: 2 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: head.cx, y: head.cy, button: 'left', buttons: 0, clickCount: 2 })
+    await waitFor(() => getRect('[data-testid="canvas-inspector-prompt"]'), 'generic node inspector prompt mounted', 5000)
+    await clickSelector('[data-testid="canvas-inspector-prompt"]')
+    await evalJson(`document.querySelector('[data-testid="canvas-inspector-prompt"]')?.focus()`)
+    await cdp.send('Input.insertText', { text: 'Inspector prompt' })
+    const inspectorTyped = Boolean(await waitFor(() => evalJson(`document.querySelector('[data-testid="canvas-inspector-prompt"]')?.value === 'Inspector prompt'`), 'generic inspector accepts typed text', 3000).catch(() => false))
+    if (!inspectorTyped) {
+      await saveWindowScreenshot('prompt_inspector_typed_failure.png')
+      throw new Error(`Inspector input did not accept text: ${JSON.stringify(await evalJson(`({ value: document.querySelector('[data-testid="canvas-inspector-prompt"]')?.value, active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName || '', drawer: Boolean(document.querySelector('[data-testid="canvas-inspector-prompt"]')) })`))}`)
+    }
+    await clickSelector('[data-testid="canvas-inspector-prompt-clear"]')
+    const inspectorClear = await evalJson(`document.querySelector('[data-testid="canvas-inspector-prompt"]')?.value === ''`)
+    await evalJson(`window.directCut.copyText('From clipboard')`)
+    const inspectorRect = await getRect('[data-testid="canvas-inspector-prompt"]')
+    await rightClickAt(inspectorRect.cx, inspectorRect.cy)
+    await clickSelector('[data-testid="prompt-context-paste"]')
+    const inspectorPaste = Boolean(await waitFor(() => evalJson(`document.querySelector('[data-testid="canvas-inspector-prompt"]')?.value === 'From clipboard'`), 'generic inspector context paste', 4000).catch(() => false))
+    await clickSelector('[data-testid="btn-canvas-save-node"]')
+    const inspectorSaved = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_studio_state', {});
+      const shot = (result?.data?.project?.shots || []).find((item) => item.id === ${JSON.stringify(fixture.shotId)});
+      return shot?.prompt === 'From clipboard';
+    })()`), 'generic inspector paste saved through existing action', 6000).catch(() => false))
+    await evalJson(`(() => { if (window.__promptContextListener) document.removeEventListener('contextmenu', window.__promptContextListener, true); delete window.__promptContextListener; delete window.__promptContextDebug; })()`)
+    await saveWindowScreenshot('prompt_input_clear_context_paste.png')
+    const ok = Boolean(clearOk && clearUndoOk && menuOk && pasteOk && pasteSaved && clearSaved && mentionInserted && mentionAtomicDelete && inspectorClear && inspectorPaste && inspectorSaved && uncaughtExceptions.length === 0 && consoleErrors.length === 0)
+    return { ok, detail: `clear=${clearOk} undo=${clearUndoOk} menu=${menuOk} paste=${pasteOk} native=${pasteSaved}/${clearSaved} mention=${mentionInserted}/${mentionAtomicDelete} inspector=${inspectorClear}/${inspectorPaste}/${inspectorSaved} errors=${uncaughtExceptions.length}/${consoleErrors.length}` }
+  }
+
+
+  if (argv.includes('--canvas-recovery-only')) {
+    const recoveryResult = await runCanvasRecoveryChecks()
+    assertCheck('CANVAS_RECOVERY.real_failure_locate_group_and_retry', recoveryResult.ok, recoveryResult.detail)
+    return
+  }
+
+  if (argv.includes('--canvas-image-paste-only')) {
+    const imageResult = await runCanvasImagePasteChecks()
+    assertCheck('CANVAS_IMAGE_PASTE.files_dedupe_select_and_single_undo', imageResult.ok, imageResult.detail)
+    return
+  }
+
+  if (argv.includes('--prompt-input-only')) {
+    const promptResult = await runPromptInputChecks()
+    assertCheck('PROMPT_INPUT.clear_context_paste_native_save', promptResult.ok, promptResult.detail)
+    return
   }
 
   // =========================================================================
@@ -4738,7 +5032,42 @@ async function runUiSuite(cdp) {
     const vr = viewport.getBoundingClientRect();
     const hit = document.elementFromPoint(hr.left + hr.width / 2, hr.top + hr.height / 2);
     return hr.top >= vr.top && hr.bottom <= vr.bottom && Boolean(hit?.closest('[data-testid="canvas-node-shot"]'));
-  })()`), 'M15 shot header clickable after fit', 4000)
+  })()`), 'M15 shot header clickable after fit', 4000).catch(async (error) => {
+    await saveWindowScreenshot('m15_initial_fit_failure.png')
+    throw error
+  })
+
+  const readM15ReactFlowAudit = () => evalJson(`(async () => {
+    const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+    const data = result?.data || {};
+    const graph = data.canvas || data;
+    const expectedEdges = (graph.edges || []).length;
+    const paths = Array.from(document.querySelectorAll('[data-testid="react-flow-canvas"] .react-flow__edge .react-flow__edge-path'));
+    const visiblePaths = paths.filter((path) => {
+      const r = path.getBoundingClientRect();
+      return r.width > 1 && r.height > 1 && getComputedStyle(path).stroke !== 'none' && !/NaN|Infinity/.test(path.getAttribute('d') || '');
+    }).length;
+    return {
+      mounted: Boolean(document.querySelector('[data-testid="react-flow-canvas"] .react-flow__viewport') && document.querySelector('[data-testid="canvas-node-shot"]')?.closest('.react-flow__node')),
+      expectedEdges,
+      inputEdges: Number(document.querySelector('[data-testid="react-flow-canvas"]')?.getAttribute('data-flow-edge-count') || -1),
+      edgeCount: document.querySelectorAll('[data-testid="react-flow-canvas"] .react-flow__edge[data-id]').length,
+      visiblePaths,
+      nodeIds: Array.from(document.querySelectorAll('[data-testid="react-flow-canvas"] .react-flow__node')).map((node) => node.getAttribute('data-id')),
+      nativeEdges: (graph.edges || []).map((edge) => String(edge.fromNodeId) + '->' + String(edge.toNodeId)),
+      flowTransform: document.querySelector('[data-testid="react-flow-canvas"] .react-flow__viewport')?.style.transform || ''
+    };
+  })()`)
+  const m15ReactFlowAudit = await waitFor(async () => {
+    const audit = await readM15ReactFlowAudit()
+    return audit?.mounted && audit.expectedEdges > 0 && audit.inputEdges >= audit.expectedEdges && audit.edgeCount >= audit.expectedEdges && audit.visiblePaths >= audit.expectedEdges ? audit : null
+  }, 'M15 controlled React Flow edges match native graph', 8000).catch(async (error) => {
+    console.warn(`[M15 edge audit failure] ${JSON.stringify(await readM15ReactFlowAudit())}`)
+    throw error
+  })
+  console.log(`[M15 React Flow audit] ${JSON.stringify(m15ReactFlowAudit)}`)
+  const m15ReactFlowMounted = Boolean(m15ReactFlowAudit?.mounted)
+  const m15ReactFlowEdgesVisible = Boolean(m15ReactFlowAudit && m15ReactFlowAudit.expectedEdges > 0 && m15ReactFlowAudit.edgeCount >= m15ReactFlowAudit.expectedEdges && m15ReactFlowAudit.visiblePaths >= m15ReactFlowAudit.expectedEdges)
 
   const readM15ShotNodeInfo = async () => evalJson(`(() => {
     const n = document.querySelector('[data-testid="canvas-node-shot"]') || document.querySelector('[data-testid^="canvas-node-"]');
@@ -4810,15 +5139,9 @@ async function runUiSuite(cdp) {
       await sleep(100)
     }
 
-    if (m15InitialNode.outTestId) {
-      await evalJson(`(() => {
-        const el = document.querySelector('[data-testid="${m15InitialNode.outTestId}"]');
-        if (!el) return false;
-        const r = el.getBoundingClientRect();
-        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
-        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
-        return true;
-      })()`)
+    const m15PortTarget = await readM15ShotNodeInfo()
+    if (m15PortTarget?.outTestId && Number.isFinite(m15PortTarget.outX) && Number.isFinite(m15PortTarget.outY)) {
+      await clickAt(m15PortTarget.outX, m15PortTarget.outY)
       await sleep(200)
       m15QuickConnectOpened = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-quick-connect-menu"]'))`)
       if (m15QuickConnectOpened) {
@@ -4828,7 +5151,277 @@ async function runUiSuite(cdp) {
     }
   }
 
-  // Canvas v2.5 micro-interaction checks: pages bar, input mode toggle, undo/redo buttons, style presets, pre-run review modal
+  const m15DragTarget = await evalJson(`(async () => {
+    const card = document.querySelector('[data-testid="canvas-node-shot"]');
+    const head = card?.querySelector('.canvas-node-head');
+    if (!card || !head) return null;
+    const id = card.getAttribute('data-node-id') || '';
+    const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+    const data = result?.data || {};
+    const graph = data.canvas || data;
+    const node = (graph.nodes || []).find((item) => item.id === id);
+    if (!node) return null;
+    const r = head.getBoundingClientRect();
+    return { id, x: Number(node.x), y: Number(node.y), cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  })()`)
+  let m15DragPersisted = false
+  if (m15DragTarget) {
+    const toX = Math.round(m15DragTarget.cx + 48)
+    const toY = Math.round(m15DragTarget.cy + 24)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(m15DragTarget.cx), y: Math.round(m15DragTarget.cy), button: 'none', buttons: 0 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(m15DragTarget.cx), y: Math.round(m15DragTarget.cy), button: 'left', buttons: 1, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(m15DragTarget.cx + 16), y: Math.round(m15DragTarget.cy + 8), button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: toX, y: toY, button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: toX, y: toY, button: 'left', buttons: 0, clickCount: 1 })
+    m15DragPersisted = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const data = result?.data || {};
+      const graph = data.canvas || data;
+      const node = (graph.nodes || []).find((item) => item.id === ${JSON.stringify(m15DragTarget.id)});
+      return node && Math.abs(Number(node.x) - ${m15DragTarget.x}) >= 8 && Math.abs(Number(node.y) - ${m15DragTarget.y}) >= 8;
+    })()`), 'M15 React Flow node drag persisted to native graph', 6000))
+  }
+
+  const m15InteractionPrep = await evalJson(`(async () => {
+    const current = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+    const graph = current?.data?.canvas || current?.data || {};
+    const shot = (graph.nodes || []).find((node) => node.kind === 'shot' && node.refId);
+    if (!shot) return { ok: false };
+    const result = await window.directStudio.callTool('mutate_canvas_graph', {
+      addNodes: [
+        { id: 'm15_canvas_twin_a', kind: 'script', label: 'Canvas Mention Twin', x: shot.x - 400, y: shot.y - 240, width: 296, height: 188, data: { text: 'First linked story beat' } },
+        { id: 'm15_canvas_twin_b', kind: 'script', label: 'Canvas Mention Twin', x: shot.x - 400, y: shot.y + 220, width: 296, height: 188, data: { text: 'Second linked story beat' } },
+        { id: 'm15_canvas_voice_target', kind: 'voice', label: 'Canvas Reconnect Target', x: shot.x + 460, y: shot.y, width: 264, height: 148, data: {} }
+      ],
+      connectEdges: [
+        { id: 'm15_edge_twin_a', fromNodeId: 'm15_canvas_twin_a', toNodeId: shot.id, port: 'prompt' },
+        { id: 'm15_edge_twin_b', fromNodeId: 'm15_canvas_twin_b', toNodeId: shot.id, port: 'prompt' }
+      ],
+      syncProjectEntities: false
+    });
+    return { ok: Boolean(result?.ok), shotNodeId: shot.id, sourceA: 'm15_canvas_twin_a', sourceB: 'm15_canvas_twin_b', voiceTargetId: 'm15_canvas_voice_target', edgeA: 'm15_edge_twin_a', edgeB: 'm15_edge_twin_b', mentionLabel: 'Canvas Mention Twin' };
+  })()`)
+  let m15MentionDisambiguated = false
+  let m15ClipboardOk = false
+  let m15ClipboardUndoOk = false
+  let m15MultiEdgeDeleted = false
+  let m15MultiEdgeUndoOk = false
+  let m15ReconnectOk = false
+  let m15ReconnectUndoOk = false
+  let m15TouchConnectOk = false
+  let m15SelectedEdges = []
+  const selectM15FlowNode = async (nodeId, modifiers = 0) => {
+    const selector = `.react-flow__node[data-id=${JSON.stringify(nodeId)}] .canvas-node-head`
+    const rect = await waitFor(() => getRect(selector), `M15 node ${nodeId} clickable`, 5000)
+    await clickAt(rect.cx, rect.cy, modifiers)
+    return rect
+  }
+  if (!m15InteractionPrep?.ok) console.warn(`[M15 interaction fixture] ${JSON.stringify(m15InteractionPrep)}`)
+  let m15FixtureReloadOk = true
+  if (m15InteractionPrep?.ok) {
+    try {
+      await clickSelector('[data-testid="mode-director3d"]')
+      await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="stage-view-director3d"]'))`), 'M15 fixture leaves canvas before reload', 6000)
+      await clickSelector('[data-testid="mode-canvas"]')
+      await waitFor(() => evalJson(`(() => {
+        const nodes = Array.from(document.querySelectorAll('.react-flow__node')).map((node) => node.getAttribute('data-id'));
+        return Boolean(document.querySelector('[data-testid="view-canvas-studio"]')) && ${JSON.stringify([m15InteractionPrep.sourceA, m15InteractionPrep.sourceB, m15InteractionPrep.voiceTargetId])}.every((id) => nodes.includes(id));
+      })()`), 'M15 fixture remount loads the native graph', 8000)
+      await clickSelector('[data-testid="btn-canvas-fit"]')
+      await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="canvas-flow-edge-label-${m15InteractionPrep.edgeA}"]') && document.querySelector('[data-testid="canvas-flow-edge-label-${m15InteractionPrep.edgeB}"]'))`), 'M15 interaction fixture edges visible', 6000)
+      await sleep(240)
+    } catch (error) {
+      const debug = await evalJson(`(async () => {
+        const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const graph = result?.data?.canvas || result?.data || {};
+        const viewport = document.querySelector('.canvas-viewport');
+        return {
+          nativeNodeIds: (graph.nodes || []).map((node) => node.id),
+          nativeEdges: (graph.edges || []).map((edge) => edge.id + ':' + edge.fromNodeId + '->' + edge.toNodeId),
+          domNodes: Array.from(document.querySelectorAll('.react-flow__node')).map((node) => ({ id: node.getAttribute('data-id'), rect: node.getBoundingClientRect().toJSON() })),
+          domEdges: Array.from(document.querySelectorAll('[data-testid^="canvas-flow-edge-label-"]')).map((edge) => edge.getAttribute('data-testid')),
+          viewport: viewport?.getBoundingClientRect().toJSON(),
+          transform: document.querySelector('.react-flow__viewport')?.style.transform || '',
+          activePage: document.querySelector('[data-testid^="btn-canvas-page-"].is-active')?.getAttribute('data-testid') || '',
+          directorButtons: Array.from(document.querySelectorAll('[data-testid="mode-director3d"]')).map((el) => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { aria: el.getAttribute('aria-selected'), disabled: el.disabled, rect: r.toJSON(), hit: hit?.getAttribute?.('data-testid') || hit?.className || hit?.tagName };
+          }),
+          overlays: Array.from(document.querySelectorAll('.dc-tela-wizard-overlay, .modal-backdrop, [role="dialog"]')).filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getAttribute('data-testid') || el.className),
+          runtimeErrors: ${JSON.stringify(uncaughtExceptions)},
+          consoleErrors: ${JSON.stringify(consoleErrors)}
+        };
+      })()`)
+      console.warn(`[M15 fixture failure] ${JSON.stringify(debug)}`)
+      await saveWindowScreenshot('m15_fixture_failure.png')
+      m15FixtureReloadOk = false
+    }
+    try {
+    const m15EdgeALabel = `canvas-flow-edge-label-${m15InteractionPrep.edgeA}`
+    const m15EdgeBLabel = `canvas-flow-edge-label-${m15InteractionPrep.edgeB}`
+    const m15EdgeASelector = `[data-testid=${JSON.stringify(m15EdgeALabel)}]`
+    const m15EdgeBSelector = `[data-testid=${JSON.stringify(m15EdgeBLabel)}]`
+    await selectM15FlowNode(m15InteractionPrep.shotNodeId)
+    await clickSelector('[data-testid="btn-canvas-dock-at"]')
+    m15MentionDisambiguated = Boolean(await waitFor(() => evalJson(`(() => {
+      const labels = Array.from(document.querySelectorAll('[data-testid="canvas-mention-menu"] .dc-canvas-mention-item')).map((item) => item.textContent || '');
+      return labels.some((text) => text.includes(${JSON.stringify(`${m15InteractionPrep.mentionLabel} · 1`)})) && labels.some((text) => text.includes(${JSON.stringify(`${m15InteractionPrep.mentionLabel} · 2`)}));
+    })()`), 'M15 duplicate upstream names are disambiguated', 4000).catch(() => false))
+    await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+
+    await selectM15FlowNode(m15InteractionPrep.sourceA)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: 8 })
+    await selectM15FlowNode(m15InteractionPrep.shotNodeId, 8)
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: 0 })
+    const m15CopyBefore = await evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const graph = result?.data?.canvas || result?.data || {};
+      const state = await window.directStudio.callTool('get_studio_state', {});
+      const viewport = document.querySelector('.canvas-viewport');
+      const flowViewport = document.querySelector('.react-flow__viewport');
+      if (!viewport || !flowViewport) return null;
+      const rect = viewport.getBoundingClientRect();
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(flowViewport).transform);
+      const pointer = { x: Math.round(rect.left + Math.min(260, rect.width * 0.3)), y: Math.round(rect.top + Math.min(140, rect.height * 0.24)) };
+      return {
+        nodeIds: (graph.nodes || []).map((node) => node.id),
+        sourceIds: ${JSON.stringify([m15InteractionPrep.sourceA, m15InteractionPrep.shotNodeId])},
+        sourceNodes: (graph.nodes || []).filter((node) => ${JSON.stringify([m15InteractionPrep.sourceA, m15InteractionPrep.shotNodeId])}.includes(node.id)).map((node) => ({ id: node.id, x: node.x, y: node.y })),
+        shotCount: (state?.data?.project?.shots || []).length,
+        selected: Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id')),
+        active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName || '',
+        textSelection: window.getSelection()?.toString() || '',
+        pointer,
+        targetWorld: { x: (pointer.x - rect.left - matrix.m41) / matrix.a, y: (pointer.y - rect.top - matrix.m42) / matrix.a }
+      };
+    })()`)
+    if (m15CopyBefore) {
+      await pressKey({ key: 'c', code: 'KeyC', keyCode: 67, modifiers: 2 })
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: m15CopyBefore.pointer.x, y: m15CopyBefore.pointer.y, button: 'none', buttons: 0 })
+      await pressKey({ key: 'v', code: 'KeyV', keyCode: 86, modifiers: 2 })
+      m15ClipboardOk = Boolean(await waitFor(async () => {
+        const audit = await evalJson(`(async () => {
+          const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+          const graph = result?.data?.canvas || result?.data || {};
+          const before = ${JSON.stringify(m15CopyBefore)};
+          const previous = new Set(before.nodeIds);
+          const created = (graph.nodes || []).filter((node) => !previous.has(node.id));
+          const createdIds = new Set(created.map((node) => node.id));
+          const selected = Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id'));
+          const originalSource = new Map(before.sourceNodes.map((node) => [node.id, node]));
+          return {
+            created,
+            ok: created.length === 2 && created.some((node) => node.kind === 'shot') && created.some((node) => node.kind === 'script') &&
+              created.every((node) => selected.includes(node.id)) && selected.length === 2 &&
+              (graph.edges || []).some((edge) => createdIds.has(edge.fromNodeId) && createdIds.has(edge.toNodeId) && edge.port === 'prompt') &&
+              before.sourceNodes.every((node) => {
+                const current = (graph.nodes || []).find((item) => item.id === node.id);
+                return current && current.x === originalSource.get(node.id).x && current.y === originalSource.get(node.id).y;
+              }) &&
+              Math.abs(Math.min(...created.map((node) => Number(node.x))) - before.targetWorld.x) <= 3 &&
+              Math.abs(Math.min(...created.map((node) => Number(node.y))) - before.targetWorld.y) <= 3
+          };
+        })()`)
+        return audit?.ok ? audit : null
+      }, 'M15 Ctrl+C/V pastes the selected subgraph at the pointer', 8000).catch(async () => {
+        const debug = await evalJson(`(async () => {
+          const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+          const graph = result?.data?.canvas || result?.data || {};
+          const before = ${JSON.stringify(m15CopyBefore)};
+          const oldIds = new Set(before.nodeIds);
+          return { before, created: (graph.nodes || []).filter((node) => !oldIds.has(node.id)).map((node) => ({ id: node.id, kind: node.kind, x: node.x, y: node.y })), selected: Array.from(document.querySelectorAll('.react-flow__node.selected')).map((node) => node.getAttribute('data-id')), active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName || '', textSelection: window.getSelection()?.toString() || '' };
+        })()`)
+        console.warn(`[M15 clipboard failure] ${JSON.stringify(debug)}`)
+        await saveWindowScreenshot('m15_clipboard_failure.png')
+        return false
+      }))
+      await clickSelector('[data-testid="btn-canvas-undo"]')
+      m15ClipboardUndoOk = Boolean(await waitFor(() => evalJson(`(async () => {
+        const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const graph = result?.data?.canvas || result?.data || {};
+        const state = await window.directStudio.callTool('get_studio_state', {});
+        const ids = new Set((graph.nodes || []).map((node) => node.id));
+        const before = ${JSON.stringify(m15CopyBefore)};
+        return before.nodeIds.every((id) => ids.has(id)) && ids.size === before.nodeIds.length && (state?.data?.project?.shots || []).length === before.shotCount;
+      })()`), 'M15 one undo removes the pasted shot and subgraph atomically', 6000).catch(() => false))
+    }
+
+    await clickSelector('[data-testid="btn-canvas-fit"]')
+    await clickSelector(m15EdgeASelector)
+    const m15SecondEdgeRect = await waitFor(() => getRect(m15EdgeBSelector), 'M15 second edge label visible', 4000)
+    await clickAt(m15SecondEdgeRect.cx, m15SecondEdgeRect.cy, 8)
+    m15SelectedEdges = await evalJson(`Array.from(document.querySelectorAll('[data-testid^="canvas-flow-edge-label-"].is-selected')).map((item) => item.getAttribute('data-testid')).sort()`)
+    await pressKey({ key: 'Delete', code: 'Delete', keyCode: 46 })
+    m15MultiEdgeDeleted = Boolean(m15SelectedEdges?.includes(m15EdgeALabel) && m15SelectedEdges?.includes(m15EdgeBLabel) && await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const edges = (result?.data?.canvas || result?.data || {}).edges || [];
+      const removed = new Set(${JSON.stringify([m15InteractionPrep.edgeA, m15InteractionPrep.edgeB])});
+      return !edges.some((edge) => removed.has(edge.id));
+    })()`), 'M15 Delete removes both selected edges', 6000).catch(() => false))
+    await clickSelector('[data-testid="btn-canvas-undo"]')
+    m15MultiEdgeUndoOk = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const edges = (result?.data?.canvas || result?.data || {}).edges || [];
+      return ${JSON.stringify([m15InteractionPrep.edgeA, m15InteractionPrep.edgeB])}.every((id) => edges.some((edge) => edge.id === id));
+    })()`), 'M15 undo restores both selected edges', 6000).catch(() => false))
+
+    await clickSelector(m15EdgeASelector)
+    const m15ReconnectPoints = await waitFor(() => evalJson(`(() => {
+      const updater = document.querySelector('.react-flow__edge[data-id=${JSON.stringify(m15InteractionPrep.edgeA)}] .react-flow__edgeupdater-target');
+      const target = document.querySelector('.react-flow__node[data-id=${JSON.stringify(m15InteractionPrep.voiceTargetId)}] .react-flow__handle.target');
+      if (!updater || !target) return null;
+      const a = updater.getBoundingClientRect();
+      const b = target.getBoundingClientRect();
+      return { fromX: a.left + a.width / 2, fromY: a.top + a.height / 2, toX: b.left + b.width / 2, toY: b.top + b.height / 2 };
+    })()`), 'M15 reconnect target handle visible', 5000)
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: m15ReconnectPoints.fromX, y: m15ReconnectPoints.fromY, button: 'none', buttons: 0 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: m15ReconnectPoints.fromX, y: m15ReconnectPoints.fromY, button: 'left', buttons: 1, clickCount: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (m15ReconnectPoints.fromX + m15ReconnectPoints.toX) / 2, y: (m15ReconnectPoints.fromY + m15ReconnectPoints.toY) / 2, button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: m15ReconnectPoints.toX, y: m15ReconnectPoints.toY, button: 'left', buttons: 1 })
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: m15ReconnectPoints.toX, y: m15ReconnectPoints.toY, button: 'left', buttons: 0, clickCount: 1 })
+    m15ReconnectOk = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const edges = (result?.data?.canvas || result?.data || {}).edges || [];
+      return !edges.some((edge) => edge.id === ${JSON.stringify(m15InteractionPrep.edgeA)}) && edges.some((edge) => edge.id.startsWith('edge_reconnect_') && edge.fromNodeId === ${JSON.stringify(m15InteractionPrep.sourceA)} && edge.toNodeId === ${JSON.stringify(m15InteractionPrep.voiceTargetId)} && edge.port === 'flow');
+    })()`), 'M15 React Flow target drag atomically reconnects the native edge', 6000).catch(() => false))
+    await clickSelector('[data-testid="btn-canvas-undo"]')
+    m15ReconnectUndoOk = Boolean(await waitFor(() => evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const edges = (result?.data?.canvas || result?.data || {}).edges || [];
+      return edges.some((edge) => edge.id === ${JSON.stringify(m15InteractionPrep.edgeA)}) && !edges.some((edge) => edge.id.startsWith('edge_reconnect_'));
+    })()`), 'M15 undo restores the pre-reconnect endpoint', 6000).catch(() => false))
+
+    await clickSelector('[data-testid="btn-canvas-fit"]')
+    const m15TouchPoints = await evalJson(`(() => {
+      const port = document.querySelector('[data-testid=${JSON.stringify(`canvas-port-out-${m15InteractionPrep.sourceB}`)}]');
+      const target = document.querySelector('.react-flow__node[data-id=${JSON.stringify(m15InteractionPrep.voiceTargetId)}] .react-flow__handle.target');
+      if (!port || !target) return null;
+      const a = port.getBoundingClientRect();
+      const b = target.getBoundingClientRect();
+      return { fromX: a.left + a.width / 2, fromY: a.top + a.height / 2, toX: b.left + b.width / 2, toY: b.top + b.height / 2 };
+    })()`)
+    if (m15TouchPoints) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: m15TouchPoints.fromX, y: m15TouchPoints.fromY, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: (m15TouchPoints.fromX + m15TouchPoints.toX) / 2, y: (m15TouchPoints.fromY + m15TouchPoints.toY) / 2, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: m15TouchPoints.toX, y: m15TouchPoints.toY, id: 1 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      m15TouchConnectOk = Boolean(await waitFor(() => evalJson(`(async () => {
+        const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const edges = (result?.data?.canvas || result?.data || {}).edges || [];
+        return edges.some((edge) => edge.fromNodeId === ${JSON.stringify(m15InteractionPrep.sourceB)} && edge.toNodeId === ${JSON.stringify(m15InteractionPrep.voiceTargetId)} && edge.port === 'flow');
+      })()`), 'M15 touch pointer drag connects a target under the finger', 6000).catch(() => false))
+      if (m15TouchConnectOk) await clickSelector('[data-testid="btn-canvas-undo"]')
+    }
+    } catch (interactionError) {
+      m15FixtureReloadOk = false
+      console.warn(`[M15 interaction continuation] ${interactionError instanceof Error ? interactionError.message : String(interactionError)}`)
+    }
+  }
+
+  await saveWindowScreenshot('m15_react_flow_canvas.png')
+
+  // Canvas v2.5 micro-interaction checks: pages bar, view/input menus, undo/redo buttons, style presets, pre-run review modal
   const m15PagesBarOk = await evalJson(`Boolean(document.querySelector('[data-testid="canvas-pages-bar"]'))`)
   let m15PageAdded = false
   if (m15PagesBarOk) {
@@ -4839,16 +5432,125 @@ async function runUiSuite(cdp) {
     await sleep(140)
   }
 
-  const m15InputModeBefore = await evalJson(`(document.querySelector('[data-testid="btn-canvas-input-mode"]')?.textContent || '').trim()`)
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+  await sleep(160)
+  const readM15ZoomPct = () => evalJson(`Number.parseInt(document.querySelector('[data-testid="btn-canvas-zoom-menu"]')?.textContent || '', 10) || 0`)
+  await clickSelector('[data-testid="btn-canvas-zoom-menu"]')
+  await waitFor(() => evalJson(`Boolean(document.querySelector('[data-testid="canvas-zoom-menu"] [data-testid="canvas-zoom-range"]'))`), 'M15 zoom menu visible', 4000)
+  await clickSelector('[data-testid="btn-canvas-zoom-125"]')
+  await waitFor(async () => (await readM15ZoomPct()) === 125, 'M15 zoom preset 125%', 4000)
+  const m15ZoomPreset = (await readM15ZoomPct()) === 125
+  await pressKey({ key: '0', code: 'Digit0', keyCode: 48 })
+  const m15ZoomReset = (await readM15ZoomPct()) === 100
+  await pressKey({ key: '=', code: 'Equal', keyCode: 187, modifiers: 2 })
+  const m15ZoomAfterCtrlPlus = await readM15ZoomPct()
+  const m15CtrlZoomIn = m15ZoomAfterCtrlPlus > 100
+  await evalJson(`document.activeElement instanceof HTMLElement && document.activeElement.blur()`)
+  await pressKey({ key: '0', code: 'Digit0', keyCode: 48, modifiers: 2 })
+  const m15FitAll = Boolean(await waitFor(() => evalJson(`(() => {
+    const viewport = document.querySelector('.canvas-viewport');
+    const zoom = Number.parseInt(document.querySelector('[data-testid="btn-canvas-zoom-menu"]')?.textContent || '', 10);
+    if (!viewport || !zoom) return false;
+    const vr = viewport.getBoundingClientRect();
+    const nodes = Array.from(document.querySelectorAll('[data-testid="canvas-node-shot"]'));
+    return nodes.length > 0 && nodes.every((node) => {
+      const r = node.getBoundingClientRect();
+      return r.left >= vr.left - 2 && r.top >= vr.top - 2 && r.right <= vr.right + 2 && r.bottom <= vr.bottom + 2;
+    });
+  })()`), 'M15 fit all in React Flow viewport', 4000).catch(() => false))
+
+  const reportM15FitDebug = async (label) => {
+    const debug = await evalJson(`(async () => {
+      const result = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+      const data = result?.data || {};
+      const graph = data.canvas || data;
+      const viewport = document.querySelector('.canvas-viewport');
+      const flowNodes = Array.from(document.querySelectorAll('[data-testid="react-flow-canvas"] .react-flow__node'));
+      return {
+        zoomLabel: document.querySelector('[data-testid="btn-canvas-zoom-menu"]')?.textContent || '',
+        flowTransform: document.querySelector('[data-testid="react-flow-canvas"] .react-flow__viewport')?.style.transform || '',
+        viewport: viewport ? { width: viewport.clientWidth, height: viewport.clientHeight } : null,
+        nodes: (graph.nodes || []).map((node) => {
+          const element = flowNodes.find((item) => item.getAttribute('data-id') === node.id);
+          const rect = element?.getBoundingClientRect();
+          return { id: node.id, x: node.x, y: node.y, width: node.width, height: node.height, renderedWidth: element?.offsetWidth || 0, renderedHeight: element?.offsetHeight || 0, bottom: rect?.bottom || 0 };
+        })
+      };
+    })()`)
+    console.warn(`[M15 ${label} debug] ${JSON.stringify(debug)}`)
+  }
+  if (!m15FitAll) {
+    await reportM15FitDebug('fit all')
+    await saveWindowScreenshot('m15_fit_all_failure.png')
+  }
+  await clickSelector('[data-testid="btn-canvas-help"]')
+  const m15HelpPanel = await evalJson(`(() => {
+    const panel = document.querySelector('[data-testid="canvas-help-panel"]');
+    const bar = document.querySelector('[data-testid="canvas-bottom-bar"]');
+    if (!panel || !bar || panel.querySelectorAll('section').length !== 4) return { visible: false, inViewport: false, barOverflow: -1 };
+    const r = panel.getBoundingClientRect();
+    return {
+      visible: r.width > 200 && r.height > 160 && (panel.textContent || '').trim().length > 80,
+      inViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+      barOverflow: bar.scrollWidth - bar.clientWidth
+    };
+  })()`)
+  await pressKey({ key: 'Escape', code: 'Escape', keyCode: 27 })
+  await waitFor(() => evalJson(`!document.querySelector('[data-testid="canvas-help-panel"]')`), 'M15 help closed via Escape', 4000)
+  const m15HelpClosed = await evalJson(`!document.querySelector('[data-testid="canvas-help-panel"]')`)
+
+  await selectM15ShotNode()
+  await pressKey({ key: 'F', code: 'KeyF', keyCode: 70, modifiers: 8 })
+  const m15FitSelection = Boolean(await waitFor(() => evalJson(`(() => {
+    const node = document.querySelector('[data-testid="canvas-node-shot"]');
+    const viewport = document.querySelector('.canvas-viewport');
+    if (!node || !viewport || !document.querySelector('[data-testid="canvas-floating-param-dock"]')) return false;
+    const nr = node.getBoundingClientRect();
+    const vr = viewport.getBoundingClientRect();
+    return nr.left >= vr.left - 2 && nr.top >= vr.top - 2 && nr.right <= vr.right + 2 && nr.bottom <= vr.bottom + 2;
+  })()`), 'M15 fit selection in React Flow viewport', 4000).catch(() => false))
+  if (!m15FitSelection) {
+    await reportM15FitDebug('fit selection')
+    await saveWindowScreenshot('m15_fit_selection_failure.png')
+  }
+  await evalJson(`(() => {
+    window.__m15SpaceEvents = [];
+    window.__m15SpaceListeners = [true, false].map((capture) => {
+      const listener = (event) => {
+        if (event.code !== 'Space') return;
+        const target = event.target;
+        window.__m15SpaceEvents.push({ phase: capture ? 'capture' : 'bubble', key: event.key, code: event.code, target: target?.tagName || '', testId: target?.getAttribute?.('data-testid') || '', defaultPrevented: event.defaultPrevented });
+      };
+      window.addEventListener('keydown', listener, capture);
+      return { listener, capture };
+    });
+  })()`)
+  await evalJson(`document.activeElement instanceof HTMLElement && document.activeElement.blur()`)
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 })
+  await waitFor(() => evalJson(`document.querySelector('.dc-react-flow')?.classList.contains('is-pan-tool') === true`), 'M15 Space pan active', 4000).catch(() => null)
+  const m15SpacePan = await evalJson(`document.querySelector('.dc-react-flow')?.classList.contains('is-pan-tool') === true`)
+  if (!m15SpacePan) {
+    const spaceDebug = await evalJson(`({ events: window.__m15SpaceEvents || [], active: document.activeElement?.tagName || '', activeTestId: document.activeElement?.getAttribute?.('data-testid') || '', focused: document.hasFocus(), viewportClass: document.querySelector('.canvas-viewport')?.className || '', flowClass: document.querySelector('.dc-react-flow')?.className || '' })`)
+    console.warn(`[M15 Space debug] ${JSON.stringify(spaceDebug)} runtimeErrors=${JSON.stringify(consoleErrors.slice(-2))} exceptions=${JSON.stringify(uncaughtExceptions.slice(-2))}`)
+  }
+  await evalJson(`window.dispatchEvent(new Event('blur'))`)
+  await waitFor(() => evalJson(`document.querySelector('.dc-react-flow')?.classList.contains('is-pan-tool') === false`), 'M15 Space pan cleared on blur', 4000)
+  const m15BlurClearsPan = await evalJson(`document.querySelector('.dc-react-flow')?.classList.contains('is-pan-tool') === false`)
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 })
+  await evalJson(`(() => {
+    for (const item of window.__m15SpaceListeners || []) window.removeEventListener('keydown', item.listener, item.capture);
+    delete window.__m15SpaceListeners;
+  })()`)
+
   await clickSelector('[data-testid="btn-canvas-input-mode"]')
-  await sleep(100)
-  const m15InputModeAfter = await evalJson(`(document.querySelector('[data-testid="btn-canvas-input-mode"]')?.textContent || '').trim()`)
-  const m15InputModeCycled = Boolean(m15InputModeBefore && m15InputModeAfter && m15InputModeBefore !== m15InputModeAfter)
-  // Cycle back to Auto
+  const m15InputModeMenu = await evalJson(`document.querySelectorAll('[data-testid="canvas-input-mode-menu"] [data-testid^="canvas-input-mode-option-"]').length === 3`)
+  await clickSelector('[data-testid="canvas-input-mode-option-mouse"]')
+  const m15InputModeMouse = await evalJson(`window.localStorage.getItem('directcut.canvas.inputMode') === 'mouse' && document.querySelector('[data-testid="canvas-input-mode-menu"]') === null`)
   await clickSelector('[data-testid="btn-canvas-input-mode"]')
-  await sleep(60)
-  await clickSelector('[data-testid="btn-canvas-input-mode"]')
-  await sleep(60)
+  await clickSelector('[data-testid="canvas-input-mode-option-auto"]')
+  const m15InputModeAuto = await evalJson(`window.localStorage.getItem('directcut.canvas.inputMode') === 'auto' && document.querySelector('[data-testid="canvas-input-mode-menu"]') === null`)
+  await restoreBaseViewport()
+  await sleep(160)
 
   const m15UndoRedoBtns = await evalJson(`Boolean(document.querySelector('[data-testid="btn-canvas-undo"]') && document.querySelector('[data-testid="btn-canvas-redo"]'))`)
 
@@ -4866,7 +5568,7 @@ async function runUiSuite(cdp) {
       if (popOpen) {
         await clickSelector('[data-testid="btn-canvas-preset-cam_wide_establishing"]')
         await sleep(120)
-        const promptVal = await evalJson(`document.querySelector('[data-testid="canvas-dock-prompt"]')?.value || ''`)
+        const promptVal = await evalJson(`(document.querySelector('[data-testid="canvas-dock-prompt"]')?.getAttribute('data-prompt-value') || '') || ''`)
         m15PresetsOk = promptVal.toLowerCase().includes('24mm')
         // Toggle back off cleanly
         await clickSelector('[data-testid="btn-canvas-preset-cam_wide_establishing"]')
@@ -4895,18 +5597,43 @@ async function runUiSuite(cdp) {
     Boolean(
       m15BottomBarOk &&
         m15SelectActive &&
+        m15ReactFlowMounted &&
+        m15ReactFlowEdgesVisible &&
+        m15DragPersisted &&
         m15DockVisible &&
         m15DockInViewport &&
         m15MentionOpened &&
+        m15MentionDisambiguated &&
         m15QuickConnectOpened &&
+        m15ClipboardOk &&
+        m15ClipboardUndoOk &&
+        m15MultiEdgeDeleted &&
+        m15MultiEdgeUndoOk &&
+        m15ReconnectOk &&
+        m15ReconnectUndoOk &&
+        m15TouchConnectOk &&
+        m15FixtureReloadOk &&
         m15PagesBarOk &&
         m15PageAdded &&
-        m15InputModeCycled &&
+        m15ZoomPreset &&
+        m15ZoomReset &&
+        m15CtrlZoomIn &&
+        m15FitAll &&
+        m15HelpPanel?.visible &&
+        m15HelpPanel?.inViewport &&
+        m15HelpPanel?.barOverflow <= 2 &&
+        m15HelpClosed &&
+        m15FitSelection &&
+        m15SpacePan &&
+        m15BlurClearsPan &&
+        m15InputModeMenu &&
+        m15InputModeMouse &&
+        m15InputModeAuto &&
         m15UndoRedoBtns &&
         m15PresetsOk &&
         m15ReviewModalOpen
     ),
-    `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened} quickConnect=${m15QuickConnectOpened} pages=${m15PagesBarOk}/${m15PageAdded} inputMode=${m15InputModeBefore}->${m15InputModeAfter} undoRedo=${m15UndoRedoBtns} presets=${m15PresetsOk} reviewModal=${m15ReviewModalOpen}`
+    `bottomBar=${m15BottomBarOk} selTool=${m15SelectActive} reactFlow=${m15ReactFlowMounted} flowEdges=${JSON.stringify(m15ReactFlowAudit)} dragPersisted=${m15DragPersisted} dock=${m15DockVisible}(inVp=${m15DockInViewport}) mention=${m15MentionOpened}/${m15MentionDisambiguated} quickConnect=${m15QuickConnectOpened} clipboard=${m15ClipboardOk}/${m15ClipboardUndoOk} multiEdges=${JSON.stringify(m15SelectedEdges || [])}/${m15MultiEdgeDeleted}/${m15MultiEdgeUndoOk} reconnect=${m15ReconnectOk}/${m15ReconnectUndoOk} touch=${m15TouchConnectOk} pages=${m15PagesBarOk}/${m15PageAdded} zoom125=${m15ZoomPreset} reset100=${m15ZoomReset} ctrlPlus=${m15CtrlZoomIn}(${m15ZoomAfterCtrlPlus}) fitAll=${m15FitAll} help=${JSON.stringify(m15HelpPanel)} helpClosed=${m15HelpClosed} fitSelection=${m15FitSelection} spacePan=${m15SpacePan} blurClear=${m15BlurClearsPan} inputMenu=${m15InputModeMenu} mouse=${m15InputModeMouse} auto=${m15InputModeAuto} undoRedo=${m15UndoRedoBtns} presets=${m15PresetsOk} reviewModal=${m15ReviewModalOpen}`
   )
 
   // M16: v2.1.0 Providers sub-tab, 24 templates + Agent-Remix premise, and Series Bible modal
@@ -7065,8 +7792,19 @@ async function runUiSuite(cdp) {
     }
 
     await waitFor(() => downloadEval(`Boolean(document.querySelector('[data-testid="statusbar-task-center"]'))`), 'M28 download shell ready', 20000)
+    await downloadEval(`document.querySelector('[data-testid="tela-wizard-dismiss"]')?.click()`)
     await downloadClick('[data-testid="statusbar-task-center"]')
+    await waitFor(
+      () => downloadEval(`document.querySelector('[data-testid="statusbar-task-center"]')?.getAttribute('aria-expanded') === 'true' && Boolean(document.querySelector('[data-testid="task-filter-download"]'))`),
+      'M28 download task center actually open',
+      8000
+    )
     await downloadClick('[data-testid="task-filter-download"]')
+    await waitFor(
+      () => downloadEval(`document.querySelector('[data-testid="task-filter-download"]')?.getAttribute('aria-selected') === 'true'`),
+      'M28 download category selected',
+      5000
+    )
     await downloadEval(`(() => {
       window.__m28DownloadPromise = Promise.resolve(window.directCut.downloadModel?.('slimsam-77-encoder')).catch(() => null);
       return true;
@@ -7128,6 +7866,25 @@ async function runUiSuite(cdp) {
     m28Detail += ` download(pause=${downloadPaused?.ok},failure=${downloadFailed?.title},retry=${downloadFailed?.retry},cancel=${downloadCancelled?.ok},locate=${downloadLocate?.ok})`
   } catch (err) {
     m28Detail += ` downloadErr=${err instanceof Error ? err.message : String(err)}`
+    const downloadDebug = m28DownloadCdp ? await m28DownloadCdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        const button = document.querySelector('[data-testid="statusbar-task-center"]');
+        const r = button?.getBoundingClientRect();
+        const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        return {
+          ready: document.readyState,
+          button: Boolean(button),
+          expanded: button?.getAttribute('aria-expanded') || '',
+          panel: Boolean(document.querySelector('[data-testid="task-center-panel"]')),
+          downloadTab: Boolean(document.querySelector('[data-testid="task-filter-download"]')),
+          wizard: Boolean(document.querySelector('[data-testid="tela-first-run-wizard"]')),
+          hit: hit?.closest('[data-testid]')?.getAttribute('data-testid') || hit?.tagName || ''
+        };
+      })()`,
+      returnByValue: true
+    }).catch(() => null) : null
+    const downloadState = downloadDebug?.result?.value || null
+    if (downloadState) m28Detail += ` downloadState=${JSON.stringify(downloadState)}`
   } finally {
     if (m28DownloadCdp) {
       await m28DownloadCdp.send('Browser.close', {}, 2000).catch(() => {})
@@ -7309,6 +8066,176 @@ async function runUiSuite(cdp) {
     if (m31TmpDir) rmSync(m31TmpDir, { recursive: true, force: true })
   }
   assertCheck('M31_purpose_delivery_qa_repair_preview_and_history', m31Ok, m31Detail)
+
+  const promptInputResult = await runPromptInputChecks()
+  assertCheck('M33_prompt_input_clear_context_paste_and_native_save', promptInputResult.ok, promptInputResult.detail)
+
+  const canvasImagePasteResult = await runCanvasImagePasteChecks()
+  assertCheck('M34_canvas_clipboard_images_dedupe_select_and_single_undo', canvasImagePasteResult.ok, canvasImagePasteResult.detail)
+
+  async function runCanvasRecoveryChecks() {
+  // M32: real failed render-job recovery without touching the user's engine config
+  let m32Spawned = null
+  let m32Cdp = null
+  let m32Ok = false
+  let m32Detail = ''
+  try {
+    m32Spawned = await launchIsolatedDesktopForCdp({
+      DIRECTCUT_TELA_EXE: process.execPath,
+      DIRECTCUT_MCP_PORT: String(await getFreePort())
+    })
+    m32Cdp = new CdpClient(m32Spawned.pageWsUrl)
+    await m32Cdp.connect()
+    await m32Cdp.send('Runtime.enable')
+    const recoveryRuntimeErrors = []
+    m32Cdp.on('Runtime.exceptionThrown', (params) => recoveryRuntimeErrors.push(params.exceptionDetails?.exception?.description || params.exceptionDetails?.text || 'unknown'))
+    m32Cdp.on('Runtime.consoleAPICalled', (params) => {
+      if (params.type === 'error') recoveryRuntimeErrors.push((params.args || []).map((arg) => arg.value || arg.description || '').join(' '))
+    })
+    const recoveryEval = async (expression) => {
+      const response = await m32Cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+      if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || 'M32 evaluation failed')
+      return response.result?.value
+    }
+    const recoveryWait = async (predicate, description, timeoutMs = 15000) => {
+      const deadline = Date.now() + timeoutMs
+      let last = null
+      while (Date.now() < deadline) {
+        last = await predicate()
+        if (last) return last
+        await sleep(160)
+      }
+      throw new Error(`M32 timed out: ${description}; last=${JSON.stringify(last)}`)
+    }
+    const recoveryClick = async (selector) => {
+      const rect = await recoveryWait(() => recoveryEval(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element || element.disabled) return null;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+      })()`), `click ${selector}`, 8000)
+      await m32Cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: rect.x, y: rect.y, button: 'none', buttons: 0 })
+      await m32Cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', buttons: 1, clickCount: 1 })
+      await m32Cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', buttons: 0, clickCount: 1 })
+      await sleep(180)
+    }
+    await recoveryWait(() => recoveryEval(`Boolean(window.directStudio?.callTool && document.querySelector('[data-testid="stage-compose"]'))`), 'desktop ready', 20000)
+    await m32Cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    const recoveryPrep = await recoveryEval(`(async () => {
+      await window.directStudio.callTool('new_project', { mode: 'studio', title: 'M32 Canvas Recovery' });
+      const result = await window.directStudio.callTool('add_shot', {
+        title: 'Recovery Shot', code: 'R01', mode: 't2va', prompt: 'A cinematic wide shot of a calm ocean at sunrise with natural light and detailed water.'
+      });
+      const shotId = result?.data?.shotId || '';
+      const graph = await window.directStudio.callTool('get_canvas_graph', { autoSync: true });
+      const node = (graph?.data?.nodes || []).find((item) => item.kind === 'shot' && item.refId === shotId);
+      return { ok: Boolean(result?.ok && shotId && node), shotId, nodeId: node?.id || '', result, graph };
+    })()`)
+    if (!recoveryPrep?.ok) throw new Error(`M32 fixture failed: ${JSON.stringify(recoveryPrep)}`)
+    await recoveryClick('[data-testid="stage-compose"]')
+    await recoveryWait(() => recoveryEval(`Boolean(document.querySelector('[data-testid="view-canvas-studio"]') && document.querySelector('.react-flow__node[data-id=${JSON.stringify(recoveryPrep.nodeId)}]'))`), 'canvas and shot node visible')
+    if (await recoveryEval(`Boolean(document.querySelector('[data-testid="mode-canvas"]:not(.active)'))`)) await recoveryClick('[data-testid="mode-canvas"]')
+    await recoveryClick(`.react-flow__node[data-id=${JSON.stringify(recoveryPrep.nodeId)}] .canvas-node-head`)
+    await recoveryClick('[data-testid="btn-canvas-dock-run"]')
+    const firstFailure = await recoveryWait(() => recoveryEval(`(async () => {
+      const result = await window.directStudio.callTool('get_job_queue', {});
+      const jobs = (result?.data?.jobs || []).filter((job) => job.shotId === ${JSON.stringify(recoveryPrep.shotId)});
+      const latest = jobs[jobs.length - 1];
+      const bar = document.querySelector('[data-testid="canvas-recovery-bar"]');
+      return latest?.status === 'failed' && bar && (bar.textContent || '').trim().length > 10 ? { jobId: latest.jobId, error: latest.error, text: bar.textContent } : null;
+    })()`), 'real process failure reaches canvas recovery bar', 25000).catch(async (error) => {
+      const debug = await recoveryEval(`(async () => {
+        const queue = await window.directStudio.callTool('get_job_queue', {});
+        const state = await window.directStudio.callTool('get_studio_state', {});
+        const engine = await window.directStudio.callTool('manage_engine', { action: 'status' });
+        return {
+          jobs: (queue?.data?.jobs || []).map((job) => ({ jobId: job.jobId, shotId: job.shotId, status: job.status, error: job.error })),
+          project: state?.data?.project?.name || '',
+          shots: (state?.data?.project?.shots || []).map((shot) => ({ id: shot.id, title: shot.title, mode: shot.mode })),
+          engine: { configured: engine?.data?.configured, source: engine?.data?.source, resolved: engine?.data?.tela_exe || engine?.data?.telaExe || '' },
+          bar: document.querySelector('[data-testid="canvas-recovery-bar"]')?.textContent || '',
+          alerts: Array.from(document.querySelectorAll('[role="alert"], .toast, .dc-toast, .notification-toast')).map((element) => element.textContent || ''),
+          runButton: Boolean(document.querySelector('[data-testid="canvas-node-run-${recoveryPrep.nodeId}"]'))
+        };
+      })()`).catch((debugError) => ({ debugError: String(debugError) }))
+      throw new Error(`${error instanceof Error ? error.message : String(error)} debug=${JSON.stringify(debug)} runtime=${JSON.stringify(recoveryRuntimeErrors)} logs=${m32Spawned?.getLogs().slice(-1800) || ''}`)
+    })
+    const recoveryInitiallyCollapsed = await recoveryEval(`!document.querySelector('[data-testid="canvas-recovery-groups"]')`)
+    await recoveryClick('[data-testid="btn-canvas-recovery-toggle"]')
+    const recoveryGroup = await recoveryWait(() => recoveryEval(`(() => {
+      const group = document.querySelector('[data-testid^="canvas-recovery-group-"]');
+      const bar = document.querySelector('[data-testid="canvas-recovery-bar"]');
+      const viewport = document.querySelector('.canvas-viewport');
+      const shot = document.querySelector('[data-testid="btn-canvas-recovery-locate-${recoveryPrep.shotId}"]');
+      if (!group || !bar || !viewport || !shot) return null;
+      const rect = bar.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      const inViewport = rect.left >= bounds.left - 2 && rect.top >= bounds.top - 2 && rect.right <= bounds.right + 2 && rect.bottom <= bounds.bottom + 2;
+      return inViewport ? { category: group.getAttribute('data-category') || '', testId: group.getAttribute('data-testid') || '', shotButtons: document.querySelectorAll('.dc-canvas-recovery-shot').length } : null;
+    })()`), 'expanded failure group is complete and remains in the 1280x800 viewport')
+    await m32Cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 })
+    await m32Cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 })
+    const recoveryEscapeOk = Boolean(await recoveryWait(() => recoveryEval(`!document.querySelector('[data-testid="canvas-recovery-groups"]') && document.activeElement?.getAttribute?.('data-testid') === 'btn-canvas-recovery-toggle'`), 'Escape collapses recovery groups and restores focus', 4000))
+    const transformBeforeLocate = await recoveryEval(`document.querySelector('.react-flow__viewport')?.style.transform || ''`)
+    await recoveryClick('[data-testid="btn-canvas-recovery-locate"]')
+    const locateOk = Boolean(await recoveryWait(() => recoveryEval(`(() => {
+      const node = document.querySelector('.react-flow__node[data-id=${JSON.stringify(recoveryPrep.nodeId)}]');
+      const viewport = document.querySelector('.canvas-viewport');
+      const dock = document.querySelector('[data-testid="canvas-floating-param-dock"]');
+      if (!node?.classList.contains('selected') || !viewport || !dock) return null;
+      const rect = node.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      return rect.left >= bounds.left - 2 && rect.top >= bounds.top - 2 && rect.right <= bounds.right + 2 && rect.bottom <= bounds.bottom + 2 ? { ok: true } : null;
+    })()`), 'failure locate selects and reveals the shot', 6000).catch(async (error) => {
+      const debug = await recoveryEval(`(async () => {
+        const node = document.querySelector('.react-flow__node[data-id=${JSON.stringify(recoveryPrep.nodeId)}]');
+        const viewport = document.querySelector('.canvas-viewport');
+        const graphResult = await window.directStudio.callTool('get_canvas_graph', { autoSync: false });
+        const graph = graphResult?.data?.canvas || graphResult?.data || {};
+        return { nativeNode: (graph.nodes || []).find((item) => item.id === ${JSON.stringify(recoveryPrep.nodeId)}), beforeTransform: ${JSON.stringify(transformBeforeLocate)}, afterTransform: document.querySelector('.react-flow__viewport')?.style.transform || '', node: node?.getAttribute('class'), nodeRect: node?.getBoundingClientRect().toJSON(), viewport: viewport?.getBoundingClientRect().toJSON(), dock: Boolean(document.querySelector('[data-testid="canvas-floating-param-dock"]')), active: document.activeElement?.getAttribute?.('data-testid') || document.activeElement?.tagName, bar: document.querySelector('[data-testid="canvas-recovery-bar"]')?.textContent || '', runtimeErrors: ${JSON.stringify(recoveryRuntimeErrors)} };
+      })()`)
+      throw new Error(`${error instanceof Error ? error.message : String(error)} debug=${JSON.stringify(debug)}`)
+    }))
+    const transformAfterLocate = await recoveryEval(`document.querySelector('.react-flow__viewport')?.style.transform || ''`)
+    await recoveryClick('[data-testid="btn-canvas-recovery-toggle"]')
+    await recoveryClick(`[data-testid="btn-canvas-retry-group-${recoveryGroup.category}"]`)
+    const retryFailure = await recoveryWait(() => recoveryEval(`(async () => {
+      const result = await window.directStudio.callTool('get_job_queue', {});
+      const jobs = (result?.data?.jobs || []).filter((job) => job.shotId === ${JSON.stringify(recoveryPrep.shotId)});
+      const latest = jobs[jobs.length - 1];
+      const bar = document.querySelector('[data-testid="canvas-recovery-bar"]');
+      return latest?.status === 'failed' && latest.jobId !== ${JSON.stringify(firstFailure.jobId)} && bar ? { jobId: latest.jobId, error: latest.error, count: jobs.length } : null;
+    })()`), 'retry creates and surfaces a fresh failed job', 25000)
+    await recoveryClick('[data-testid="btn-canvas-retry-failed"]')
+    const retryAllFailure = await recoveryWait(() => recoveryEval(`(async () => {
+      const result = await window.directStudio.callTool('get_job_queue', {});
+      const jobs = (result?.data?.jobs || []).filter((job) => job.shotId === ${JSON.stringify(recoveryPrep.shotId)});
+      const latest = jobs[jobs.length - 1];
+      return latest?.status === 'failed' && latest.jobId !== ${JSON.stringify(retryFailure.jobId)} ? { jobId: latest.jobId, count: jobs.length } : null;
+    })()`), 'retry-all creates one additional fresh failed job', 25000)
+    m32Ok = Boolean(recoveryInitiallyCollapsed && recoveryGroup?.shotButtons === 1 && recoveryEscapeOk && locateOk && retryFailure?.count === 2 && retryAllFailure?.count === 3 && transformBeforeLocate !== transformAfterLocate && recoveryRuntimeErrors.length === 0)
+    m32Detail = `failed=${firstFailure.jobId} group=${recoveryGroup?.testId} groupRetry=${retryFailure.jobId} retryAll=${retryAllFailure.jobId} expanded=${recoveryInitiallyCollapsed}/${recoveryEscapeOk} locate=${locateOk} viewportMoved=${transformBeforeLocate !== transformAfterLocate} runtimeErrors=${JSON.stringify(recoveryRuntimeErrors)}`
+  } catch (error) {
+    m32Detail = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (m32Cdp) {
+      await m32Cdp.send('Browser.close', {}, 2000).catch(() => {})
+      m32Cdp.close()
+    }
+    if (m32Spawned) {
+      await sleep(200)
+      killSpawnedDesktop(m32Spawned.child)
+      if (!KEEP_ARTIFACTS) {
+        await rmDirWithRetry(m32Spawned.userDataDir)
+        await rmDirWithRetry(m32Spawned.isolatedCacheDir)
+      }
+    }
+  }
+  return { ok: m32Ok, detail: m32Detail }
+  }
+
+  const canvasRecoveryResult = await runCanvasRecoveryChecks()
+  assertCheck('M32_canvas_failed_job_locate_and_retry', canvasRecoveryResult.ok, canvasRecoveryResult.detail)
 
   // =========================================================================
   // 27. Zero Uncaught Exceptions & Zero Console Errors Across Whole Session

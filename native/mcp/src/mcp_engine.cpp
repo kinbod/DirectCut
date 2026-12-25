@@ -1168,6 +1168,7 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
             }
             Project snapshot = draft ? draft->model.project() : model_.project();
             const double fallback_playhead = draft ? draft->playhead : playhead_load();
+            const auto frame_observer = frame_render_observer_for_test_;
             struct FrameUnlockGuard {
                 std::unique_lock<std::mutex>& lk;
                 explicit FrameUnlockGuard(std::unique_lock<std::mutex>& lock) : lk(lock) {
@@ -1179,6 +1180,7 @@ McpEngine::DispatchResult McpEngine::dispatch_jsonrpc(
                     active_mu_lock_ = &lk;
                 }
             } unlock(lk);
+            if (frame_observer) frame_observer();
             content = render_frame_content(snapshot, args, fallback_playhead);
         } else {
             content = execute_tool_locked(tool_name, args, client_name, draft, res);
@@ -1206,6 +1208,11 @@ nlohmann::json McpEngine::call_tool(
     };
     auto r = dispatch_jsonrpc(req, client_name, draft_token);
     return r.response.value("result", nlohmann::json::object());
+}
+
+void McpEngine::set_frame_render_observer_for_test(std::function<void()> observer) {
+    std::lock_guard<std::mutex> lk(mu_);
+    frame_render_observer_for_test_ = std::move(observer);
 }
 
 nlohmann::json McpEngine::execute_tool_locked(

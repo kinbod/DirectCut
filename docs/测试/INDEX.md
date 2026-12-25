@@ -1,4 +1,4 @@
-# 测试文档索引（`DirectCut v2.10.0`）
+# 测试文档索引（`DirectCut v2.12.0`）
 
 ## 已完成
 - [01-无头自测与验收基线.md](01-无头自测与验收基线.md) — 继承原版 `SelfTest.swift` 思想的 `directcut-cli --selftest` 全量断言矩阵（`v2.0.0` 已扩展至 **334/334** + Studio 底层 **52/52**）
@@ -66,6 +66,11 @@
 - [63-DirectCut-用途式交付与QA修复预演验收报告.md](63-DirectCut-用途式交付与QA修复预演验收报告.md) — **任务式 UI 批次 F 首轮验收**：四种用途驱动真实参数、输出摘要、高级编码折叠、白话 QA、修复 dry-run 门禁、时间码定位与真实文件记录；`SSOT 148/148`、`i18n 68 文件 0/0`、`testid 1106/0`、`test:unit 220/220（65 suites）`、`typecheck+build`、`test:mcp 125/125 [called=148/148]`、`test:ui 54/54 [M31，exceptions=0 consoleErrors=0]`；逐项修复接受、自定义预设、批量交付与 Phase 2 恢复仍待后续批次
 - [64-DirectCut-倒放GOP缓存提速与全栈回归验收报告.md](64-DirectCut-倒放GOP缓存提速与全栈回归验收报告.md) — **4K／1080p H.264 顺序倒放提速验收**：GOP 进程缓存预算 `192→512 MiB`，4K 中位 `23.10→31.26 fps (+35.3%)`、1080p 中位 `116.80→160.77 fps (+37.6%)`，seek 分别 `6→3`／`3→2`；新增 `seek_count+cache_bytes` 插桩和共享指针／内存／seek 回归；`selftest 352/352`、`studio 61/61`、`unit 220/220`、`test:mcp:full 128/128 [148/148]`、`test:ui 54/54 [0 errors]`、`format-check+bench+release:dry-run` 全绿；明确保留高负载 p95 波动边界
 - [65-DirectCut-MCP调用延迟与吞吐优化验收报告.md](65-DirectCut-MCP调用延迟与吞吐优化验收报告.md) — **真实 HTTP MCP 调用提速与并发边界验收**：`list_media 10.567→2.273 ms (-78.5% / 4.65×)`、`get_workspace_state 4.533→2.140 ms (-52.8%)`、16 并发 `471.05→940.60 calls/s (+99.7%)`，完整／紧凑编目分别 `5.010→3.699 ms`／`3.803→2.587 ms`；新增隔离基准、素材 JSON 缓存、静态负载复用与帧快照解锁；`selftest 352/352`、`studio 61/61`、`unit 220/220`、`test:mcp:full 129/129 [148/148]`、旧版 `53/53`、`test:ui 54/54 [0 errors]`、发版干跑全绿；保留完整编目传输与首轮帧并发尾延迟
+- [66-DirectCut-画布易用性与OpenTV交互借鉴验收报告.md](66-DirectCut-画布易用性与OpenTV交互借鉴验收报告.md) — **参考 OpenTV 公开画布源码的导航与输入易用性验收**：新增缩放滑杆与六档预设、键盘缩放、适配所选、输入模式菜单与持久化、IME／失焦保护和内置操作指南；M15 覆盖真实点击与 `1280×800` 零溢出，修复 M28 第二实例打开时序断言；`unit 220/220`、`SSOT 148/148`、`test:mcp:full 128/128 [148/148]`、`test:ui 54/54 [exceptions=0 consoleErrors=0]`
+- [67-DirectCut-ReactFlow受控画布迁移验收报告.md](67-DirectCut-ReactFlow受控画布迁移验收报告.md) — **React Flow 13.1 受控画布迁移验收**：节点、拖拽、框选、多选、小地图与视口接入 React Flow；保留原生图 revision、业务卡、语义边 Portal 与 MCP 路径；测量缓存避免受控更新重置尺寸；M15 实测真实拖拽写回、有效边路径、适配与 Space 失焦恢复；`unit 220/220`、`test:mcp:full 128/128 [148/148]`、`test:ui 54/54 [0 errors]`
+- [68-DirectCut-OpenTV领先画布能力追平验收报告.md](68-DirectCut-OpenTV领先画布能力追平验收报告.md) — **受控语义边与图编辑恢复闭环验收**：真实边多选／删除、原子重连、指针落点子图复制、内部边端点重映射、一次 Undo、提示词重名消歧、触控连线和失败定位重试；修复 `edge_` 前缀误删自定义边的原生同步缺陷；`selftest 353/353`、`studio 62/62`、`unit 224/224`、`test:mcp:full 128/128 [148/148]`，完整 UI 结果以报告实测记录为准
+- [69-DirectCut-提示词清空与右键粘贴验收报告.md](69-DirectCut-提示词清空与右键粘贴验收报告.md) — **25 个提示词／创作指令入口统一输入体验**：非空清空按钮、真实系统剪贴板读取、右键选区粘贴、Portal 视口定位与原生保存；修复检查器输入重置、参数坞菜单偏移与旧快照覆盖；`unit 227/227`、`test:mcp:full 128/128 [148/148]`、提示词专项 UI `1/1 [0 errors]`，完整 UI 结果见报告
 
 ## 未完成
+- [70-DirectCut-画布富文本图片与恢复中心验收报告.md](70-DirectCut-画布富文本图片与恢复中心验收报告.md) — **DC-F14／F15／F16 画布三项增强验收（单项全部完成）**：Lexical 行内引用、文本右键粘贴与原生保存、图片文件与系统位图粘贴、共享资产去重、一次 Undo 和分组恢复中心均通过真实 Electron 测试；`unit 237/237`、`selftest 353/353`、`studio 62/62`、`test:mcp:full 128/128 [148/148]`。v2.12.0 完整 UI 为 `56/1`，M33／M34／M32／UI.11 全过，唯一失败为既有 M15 夹具与交互稳定性波动。
 - `DirectCut v2.7.0` 唱片级 MV 引擎与 `YuE2+H3` 同台 A/B 验收报告详见 `52` 号报告（工作区保留既有并行特效包/活人感模板引发的计数差异说明，后续回归测试按序登记）。

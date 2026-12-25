@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import type { StudioTemplateInfo } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextInput } from '../../components/PromptInput'
 import { ModalShell } from '../../components/ui/ModalShell'
 import '../styles/studio-workbenches-a.css'
 
@@ -209,11 +210,12 @@ export const TemplateDetailModal: React.FC<TemplateDetailModalProps> = ({
                 <label style={{ fontSize: 11, color: 'var(--text-dim)', fontWeight: 600 }}>
                   {t('tplModalRemixPremiseLabel')}
                 </label>
-                <input
+                <PromptTextInput
                   className="input"
                   data-testid="input-template-remix-premise"
                   value={remixPremise}
-                  onChange={(e) => setRemixPremise(e.target.value)}
+                  lang={lang}
+                  onChange={setRemixPremise}
                   placeholder={t('tplModalRemixPremisePlaceholder')}
                 />
               </div>

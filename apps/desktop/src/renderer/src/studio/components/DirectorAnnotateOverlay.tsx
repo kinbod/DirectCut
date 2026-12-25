@@ -12,6 +12,7 @@ import type {
 } from '../../../../shared/agentCrewTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 
 export interface DirectorAnnotateContext {
   anchorKind: DirectorNoteAnchorKind
@@ -537,14 +538,14 @@ export const DirectorAnnotateOverlay: React.FC<DirectorAnnotateOverlayProps> = (
         </div>
         <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{t('crewAnnotateDrawHint')}</div>
 
-        <textarea
+        <PromptTextarea
           autoFocus
           className="textarea"
           data-testid="input-director-note-comment"
           style={{ minHeight: 56 }}
           placeholder={t('crewAnnotatePlaceholder')}
           value={comment}
-          onChange={(e) => setComment(e.target.value)}
+          onChange={setComment}
         />
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>

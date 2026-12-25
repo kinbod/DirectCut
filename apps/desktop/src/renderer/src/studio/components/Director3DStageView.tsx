@@ -16,6 +16,7 @@ import {
 } from '../studioTypes'
 import { useStudioI18n, type StudioTranslationKey, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 import { StageToolbar } from '../../shell/StageToolbar'
 import { Stage2DBlockingPanel } from './Stage2DBlockingPanel'
 import {
@@ -1293,14 +1294,14 @@ export const Director3DStageView: React.FC<Director3DStageViewProps> = ({
                 {t('s3dBtnRecompile')}
               </button>
             </div>
-            <textarea
+            <PromptTextarea
               className="textarea"
               data-testid="stage3d-compiled-prompt"
               style={{ minHeight: 74, fontSize: 11 }}
               value={compiledPrompt}
-              onChange={(e) => {
+              onChange={(value) => {
                 setPromptDirty(true)
-                setCompiledPrompt(e.target.value)
+                setCompiledPrompt(value)
               }}
             />
             <div className="field" style={{ marginTop: 6 }}>

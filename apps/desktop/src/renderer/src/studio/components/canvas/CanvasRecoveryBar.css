@@ -1,0 +1,115 @@
+/* Copyright (c) 2026 方知微 (Fang Zhiwei) — DirectCut */
+
+.dc-canvas-recovery-bar[data-testid="canvas-recovery-bar"] {
+  display: block;
+  max-height: calc(100% - 68px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.dc-canvas-recovery-bar[data-testid="canvas-recovery-bar"].is-expanded {
+  width: min(520px, calc(100% - 28px));
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-toggle:focus-visible,
+.dc-canvas-recovery-bar .dc-canvas-recovery-shot:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-groups {
+  max-height: min(340px, calc(100vh - 240px));
+  overflow-y: auto;
+  border-top: 1px solid var(--stroke);
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--stroke);
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group:last-child {
+  border-bottom: 0;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group-head strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group-head span {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-group p {
+  margin: 6px 0;
+  color: var(--text-dim);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-shot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-shot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text-dim);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-shot:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.dc-canvas-recovery-bar .dc-canvas-recovery-shot span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

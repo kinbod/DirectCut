@@ -3,6 +3,7 @@
 
 import React from 'react'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextInput } from '../../components/PromptInput'
 import type { AppLanguage } from '../../i18n'
 import { useStudioI18n, type StudioTranslationKey } from '../../i18nStudio'
 import type {
@@ -186,13 +187,14 @@ export const MusicComposerPopover: React.FC<MusicComposerPopoverProps> = ({
           {/* Row 1: AI one-line song inspiration */}
           <div className="ms-pop-insp-row">
             <StudioIcon name="spark" size={14} />
-            <input
+            <PromptTextInput
               type="text"
               className="ms-pop-insp-input"
               data-testid="music-ai-inspiration-input"
               value={inspirationPrompt}
+              lang={lang}
               placeholder={t('musicPopInspPh')}
-              onChange={(e) => onChangeInspirationPrompt(e.target.value)}
+              onChange={onChangeInspirationPrompt}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isBusy) onAiDraftSong()
               }}
@@ -537,13 +539,14 @@ export const MusicComposerPopover: React.FC<MusicComposerPopoverProps> = ({
           <StudioIcon name="sliders" size={15} />
         </button>
 
-        <input
+        <PromptTextInput
           type="text"
           className="ms-dock-input"
           data-testid="music-style-prompt-input"
           value={stylePrompt}
+          lang={lang}
           placeholder={t('musicDockStylePh')}
-          onChange={(e) => onChangeStylePrompt(e.target.value)}
+          onChange={onChangeStylePrompt}
         />
 
         <button

@@ -54,7 +54,7 @@ function buildCubicBezier(x1: number, y1: number, x2: number, y2: number): {
   return { d, midX, midY }
 }
 
-function getEdgeColor(port: string, fromKind?: string): string {
+export function getEdgeColor(port: string, fromKind?: string): string {
   if (PORT_SEMANTIC_COLORS[port]) return PORT_SEMANTIC_COLORS[port]
   return PORT_CHANNEL_COLORS[getChannelForPort(port, fromKind)]
 }

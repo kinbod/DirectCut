@@ -15,7 +15,7 @@ import {
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
-import { MCP_SSOT_TOOL_COUNT, resolveMcpToolAlias } from '../shared/mcpGeneratedCatalog'
+import { MCP_SSOT_TOOL_COUNT, MCP_SSOT_VERSION, resolveMcpToolAlias } from '../shared/mcpGeneratedCatalog'
 import {
   buildMcpAboutPayload,
   mapMagicEngineToProvider,
@@ -3186,7 +3186,7 @@ export function createDesktopMcpBridge(deps: DesktopMcpBridgeDeps): {
           const eng = getEngineStatus() as unknown as Record<string, unknown>
           return {
             ok: true,
-            data: buildMcpAboutPayload(String(eng.version || '2.10.0'), eng, MCP_SSOT_TOOL_COUNT)
+            data: buildMcpAboutPayload(String(eng.version || MCP_SSOT_VERSION), eng, MCP_SSOT_TOOL_COUNT)
           }
         }
         if (!updater) {

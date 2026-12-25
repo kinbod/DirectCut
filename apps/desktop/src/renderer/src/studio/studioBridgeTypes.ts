@@ -35,6 +35,8 @@ export interface DirectStudioApi {
     suggestedName?: string
   ): Promise<{ ok: boolean; filePath?: string; error?: string }>
   copyText(text: string): Promise<boolean>
+  readText(): Promise<string>
+  readImage(): Promise<string | null>
   mediaUrl(filePath: string): string
 }
 

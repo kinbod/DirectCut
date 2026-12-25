@@ -212,6 +212,9 @@ public:
         const std::string& draft_token = ""
     );
 
+    // Native regression hook; runs on the caller thread after the frame snapshot releases mu_.
+    void set_frame_render_observer_for_test(std::function<void()> observer);
+
 private:
     double playhead_load() const { return playhead_.load(std::memory_order_acquire); }
     bool playing_load() const { return playing_.load(std::memory_order_acquire); }
@@ -288,6 +291,7 @@ private:
     uint64_t note_seq_ = 0;
     static thread_local const McpEngine* active_mu_lock_owner_;
     static thread_local std::unique_lock<std::mutex>* active_mu_lock_;
+    std::function<void()> frame_render_observer_for_test_;
     // Lazily initialized AI Studio sub-engine (zero cold-start overhead; never created in constructor)
     mutable std::unique_ptr<directstudio::StudioMcpEngine> studio_mcp_;
     std::string default_groups_override_;

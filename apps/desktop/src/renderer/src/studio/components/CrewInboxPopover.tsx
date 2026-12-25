@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CrewDeskSession, CrewInboxItem } from '../../../../shared/agentCrewTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextInput } from '../../components/PromptInput'
 
 export interface CrewInboxPopoverProps {
   lang?: UILanguage
@@ -315,14 +316,14 @@ export const CrewInboxPopover: React.FC<CrewInboxPopoverProps> = ({
 
                 {item.kind === 'needs_you' && item.deskId && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                    <input
+                    <PromptTextInput
                       type="text"
                       className="input"
                       data-testid={`input-inbox-reply-${item.deskId}`}
                       style={{ width: '100%', fontSize: 11 }}
                       placeholder={t('crewNeedsYouReplyPlaceholder')}
                       value={replyDrafts[item.id] || ''}
-                      onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                      onChange={(value) => setReplyDrafts((prev) => ({ ...prev, [item.id]: value }))}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && (replyDrafts[item.id] || '').trim()) {
                           e.preventDefault()

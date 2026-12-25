@@ -11,6 +11,7 @@ import type {
   MagicRunResult
 } from '../../../preload/index.d'
 import { useDialogA11y } from '../hooks/useDialogA11y'
+import { PromptTextarea } from './PromptInput'
 import type { AppLanguage } from '../i18n'
 import { getExtraTranslations } from '../i18nExtra'
 import { getWaveBTranslations } from '../i18nWaveB'
@@ -1113,12 +1114,13 @@ export const MagicBar: React.FC<MagicBarProps> = ({
             <div ref={backdropRef} className="magic-textarea-backdrop" aria-hidden="true">
               {renderHighlightedPrompt(prompt)}
             </div>
-            <textarea
-              ref={inputRef}
+            <PromptTextarea
+              inputRef={inputRef}
               data-testid="magic-bar-input"
               className="magic-input magic-textarea magic-textarea-overlay"
               rows={2}
               value={prompt}
+              lang={language}
               disabled={busy}
               placeholder={
                 onAutoEdit
@@ -1138,12 +1140,11 @@ export const MagicBar: React.FC<MagicBarProps> = ({
                 const caret = e.currentTarget.selectionStart ?? e.currentTarget.value.length
                 setMentionState(extractAtQuery(e.currentTarget.value, caret))
               }}
-              onChange={(e) => {
-                const val = e.target.value
+              onChange={(val) => {
                 updatePromptValue(val)
                 setHistoryNavIdx(-1)
                 if (!isComposingRef.current) {
-                  const caret = e.target.selectionStart ?? val.length
+                  const caret = inputRef.current?.selectionStart ?? val.length
                   setMentionState(extractAtQuery(val, caret))
                   setMentionIdx(0)
                 }

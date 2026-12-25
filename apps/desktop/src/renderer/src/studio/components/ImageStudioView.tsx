@@ -3,6 +3,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { appendPresetSnippet } from '../directorPresets'
+import { PromptTextarea } from '../../components/PromptInput'
 import {
   IMAGE_ASPECT_RATIOS,
   alignDim32,
@@ -780,12 +781,12 @@ export const ImageStudioView: React.FC<ImageStudioViewProps> = ({
                 <span>{taskTab === 'edit' ? t('imgPromptEditLabel') : t('imgPromptT2iLabel')}</span>
                 <span style={{ color: 'var(--text-faint)' }}>{taskTab === 'edit' ? t('imgPromptEditSub') : t('imgPromptT2iSub')}</span>
               </div>
-              <textarea
-                ref={promptTextareaRef}
+              <PromptTextarea
+                inputRef={promptTextareaRef}
                 className="textarea"
                 data-testid="image-studio-prompt"
                 value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
+                onChange={setPrompt}
                 placeholder={taskTab === 'edit' ? t('imgPromptEditPlaceholder') : t('imgPromptT2iPlaceholder')}
               />
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>

@@ -9,6 +9,7 @@ import { StudioI18nProvider } from '../i18nStudio'
 import type { ShellSubModeId } from '../shell/stages'
 import type { StudioCanvasGraph, StudioSubtitleCue } from '../studio/studioTypes'
 import type { StudioWorkspaceController } from './useStudioWorkspace'
+import { normalizeClipboardImagePath } from '../studio/components/canvas/clipboardImageModel'
 
 const LazyTelaFirstRunWizard = React.lazy(() =>
   import('../components/TelaFirstRunWizard').then((m) => ({ default: m.TelaFirstRunWizard }))
@@ -184,6 +185,29 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             return true
           }
           return false
+        }}
+        onPasteNodes={async (ops, expectedRevision) => {
+          const res = await studio.runAction<StudioCanvasGraph & { createdNodeIds?: string[] }>(
+            'mutate_canvas_graph',
+            {
+              ...ops,
+              ...(expectedRevision !== undefined ? { expectedRevision } : {})
+            },
+            zh ? '已粘贴节点子图' : 'Pasted node subgraph',
+            false
+          )
+          if (!res) return []
+          studio.setCanvasGraph({
+            revision: res.revision,
+            nodes: res.nodes || [],
+            edges: res.edges || [],
+            canUndo: res.canUndo,
+            canRedo: res.canRedo,
+            undoDepth: res.undoDepth,
+            redoDepth: res.redoDepth
+          })
+          await studio.refreshState()
+          return res.createdNodeIds || []
         }}
         onOpenShot={(shotId) => {
           void studio.runAction('set_studio_ui', { selectedShotId: shotId }, undefined, false)
@@ -372,9 +396,16 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
           const isAudio = /\.(wav|mp3|flac|m4a|ogg|aac)$/i.test(lower)
           const inferredKind = kindHint || (isAudio ? 'audio' : 'scene')
           const baseName = filePath.split(/[\\/]/).pop() || 'Asset'
-          const asset = await studio.runAction<{ id: string; name?: string; kind?: string; filePath?: string }>(
+          const pathKey = normalizeClipboardImagePath(filePath)
+          const existing = studio.assets.find((item) => normalizeClipboardImagePath(item.filePath) === pathKey)
+          if (existing) return existing.id
+          const asset = await studio.runAction<{
+            assetId?: string
+            asset?: { id?: string; name?: string; kind?: string; filePath?: string }
+          }>(
             'import_asset',
             {
+              path: filePath,
               filePath,
               kind: inferredKind,
               name: baseName.replace(/\.[^.]+$/, '')
@@ -382,9 +413,10 @@ export const ComposeStage: React.FC<ComposeStageProps> = ({
             zh ? `已导入素材：${baseName}` : `Imported asset: ${baseName}`,
             false
           )
-          if (asset?.id) {
+          const assetId = asset?.assetId || asset?.asset?.id
+          if (assetId) {
             await studio.refreshState()
-            return asset.id
+            return assetId
           }
           return null
         }}

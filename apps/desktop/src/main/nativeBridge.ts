@@ -7,6 +7,7 @@ import { createRequire } from 'module'
 import { dirname, join, resolve } from 'path'
 import { getBrandEnv } from '../shared/brand'
 import { extractMcpToolPayload } from '../shared/magicLoopHelpers'
+import { MCP_SSOT_VERSION } from '../shared/mcpGeneratedCatalog'
 
 export interface NativeEngineStatus {
   addonLoaded: boolean
@@ -428,7 +429,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
           backendName: 'None',
           gpuError: 'directcut_core.node not found',
           audioAvailable: false,
-          version: '1.5.0'
+          version: MCP_SSOT_VERSION
         }
         return null
       }
@@ -442,7 +443,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
           backendName: init.backendName,
           gpuError: init.gpuError,
           audioAvailable: init.audioAvailable,
-          version: init.version || '1.5.0',
+          version: init.version || MCP_SSOT_VERSION,
           ffmpegVersion: init.ffmpegVersion,
           avfilterAvailable: init.avfilterAvailable,
           libassAvailable: init.libassAvailable,
@@ -475,7 +476,7 @@ export function ensureNativeAddonAsync(): Promise<CoreAddonModule | null> {
         backendName: 'None',
         gpuError: err instanceof Error ? err.message : String(err),
         audioAvailable: false,
-        version: '1.5.0'
+        version: MCP_SSOT_VERSION
       }
       return null
     } finally {
@@ -518,7 +519,7 @@ export function getNativeAddon(): CoreAddonModule | null {
       backendName: 'None',
       gpuError: err instanceof Error ? err.message : String(err),
       audioAvailable: false,
-      version: '1.5.0'
+      version: MCP_SSOT_VERSION
     }
     return null
   }
@@ -536,7 +537,7 @@ export async function getEngineStatusAsync(): Promise<NativeEngineStatus> {
       backendName: 'None',
       gpuError: 'directcut_core.node not found',
       audioAvailable: false,
-      version: '1.5.0'
+      version: MCP_SSOT_VERSION
     }
   )
 }
@@ -553,7 +554,7 @@ export function getEngineStatus(): NativeEngineStatus {
       backendName: 'None',
       gpuError: 'directcut_core.node not found',
       audioAvailable: false,
-      version: '1.5.0'
+      version: MCP_SSOT_VERSION
     }
   )
 }

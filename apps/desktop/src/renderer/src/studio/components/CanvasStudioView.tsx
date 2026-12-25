@@ -2,7 +2,9 @@
 // Author: 方知微 (@superfang119) | GPL-3.0-or-later OR Commercial
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Connection, Viewport } from '@xyflow/react'
 import {
+  buildMediaUrl,
   isVideoPath,
   type QualityTier,
   type RenderJob,
@@ -29,7 +31,6 @@ import {
   evaluateCanvasRunPlan,
   getQuickSpawnCatalog,
   inferBestPort,
-  NODE_KIND_COLORS,
   PORT_SEMANTIC_COLORS,
   resolveMediaCardLayout,
   type CanvasAlignMode,
@@ -39,7 +40,8 @@ import {
   type CanvasToolMode,
   type QuickSpawnItem
 } from './canvas/canvasPortsAndLayout'
-import { SemanticEdgesLayer, type DraftConnectionState } from './canvas/SemanticEdgesLayer'
+import type { DraftConnectionState } from './canvas/SemanticEdgesLayer'
+import { ReactFlowCanvas, type CanvasNodePositionUpdate, type DirectCutFlowEdge, type DirectCutFlowNodeChanges } from './canvas/ReactFlowCanvas'
 import { CanvasRichNodeCard, type CanvasTimelineSummary } from './canvas/CanvasRichNodeCard'
 import { QuickConnectMenu } from './canvas/QuickConnectMenu'
 import {
@@ -53,6 +55,17 @@ import {
 } from './canvas/CanvasFloatingBars'
 import { NodeParamDock } from './canvas/NodeParamDock'
 import { CanvasRunReviewModal, type CanvasRunReviewConfirmPayload } from './canvas/CanvasRunReviewModal'
+import { CanvasRecoveryBar } from './canvas/CanvasRecoveryBar'
+import { PromptTextarea } from '../../components/PromptInput'
+import { computeCanvasPasteOffset, createCanvasClipboard } from './canvas/canvasInteractionModel'
+import {
+  buildClipboardImageNodes,
+  clipboardImageExtension,
+  clipboardImageFileName,
+  normalizeClipboardImagePath,
+  sha256ClipboardDataUrl,
+  type ClipboardImageAsset
+} from './canvas/clipboardImageModel'
 import '../styles/studio-workbenches-b.css'
 
 interface CanvasStudioViewProps {
@@ -65,6 +78,7 @@ interface CanvasStudioViewProps {
   busy: boolean
   onRefreshGraph: (autoLayout?: boolean) => Promise<StudioCanvasGraph | null | void>
   onMutateGraph: (ops: Record<string, unknown>, expectedRevision?: number, quiet?: boolean) => Promise<boolean>
+  onPasteNodes: (ops: Record<string, unknown>, expectedRevision?: number) => Promise<string[]>
   onOpenShot: (shotId: string) => void
   onOpenMusicStudio?: () => void
   onSynthesizeAndLipSync: (shotId: string, text: string, speaker: string) => Promise<void>
@@ -131,7 +145,25 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable
 }
 
-export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
+function readClipboardFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Invalid clipboard file'))
+    reader.onerror = () => reject(reader.error || new Error('Failed to read clipboard file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function readImageSize(source: string): Promise<{ width?: number; height?: number }> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve({ width: image.naturalWidth || undefined, height: image.naturalHeight || undefined })
+    image.onerror = () => resolve({})
+    image.src = source
+  })
+}
+
+const CanvasStudioViewContent: React.FC<CanvasStudioViewProps> = ({
   graph,
   subtitles,
   assets = [],
@@ -141,6 +173,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   busy,
   onRefreshGraph,
   onMutateGraph,
+  onPasteNodes,
   onOpenShot,
   onOpenMusicStudio,
   onSynthesizeAndLipSync,
@@ -166,7 +199,9 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const { lang: activeLang, isZh, t } = useStudioI18n(lang)
   const [nodes, setNodes] = useState<StudioCanvasNode[]>([])
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
-  const [selectedEdgeId, setSelectedEdgeId] = useState('')
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([])
+  const selectedEdgeId = selectedEdgeIds[0] || ''
+  const setSelectedEdgeId = useCallback((id: string) => setSelectedEdgeIds(id ? [id] : []), [])
   const [pan, setPan] = useState({ x: 24, y: 24 })
   const [zoom, setZoom] = useState(0.92)
   const [toolMode, setToolMode] = useState<CanvasToolMode>('select')
@@ -182,8 +217,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const [activePageId, setActivePageId] = useState<string>('all')
   const [localPages, setLocalPages] = useState<CanvasPageTab[]>([])
   const [runReviewRows, setRunReviewRows] = useState<CanvasRunReviewRow[] | null>(null)
-  const [spacePanning, setSpacePanning] = useState(false)
-  const [isPanningDrag, setIsPanningDrag] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [minimapVisible, setMinimapVisible] = useState(true)
   const [addMenuOpen, setAddMenuOpen] = useState(false)
@@ -194,6 +227,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   const [editLabel, setEditLabel] = useState('')
   const [editPrompt, setEditPrompt] = useState('')
   const [viewportSize, setViewportSize] = useState({ w: 960, h: 640 })
+  const [clipboardCount, setClipboardCount] = useState(0)
 
   const [draftConnection, setDraftConnection] = useState<DraftConnectionState | null>(null)
   const [quickConnect, setQuickConnect] = useState<{
@@ -202,7 +236,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     anchorNodeId: string
     direction: 'downstream' | 'upstream'
   } | null>(null)
-  const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [contextMenu, setContextMenu] = useState<{
     screenX: number
     screenY: number
@@ -224,11 +257,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   } | null>(null)
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
-  const stageTransformRef = useRef<HTMLDivElement | null>(null)
   const panLiveRef = useRef({ x: 24, y: 24 })
   const zoomLiveRef = useRef(0.92)
-  const nodeDragRafRef = useRef<number | null>(null)
-  const pendingNodePositionsRef = useRef<Map<string, { x: number; y: number }> | null>(null)
   const labelInputRef = useRef<HTMLInputElement | null>(null)
   const autoFitKeyRef = useRef('')
   const wireDragRef = useRef<{
@@ -241,17 +271,13 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     moved: boolean
     hoverNodeId?: string
   } | null>(null)
-  const dragRef = useRef<{
-    type: 'node' | 'pan' | 'marquee'
-    startClientX: number
-    startClientY: number
-    startLocalX?: number
-    startLocalY?: number
-    originX: number
-    originY: number
-    nodeOrigins?: Array<{ id: string; x: number; y: number }>
-    moved: boolean
-  } | null>(null)
+  const canvasClipboardRef = useRef<{ nodeIds: string[]; nodes: StudioCanvasNode[] } | null>(null)
+  const pointerClientRef = useRef<{ x: number; y: number } | null>(null)
+  const clipboardPasteSequenceRef = useRef(0)
+  const clipboardPasteBusyRef = useRef(false)
+  const nodePasteShortcutTimerRef = useRef<number | null>(null)
+  const nodeSizeRef = useRef(new Map<string, { width: number; height: number }>())
+  const viewportAnimationRef = useRef<number | null>(null)
 
   useEffect(() => {
     panLiveRef.current = pan
@@ -274,13 +300,12 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   }, [])
 
   useEffect(() => {
-    return () => {
-      if (nodeDragRafRef.current !== null) window.cancelAnimationFrame(nodeDragRafRef.current)
+    const nextNodes = graph?.nodes || []
+    const activeIds = new Set(nextNodes.map((node) => node.id))
+    for (const id of nodeSizeRef.current.keys()) {
+      if (!activeIds.has(id)) nodeSizeRef.current.delete(id)
     }
-  }, [])
-
-  useEffect(() => {
-    setNodes(graph?.nodes || [])
+    setNodes(nextNodes)
   }, [graph])
 
   useEffect(() => {
@@ -321,17 +346,19 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     return edges.filter((e) => visibleNodeIdSet.has(e.fromNodeId) && visibleNodeIdSet.has(e.toNodeId))
   }, [activePageId, edges, visibleNodeIdSet])
 
-  const handleCycleInputMode = useCallback(() => {
-    setInputMode((prev) => {
-      const next: CanvasInputMode = prev === 'auto' ? 'mouse' : prev === 'mouse' ? 'trackpad' : 'auto'
-      try {
-        window.localStorage.setItem('directcut.canvas.inputMode', next)
-      } catch {
-        // ignore storage errors
-      }
-      return next
-    })
+  const handleSetInputMode = useCallback((next: CanvasInputMode) => {
+    setInputMode(next)
+    try {
+      window.localStorage.setItem('directcut.canvas.inputMode', next)
+    } catch {
+      // ignore storage errors
+    }
   }, [])
+
+  const handleCycleInputMode = useCallback(() => {
+    const next: CanvasInputMode = inputMode === 'auto' ? 'mouse' : inputMode === 'mouse' ? 'trackpad' : 'auto'
+    handleSetInputMode(next)
+  }, [handleSetInputMode, inputMode])
 
   const handleUndo = useCallback(async () => {
     await onMutateGraph({ historyAction: 'undo' }, undefined, true)
@@ -432,7 +459,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       setVoText(typeof drawerNode.data?.dialogue === 'string' ? drawerNode.data.dialogue : linked?.dialogue || '')
       setVoSpeaker(typeof drawerNode.data?.speaker === 'string' ? drawerNode.data.speaker : linked?.speaker || '')
     }
-  }, [drawerNode, shotMap, t])
+  }, [drawerNode, shotMap, activeLang])
 
   const resolveNodeThumbnail = useCallback(
     (node: StudioCanvasNode): { mediaPath: string; mediaType: 'image' | 'video' | 'model3d' | 'other' } => {
@@ -473,69 +500,84 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     [assetMap, shotMap]
   )
 
+  const cancelViewportAnimation = useCallback(() => {
+    if (viewportAnimationRef.current !== null) {
+      window.cancelAnimationFrame(viewportAnimationRef.current)
+      viewportAnimationRef.current = null
+    }
+  }, [])
+
+  const animateViewportTo = useCallback((target: Viewport, duration = 180) => {
+    cancelViewportAnimation()
+    if (duration <= 0) {
+      panLiveRef.current = { x: target.x, y: target.y }
+      zoomLiveRef.current = target.zoom
+      setPan({ x: target.x, y: target.y })
+      setZoom(target.zoom)
+      return
+    }
+    const start = { x: panLiveRef.current.x, y: panLiveRef.current.y, zoom: zoomLiveRef.current }
+    const startedAt = performance.now()
+    const step = (now: number) => {
+      const progress = Math.max(0, Math.min(1, (now - startedAt) / duration))
+      const eased = 1 - Math.pow(1 - progress, 3)
+      const next = {
+        x: start.x + (target.x - start.x) * eased,
+        y: start.y + (target.y - start.y) * eased,
+        zoom: start.zoom + (target.zoom - start.zoom) * eased
+      }
+      panLiveRef.current = { x: next.x, y: next.y }
+      zoomLiveRef.current = next.zoom
+      setPan({ x: next.x, y: next.y })
+      setZoom(next.zoom)
+      viewportAnimationRef.current = progress < 1 ? window.requestAnimationFrame(step) : null
+    }
+    viewportAnimationRef.current = window.requestAnimationFrame(step)
+  }, [cancelViewportAnimation])
+
+  useEffect(() => () => cancelViewportAnimation(), [cancelViewportAnimation])
+
   const handleFitView = useCallback(
     (maxZoom = 1.2, targetNodes?: StudioCanvasNode[]) => {
-      const vp = viewportRef.current
+      const viewport = viewportRef.current
       const fittingNodes = targetNodes || nodes
-      if (!vp || fittingNodes.length === 0) {
+      if (!viewport || fittingNodes.length === 0) {
         setPan({ x: 24, y: 24 })
         setZoom(0.92)
         return
       }
-      const vw = vp.clientWidth || 800
-      const vh = vp.clientHeight || 560
+      const rendered = new Map(
+        Array.from(viewport.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')).map((element) => [element.dataset.id || '', element])
+      )
       let minX = Infinity
       let minY = Infinity
       let maxX = -Infinity
       let maxY = -Infinity
-      const renderedNodes = Array.from(vp.querySelectorAll<HTMLElement>('.canvas-node-card[data-node-id]'))
-      const renderedSizes = new Map(
-        renderedNodes.map((el) => [el.dataset.nodeId || '', { width: el.offsetWidth, height: el.offsetHeight }])
-      )
-      if (targetNodes) {
-        // A layout response already contains the final coordinates. Combine those
-        // with the last rendered card sizes instead of waiting for stale local state.
-        for (const n of targetNodes) {
-          const rendered = renderedSizes.get(n.id)
-          const width = rendered?.width || n.width || 280
-          const height = rendered?.height || n.height || 180
-          minX = Math.min(minX, n.x)
-          minY = Math.min(minY, n.y)
-          maxX = Math.max(maxX, n.x + width)
-          maxY = Math.max(maxY, n.y + height)
-        }
-      } else if (renderedNodes.length > 0) {
-        // Fit what the user can actually see on this canvas page. Rich media cards
-        // can be taller than their graph metadata, so use their rendered geometry.
-        for (const el of renderedNodes) {
-          minX = Math.min(minX, el.offsetLeft)
-          minY = Math.min(minY, el.offsetTop)
-          maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth)
-          maxY = Math.max(maxY, el.offsetTop + el.offsetHeight)
-        }
-      } else {
-        for (const n of fittingNodes) {
-          const width = n.width || 280
-          const height = n.height || 180
-          minX = Math.min(minX, n.x)
-          minY = Math.min(minY, n.y)
-          maxX = Math.max(maxX, n.x + width)
-          maxY = Math.max(maxY, n.y + height)
-        }
+      for (const node of fittingNodes) {
+        const element = rendered.get(node.id)
+        const measured = nodeSizeRef.current.get(node.id)
+        const width = element?.offsetWidth || measured?.width || node.width || 280
+        const height = element?.offsetHeight || measured?.height || node.height || 180
+        minX = Math.min(minX, node.x)
+        minY = Math.min(minY, node.y)
+        maxX = Math.max(maxX, node.x + width)
+        maxY = Math.max(maxY, node.y + height)
       }
-      const bw = Math.max(240, maxX - minX)
-      const bh = Math.max(180, maxY - minY)
-      const pad = 56
-      const nextZoom = Math.max(0.32, Math.min(maxZoom, Math.min((vw - pad * 2) / bw, (vh - pad * 2) / bh)))
-      const cx = (minX + maxX) * 0.5
-      const cy = (minY + maxY) * 0.5
-      setZoom(Number(nextZoom.toFixed(2)))
-      setPan({
-        x: Math.round(vw * 0.5 - cx * nextZoom),
-        y: Math.round(vh * 0.46 - cy * nextZoom)
+      const width = viewport.clientWidth || 800
+      const height = viewport.clientHeight || 560
+      const padding = 56
+      const dockHeight = selectedNodeIds.length === 1
+        ? viewport.querySelector<HTMLElement>('.dc-canvas-param-dock')?.getBoundingClientRect().height || 0
+        : 0
+      const availableHeight = Math.max(240, height - dockHeight)
+      const nextZoom = Math.max(0.08, Math.min(maxZoom, Math.min((width - padding * 2) / (maxX - minX), (availableHeight - padding * 2) / (maxY - minY))))
+      animateViewportTo({
+        x: Math.round(width * 0.5 - (minX + maxX) * 0.5 * nextZoom),
+        y: Math.round(availableHeight * 0.46 - (minY + maxY) * 0.5 * nextZoom),
+        zoom: Number(nextZoom.toFixed(3))
       })
     },
-    [nodes]
+    [animateViewportTo, nodes, selectedNodeIds.length]
   )
 
   const handleAutoLayout = useCallback(async () => {
@@ -543,7 +585,7 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     if (!refreshed) return
     const nextNodes = refreshed.nodes || []
     setNodes(nextNodes)
-    handleFitView(1.2, nextNodes)
+    window.requestAnimationFrame(() => handleFitView(1.2, nextNodes))
   }, [handleFitView, onRefreshGraph])
 
   useEffect(() => {
@@ -571,19 +613,22 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       const nextZoom = Math.max(0.75, Math.min(1.05, zoom))
       const cx = target.x + (target.width || 280) * 0.5
       const cy = target.y + (target.height || 180) * 0.5
-      setZoom(nextZoom)
-      setPan({
+      const dockHeight = viewportRef.current?.querySelector<HTMLElement>('.dc-canvas-param-dock')?.getBoundingClientRect().height || 0
+      const availableHeight = Math.max(240, vh - dockHeight)
+      animateViewportTo({
         x: Math.round(vw * 0.5 - cx * nextZoom),
-        y: Math.round(vh * 0.45 - cy * nextZoom)
-      })
+        y: Math.round(availableHeight * 0.45 - cy * nextZoom),
+        zoom: nextZoom
+      }, 0)
     },
-    [nodeMap, zoom]
+    [animateViewportTo, nodeMap, zoom]
   )
 
   const handleZoomAt = useCallback((nextZoomRaw: number, anchorClientX?: number, anchorClientY?: number) => {
     const vp = viewportRef.current
+    cancelViewportAnimation()
     const curZoom = zoomLiveRef.current
-    const nextZoom = Math.max(0.25, Math.min(2.2, Number(nextZoomRaw.toFixed(3))))
+    const nextZoom = Math.max(0.08, Math.min(3, Number(nextZoomRaw.toFixed(3))))
     if (Math.abs(nextZoom - curZoom) < 0.0001) return
 
     let ax = (vp?.clientWidth || 800) * 0.5
@@ -600,11 +645,93 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
 
     zoomLiveRef.current = nextZoom
     panLiveRef.current = { x: nextPanX, y: nextPanY }
-    if (stageTransformRef.current) {
-      stageTransformRef.current.style.transform = `translate(${nextPanX}px, ${nextPanY}px) scale(${nextZoom})`
-    }
     setZoom(nextZoom)
     setPan({ x: nextPanX, y: nextPanY })
+  }, [cancelViewportAnimation])
+
+  const handleFlowViewportChange = useCallback((viewport: Viewport) => {
+    panLiveRef.current = { x: viewport.x, y: viewport.y }
+    zoomLiveRef.current = viewport.zoom
+    setPan((current) => current.x === viewport.x && current.y === viewport.y ? current : { x: viewport.x, y: viewport.y })
+    setZoom((current) => current === viewport.zoom ? current : viewport.zoom)
+  }, [])
+
+  const handleFlowNodeChanges = useCallback((changes: DirectCutFlowNodeChanges) => {
+    const positions = new Map<string, { x: number; y: number }>()
+    const dimensions = new Map<string, { width: number; height: number }>()
+    for (const change of changes) {
+      if (change.type === 'position' && change.position) {
+        positions.set(change.id, { x: change.position.x, y: change.position.y })
+      }
+      if (change.type === 'dimensions' && change.dimensions) {
+        dimensions.set(change.id, { width: change.dimensions.width, height: change.dimensions.height })
+      }
+    }
+    if (positions.size === 0 && dimensions.size === 0) return
+    for (const [id, size] of dimensions) nodeSizeRef.current.set(id, size)
+    setNodes((current) => current.map((node) => {
+      const position = positions.get(node.id)
+      const size = dimensions.get(node.id)
+      const width = size?.width ?? node.width
+      const height = size?.height ?? node.height
+      if (!position && width === node.width && height === node.height) return node
+      return {
+        ...node,
+        x: position?.x ?? node.x,
+        y: position?.y ?? node.y,
+        width,
+        height
+      }
+    }))
+  }, [])
+
+  const handleFlowNodeDragStop = useCallback(async (updates: CanvasNodePositionUpdate[]) => {
+    if (updates.length === 0) return
+    const positions = new Map(updates.map((update) => [update.id, update]))
+    setNodes((current) => current.map((node) => {
+      const position = positions.get(node.id)
+      return position ? { ...node, x: position.x, y: position.y } : node
+    }))
+    await onMutateGraph({
+      updateNodes: updates.map((update) => ({ id: update.id, x: update.x, y: update.y }))
+    }, graph?.revision, true)
+  }, [graph?.revision, onMutateGraph])
+
+  const handleFlowNodeDragStart = useCallback(() => {
+    if (isTypingTarget(document.activeElement)) (document.activeElement as HTMLElement).blur()
+    cancelViewportAnimation()
+    setContextMenu(null)
+    setQuickConnect(null)
+    setQuickSpawn(null)
+    setAddMenuOpen(false)
+  }, [cancelViewportAnimation])
+
+  const handleFlowSelectionChange = useCallback((nodeIds: string[], additive = false) => {
+    setSelectedNodeIds(nodeIds)
+    if (!additive) setSelectedEdgeIds([])
+  }, [])
+
+  const handleFlowEdgeSelectionChange = useCallback((edgeIds: string[], additive = false) => {
+    setSelectedEdgeIds(edgeIds)
+    if (!additive) setSelectedNodeIds([])
+  }, [])
+
+  const handleFlowEdgeSelect = useCallback((edgeId: string, additive = false) => {
+    if (additive) {
+      setSelectedEdgeIds((current) => current.includes(edgeId) ? current.filter((id) => id !== edgeId) : [...current, edgeId])
+    } else {
+      setSelectedEdgeIds([edgeId])
+      setSelectedNodeIds([])
+    }
+  }, [])
+
+  const handleFlowPaneClick = useCallback(() => {
+    setAddMenuOpen(false)
+    setQuickConnect(null)
+    setQuickSpawn(null)
+    setContextMenu(null)
+    setSelectedNodeIds([])
+    setSelectedEdgeId('')
   }, [])
 
   const handleDeleteNodes = useCallback(
@@ -634,6 +761,46 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     [graph?.revision, onMutateGraph, selectedEdgeId]
   )
 
+  const handleDeleteSelection = useCallback(async () => {
+    const nodeIds = selectedNodeIds.filter((id) => id !== 'node_export_master')
+    if (nodeIds.length === 0 && selectedEdgeIds.length === 0) return
+    const ok = await onMutateGraph({
+      ...(nodeIds.length > 0 ? { removeNodeIds: nodeIds } : {}),
+      ...(selectedEdgeIds.length > 0 ? { removeEdgeIds: selectedEdgeIds } : {}),
+      syncProjectEntities: true
+    }, graph?.revision)
+    if (ok) {
+      setSelectedNodeIds([])
+      setSelectedEdgeIds([])
+    }
+  }, [graph?.revision, onMutateGraph, selectedEdgeIds, selectedNodeIds])
+
+  const handleReconnectEdge = useCallback((oldEdge: DirectCutFlowEdge, connection: Connection) => {
+    const previous = oldEdge.data?.edge
+    const source = nodeMap.get(connection.source)
+    const target = nodeMap.get(connection.target)
+    if (!previous || !source || !target || source.id === target.id) return
+    if (previous.fromNodeId === source.id && previous.toNodeId === target.id) return
+    if (!canCanvasNodesConnect(source.kind, target.kind)) return
+    const targetShot = target.refId ? shotMap.get(target.refId) : undefined
+    const edgeId = `edge_reconnect_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+    void onMutateGraph({
+      connectEdges: [{
+        id: edgeId,
+        fromNodeId: source.id,
+        toNodeId: target.id,
+        port: inferBestPort(source.kind, target.kind, targetShot?.mode)
+      }],
+      removeEdgeIds: [previous.id],
+      syncProjectEntities: true
+    }, graph?.revision).then((ok) => {
+      if (ok) {
+        setSelectedEdgeIds([edgeId])
+        setSelectedNodeIds([])
+      }
+    })
+  }, [graph?.revision, nodeMap, onMutateGraph, shotMap])
+
   const handleDuplicateIds = useCallback(
     async (ids: string[]) => {
       if (ids.length === 0) return
@@ -645,6 +812,45 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     },
     [graph?.revision, onDuplicateNodes, onMutateGraph]
   )
+
+  const handleCopyNodes = useCallback((ids?: string[]) => {
+    const snapshot = createCanvasClipboard(nodes, ids && ids.length > 0 ? ids : selectedNodeIds)
+    if (snapshot.nodeIds.length === 0) return
+    canvasClipboardRef.current = snapshot
+    setClipboardCount(snapshot.nodeIds.length)
+  }, [nodes, selectedNodeIds])
+
+  const handlePasteClipboard = useCallback(async (anchor?: { worldX: number; worldY: number }) => {
+    const clipboard = canvasClipboardRef.current
+    const viewport = viewportRef.current
+    if (!clipboard) return
+    const sourceNodes = clipboard.nodes.filter((node) => nodeMap.has(node.id))
+    if (sourceNodes.length === 0) return
+    const pointer = pointerClientRef.current
+    const rect = viewport?.getBoundingClientRect()
+    const target = anchor
+      ? { x: anchor.worldX, y: anchor.worldY }
+      : pointer && rect
+        ? {
+            x: (pointer.x - rect.left - panLiveRef.current.x) / zoomLiveRef.current,
+            y: (pointer.y - rect.top - panLiveRef.current.y) / zoomLiveRef.current
+          }
+        : {
+            x: ((viewport?.clientWidth || 800) * 0.45 - panLiveRef.current.x) / zoomLiveRef.current,
+            y: ((viewport?.clientHeight || 560) * 0.45 - panLiveRef.current.y) / zoomLiveRef.current
+          }
+    const createdIds = await onPasteNodes({
+      duplicateNodeIds: sourceNodes.map((node) => node.id),
+      duplicateOffset: computeCanvasPasteOffset(sourceNodes, target),
+      duplicateInternalEdges: true
+    }, graph?.revision)
+    if (createdIds.length > 0) {
+      setSelectedNodeIds(createdIds)
+      setSelectedEdgeIds([])
+    }
+    setContextMenu(null)
+    setQuickSpawn(null)
+  }, [graph?.revision, nodeMap, onPasteNodes])
 
   const handleBranchIds = useCallback(
     async (ids: string[]) => {
@@ -705,24 +911,51 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
         setContextMenu(null)
         setDraftConnection(null)
         wireDragRef.current = null
-        if (!lightbox) setSelectedNodeIds([])
+        if (!lightbox) {
+          setSelectedNodeIds([])
+          setSelectedEdgeIds([])
+        }
         return
       }
-      if (isTypingTarget(e.target)) return
-      if (e.key === ' ') {
-        e.preventDefault()
-        setSpacePanning(true)
-        return
-      }
+      if (isTypingTarget(e.target) || e.isComposing) return
       const lower = e.key.toLowerCase()
-      if ((e.ctrlKey || e.metaKey) && lower === 'a') {
+      const isMod = e.ctrlKey || e.metaKey
+      if (isMod && lower === 'a') {
         e.preventDefault()
         setSelectedNodeIds(nodes.map((n) => n.id))
         return
       }
-      if ((e.ctrlKey || e.metaKey) && lower === 'd') {
+      if (isMod && lower === 'c' && selectedNodeIds.length > 0 && !window.getSelection()?.toString()) {
+        e.preventDefault()
+        handleCopyNodes()
+        return
+      }
+      if (isMod && lower === 'v' && canvasClipboardRef.current) {
+        if (nodePasteShortcutTimerRef.current !== null) window.clearTimeout(nodePasteShortcutTimerRef.current)
+        nodePasteShortcutTimerRef.current = window.setTimeout(() => {
+          nodePasteShortcutTimerRef.current = null
+          void handlePasteClipboard()
+        }, 120)
+        return
+      }
+      if (isMod && lower === 'd') {
         e.preventDefault()
         if (selectedNodeIds.length > 0) void handleDuplicateIds(selectedNodeIds)
+        return
+      }
+      if (isMod && e.key === '0') {
+        e.preventDefault()
+        handleFitView()
+        return
+      }
+      if (e.key === '0' && !e.altKey) {
+        e.preventDefault()
+        handleZoomAt(1)
+        return
+      }
+      if (isMod && (e.key === '=' || e.key === '+' || e.key === '-')) {
+        e.preventDefault()
+        handleZoomAt(zoomLiveRef.current * (e.key === '-' ? 1 / 1.1 : 1.1))
         return
       }
       if (lower === 'v') {
@@ -734,36 +967,36 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
         return
       }
       if (lower === 'f') {
-        handleFitView()
+        const targetNodes = e.shiftKey && selectedNodeIds.length > 0
+          ? nodes.filter((node) => selectedIdSet.has(node.id))
+          : undefined
+        handleFitView(1.2, targetNodes)
         return
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedEdgeId) {
-          void handleDeleteEdge(selectedEdgeId)
-        } else if (selectedNodeIds.length > 0) {
-          void handleDeleteNodes(selectedNodeIds)
-        }
+        if (selectedNodeIds.length > 0 || selectedEdgeIds.length > 0) void handleDeleteSelection()
       }
     }
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === ' ') setSpacePanning(false)
-    }
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-    }
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [
-    handleDeleteEdge,
-    handleDeleteNodes,
+    handleCopyNodes,
+    handleDeleteSelection,
     handleDuplicateIds,
+    handlePasteClipboard,
     handleFitView,
+    handleZoomAt,
     lightbox,
     nodes,
-    selectedEdgeId,
+    selectedEdgeIds,
+    selectedIdSet,
     selectedNodeIds
   ])
+
+  useEffect(() => () => {
+    if (nodePasteShortcutTimerRef.current !== null) window.clearTimeout(nodePasteShortcutTimerRef.current)
+    nodePasteShortcutTimerRef.current = null
+  }, [])
 
   const handleQuickAddNode = useCallback(
     async (
@@ -957,9 +1190,14 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   )
 
   const handlePortDragStart = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>, node: StudioCanvasNode, direction: 'downstream' | 'upstream') => {
+    (e: React.PointerEvent<HTMLButtonElement>, node: StudioCanvasNode, direction: 'downstream' | 'upstream') => {
       e.stopPropagation()
       e.preventDefault()
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Pointer capture is optional for synthetic or legacy input events.
+      }
       const startX = direction === 'downstream' ? node.x + (node.width || 280) : node.x
       const startY = node.y + (node.height || 180) * 0.5
       wireDragRef.current = {
@@ -1009,84 +1247,28 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     )
   }, [])
 
-  const handleViewportMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      const wd = wireDragRef.current
-      if (wd) {
-        const vp = viewportRef.current
-        if (!vp) return
-        const rect = vp.getBoundingClientRect()
-        const wx = (e.clientX - rect.left - panLiveRef.current.x) / zoomLiveRef.current
-        const wy = (e.clientY - rect.top - panLiveRef.current.y) / zoomLiveRef.current
-        if (Math.abs(e.clientX - wd.startClientX) > 4 || Math.abs(e.clientY - wd.startClientY) > 4) {
-          wd.moved = true
-        }
-        setDraftConnection((prev) => (prev ? { ...prev, endX: wx, endY: wy } : null))
-        return
-      }
-
-      const d = dragRef.current
-      if (!d) return
-      const dx = e.clientX - d.startClientX
-      const dy = e.clientY - d.startClientY
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true
-
-      if (d.type === 'pan') {
-        const nextX = d.originX + dx
-        const nextY = d.originY + dy
-        panLiveRef.current = { x: nextX, y: nextY }
-        if (stageTransformRef.current) {
-          stageTransformRef.current.style.transform = `translate(${nextX}px, ${nextY}px) scale(${zoomLiveRef.current})`
-        }
-      } else if (d.type === 'marquee') {
-        const vp = viewportRef.current
-        if (!vp) return
-        const rect = vp.getBoundingClientRect()
-        const lx = e.clientX - rect.left
-        const ly = e.clientY - rect.top
-        const sx = d.startLocalX ?? lx
-        const sy = d.startLocalY ?? ly
-        setMarqueeBox({
-          x: Math.min(sx, lx),
-          y: Math.min(sy, ly),
-          w: Math.abs(lx - sx),
-          h: Math.abs(ly - sy)
-        })
-      } else if (d.type === 'node' && d.nodeOrigins && d.nodeOrigins.length > 0) {
-        const curZoom = zoomLiveRef.current
-        const updates = new Map<string, { x: number; y: number }>()
-        for (const orig of d.nodeOrigins) {
-          updates.set(orig.id, {
-            x: Math.round(orig.x + dx / curZoom),
-            y: Math.round(orig.y + dy / curZoom)
-          })
-        }
-        pendingNodePositionsRef.current = updates
-        if (nodeDragRafRef.current === null) {
-          nodeDragRafRef.current = window.requestAnimationFrame(() => {
-            nodeDragRafRef.current = null
-            const pending = pendingNodePositionsRef.current
-            pendingNodePositionsRef.current = null
-            if (!pending) return
-            setNodes((prev) =>
-              prev.map((n) => {
-                const pos = pending.get(n.id)
-                return pos ? { ...n, x: pos.x, y: pos.y } : n
-              })
-            )
-          })
-        }
-      }
-    },
-    []
-  )
+  const handleViewportMouseMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    pointerClientRef.current = { x: e.clientX, y: e.clientY }
+    const wd = wireDragRef.current
+    if (!wd) return
+    const vp = viewportRef.current
+    if (!vp) return
+    const rect = vp.getBoundingClientRect()
+    const wx = (e.clientX - rect.left - panLiveRef.current.x) / zoomLiveRef.current
+    const wy = (e.clientY - rect.top - panLiveRef.current.y) / zoomLiveRef.current
+    if (Math.abs(e.clientX - wd.startClientX) > 4 || Math.abs(e.clientY - wd.startClientY) > 4) {
+      wd.moved = true
+    }
+    setDraftConnection((prev) => (prev ? { ...prev, endX: wx, endY: wy } : null))
+  }, [])
 
   const handleViewportMouseUp = useCallback(
-    async (e: React.MouseEvent<HTMLDivElement>) => {
+    async (e: React.PointerEvent<HTMLDivElement>) => {
       const wd = wireDragRef.current
       if (wd) {
         wireDragRef.current = null
-        const hoverId = wd.hoverNodeId
+        const hitNodeId = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId
+        const hoverId = hitNodeId || wd.hoverNodeId
         const anchor = nodeMap.get(wd.anchorNodeId)
         setDraftConnection(null)
         if (anchor && hoverId && hoverId !== anchor.id) {
@@ -1128,135 +1310,41 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
         return
       }
 
-      const d = dragRef.current
-      dragRef.current = null
-      if (!d) return
-
-      if (d.type === 'pan') {
-        setIsPanningDrag(false)
-        if (d.moved) {
-          setPan({ x: panLiveRef.current.x, y: panLiveRef.current.y })
-        }
-        return
-      }
-
-      if (d.type === 'marquee') {
-        const box = marqueeBox
-        setMarqueeBox(null)
-        if (box && (box.w > 6 || box.h > 6)) {
-          const x1 = (box.x - panLiveRef.current.x) / zoomLiveRef.current
-          const y1 = (box.y - panLiveRef.current.y) / zoomLiveRef.current
-          const x2 = (box.x + box.w - panLiveRef.current.x) / zoomLiveRef.current
-          const y2 = (box.y + box.h - panLiveRef.current.y) / zoomLiveRef.current
-          const hit = nodes
-            .filter((n) => {
-              const nw = n.width || 280
-              const nh = n.height || 180
-              return n.x < x2 && n.x + nw > x1 && n.y < y2 && n.y + nh > y1
-            })
-            .map((n) => n.id)
-          setSelectedNodeIds(hit)
-          setSelectedEdgeId('')
-        } else {
-          setSelectedNodeIds([])
-        }
-        return
-      }
-
-      if (d.type === 'node' && d.moved && d.nodeOrigins && d.nodeOrigins.length > 0) {
-        if (nodeDragRafRef.current !== null) {
-          window.cancelAnimationFrame(nodeDragRafRef.current)
-          nodeDragRafRef.current = null
-        }
-        const pending = pendingNodePositionsRef.current
-        pendingNodePositionsRef.current = null
-        const latestNodes = pending
-          ? nodes.map((n) => {
-              const p = pending.get(n.id)
-              return p ? { ...n, x: p.x, y: p.y } : n
-            })
-          : nodes
-        if (pending) setNodes(latestNodes)
-        const updateNodes = d.nodeOrigins
-          .map((orig) => {
-            const cur = latestNodes.find((n) => n.id === orig.id)
-            return cur ? { id: cur.id, x: cur.x, y: cur.y } : null
-          })
-          .filter(Boolean)
-        if (updateNodes.length > 0) {
-          await onMutateGraph({ updateNodes }, graph?.revision, true)
-        }
-      }
     },
-    [graph?.revision, marqueeBox, nodeMap, nodes, onMutateGraph, shotMap]
+    [graph?.revision, nodeMap, onMutateGraph, shotMap]
   )
 
-  const handleWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
-      e.preventDefault()
-      const isDiscreteWheel = e.deltaMode !== 0 || (Math.abs(e.deltaX) === 0 && Math.abs(e.deltaY) >= 80)
-      const shouldZoom =
-        inputMode === 'mouse'
-          ? !e.shiftKey
-          : inputMode === 'trackpad'
-            ? e.ctrlKey || e.metaKey
-            : e.ctrlKey || e.metaKey || isDiscreteWheel
-      if (shouldZoom) {
-        const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
-        handleZoomAt(zoomLiveRef.current * factor, e.clientX, e.clientY)
-        return
-      }
-      const nextX = Math.round(panLiveRef.current.x - e.deltaX)
-      const nextY = Math.round(panLiveRef.current.y - e.deltaY)
-      panLiveRef.current = { x: nextX, y: nextY }
-      if (stageTransformRef.current) {
-        stageTransformRef.current.style.transform = `translate(${nextX}px, ${nextY}px) scale(${zoomLiveRef.current})`
-      }
-      setPan({ x: nextX, y: nextY })
-    },
-    [handleZoomAt, inputMode]
-  )
+  const handleWheel = useCallback((e: WheelEvent) => {
+    if (e.target instanceof Element && e.target.closest(
+      'input, textarea, select, button, [contenteditable="true"], .dc-canvas-param-dock, .dc-canvas-bottom-bar, .react-flow__minimap'
+    )) return
+    cancelViewportAnimation()
+    e.preventDefault()
+    const isDiscreteWheel = e.deltaMode !== 0 || (Math.abs(e.deltaX) === 0 && Math.abs(e.deltaY) >= 80)
+    const shouldZoom =
+      inputMode === 'mouse'
+        ? !e.shiftKey
+        : inputMode === 'trackpad'
+          ? e.ctrlKey || e.metaKey
+          : e.ctrlKey || e.metaKey || isDiscreteWheel
+    if (shouldZoom) {
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1
+      handleZoomAt(zoomLiveRef.current * factor, e.clientX, e.clientY)
+      return
+    }
+    const nextX = Math.round(panLiveRef.current.x - e.deltaX)
+    const nextY = Math.round(panLiveRef.current.y - e.deltaY)
+    const nextZoom = zoomLiveRef.current
+    panLiveRef.current = { x: nextX, y: nextY }
+    setPan({ x: nextX, y: nextY })
+  }, [cancelViewportAnimation, handleZoomAt, inputMode])
 
-  const handleNodeMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>, node: StudioCanvasNode) => {
-      if (e.button !== 0) return
-      e.stopPropagation()
-      setContextMenu(null)
-      setQuickConnect(null)
-      setQuickSpawn(null)
-      setAddMenuOpen(false)
-      setSelectedEdgeId('')
-
-      let nextSelection = selectedNodeIds
-      if (e.shiftKey) {
-        nextSelection = selectedIdSet.has(node.id)
-          ? selectedNodeIds.filter((id) => id !== node.id)
-          : [...selectedNodeIds, node.id]
-      } else if (!selectedIdSet.has(node.id)) {
-        nextSelection = [node.id]
-      }
-      setSelectedNodeIds(nextSelection)
-
-      const dragIds = nextSelection.includes(node.id) ? nextSelection : [node.id]
-      const nodeOrigins = dragIds
-        .map((id) => {
-          const n = nodeMap.get(id)
-          return n ? { id: n.id, x: n.x, y: n.y } : null
-        })
-        .filter((item): item is { id: string; x: number; y: number } => Boolean(item))
-
-      dragRef.current = {
-        type: 'node',
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        originX: node.x,
-        originY: node.y,
-        nodeOrigins,
-        moved: false
-      }
-    },
-    [nodeMap, selectedIdSet, selectedNodeIds]
-  )
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    viewport.addEventListener('wheel', handleWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', handleWheel)
+  }, [handleWheel])
 
   const handleNodeDoubleClick = useCallback((e: React.MouseEvent<HTMLDivElement>, nodeId: string) => {
     e.stopPropagation()
@@ -1380,6 +1468,135 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     [assetMap, dropTargetNodeId, graph?.revision, handleAutoBindAsset, nodeMap, onImportDroppedFile, onMutateGraph]
   )
 
+  const importClipboardImages = useCallback(async (sources: Array<{ file?: File; dataUrl?: string }>) => {
+    const viewport = viewportRef.current
+    if (!viewport || !onImportDroppedFile || sources.length === 0) return false
+    const assetsByPath = new Map(assets.map((asset) => [normalizeClipboardImagePath(asset.filePath), asset]))
+    const importedByPath = new Map<string, string>()
+    const importedImages: ClipboardImageAsset[] = []
+
+    for (const source of sources) {
+      try {
+        const file = source.file
+        let filePath = ''
+        if (file) {
+          try {
+            filePath = window.directCut?.getPathForFile?.(file) || (file as File & { path?: string }).path || ''
+          } catch {
+            filePath = (file as File & { path?: string }).path || ''
+          }
+        }
+        let dataUrl = source.dataUrl || ''
+        if (!filePath) {
+          dataUrl = dataUrl || (file ? await readClipboardFile(file) : '')
+          if (!dataUrl) continue
+          const extension = clipboardImageExtension(dataUrl.slice(5, dataUrl.indexOf(';')), file?.name || '')
+          if (!extension) continue
+          const hash = await sha256ClipboardDataUrl(dataUrl)
+          const saved = await window.directStudio?.saveDataUrlImage?.(dataUrl, clipboardImageFileName(hash, extension))
+          if (!saved?.ok || !saved.filePath) {
+            console.error('Clipboard image save failed', saved?.error || 'Unknown save error')
+            continue
+          }
+          filePath = saved.filePath
+        }
+
+        const pathKey = normalizeClipboardImagePath(filePath)
+        const existing = assetsByPath.get(pathKey)
+        let assetId = existing?.id || importedByPath.get(pathKey) || ''
+        if (!assetId) {
+          assetId = await onImportDroppedFile(filePath, 'scene') || ''
+          if (assetId) importedByPath.set(pathKey, assetId)
+        }
+        if (!assetId) {
+          console.error('Clipboard image asset import failed', filePath)
+          continue
+        }
+        const size = await readImageSize(dataUrl || buildMediaUrl(filePath))
+        importedImages.push({
+          assetId,
+          filePath,
+          label: existing?.name || file?.name?.replace(/\.[^.]+$/, '') || filePath.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Image',
+          naturalWidth: existing?.width || size.width,
+          naturalHeight: existing?.height || size.height
+        })
+      } catch (error) {
+        console.error('Clipboard image import failed', error)
+        continue
+      }
+    }
+    if (importedImages.length === 0) return false
+
+    const rect = viewport.getBoundingClientRect()
+    const pointer = pointerClientRef.current
+    const pointerInside = pointer && pointer.x >= rect.left && pointer.x <= rect.right && pointer.y >= rect.top && pointer.y <= rect.bottom
+    const clientX = pointerInside ? pointer.x : rect.left + rect.width * 0.5
+    const clientY = pointerInside ? pointer.y : rect.top + rect.height * 0.45
+    const origin = {
+      x: (clientX - rect.left - panLiveRef.current.x) / zoomLiveRef.current - 160,
+      y: (clientY - rect.top - panLiveRef.current.y) / zoomLiveRef.current - 112
+    }
+    clipboardPasteSequenceRef.current += 1
+    const operationId = `${Date.now().toString(36)}_${clipboardPasteSequenceRef.current}`
+    const addNodes = buildClipboardImageNodes(importedImages, origin, operationId)
+    const ok = await onMutateGraph({ addNodes }, graph?.revision)
+    if (!ok) return false
+    setSelectedNodeIds(addNodes.map((node) => node.id))
+    setSelectedEdgeIds([])
+    return true
+  }, [assets, graph?.revision, onImportDroppedFile, onMutateGraph])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const onPaste = (event: ClipboardEvent) => {
+      if (busy || isTypingTarget(event.target)) return
+      const target = event.target
+      if (target instanceof Element && target.closest('[data-shortcut-surface="modal"], .modal-backdrop, .dc-canvas-lightbox-backdrop')) return
+      if (target instanceof Node && target !== document.body && !viewport.contains(target)) return
+      if (nodePasteShortcutTimerRef.current !== null) {
+        window.clearTimeout(nodePasteShortcutTimerRef.current)
+        nodePasteShortcutTimerRef.current = null
+      }
+      const files = Array.from(event.clipboardData?.files || [])
+        .filter((file) => clipboardImageExtension(file.type, file.name))
+      const plainText = (event.clipboardData?.getData('text/plain') || '').trim()
+      if (files.length === 0 && plainText) {
+        if (canvasClipboardRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          void handlePasteClipboard()
+        }
+        return
+      }
+      if (files.length === 0 && !window.directStudio?.readImage) {
+        if (canvasClipboardRef.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          void handlePasteClipboard()
+        }
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      if (clipboardPasteBusyRef.current) return
+      clipboardPasteBusyRef.current = true
+      void (async () => {
+        if (files.length > 0) {
+          await importClipboardImages(files.map((file) => ({ file })))
+          return
+        }
+        const dataUrl = await window.directStudio.readImage()
+        if (dataUrl) await importClipboardImages([{ dataUrl }])
+        else if (canvasClipboardRef.current) await handlePasteClipboard()
+      })().catch(() => false).finally(() => {
+        clipboardPasteBusyRef.current = false
+      })
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [busy, handlePasteClipboard, importClipboardImages])
+
   const handleSaveNodeInspect = useCallback(async () => {
     if (!drawerNode) return
     await handleSaveNodeFields(drawerNode.id, editLabel, editPrompt, false)
@@ -1474,6 +1691,18 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       duplicate: t('canvasMultiDuplicate'),
       delete: t('canvasMultiDelete'),
       clearSelection: t('canvasMultiClear'),
+      zoomTitle: t('canvasBottomZoomTitle'),
+      fitSelection: t('canvasBottomFitSelection'),
+      helpTitle: t('canvasHelpTitle'),
+      helpClose: t('canvasHelpClose'),
+      helpNavigate: t('canvasHelpNavigate'),
+      helpNavigateText: t('canvasHelpNavigateText'),
+      helpGestures: t('canvasHelpGestures'),
+      helpGesturesText: t('canvasHelpGesturesText'),
+      helpEdit: t('canvasHelpEdit'),
+      helpEditText: t('canvasHelpEditText'),
+      helpSelection: t('canvasHelpSelection'),
+      helpSelectionText: t('canvasHelpSelectionText'),
       lightboxClose: t('canvasLightboxClose'),
       lightboxHint: t('canvasLightboxHint')
     }),
@@ -1537,6 +1766,13 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             ]
           : []),
         {
+          id: 'copy',
+          label: t('canvasCtxCopy'),
+          icon: 'copy' as StudioIconName,
+          shortcut: 'Ctrl+C',
+          onSelect: () => handleCopyNodes([node.id])
+        },
+        {
           id: 'branch',
           label: t('canvasCtxBranchAb'),
           icon: 'gitBranch' as StudioIconName,
@@ -1580,6 +1816,17 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       ]
     }
     return [
+      ...(clipboardCount > 0
+        ? [
+            {
+              id: 'paste',
+              label: t('canvasCtxPaste'),
+              icon: 'copy' as StudioIconName,
+              shortcut: 'Ctrl+V',
+              onSelect: () => void handlePasteClipboard({ worldX: contextMenu.worldX, worldY: contextMenu.worldY })
+            }
+          ]
+        : []),
       {
         id: 'add_shot',
         label: t('canvasCtxAddNode'),
@@ -1613,13 +1860,16 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
   }, [
     activePageId,
     canvasPages,
+    clipboardCount,
     contextMenu,
     handleAssignNodesToPage,
     handleAutoLayout,
     handleBranchIds,
+    handleCopyNodes,
     handleDeleteNodes,
     handleDuplicateIds,
     handleFitView,
+    handlePasteClipboard,
     handleQuickAddNode,
     nodeMap,
     nodes,
@@ -1662,25 +1912,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       .slice(0, 12)
   }, [assets, quickSpawn?.query, t])
 
-  const minimapData = useMemo(() => {
-    let minX = 0
-    let minY = 0
-    let maxX = 1400
-    let maxY = 900
-    if (nodes.length > 0) {
-      minX = Math.min(...nodes.map((n) => n.x)) - 40
-      minY = Math.min(...nodes.map((n) => n.y)) - 40
-      maxX = Math.max(...nodes.map((n) => n.x + (n.width || 280))) + 80
-      maxY = Math.max(...nodes.map((n) => n.y + (n.height || 180))) + 80
-    }
-    const worldW = Math.max(800, maxX - minX)
-    const worldH = Math.max(500, maxY - minY)
-    const mapW = 164
-    const mapH = 100
-    const scale = Math.min(mapW / worldW, mapH / worldH)
-    return { minX, minY, worldW, worldH, mapW, mapH, scale }
-  }, [nodes])
-
   const relatedEdges = useMemo(() => {
     if (!drawerNode) return []
     return edges.filter((e) => e.fromNodeId === drawerNode.id || e.toNodeId === drawerNode.id)
@@ -1691,7 +1922,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     [drawerNode, shotMap]
   )
 
-  const isEffectivePan = toolMode === 'pan' || spacePanning
+  const flowViewport = useMemo<Viewport>(() => ({ x: pan.x, y: pan.y, zoom }), [pan, zoom])
+  const isEffectivePan = toolMode === 'pan'
 
   return (
     <div className="canvas-studio-shell" data-testid="view-canvas-studio">
@@ -1789,51 +2021,18 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
       <div className="canvas-body-split">
         <div
           ref={viewportRef}
-          className={`canvas-viewport dc-canvas-viewport-v2 ${isEffectivePan ? 'is-pan-tool' : ''} ${isPanningDrag ? 'is-panning' : ''} ${isDragFileOver ? 'is-drop-active' : ''}`}
-          onMouseDown={(e) => {
-            if (e.button !== 0) return
-            const target = e.target as HTMLElement
-            if (target !== e.currentTarget && target.dataset.canvasBg !== '1') return
-            setAddMenuOpen(false)
-            setQuickConnect(null)
-            setQuickSpawn(null)
-            setContextMenu(null)
-            setSelectedEdgeId('')
-            if (isEffectivePan) {
-              setIsPanningDrag(true)
-              dragRef.current = {
-                type: 'pan',
-                startClientX: e.clientX,
-                startClientY: e.clientY,
-                originX: panLiveRef.current.x,
-                originY: panLiveRef.current.y,
-                moved: false
-              }
-            } else {
-              const rect = e.currentTarget.getBoundingClientRect()
-              dragRef.current = {
-                type: 'marquee',
-                startClientX: e.clientX,
-                startClientY: e.clientY,
-                startLocalX: e.clientX - rect.left,
-                startLocalY: e.clientY - rect.top,
-                originX: 0,
-                originY: 0,
-                moved: false
-              }
-            }
-          }}
+          className={`canvas-viewport dc-canvas-viewport-v2 is-react-flow ${isEffectivePan ? 'is-pan-tool' : ''} ${isDragFileOver ? 'is-drop-active' : ''}`}
           onDoubleClick={(e) => {
-            const target = e.target as HTMLElement
-            if (target !== e.currentTarget && target.dataset.canvasBg !== '1') return
+            const target = e.target as Element
+            if (target.closest('.react-flow__node, .react-flow__minimap, .dc-canvas-param-dock, .dc-canvas-bottom-bar, button, input, textarea, select')) return
             const rect = e.currentTarget.getBoundingClientRect()
             const sx = e.clientX - rect.left
             const sy = e.clientY - rect.top
             setQuickSpawn({
               screenX: Math.min(Math.max(16, sx), Math.max(240, rect.width - 260)),
               screenY: Math.min(Math.max(54, sy), Math.max(200, rect.height - 240)),
-              worldX: Math.max(20, Math.round((sx - pan.x) / zoom - 115)),
-              worldY: Math.max(20, Math.round((sy - pan.y) / zoom - 65)),
+              worldX: Math.max(20, Math.round((sx - panLiveRef.current.x) / zoomLiveRef.current - 115)),
+              worldY: Math.max(20, Math.round((sy - panLiveRef.current.y) / zoomLiveRef.current - 65)),
               query: ''
             })
           }}
@@ -1857,35 +2056,40 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             if (e.currentTarget === e.target) setIsDragFileOver(false)
           }}
           onDrop={(e) => void handleViewportDrop(e)}
-          onMouseMove={handleViewportMouseMove}
-          onMouseUp={(e) => void handleViewportMouseUp(e)}
-          onMouseLeave={(e) => void handleViewportMouseUp(e)}
-          onWheel={handleWheel}
+          onPointerMove={handleViewportMouseMove}
+          onPointerUp={(e) => void handleViewportMouseUp(e)}
+          onPointerLeave={(e) => void handleViewportMouseUp(e)}
+          onPointerCancel={() => {
+            wireDragRef.current = null
+            setDraftConnection(null)
+          }}
         >
-          <div
-            ref={stageTransformRef}
-            className="canvas-stage-transform"
-            data-canvas-bg="1"
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: '0 0' }}
-          >
-            <SemanticEdgesLayer
-              edges={visibleEdges}
-              nodeMap={nodeMap}
-              selectedEdgeId={selectedEdgeId}
-              runningShotIds={runningShotIds}
-              queuedShotIds={queuedShotIds}
-              draftConnection={draftConnection}
-              isZh={isZh}
-              portLabels={portLabels}
-              disconnectLabel={t('canvasEdgeDisconnect')}
-              onSelectEdge={(id) => {
-                setSelectedEdgeId(id)
-                setSelectedNodeIds([])
-              }}
-              onDisconnectEdge={(id) => void handleDeleteEdge(id)}
-            />
-
-            {visibleNodes.map((node) => {
+          <ReactFlowCanvas
+            nodes={visibleNodes}
+            edges={visibleEdges}
+            selectedNodeIds={selectedNodeIds}
+            selectedEdgeIds={selectedEdgeIds}
+            runningShotIds={runningShotIds}
+            queuedShotIds={queuedShotIds}
+            draftConnection={draftConnection}
+            isZh={isZh}
+            portLabels={portLabels}
+            disconnectLabel={t('canvasEdgeDisconnect')}
+            isEffectivePan={isEffectivePan}
+            minimapVisible={minimapVisible}
+            minimapTitle={t('canvasMinimapTitle')}
+            viewport={flowViewport}
+            onNodeChanges={handleFlowNodeChanges}
+            onNodeDragStart={handleFlowNodeDragStart}
+            onNodeDragStop={(updates) => void handleFlowNodeDragStop(updates)}
+            onSelectionChange={handleFlowSelectionChange}
+            onEdgeSelectionChange={handleFlowEdgeSelectionChange}
+            onEdgeSelect={handleFlowEdgeSelect}
+            onReconnectEdge={handleReconnectEdge}
+            onDisconnectEdge={(id) => void handleDeleteEdge(id)}
+            onPaneClick={handleFlowPaneClick}
+            onViewportChange={handleFlowViewportChange}
+            renderNode={(node) => {
               const shot = node.refId ? shotMap.get(node.refId) : undefined
               const asset = node.refId ? assetMap.get(node.refId) : undefined
               const thumb = resolveNodeThumbnail(node)
@@ -1899,17 +2103,15 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
               if (draftConnection && draftConnection.fromNodeId !== node.id) {
                 const anchor = nodeMap.get(draftConnection.fromNodeId)
                 if (anchor) {
-                  const ok =
-                    draftConnection.direction === 'downstream'
-                      ? canCanvasNodesConnect(anchor.kind, node.kind)
-                      : canCanvasNodesConnect(node.kind, anchor.kind)
+                  const ok = draftConnection.direction === 'downstream'
+                    ? canCanvasNodesConnect(anchor.kind, node.kind)
+                    : canCanvasNodesConnect(node.kind, anchor.kind)
                   compatState = ok ? 'compatible' : 'incompatible'
                 }
               }
 
               return (
                 <div
-                  key={node.id}
                   onDragOver={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
@@ -1934,8 +2136,9 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                     timelineSummary={node.kind === 'export' ? timelineSummary : undefined}
                     isZh={isZh}
                     zoom={zoom}
+                    flowLayout
                     labels={richNodeLabels}
-                    onNodeMouseDown={handleNodeMouseDown}
+                    onNodeMouseDown={handleFlowNodeDragStart}
                     onNodeDoubleClick={handleNodeDoubleClick}
                     onNodeContextMenu={handleNodeContextMenu}
                     onPortDragStart={handlePortDragStart}
@@ -1972,16 +2175,8 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                   />
                 </div>
               )
-            })}
-          </div>
-
-          {marqueeBox && (
-            <div
-              className="dc-canvas-marquee"
-              data-testid="canvas-marquee-box"
-              style={{ left: marqueeBox.x, top: marqueeBox.y, width: marqueeBox.w, height: marqueeBox.h }}
-            />
-          )}
+            }}
+          />
 
           {isDragFileOver && (
             <div className="dc-canvas-drop-overlay">
@@ -2070,14 +2265,33 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             labels={floatingBarLabels}
             onChangeToolMode={setToolMode}
             onCycleInputMode={handleCycleInputMode}
+            onSetInputMode={handleSetInputMode}
             onUndo={() => void handleUndo()}
             onRedo={() => void handleRedo()}
             onZoomStep={(delta) => handleZoomAt(zoom + delta)}
-            onResetZoom={() => handleZoomAt(1)}
+            onSetZoom={(nextZoom) => handleZoomAt(nextZoom)}
             onFitView={() => handleFitView()}
+            onFitSelection={selectedNodeIds.length > 0
+              ? () => handleFitView(1.2, nodes.filter((node) => selectedIdSet.has(node.id)))
+              : undefined}
             onAutoLayout={() => void handleAutoLayout()}
             onToggleMinimap={() => setMinimapVisible((v) => !v)}
             onRunWorkflow={(scope) => handleRunWorkflow(scope)}
+          />
+
+          <CanvasRecoveryBar
+            jobs={jobs}
+            shots={shots}
+            busy={busy}
+            lang={activeLang}
+            onLocateShot={(shotId) => {
+              const node = nodes.find((item) => item.kind === 'shot' && item.refId === shotId)
+              if (node) locateNode(node.id)
+            }}
+            onRetryShots={async (shotIds) => {
+              if (onRunShotsBatch) await onRunShotsBatch(shotIds)
+              else shotIds.forEach((shotId) => onRenderShotDraft?.(shotId))
+            }}
           />
 
           {/* Empty state */}
@@ -2223,90 +2437,6 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
             />
           )}
 
-          {/* Minimap */}
-          {minimapVisible && (
-            <div
-              className="canvas-minimap"
-              data-testid="canvas-minimap"
-              title={t('canvasMinimapTitle')}
-              onMouseDown={(e) => {
-                e.stopPropagation()
-                const rect = e.currentTarget.getBoundingClientRect()
-                const lx = e.clientX - rect.left
-                const ly = e.clientY - rect.top
-                const worldX = minimapData.minX + lx / minimapData.scale
-                const worldY = minimapData.minY + ly / minimapData.scale
-                const vw = viewportRef.current?.clientWidth || 800
-                const vh = viewportRef.current?.clientHeight || 560
-                setPan({
-                  x: Math.round(vw * 0.5 - worldX * zoom),
-                  y: Math.round(vh * 0.5 - worldY * zoom)
-                })
-              }}
-            >
-              <svg width={minimapData.mapW} height={minimapData.mapH}>
-                {edges.map((ed) => {
-                  const fn = nodeMap.get(ed.fromNodeId)
-                  const tn = nodeMap.get(ed.toNodeId)
-                  if (!fn || !tn) return null
-                  const x1 = (fn.x + (fn.width || 280) * 0.5 - minimapData.minX) * minimapData.scale
-                  const y1 = (fn.y + (fn.height || 180) * 0.5 - minimapData.minY) * minimapData.scale
-                  const x2 = (tn.x + (tn.width || 280) * 0.5 - minimapData.minX) * minimapData.scale
-                  const y2 = (tn.y + (tn.height || 180) * 0.5 - minimapData.minY) * minimapData.scale
-                  return (
-                    <line
-                      key={ed.id}
-                      x1={x1}
-                      y1={y1}
-                      x2={x2}
-                      y2={y2}
-                      stroke={PORT_SEMANTIC_COLORS[ed.port] || '#64748b'}
-                      strokeOpacity={0.65}
-                      strokeWidth={1}
-                    />
-                  )
-                })}
-                {nodes.map((n) => {
-                  const meta = NODE_KIND_COLORS[n.kind] || { border: '#94a3b8' }
-                  const nx = (n.x - minimapData.minX) * minimapData.scale
-                  const ny = (n.y - minimapData.minY) * minimapData.scale
-                  const nw = Math.max(6, (n.width || 280) * minimapData.scale)
-                  const nh = Math.max(4, (n.height || 180) * minimapData.scale)
-                  return (
-                    <rect
-                      key={n.id}
-                      x={nx}
-                      y={ny}
-                      width={nw}
-                      height={nh}
-                      rx={1.5}
-                      fill={meta.border}
-                      fillOpacity={selectedIdSet.has(n.id) ? 1 : 0.72}
-                      style={selectedIdSet.has(n.id) ? { stroke: 'var(--accent)', strokeWidth: 1.5 } : undefined}
-                    />
-                  )
-                })}
-                {(() => {
-                  const vw = viewportRef.current?.clientWidth || 800
-                  const vh = viewportRef.current?.clientHeight || 560
-                  const vx = (-pan.x / zoom - minimapData.minX) * minimapData.scale
-                  const vy = (-pan.y / zoom - minimapData.minY) * minimapData.scale
-                  const vWidth = (vw / zoom) * minimapData.scale
-                  const vHeight = (vh / zoom) * minimapData.scale
-                  return (
-                    <rect
-                      className="uxcp-minimap-viewport"
-                      x={vx}
-                      y={vy}
-                      width={vWidth}
-                      height={vHeight}
-                      strokeWidth={1.25}
-                    />
-                  )
-                })()}
-              </svg>
-            </div>
-          )}
         </div>
 
         {/* Collapsible Right Outline & Legacy Inspector Drawer */}
@@ -2369,13 +2499,14 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
                   </div>
                   <div className="field">
                     <label className="field-label">{t('canvasFieldPrompt')}</label>
-                    <textarea
+                    <PromptTextarea
                       className="textarea"
                       data-testid="canvas-inspector-prompt"
                       style={{ minHeight: 56 }}
                       value={editPrompt}
+                      lang={activeLang}
                       placeholder={t('canvasFieldPromptPlaceholder')}
-                      onChange={(e) => setEditPrompt(e.target.value)}
+                      onChange={setEditPrompt}
                     />
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
@@ -2561,3 +2692,5 @@ export const CanvasStudioView: React.FC<CanvasStudioViewProps> = ({
     </div>
   )
 }
+
+export const CanvasStudioView: React.FC<CanvasStudioViewProps> = CanvasStudioViewContent

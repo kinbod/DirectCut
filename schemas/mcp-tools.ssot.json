@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "product": "DirectCut",
-  "version": "2.10.0",
+  "version": "2.12.0",
   "total": 148,
   "groups": [
     "edit",
@@ -7836,6 +7836,22 @@
             "items": {
               "type": "string"
             }
+          },
+          "duplicateOffset": {
+            "type": "object",
+            "description": "Optional world-coordinate offset applied to every duplicated node; defaults to {x:44,y:44}.",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          },
+          "duplicateInternalEdges": {
+            "type": "boolean",
+            "description": "With duplicateNodeIds: copy edges whose source and target are both duplicated, remapping both endpoints to the new nodes."
           },
           "branchAb": {
             "type": "boolean",

@@ -3,6 +3,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 import { ModalShell } from '../../components/ui/ModalShell'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { FailureExplainCard, type FailureCardData } from './FailureExplainCard'
@@ -431,14 +432,14 @@ export const TimelineGenerativeModal: React.FC<TimelineGenerativeModalProps> = (
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 11.5, color: 'var(--text-dim)' }}>
           <span>{t('v23GenPromptLabel')}</span>
-          <textarea
+          <PromptTextarea
             data-testid="input-v23-gen-prompt"
             className="input"
             rows={3}
             value={prompt}
             disabled={busy}
             placeholder={t('v23GenPromptPlaceholder')}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={setPrompt}
             style={{
               width: '100%',
               resize: 'vertical',

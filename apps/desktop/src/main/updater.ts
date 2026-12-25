@@ -40,6 +40,7 @@ interface UpdaterPrefs {
 }
 
 import { BRAND_NAME, BRAND_REPO_NAME, BRAND_REPO_OWNER, getBrandEnv, isBrandEnvTrue } from '../shared/brand'
+import { MCP_SSOT_VERSION } from '../shared/mcpGeneratedCatalog'
 
 const GITHUB_OWNER = BRAND_REPO_OWNER
 const GITHUB_REPO = BRAND_REPO_NAME
@@ -130,7 +131,7 @@ export class DesktopUpdater {
     } catch {
       // ignore
     }
-    return '1.5.0'
+    return MCP_SSOT_VERSION
   }
 
   private prefsPath(): string {

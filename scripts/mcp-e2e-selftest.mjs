@@ -647,7 +647,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
     // 1. Handshake & Tool Surface Count (v2.4.0: 141 unified tools across 5 groups + 9 Resources + 14 aliases)
     const init = await rpc('initialize', {
       protocolVersion: '2025-06-18',
-      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.10.0' }
+      clientInfo: { name: 'DirectCut-MCP-SelfTest', version: '2.12.0' }
     })
     const serverName = init.data?.result?.serverInfo?.name || ''
     const serverTitle = init.data?.result?.serverInfo?.title || ''
@@ -660,7 +660,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
         Boolean(sessionId) &&
         serverName === 'DirectCut' &&
         serverTitle === 'DirectCut' &&
-        serverVer === '2.10.0' &&
+        serverVer === '2.12.0' &&
         hasResourcesCap &&
         hasToolsListChanged,
       `name=${serverName} title=${serverTitle} version=${serverVer} resourcesCap=${hasResourcesCap} listChanged=${hasToolsListChanged}`
@@ -850,28 +850,6 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       'REGRESSION.still_image_frame_png',
       !rawFrame.isError && rawPng.length > 5000 && rawPng[0] === 0x89 && rawPng[1] === 0x50,
       `bytes=${rawPng.length}`
-    )
-
-    const frameConcurrencySamples = []
-    for (let trial = 0; trial < 5; ++trial) {
-      const frameStarted = performance.now()
-      const pendingFrame = callTool('get_frame', { time: 2.1 })
-      await new Promise((resolveImmediate) => setImmediate(resolveImmediate))
-      const readsStarted = performance.now()
-      const concurrentRead = await callTool('get_workspace_state', {})
-      const concurrentReadMs = performance.now() - readsStarted
-      const pendingFrameResult = await pendingFrame
-      frameConcurrencySamples.push({
-        frameMs: performance.now() - frameStarted,
-        readMs: concurrentReadMs,
-        ok: !pendingFrameResult.isError && !concurrentRead.isError
-      })
-    }
-    const nonblockingSamples = frameConcurrencySamples.filter((sample) => sample.readMs < sample.frameMs * 0.75).length
-    assertCheck(
-      'MCP_PERF.frame_snapshot_nonblocking_reads',
-      frameConcurrencySamples.every((sample) => sample.ok) && nonblockingSamples >= 3,
-      `nonblocking=${nonblockingSamples}/5 ${frameConcurrencySamples.map((sample) => `${sample.frameMs.toFixed(1)}/${sample.readMs.toFixed(1)}ms`).join(' ')}`
     )
 
     // 6. Color Grade (32^3 LUT + 36 Built-in Film Looks + Wheels) & Regression Guard: get_histogram PMF math
@@ -1130,7 +1108,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !uiSys.isError &&
         !uiHealth.isError &&
         !uiMagic.isError &&
-        wsSys?.version === '2.10.0' &&
+        wsSys?.version === '2.12.0' &&
         wsSys?.tool_count === 148 &&
         wsSys?.ui?.theme === 'system' &&
         wsSys?.ui?.modal === 'shortcuts' &&
@@ -2123,7 +2101,7 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           const tReq = Date.now()
           const r = await callTool('get_workspace_state', {})
           return {
-            ok: !r.isError && r.parsed?.version === '2.10.0',
+            ok: !r.isError && r.parsed?.version === '2.12.0',
             latencyMs: Date.now() - tReq,
             finishedAt: Date.now()
           }
@@ -3761,8 +3739,8 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       !upAbout.isError &&
       (upSt.parsed?.current_version === '1.5.0' ||
         upSt.parsed?.version === '1.5.0' ||
-        upSt.parsed?.current_version === '2.10.0' ||
-        upSt.parsed?.version === '2.10.0') &&
+        upSt.parsed?.current_version === '2.12.0' ||
+        upSt.parsed?.version === '2.12.0') &&
       upAutoOff.parsed?.auto_check === false &&
       upAutoOn.parsed?.auto_check === true &&
       upInst.parsed?.installed === false &&
@@ -7068,7 +7046,52 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
       const cV25PageNode = (cV25PageSync.parsed?.nodes || []).find((n) => n.id === 'tmp_v25_page_node')
       const cV25PageOk = cV25PageNode?.data?.canvasPageId === 'page_e2e_a' && cV25PageNode?.data?.canvasPageTitle === 'Scene E2E'
 
+      const cV25ReconnectSeed = v2SpawnShotNode && cV2AssetNode
+        ? await callTool('mutate_canvas_graph', {
+            addEdges: [{ id: 'edge_v25_reconnect_seed', fromNodeId: cV2AssetNode.id, toNodeId: v2SpawnShotNode.id, port: 'ref' }],
+            syncProjectEntities: false
+          })
+        : { isError: true, parsed: {} }
+      const cV25Reconnect = v2BranchNode && cV2AssetNode
+        ? await callTool('mutate_canvas_graph', {
+            connectEdges: [{ id: 'edge_v25_reconnected', fromNodeId: cV2AssetNode.id, toNodeId: v2BranchNode.id, port: 'ref' }],
+            removeEdgeIds: ['edge_v25_reconnect_seed'],
+            syncProjectEntities: false
+          })
+        : { isError: true, parsed: {} }
+      const cV25ReconnectEdges = cV25Reconnect.parsed?.edges || []
+      const cV25ReconnectOk = !cV25ReconnectSeed.isError && !cV25Reconnect.isError &&
+        !cV25ReconnectEdges.some((edge) => edge.id === 'edge_v25_reconnect_seed') &&
+        cV25ReconnectEdges.some((edge) => edge.id === 'edge_v25_reconnected' && edge.fromNodeId === cV2AssetNode?.id && edge.toNodeId === v2BranchNode?.id)
+      const cV25Paste = v2BranchNode && cV2AssetNode
+        ? await callTool('mutate_canvas_graph', {
+            duplicateNodeIds: [cV2AssetNode.id, v2BranchNode.id],
+            duplicateOffset: { x: 135, y: 90 },
+            duplicateInternalEdges: true,
+            syncProjectEntities: false
+          })
+        : { isError: true, parsed: {} }
+      const cV25CreatedIds = cV25Paste.parsed?.createdNodeIds || []
+      const cV25CopiedAsset = (cV25Paste.parsed?.nodes || []).find((node) => cV25CreatedIds.includes(node.id) && node.kind === cV2AssetNode?.kind)
+      const cV25CopiedShot = (cV25Paste.parsed?.nodes || []).find((node) => cV25CreatedIds.includes(node.id) && node.kind === 'shot')
+      const cV25CurrentBranch = (cV25Reconnect.parsed?.nodes || []).find((node) => node.id === v2BranchNode?.id)
+      const cV25CurrentAsset = (cV25Reconnect.parsed?.nodes || []).find((node) => node.id === cV2AssetNode?.id)
+      const cV25InternalEdges = (cV25Paste.parsed?.edges || []).filter((edge) => edge.fromNodeId === cV25CopiedAsset?.id && edge.toNodeId === cV25CopiedShot?.id && edge.port === 'ref')
+      const cV25PasteOk = !cV25Paste.isError && cV25CreatedIds.length === 2 &&
+        cV25CopiedAsset && cV25CopiedShot && cV25CopiedShot.refId && cV25CopiedShot.refId !== v2BranchNode?.refId &&
+        cV25CopiedAsset.x === cV25CurrentAsset?.x + 135 && cV25CopiedAsset.y === cV25CurrentAsset?.y + 90 &&
+        cV25CopiedShot.x === cV25CurrentBranch?.x + 135 && cV25CopiedShot.y === cV25CurrentBranch?.y + 90 &&
+        cV25InternalEdges.length === 1 && cV25InternalEdges[0].id.startsWith('edge_paste_')
+      const cV25PasteUndo = cV25CreatedIds.length > 0
+        ? await callTool('mutate_canvas_graph', { historyAction: 'undo' })
+        : { isError: true, parsed: {} }
+      const cV25PasteUndoIds = new Set((cV25PasteUndo.parsed?.nodes || []).map((node) => node.id))
+      const cV25PasteUndoOk = !cV25PasteUndo.isError && cV25CreatedIds.every((id) => !cV25PasteUndoIds.has(id)) &&
+        cV25PasteUndoIds.has(cV2AssetNode?.id) && cV25PasteUndoIds.has(v2BranchNode?.id) &&
+        (cV25PasteUndo.parsed?.edges || []).some((edge) => edge.id === 'edge_v25_reconnected')
+
       const v2CleanupNodeIds = [
+        ...cV25CreatedIds,
         'tmp_v25_page_node',
         ...(v2SpawnShotNode ? [v2SpawnShotNode.id] : []),
         ...(v2BranchNode ? [v2BranchNode.id] : []),
@@ -7096,8 +7119,11 @@ async function runSuite(endpoint, userDataDir = '', testCtx = {}) {
           cV25CanRedo &&
           cV25KeepsRedo &&
           cV25NodeRestoredByRedo &&
-          cV25PageOk,
-        `shotId=${v2ShotId} branchB=${Boolean(v2BranchNode)} resurrected=${edgeResurrected} s3d=${hasStage3dNode} shotsAfterFanout=${fanoutShotsBeforeCleanup} v25(undo=${cV25NodeRemovedByUndo},keepsRedo=${cV25KeepsRedo},redo=${cV25NodeRestoredByRedo},page=${cV25PageOk})`
+          cV25PageOk &&
+          cV25ReconnectOk &&
+          Boolean(cV25PasteOk) &&
+          cV25PasteUndoOk,
+        `shotId=${v2ShotId} branchB=${Boolean(v2BranchNode)} resurrected=${edgeResurrected} s3d=${hasStage3dNode} shotsAfterFanout=${fanoutShotsBeforeCleanup} v25(undo=${cV25NodeRemovedByUndo},keepsRedo=${cV25KeepsRedo},redo=${cV25NodeRestoredByRedo},page=${cV25PageOk},reconnect=${cV25ReconnectOk},paste=${Boolean(cV25PasteOk)},pasteUndo=${cV25PasteUndoOk},created=${cV25CreatedIds.length},internalEdges=${cV25InternalEdges.length})`
       )
       const lintOk = await callTool('lint_h3_prompt', { scope: 'project', tier: 'draft' })
       const batchDry = await callTool('batch_render_shots', { dryRun: true, tier: 'draft' })

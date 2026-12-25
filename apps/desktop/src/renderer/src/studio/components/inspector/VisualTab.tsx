@@ -13,6 +13,7 @@ import {
 import { ASSET_DRAG_MIME } from '../../dragConstants'
 import { useStudioI18n, type UILanguage } from '../../../i18nStudio'
 import { StudioIcon, type StudioIconName } from '../../../components/Icons'
+import { PromptTextarea } from '../../../components/PromptInput'
 
 interface T2vaTemplateItem {
   id: string
@@ -177,11 +178,11 @@ export const VisualTab: React.FC<VisualTabProps> = ({
           <span>{t('inspVisPromptLabel')}</span>
           <span style={{ color: 'var(--text-faint)' }}>{t('inspVisPromptChars', { count: prompt.length })}</span>
         </label>
-        <textarea
+        <PromptTextarea
           className="textarea"
           data-testid="inspector-prompt"
           value={prompt}
-          onChange={(e) => onChangePrompt(e.target.value)}
+          onChange={onChangePrompt}
           onBlur={onCommitPrompt}
           placeholder={t('inspVisPromptPh')}
         />

@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea, PromptTextInput } from '../../components/PromptInput'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import {
   ALL_GRID_CELL_IDS,
@@ -854,23 +855,23 @@ export const ExtrasStudioView: React.FC<ExtrasStudioViewProps> = ({
               onChange={(e) => setSheetName(e.target.value)}
               placeholder={t('extrasSheetNamePlaceholder')}
             />
-            <input
+            <PromptTextInput
               type="text"
               className="input"
               data-testid="extras-extra-notes"
               value={extraNotes}
-              onChange={(e) => {
-                setExtraNotes(e.target.value)
+              onChange={(value) => {
+                setExtraNotes(value)
                 setPromptDirty(false)
               }}
               placeholder={t('extrasNotesPlaceholder')}
             />
-            <textarea
+            <PromptTextarea
               className="textarea dc-extras-prompt-box"
               data-testid="extras-compiled-prompt"
               value={effectivePrompt}
-              onChange={(e) => {
-                setCustomPrompt(e.target.value)
+              onChange={(value) => {
+                setCustomPrompt(value)
                 setPromptDirty(true)
               }}
             />
@@ -1279,11 +1280,11 @@ export const ExtrasStudioView: React.FC<ExtrasStudioViewProps> = ({
                   </select>
                 </label>
 
-                <textarea
+                <PromptTextarea
                   className="textarea dc-extras-mini-textarea"
                   data-testid="extras-replace-desc"
                   value={replaceDescription}
-                  onChange={(e) => setReplaceDescription(e.target.value)}
+                  onChange={setReplaceDescription}
                   placeholder={t('extrasReplacePlaceholder')}
                 />
 

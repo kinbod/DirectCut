@@ -71,4 +71,4 @@
 - **解锁状态按线程隔离**：`active_mu_lock_owner_` 与 `active_mu_lock_` 为线程局部状态，分发守卫恢复进入前的状态。既有长导出、Studio 和 AI 路径继续使用 RAII 主动释放锁，避免不同工作线程互相引用对方的栈上锁对象。
 - **素材富信息缓存**：`native/ai/src/media_intelligence.cpp` 对批注、场景标签和转录复用不可变 JSON 文档；按缓存路径、修改时间和大小验证，写入关闭后主动失效对应条目，最多保留 256 个文件条目。`list_media` 只读取已存在转录或导入已有 `.srt`／`.vtt`，不会在枚举时探测或启动 ASR 后端；显式转录仍沿用原 `get_or_create_transcript` 路径。
 - **静态负载复用**：`get_workspace_state` 直接读取 SSOT 工具数并复用语言预设和资源数量。`tools/list` 在 `native/mcp/src/mcp_schemas.cpp` 缓存按分组、别名和紧凑模式生成的字符串（最多 64 项，使用共享不可变指针保证淘汰期间访问安全）；原生 HTTP 与 Node-API 通过 `DispatchOptions::prefer_serialized_response` 使用已序列化负载，直接调用 `dispatch_jsonrpc` 的既有默认路径仍返回完整 JSON 树。
-- **验收入口**：`pnpm bench:mcp` 使用隔离 Electron 实例测量真实 HTTP 调用；完整协议回归新增 `MCP_PERF.frame_snapshot_nonblocking_reads`，每轮 5 次独立采样并保留全部帧／读取耗时。实测、内存边界与尾延迟见 [测试 65](../测试/65-DirectCut-MCP调用延迟与吞吐优化验收报告.md)。
+- **验收入口**：`pnpm bench:mcp` 使用隔离 Electron 实例测量真实 HTTP 调用。`MCP_TOOLS.frame_snapshot_nonblocking_reads` 使用原生测试观察器和条件变量构造确定的并发关卡：帧快照释放 `mu_` 后暂停渲染，独立 HTTP 只读线程必须能在允许渲染继续之前完成；断言不依赖毫秒比例。实测、内存边界与尾延迟见 [测试 65](../测试/65-DirectCut-MCP调用延迟与吞吐优化验收报告.md)。

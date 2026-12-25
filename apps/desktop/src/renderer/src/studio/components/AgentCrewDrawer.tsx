@@ -15,6 +15,7 @@ import {
 import type { ByoaAgentInfo } from '../studioTypes'
 import { useStudioI18n, type UILanguage } from '../../i18nStudio'
 import { StudioIcon } from '../../components/Icons'
+import { PromptTextarea } from '../../components/PromptInput'
 import { FailureExplainCard, normalizeFailureCardData, type FailureCardData } from './FailureExplainCard'
 
 export interface AgentCrewDrawerProps {
@@ -963,13 +964,13 @@ export const AgentCrewDrawer: React.FC<AgentCrewDrawerProps> = ({
                   </button>
                 </div>
 
-                <textarea
+                <PromptTextarea
                   className="textarea"
                   data-testid="textarea-crew-memory"
                   style={{ minHeight: 118, fontFamily: 'var(--font-mono)', fontSize: 11 }}
                   placeholder={t('crewMemoryPlaceholder')}
                   value={memoryDraft}
-                  onChange={(e) => setMemoryDraft(e.target.value)}
+                  onChange={setMemoryDraft}
                 />
 
                 {/* Director Note PNG Storage Dir quick setting */}
@@ -1141,13 +1142,13 @@ export const AgentCrewDrawer: React.FC<AgentCrewDrawerProps> = ({
                 )
               })}
             </div>
-            <textarea
+            <PromptTextarea
               className="textarea"
               data-testid="crew-prompt-input"
               style={{ minHeight: 68 }}
               placeholder={t('crewPromptPlaceholder')}
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={setPrompt}
             />
             <div style={{ display: 'flex', gap: 6 }}>
               <button
